@@ -167,6 +167,30 @@ tools = ["read", "grep"]"#;
 }
 
 #[tokio::test]
+async fn explicit_end_turn_follows_the_profile_and_its_overrides() {
+    let file = r#"explicit_end_turn = true
+[profiles.custom]
+tools = "all"
+[profiles.claude]
+explicit_end_turn = false"#;
+    for (profile, file, enabled) in [
+        ("claude", "", true),
+        ("full", "", true),
+        ("freehand", file, false),
+        ("claude", file, false),
+        ("custom", "[profiles.custom]\ntools = \"all\"", false),
+    ] {
+        let loaded = run("/w", &[(USER_FILE, file)], &[], &[("profile", profile)])
+            .await
+            .unwrap();
+        assert_eq!(
+            loaded.config.settings.explicit_end_turn, enabled,
+            "{profile}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
     let file = r#"tools = ["read", "write", "bash"]
 code = true
@@ -181,7 +205,9 @@ anvil = ["choice"]
 web_search = "native"
 workspace = "sandbox"
 history_file = false
-meter = false"#;
+meter = false
+monitor = true
+tool_guidance = true"#;
     let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
         .await
         .unwrap();
@@ -192,6 +218,8 @@ meter = false"#;
     );
     assert_eq!(s.tools.words(), ["bash"]);
     assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
+    // Monitor comes with Bash's word; the guide lines change the prompt.
+    assert!(!s.monitor && !s.tool_guidance);
     assert!(!r.config.mcp);
     for (key, words) in [
         ("context", s.context.words()),

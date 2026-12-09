@@ -10,11 +10,29 @@ use crate::agents::{
 };
 
 impl SubagentHub {
+    /// `text` for the running subagent of id `id`, read at its next step:
+    /// a notice of something it started (its background job ended). Given
+    /// back when no subagent of that id runs, for the caller to take
+    /// elsewhere.
+    pub(crate) fn tell_running(&self, id: &str, text: String) -> Result<(), String> {
+        let mut members = self.lock_members();
+        match members
+            .live_mut()
+            .find(|m| m.id == id && m.status == Status::Running)
+        {
+            Some(m) => {
+                m.steer(text);
+                Ok(())
+            }
+            None => Err(text),
+        }
+    }
+
     /// [`AgentDirectory::deliver`](crate::AgentDirectory::deliver), as
     /// hub.rs says it: to main, to a running subagent, or a reopen.
     pub(super) fn post(&self, message: AgentMessage) -> Result<String, AgentError> {
         let AgentMessage { from, to, text, .. } = &message;
-        let body = format!("{}\n\n{text}", from.header());
+        let body = from.frame(text);
         if to == MAIN_AGENT {
             self.0.parent.submit(body);
             let id = self.id_of(from);

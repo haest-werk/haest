@@ -138,8 +138,8 @@ async fn the_side_body_is_the_next_turns_but_for_its_last_message_in_every_diale
     let specs = [
         "anthropic:claude-haiku-5-5",
         "openrouter:anthropic/claude-sonnet-5.5",
-        "openrouter:google/gemini-4-argon",
-        "openai:gpt-6.1-sol",
+        "openrouter:google/gemini-4-carbon",
+        "openai:gpt-6.2-sol",
         "paperinstruments:ultramarine-1-flash",
     ];
     for spec in specs {

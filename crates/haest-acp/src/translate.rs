@@ -26,9 +26,13 @@ pub(crate) fn tool_kind(kind: &str) -> ToolKind {
         "file.read" => ToolKind::Read,
         "file.write" | "file.edit" => ToolKind::Edit,
         "file.glob" | "text.search" | "web.search" => ToolKind::Search,
-        "shell.exec" | "repl.exec" => ToolKind::Execute,
+        "shell.exec" | "shell.monitor" | "shell.output" | "shell.kill" | "repl.exec" => {
+            ToolKind::Execute
+        }
         "web.fetch" => ToolKind::Fetch,
-        "task.spawn" | "todo.write" => ToolKind::Think,
+        "task.spawn" | "todo.write" | "todo.create" | "todo.update" | "todo.get" | "todo.list" => {
+            ToolKind::Think
+        }
         _ => ToolKind::Other,
     }
 }

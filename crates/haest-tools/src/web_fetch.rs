@@ -274,6 +274,9 @@ impl Tool for WebFetchTool {
     fn description(&self) -> String {
         "Fetch one public web page (http/https GET) and return it as markdown. Other text (JSON, plain text) comes back as it is; an image or PDF is attached so you can see it. Private and local network addresses are refused. Long pages are saved to a file you can Read in pieces.".into()
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use WebFetch to read a web page whose URL you have.".into())
+    }
     fn parameters(&self) -> Value {
         json!({
             "type": "object",

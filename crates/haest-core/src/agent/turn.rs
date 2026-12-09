@@ -11,15 +11,18 @@ use tokio_util::sync::CancellationToken;
 use super::{PrefixSize, request::LoopRequest, tool_changes::says_something};
 use crate::{
     agent::Agent,
+    agent::hooks::settle,
     caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
-    events::{EventSink, LoopEvent, TurnOutcome},
+    events::{END_TURN, EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
     messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
+    tool::ToolOutput,
+    tool_batch::{Answer, Replacement},
     tool_exec::{CANCELLED, error_assistant},
 };
 
@@ -33,6 +36,19 @@ pub(super) use in_time::timed_out;
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
 const NOT_RUN: &str = "Not run: the turn ended before this tool call ran.";
+
+/// How many text-only answers the explicit-end policy sends back to the
+/// model before it accepts an implicit end.
+const EXPLICIT_END_RETRIES: u8 = 2;
+
+/// What the model reads after a text-only answer under the explicit-end
+/// policy. Fixed: the only thing that decides the next answer is the model.
+const END_TURN_NUDGE: &str = "No tool call was made. If the work for this turn is done, call EndTurn with a status. \
+     If it is not, make the calls it needs. A turn ends only on a successful EndTurn call.";
+
+/// What the EndTurn call of a mixed answer is told: it never runs.
+pub(super) const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
+     the other calls first, then end the turn with EndTurn alone.";
 
 /// One running turn's state.
 pub(super) struct Turn<'s> {
@@ -55,6 +71,12 @@ pub(super) struct Turn<'s> {
     /// A call answered that the turn waits (a durable run only): it ends
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
+    /// Text-only answers sent back under the explicit-end policy so far.
+    explicit_end_retries: u8,
+    /// The latest model request offered the model `EndTurn`: the policy is
+    /// judged on what the model was shown, not on what the tool source holds
+    /// by the time the answer is read.
+    end_offered: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -73,6 +95,8 @@ impl<'s> Turn<'s> {
             journal: None,
             refused_by: None,
             waiting: false,
+            explicit_end_retries: 0,
+            end_offered: false,
         }
     }
 
@@ -241,11 +265,151 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            return self
-                .at_turn_end(TurnOutcome::new(answer.stop_reason), t)
-                .await;
+            if self.bounce_without_end_turn(answer, t) {
+                return None;
+            }
+            let mut ended = TurnOutcome::new(answer.stop_reason);
+            ended.ended_without_end_turn = self.explicit_end_turn
+                && t.end_offered
+                && answer.stop_reason == StopReason::EndTurn
+                && t.explicit_end_retries >= EXPLICIT_END_RETRIES
+                && t.guard.winding().is_none();
+            return self.at_turn_end(ended, t).await;
+        }
+        if self.explicit_end_turn
+            && t.end_offered
+            && let [end] = calls.as_slice()
+            && end.name == END_TURN
+        {
+            return self.at_explicit_end(end.clone(), t).await;
+        }
+        if self.explicit_end_turn && t.end_offered && calls.iter().any(|c| c.name == END_TURN) {
+            let replacing = Replacement {
+                call_ids: calls
+                    .iter()
+                    .filter(|c| c.name == END_TURN)
+                    .map(|c| c.id.clone())
+                    .collect(),
+                output: ToolOutput::error(MIXED_END_TURN),
+            };
+            self.run_tools_replacing(&[], &calls, &replacing, t).await;
+            if t.waiting {
+                return Some(TurnOutcome::new(StopReason::Waiting));
+            }
+            self.after_tools(t).await;
+            return None;
         }
         self.tools_then_boundary(&[], &calls, t).await
+    }
+
+    /// Whether the tool source offers `EndTurn` now. A policy with no tool to
+    /// end with would bounce every turn for a call the model cannot make; a
+    /// running turn judges it on its last request instead
+    /// (`Turn::end_offered`), a resume before any request on this.
+    pub(super) fn end_turn_offered(&self) -> bool {
+        self.deps
+            .tools()
+            .tools()
+            .iter()
+            .any(|t| t.name() == END_TURN)
+    }
+
+    /// A text-only answer under the explicit-end policy: send it back with the
+    /// fixed nudge while the turn has retries left, unless it ended as a
+    /// refusal, was cut, or is winding down. Returns whether the turn goes on.
+    fn bounce_without_end_turn(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
+        if !(self.explicit_end_turn && t.end_offered)
+            || t.cut.is_cancelled()
+            || t.guard.winding().is_some()
+            || answer.stop_reason != StopReason::EndTurn
+        {
+            return false;
+        }
+        if t.explicit_end_retries >= EXPLICIT_END_RETRIES {
+            return false;
+        }
+        t.explicit_end_retries += 1;
+        self.inject_nudge(Some(END_TURN_NUDGE.to_string()), t);
+        true
+    }
+
+    /// The sole call of a successful explicit end: the tool runs, so a bad call
+    /// is an ordinary error the model reads; then the host is asked while the
+    /// assistant answer is still the last message in history; then the result
+    /// lands and the turn ends, or the hook's continuation starts the next
+    /// step. It never enters the ordinary post-tool boundary: queued steering
+    /// belongs to the next turn.
+    async fn at_explicit_end(&mut self, call: ToolCall, t: &mut Turn<'_>) -> Option<TurnOutcome> {
+        let ctx = self.tool_context(t);
+        let output = self.run_one(&call, ctx).await;
+        if output.is_error {
+            self.land(
+                Answer {
+                    call,
+                    output,
+                    duration_ms: 0,
+                },
+                t,
+            );
+            if t.cut.is_cancelled() {
+                return Some(TurnOutcome::new(StopReason::Aborted));
+            }
+            self.after_tools(t).await;
+            return None;
+        }
+        let status = call
+            .input
+            .get("status")
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.parse().ok());
+        let outcome = TurnOutcome {
+            end_status: status,
+            wound_down: t.guard.winding(),
+            ..TurnOutcome::new(StopReason::EndTurn)
+        };
+        let cancel = t.cut.clone();
+        let hooks = self.deps.shared().hooks().clone();
+        // The call is open while the host is asked: a compaction it runs
+        // must keep it open, not answer it as interrupted.
+        let was_held = std::mem::replace(&mut self.holds_open, true);
+        let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
+        self.holds_open = was_held;
+        let spent = self.take_side_spend();
+        let next = match settle(ran, &spent, t) {
+            Err(end) => {
+                // A cancel cut the call before it answered; a hook's error
+                // came after the tool ran, so its real result is what lands.
+                if end.stop_reason == StopReason::Aborted {
+                    self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
+                } else {
+                    self.land(
+                        Answer {
+                            call,
+                            output,
+                            duration_ms: 0,
+                        },
+                        t,
+                    );
+                }
+                return Some(end);
+            }
+            Ok(next) => next,
+        };
+        self.land(
+            Answer {
+                call,
+                output,
+                duration_ms: 0,
+            },
+            t,
+        );
+        match next {
+            Some(text) => {
+                self.add_user(&text, t).await;
+                None
+            }
+            None => Some(outcome),
+        }
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {
@@ -266,6 +430,7 @@ impl Agent {
             t.refused_by = too_big.limit;
             return refuse(resolved.model(), &too_big.text, t);
         }
+        t.end_offered = req.sent_tools().iter().any(|tool| tool.name == END_TURN);
         t.sink.emit(LoopEvent::ModelStart {
             provider: resolved.provider().id().to_string(),
             model: resolved.model().to_string(),
@@ -299,12 +464,33 @@ impl Agent {
             Message::Assistant(msg.clone()),
         );
         self.publish();
+        self.show_calls(&msg, t);
         t.sink.emit(LoopEvent::Assistant {
             message: msg.clone(),
         });
         msg
     }
+
+    /// Each call of `msg` told to the host as its tool shows it, before the
+    /// answer that holds the calls.
+    fn show_calls(&self, msg: &AssistantMessage, t: &mut Turn<'_>) {
+        let tools = self.deps.tools().callable();
+        for call in msg.tool_calls() {
+            let (kind, canonical) = tools.get(&call.name).map_or_else(
+                || (UNKNOWN_KIND.to_string(), call.input.clone()),
+                |tool| (tool.kind().to_string(), tool.canonical_input(&call.input)),
+            );
+            t.sink.emit(LoopEvent::ToolCallShown {
+                id: call.id.clone(),
+                kind,
+                canonical,
+            });
+        }
+    }
 }
+
+/// The kind of a call of a tool that is not there.
+const UNKNOWN_KIND: &str = "agent.unknown";
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,
 /// and history must stay replayable.

@@ -13,7 +13,9 @@ use haest_core::{
     tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
-use haest_tools::{AGENT_TOOLS, Inbox, SubagentEvent, SubagentHub, SubagentParent};
+use haest_tools::{
+    AGENT_TOOLS, AgentToolOptions, Inbox, SubagentEvent, SubagentHub, SubagentParent,
+};
 
 use crate::{
     RuntimeHooks,
@@ -77,6 +79,10 @@ impl SubagentParent for RuntimeParent {
         self.tools.tools()
     }
 
+    fn explicit_end_turn(&self) -> bool {
+        self.hooks.settings().explicit_end_turn
+    }
+
     async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String {
         let prompt = AgentPrompt {
             prompt: self.prompt.clone(),
@@ -91,6 +97,11 @@ impl SubagentParent for RuntimeParent {
 
     fn default_model(&self) -> (String, Option<Effort>) {
         (self.hooks.model_spec(), self.hooks.effort())
+    }
+
+    /// The Agent tool teaches delegating with `tool_guidance` on.
+    fn agent_tool_options(&self) -> AgentToolOptions {
+        AgentToolOptions::default().with_guidance(self.hooks.settings().tool_guidance)
     }
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per

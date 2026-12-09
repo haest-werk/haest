@@ -489,7 +489,7 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
         s.sessions.push(extra_session(
             "c03f6b5e1a88",
             Access::Watch,
-            "openai:gpt-6.1-sol",
+            "openai:gpt-6.2-sol",
             t0 + 4_000,
             vec![Outbound::ApprovalAsk(
                 ApprovalAsk::new(7, "Bash", "Kill processes by name", "pkill -f vite")

@@ -128,7 +128,7 @@ async fn anthropics_own_api_keeps_its_tools_byte_for_byte_and_hears_the_change()
 
 #[tokio::test]
 async fn openrouter_and_openai_get_the_changed_tools_as_before() {
-    for spec in ["openrouter:anthropic/claude-opus-5.5", "openai:gpt-6.1-sol"] {
+    for spec in ["openrouter:anthropic/claude-opus-5.5", "openai:gpt-6.2-sol"] {
         let (bodies, betas) = three_turns(spec).await;
         assert_eq!(names(&bodies[0]), ["Clock", "Lookup"], "{spec}");
         assert_eq!(names(&bodies[1]), ["Clock", "Search"], "{spec}");

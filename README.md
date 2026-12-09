@@ -59,6 +59,12 @@ haest runs it the first time it needs the key. Every provider's key and endpoint
 variable is in
 [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md#provider-keys).
 
+A Claude Pro, Max, Ultra, Team or Enterprise subscription can be used with a
+one-year token from `claude setup-token`: set it as `CLAUDE_CODE_OAUTH_TOKEN`
+and pick an `anthropic:` model. haest sends it as a bearer token with Claude
+Code's OAuth headers. `ANTHROPIC_AUTH_TOKEN` (a gateway's bearer token) takes
+precedence when set, then the OAuth token, then `ANTHROPIC_API_KEY`.
+
 From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ## Use the CLI
@@ -340,9 +346,16 @@ setting (`dialect = "claude"`).
 At an interactive terminal it also draws a turn as Claude Code does: the
 pane at the bottom of the terminal (`ui = "tui"`). `-p`, `--json` and
 `--stdio` draw lines whatever `ui` says, so a program that drives haest
-with this profile sees no change. A profile's values win over your config
+with this profile draws no pane. A profile's values win over your config
 file's own, so to keep `ui = "line"` with it, put that under
 `[profiles.claude]` in the file, or pass it as a variable or a flag.
+
+The `claude` and `full` profiles turn on every new setting that is off by
+default, so a program that drives haest with one gets each new behavior as
+it lands, the CHANGELOG naming it. Among them is `tool_guidance`: the Agent
+and Bash descriptions teach when to start a subagent, how to brief one, and
+how to wait for a condition. To keep one off, set it under
+`[profiles.claude]`.
 
 That context costs tokens on every call. One "reply ok" turn on this machine
 (2026-11-10, claude-sonnet-5.5): bare sent 179 input tokens ($0.0004),

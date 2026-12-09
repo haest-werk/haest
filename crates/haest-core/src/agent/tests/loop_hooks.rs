@@ -55,7 +55,9 @@ async fn the_hook_after_a_model_call_sees_the_answer_last_in_history_before_its_
             tool("a"),
             tool("b"),
             answer(&[]),
-            Asked::TurnEnd
+            Asked::TurnEnd {
+                assistant_last: true
+            }
         ]
     );
 }
@@ -112,7 +114,16 @@ async fn the_hook_before_a_turn_ends_may_keep_it_going_with_a_user_message() {
     // Asked twice: Some went on, None ended the turn.
     assert_eq!(
         seen(&host),
-        [answer(&[]), Asked::TurnEnd, answer(&[]), Asked::TurnEnd]
+        [
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            },
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            }
+        ]
     );
     let sent = &p.requests()[1].messages;
     assert_eq!(roles(sent), ["user", "assistant", "user"]);
@@ -133,7 +144,11 @@ async fn the_hook_before_a_turn_ends_is_not_asked_when_it_is_aborted() {
     let ended = agent.run("go", &mut Vec::new()).await;
 
     assert_eq!(ended.stop_reason, StopReason::Aborted);
-    assert!(!seen(&host).contains(&Asked::TurnEnd));
+    assert!(
+        !seen(&host)
+            .iter()
+            .any(|asked| matches!(asked, Asked::TurnEnd { .. }))
+    );
 }
 
 #[tokio::test]
@@ -190,7 +205,10 @@ async fn a_hook_that_always_keeps_the_turn_going_is_stopped_by_the_turns_caps() 
     assert_eq!(ended.stop_reason, StopReason::MaxTokens);
     assert_eq!(ended.limit, Some(Limit::TurnSteps(3)));
     assert_eq!(p.requests().len(), 3);
-    let asked = seen(&host).iter().filter(|s| **s == Asked::TurnEnd).count();
+    let asked = seen(&host)
+        .iter()
+        .filter(|s| matches!(s, Asked::TurnEnd { .. }))
+        .count();
     assert_eq!(asked, 3);
 }
 

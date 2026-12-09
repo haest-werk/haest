@@ -10,6 +10,18 @@ use serde_json::Value;
 /// OpenAI's own API: where both OpenAI dialects go when no base URL is set.
 pub(crate) const OPENAI_URL: &str = "https://api.openai.com/v1";
 
+/// How a provider authenticates a request: the header its credential goes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuthScheme {
+    /// `x-api-key`, an Anthropic API key.
+    ApiKey,
+    /// `Authorization: Bearer`, an API key for OpenAI's API or a gateway's.
+    Bearer,
+    /// `Authorization: Bearer`, a Claude.ai subscription's OAuth token: the
+    /// OAuth beta and Claude Code's client headers go with it.
+    OAuthBearer,
+}
+
 /// Whether `url`'s host is `domain` or under it: `api.openai.com` and
 /// `eu.api.openai.com` are under `api.openai.com`, `api.openai.com.evil` is
 /// not. The userinfo (`user:password@`) and port are not part of the host,
@@ -39,18 +51,23 @@ pub(crate) fn endpoint(base: Option<&str>, default: &str, path: &str) -> String 
     join_path(base.unwrap_or(default), path)
 }
 
-/// A model call to one of the OpenAI dialects: `body` POSTed as JSON to `url`
-/// with a bearer key, then the configured `extra` headers ([`configured`]).
-pub(crate) fn bearer_post(
+/// A model call to `url`: `body` POSTed as JSON, authenticated by `scheme`
+/// with `credential`, then the configured `extra` headers ([`configured`]).
+pub(crate) fn json_post(
     url: String,
-    api_key: &str,
+    scheme: AuthScheme,
+    credential: &str,
     body: &Value,
     extra: &[(String, String)],
 ) -> Request {
     let req = Request::post(url)
-        .with_header("authorization", format!("Bearer {api_key}"))
         .with_json(body)
         .with_header("accept", "application/json");
+    let req = match scheme {
+        AuthScheme::ApiKey => req.with_header("x-api-key", credential),
+        AuthScheme::Bearer => req.with_header("authorization", format!("Bearer {credential}")),
+        AuthScheme::OAuthBearer => req.with_header("authorization", format!("Bearer {credential}")),
+    };
     configured(req, extra)
 }
 

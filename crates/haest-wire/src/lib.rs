@@ -39,7 +39,7 @@
 //! Each has its own `seq`, and a [`Ring`] keeps it for a peer that catches up:
 //!
 //! - the conversation's events: `user`, `model_start`, `text_delta`,
-//!   `thinking_delta`, `tool_call_start`, `assistant`, `tool_result`, `guard`,
+//!   `thinking_delta`, `tool_call_start`, `tool_call_shown`, `assistant`, `tool_result`, `guard`,
 //!   `turn_end` (haest-core's `LoopEvent`; a subagent's carry its path);
 //! - every [`Outbound`] frame but the three below: [`Outbound::Notice`],
 //!   [`Outbound::Status`], [`Outbound::Compacted`], [`Outbound::Rewound`],

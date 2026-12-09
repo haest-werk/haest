@@ -294,7 +294,7 @@ pub mod prelude {
         SystemPromptRef, WallClock, now_ms,
     };
     pub use crate::error::BoxError;
-    pub use crate::events::{EventSink, LoopEvent, TurnOutcome};
+    pub use crate::events::{END_TURN, EndTurnStatus, EventSink, LoopEvent, TurnOutcome};
     pub use crate::fs::{DirEntry, FileKind, Fs, FsLock, FsRef, FsStat, MemFs};
     pub use crate::handed::{ChildEnv, KeySource, KeySourceRef};
     pub use crate::messages::{

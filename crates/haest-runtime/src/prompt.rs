@@ -177,7 +177,7 @@ impl RuntimePrompt {
             p.append_system_prompt = Some(both.collect::<Vec<_>>().join("\n\n"));
         }
         p.model_spec = model;
-        p.tool_guide = tool_guide(tools);
+        p.tool_guide = tool_guide(&guided(tools, s.tool_guidance));
         p.tool_names = tools.iter().map(|t| t.name().to_string()).collect();
         if !touches_workspace(&p.tool_names) {
             p.workspace_note = None;
@@ -225,6 +225,37 @@ impl SystemPrompt for AgentPrompt {
     }
 }
 
+/// The built-in tools whose tool guide line is new since haest 0.8.0 (T81):
+/// with `tool_guidance` off their lines stay out of the guide. Any other
+/// tool's line, a host's or a mod's too, is in it either way.
+pub(crate) const GUIDED_ONLY: [&str; 17] = [
+    "EndTurn",
+    "BashOutput",
+    "KillShell",
+    "Monitor",
+    "TaskCreate",
+    "TaskUpdate",
+    "TaskList",
+    "TaskGet",
+    "Agent",
+    "SendMessage",
+    "StopAgent",
+    "ToolSearch",
+    "CallTool",
+    "WebFetch",
+    "WebSearch",
+    "Skill",
+    "GenerateImage",
+];
+
+/// The tools whose lines make the system prompt's tool guide: all of them
+/// with `tool_guidance` on; with it off all but [`GUIDED_ONLY`], so the
+/// guide reads as haest 0.8.0's (PLAN D22).
+fn guided(tools: &[ToolRef], guidance: bool) -> Vec<ToolRef> {
+    let kept = |t: &&ToolRef| guidance || !GUIDED_ONLY.contains(&t.name());
+    tools.iter().filter(kept).cloned().collect()
+}
+
 /// The platform the system prompt names: Rust's `std::env::consts::OS`, with
 /// `macos` as `darwin`, the name most models' training data uses.
 fn platform() -> String {
@@ -265,8 +296,72 @@ mod tests {
         let guide = tool_guide(&read).unwrap();
         let with_files = prompt.build("m".into(), &read, None).await;
         assert!(with_files.contains(&guide) && with_files.contains(NOTE));
-        let web = prompt.build("m".into(), &only("WebFetch"), None).await;
-        assert!(!web.contains("Tool discipline") && !web.contains(NOTE));
+        // No file tool, no workspace note, and no line of Read's.
+        let fetch = only("WebFetch");
+        let web = prompt.build("m".into(), &fetch, None).await;
+        let read_line = read[0].prompt_guide().unwrap();
+        assert!(!web.contains(&read_line) && !web.contains(NOTE));
+    }
+
+    /// A host's tool with a guide line of its own.
+    #[derive(Debug)]
+    struct HostTool;
+
+    #[async_trait]
+    impl haest_core::Tool for HostTool {
+        fn name(&self) -> &str {
+            "Deploy"
+        }
+        fn kind(&self) -> &str {
+            "host.deploy"
+        }
+        fn description(&self) -> String {
+            "Deploy.".into()
+        }
+        fn prompt_guide(&self) -> Option<String> {
+            Some("Use Deploy to ship.".into())
+        }
+        fn parameters(&self) -> serde_json::Value {
+            serde_json::json!({"type": "object", "properties": {}})
+        }
+        async fn execute(
+            &self,
+            _: haest_core::tool::JsonMap,
+            _: &haest_core::ToolContext,
+        ) -> Result<haest_core::ToolOutput, haest_core::ToolError> {
+            Ok(haest_core::ToolOutput::text("shipped"))
+        }
+    }
+
+    /// T81 review V7, V23: a built-in's line that haest 0.8.0's guide did
+    /// not have (WebFetch's) is in it only with `tool_guidance` on (PLAN
+    /// D22); a host's tool keeps its line either way.
+    #[tokio::test]
+    async fn the_new_tool_guide_lines_follow_tool_guidance() {
+        let all = builtin_tools(BuiltinOptions::default());
+        let mut fetch: Vec<ToolRef> = all.into_iter().filter(|t| t.name() == "WebFetch").collect();
+        let line = fetch[0].prompt_guide().unwrap();
+        fetch.push(ToolRef::new(HostTool));
+        let host_line = fetch[1].prompt_guide().unwrap();
+        let built = |tool_guidance: bool| {
+            let s = Settings {
+                tool_guidance,
+                ..Settings::bare(PathBuf::from("/w"), PathBuf::from("/h"))
+            };
+            let prompt = RuntimePrompt {
+                fs: FsRef::new(MemFs::new()),
+                hooks: hooks(s).0,
+                skills: Skills::new(MemFs::new()),
+                base: PromptInputs::default(),
+                #[cfg(feature = "prompt")]
+                template: None,
+            };
+            let fetch = fetch.clone();
+            async move { prompt.build("m".into(), &fetch, None).await }
+        };
+        let (off, on) = (built(false).await, built(true).await);
+        assert!(!off.contains(&line) && on.contains(&line));
+        assert!(off.contains(&host_line) && on.contains(&host_line));
     }
 
     #[cfg(feature = "prompt")]

@@ -8,6 +8,24 @@ use crate::{
     threshold::Meter,
 };
 
+/// The name of the tool a model ends its turn with under the explicit-end
+/// policy. The loop and the tool share this one spelling.
+pub const END_TURN: &str = "EndTurn";
+
+crate::word_enum! {
+    /// The model's declared status when it successfully calls `EndTurn`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum EndTurnStatus ("EndTurn status") {
+        /// The work for this turn is complete.
+        Complete = "complete",
+        /// The model cannot proceed because of a blocker.
+        Blocked = "blocked",
+        /// The model needs input before it can proceed.
+        NeedsInput = "needs_input",
+    }
+}
+
 impl LoopEvent {
     /// The [`TurnEnd`](Self::TurnEnd) event of a turn that ended as `end`,
     /// having spent `usage` in `duration_ms`.
@@ -26,6 +44,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
         } = end;
         Self::TurnEnd {
             stop_reason,
@@ -35,6 +55,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
         }
     }
 
@@ -48,6 +70,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
             ..
         } = self
         else {
@@ -59,6 +83,8 @@ impl LoopEvent {
             limit: *limit,
             error_kind: *error_kind,
             wound_down: *wound_down,
+            end_status: *end_status,
+            ended_without_end_turn: *ended_without_end_turn,
         })
     }
 }
@@ -97,6 +123,10 @@ pub struct TurnOutcome {
     /// stopped it), and its work may be unfinished: haest-tools hands such
     /// a subagent's answer to its parent as stopped early.
     pub wound_down: Option<Meter>,
+    /// The model's status from its successful `EndTurn` call, if any.
+    pub end_status: Option<EndTurnStatus>,
+    /// The explicit-end policy exhausted its retries and accepted an implicit end.
+    pub ended_without_end_turn: bool,
 }
 
 impl TurnOutcome {
@@ -108,6 +138,8 @@ impl TurnOutcome {
             limit: None,
             error_kind: None,
             wound_down: None,
+            end_status: None,
+            ended_without_end_turn: false,
         }
     }
     /// An ending that says why.
@@ -121,5 +153,33 @@ impl TurnOutcome {
     pub fn with_limit(mut self, limit: Limit) -> Self {
         self.limit = Some(limit);
         self
+    }
+
+    /// One line a front end shows when the turn needs the person's
+    /// attention: the model said it was blocked or needs input, or it
+    /// ended without an `EndTurn` after the explicit-end policy exhausted
+    /// its retries. None for a plain finish and for a declared complete.
+    #[must_use]
+    pub fn end_note(&self) -> Option<&'static str> {
+        Self::end_note_for(self.end_status, self.ended_without_end_turn)
+    }
+
+    /// The end note of a turn-end frame's two fields, for front ends that
+    /// already hold the event rather than a [`TurnOutcome`].
+    #[must_use]
+    pub fn end_note_for(
+        end_status: Option<EndTurnStatus>,
+        ended_without_end_turn: bool,
+    ) -> Option<&'static str> {
+        match end_status {
+            Some(EndTurnStatus::Blocked) => Some("Turn blocked: the agent cannot proceed."),
+            Some(EndTurnStatus::NeedsInput) => {
+                Some("Turn needs input: the agent is waiting on you.")
+            }
+            // The declared status wins over the implicit-end flag: a
+            // complete call is the cleanest end there is.
+            Some(EndTurnStatus::Complete) => None,
+            None => ended_without_end_turn.then_some("Turn ended without a complete EndTurn call."),
+        }
     }
 }

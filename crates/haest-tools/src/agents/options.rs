@@ -1,6 +1,8 @@
 //! What a host changes about the agent tools ([`AgentToolOptions`]), and its
 //! kinds of subagent ([`SubagentTypes`]).
 
+use haest_core::caps::SubagentCaps;
+
 use super::{SCHEMA_RETRIES, SubagentBudget, budget::Reach};
 
 /// A host's kinds of subagent, under the common `subagent_type` key: what
@@ -103,6 +105,11 @@ pub struct AgentToolOptions {
     pub(super) reopen: bool,
     /// None = a program's Agent line names no number.
     pub(super) max_concurrent: Option<usize>,
+    /// What stops each subagent, said in the Agent tool's description; None
+    /// (a host's own directory) says nothing.
+    pub(super) caps: Option<SubagentCaps>,
+    /// The Agent tool's description teaches when and how to delegate.
+    pub(super) guidance: bool,
     /// How many times a typed answer that does not match is asked again.
     pub(super) schema_retries: usize,
 }
@@ -117,6 +124,8 @@ impl Default for AgentToolOptions {
             budget_reach: Reach::Within,
             reopen: false,
             max_concurrent: None,
+            caps: None,
+            guidance: false,
             schema_retries: SCHEMA_RETRIES,
         }
     }
@@ -211,6 +220,19 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_schema_retries(mut self, retries: usize) -> Self {
         self.schema_retries = retries;
+        self
+    }
+
+    /// Whether the Agent tool's description teaches delegating (`true`): when
+    /// to start a subagent and when to do the work yourself, how to brief
+    /// one, that it is how a subagent on another model runs (never another
+    /// agent program through Bash), not to poll one in the background, and
+    /// what stops each. Off by default, which keeps haest 0.8.0's text; the
+    /// [`SubagentHub`](super::SubagentHub) reads it from its parent's
+    /// [`agent_tool_options`](super::SubagentParent::agent_tool_options).
+    #[must_use]
+    pub fn with_guidance(mut self, on: bool) -> Self {
+        self.guidance = on;
         self
     }
 

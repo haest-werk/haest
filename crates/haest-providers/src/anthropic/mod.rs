@@ -36,12 +36,25 @@ use haest_http::Request;
 use crate::{
     cache::cache_control,
     driver::{drive, drive_json, not_sent},
-    send::{Sender, configured, endpoint, endpoint_options, sender_provider, with_session_header},
+    send::{
+        AuthScheme, Sender, configured, endpoint, endpoint_options, json_post, sender_provider,
+        with_session_header,
+    },
 };
 
 const DEFAULT_MAX_TOKENS: u32 = 32_000;
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 const API_VERSION: &str = "2023-06-01";
+
+/// The betas Claude Code sends for a Claude.ai subscription token. Anthropic's
+/// API needs the OAuth one; the Claude Code one marks the client as Claude
+/// Code, which the subscription's token is for.
+const OAUTH_BETAS: [&str; 2] = ["claude-code-20250219", "oauth-2025-04-20"];
+
+/// The client Claude Code's OAuth tokens are issued to, at the version this
+/// shape was read from. Anthropic checks the token's client: a plain HTTP
+/// client's headers are not it. A host can replace it with `with_header`.
+const OAUTH_USER_AGENT: &str = "claude-cli/2.1.327 (external, cli)";
 
 endpoint_options! {
     /// Where an [`AnthropicProvider`] sends its requests, and with which key
@@ -69,6 +82,7 @@ endpoint_options! {
         url: "https://api.anthropic.com",
         path: "v1/messages",
         key: "x-api-key",
+        auth: AuthScheme::ApiKey,
     }
 }
 
@@ -222,11 +236,23 @@ impl AnthropicProvider {
 
     fn http_request(&self, req: &ProviderRequest) -> Request {
         let url = endpoint(self.opts.base_url(), DEFAULT_BASE_URL, "v1/messages");
-        let post = Request::post(url)
-            .with_header("x-api-key", &self.opts.api_key)
-            .with_header("anthropic-version", API_VERSION)
-            .with_json(&build_anthropic_params(&self.opts.id, req))
-            .with_header("accept", "application/json");
+        let mut post = json_post(
+            url,
+            self.opts.auth_scheme,
+            &self.opts.api_key,
+            &build_anthropic_params(&self.opts.id, req),
+            &[],
+        )
+        .with_header("anthropic-version", API_VERSION);
+        post = if self.opts.auth_scheme == AuthScheme::OAuthBearer {
+            let post = post
+                .with_header("user-agent", OAUTH_USER_AGENT)
+                .with_header("x-app", "cli")
+                .with_header("anthropic-dangerous-direct-browser-access", "true");
+            OAUTH_BETAS.into_iter().fold(post, with_beta)
+        } else {
+            post
+        };
         let post = configured(post, &self.opts.headers);
         let post = with_session_header(
             post,

@@ -258,3 +258,32 @@ async fn a_reopens_budget_must_fit_what_is_left_of_the_senders_turn() {
     assert!(matches!(refused, Err(ToolError::Input(t)) if t == too_long.to_string()));
     send.execute(ask(1), &ctx).await.unwrap();
 }
+
+/// A host draws a subagent row from the kind and canonical input: the name it
+/// can be addressed by and the model it runs on belong in it.
+#[test]
+fn the_agent_tools_state_their_kinds_and_the_agent_call_its_name_and_model() {
+    let dir = Arc::new(Recording::default());
+    let tools = agent_tools(dir, AgentRef::main(), AgentToolOptions::default());
+    let kind = |n: &str| {
+        tools
+            .iter()
+            .find(|t| t.name() == n)
+            .unwrap()
+            .kind()
+            .to_string()
+    };
+    assert_eq!(kind("Agent"), "task.spawn");
+    assert_eq!(kind("SendMessage"), "agent.message");
+    assert_eq!(kind("StopAgent"), "agent.stop");
+
+    let call = input(json!({
+        "description": "d", "prompt": "p", "name": "bob", "model": "m:1",
+        "run_in_background": true, "subagent_type": "explore"
+    }));
+    let agent = tools.iter().find(|t| t.name() == "Agent").unwrap();
+    assert_eq!(
+        Value::Object(agent.canonical_input(&call)),
+        json!({"agent": "explore", "prompt": "p", "description": "d", "name": "bob", "model": "m:1", "runInBackground": true})
+    );
+}

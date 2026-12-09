@@ -49,12 +49,12 @@ use crate::{
     },
     remedy::Limit,
     threshold::Meter,
-    tool::ToolOutput,
+    tool::{JsonMap, ToolOutput},
 };
 
 mod outcome;
 
-pub use outcome::TurnOutcome;
+pub use outcome::{END_TURN, EndTurnStatus, TurnOutcome};
 
 /// One thing that happened in a turn. Serialized with a snake_case `type` tag
 /// and camelCase fields (`{"type":"turn_end","stopReason":"end_turn",...}`).
@@ -96,6 +96,19 @@ pub enum LoopEvent {
         id: String,
         /// The tool's name.
         name: String,
+    },
+    /// How a host shows one tool call: the kind and canonical input its
+    /// tool states ([`Tool::kind`](crate::Tool::kind), [`Tool::canonical_input`](crate::Tool::canonical_input)).
+    /// Told once per call of an answer, right before that [`LoopEvent::Assistant`],
+    /// when the call's whole input is known. A call of no tool is shown as
+    /// `agent.unknown` with its input as given.
+    ToolCallShown {
+        /// The call's id ([`ToolCall::id`]).
+        id: String,
+        /// The tool's kind, in the host's vocabulary.
+        kind: String,
+        /// The input in the shape a host renders from.
+        canonical: JsonMap,
     },
     /// The model's complete answer (also a refused call that never went out).
     Assistant {
@@ -166,6 +179,16 @@ pub enum LoopEvent {
             deserialize_with = "crate::threshold::meter_from_word"
         )]
         wound_down: Option<Meter>,
+        /// The status declared by a successful `EndTurn` call.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::words::optional_known_word"
+        )]
+        end_status: Option<EndTurnStatus>,
+        /// True when the explicit-end policy exhausted its retries.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ended_without_end_turn: bool,
     },
 }
 

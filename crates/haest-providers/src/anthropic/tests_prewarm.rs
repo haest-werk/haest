@@ -49,6 +49,19 @@ fn a_pre_warm_is_the_real_request_capped_at_zero_and_not_streamed() {
         assert_eq!(body[same], real[same], "{same}");
     }
     assert_eq!(body["thinking"], json!({"type": "adaptive"}));
+
+    // A configured output cap applies to normal requests, never to pre-warms.
+    let capped_real = build_anthropic_params(
+        "anthropic",
+        &warm("claude-opus-5-5")
+            .with_prewarm(false)
+            .with_max_tokens(4096),
+    );
+    let capped_warm =
+        build_anthropic_params("anthropic", &warm("claude-opus-5-5").with_max_tokens(4096));
+    assert_eq!(capped_real["max_tokens"], 4096);
+    assert_eq!(capped_warm["max_tokens"], 0);
+    assert_eq!(real["max_tokens"], 32_000);
 }
 
 #[tokio::test]

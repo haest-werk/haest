@@ -206,6 +206,9 @@ impl Tool for WebSearchTool {
             exa::results_sent(self.max_results)
         )
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use WebSearch for facts that may have changed or that you are unsure of, instead of answering from memory.".into())
+    }
     fn parameters(&self) -> Value {
         json!({
             "type": "object",

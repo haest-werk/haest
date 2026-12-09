@@ -70,6 +70,8 @@ impl Classify for Body {
             // kept, so a chatty job neither grows a running turn nor pushes
             // the last turn out. Its job hub keeps what the model reads.
             Body::Wire(Outbound::JobOutput { .. }) => FrameKind::Live,
+            // `tool_call_shown` is `Other`: a peer that catches up is told how
+            // each call is drawn, before the answer that holds it.
             Body::Loop(LoopEvent::Assistant { .. }) => FrameKind::Answer,
             Body::Loop(LoopEvent::TurnEnd { .. }) => FrameKind::TurnEnd,
             Body::Wire(Outbound::Status(s)) if s.state == State::Running => FrameKind::TurnStart,
@@ -128,6 +130,32 @@ mod tests {
                 }))
             ),
             "{back:?}"
+        );
+    }
+
+    #[test]
+    fn a_panel_receives_needs_input_in_the_turn_end_frame() {
+        let mut end = TurnOutcome::new(StopReason::EndTurn);
+        end.end_status = Some(haest_core::EndTurnStatus::NeedsInput);
+        let event = LoopEvent::turn_end(end.clone(), Usage::default(), 9);
+        let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(event));
+        let mut wire = serde_json::to_value(frame).unwrap();
+        assert_eq!(wire["endStatus"], "needs_input");
+        assert!(wire.get("endedWithoutEndTurn").is_none());
+        let back: Frame = serde_json::from_value(wire.clone()).unwrap();
+        let Body::Loop(event) = back.body else {
+            panic!("expected a loop event")
+        };
+        assert_eq!(event.to_turn_outcome(), Some(end));
+
+        wire["endStatus"] = "future_status".into();
+        let back: Frame = serde_json::from_value(wire).unwrap();
+        let Body::Loop(event) = back.body else {
+            panic!("expected a loop event")
+        };
+        assert_eq!(
+            event.to_turn_outcome(),
+            Some(TurnOutcome::new(StopReason::EndTurn))
         );
     }
 

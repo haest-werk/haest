@@ -113,6 +113,67 @@ fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
     assert_eq!(back.to_turn_outcome(), Some(end));
 }
 
+/// The end note is one line for the states a person must act on. A
+/// declared complete and a plain end are quiet; an implicit end after the
+/// policy's retries is the one warning without a declared status.
+#[test]
+fn an_end_note_only_needs_attention() {
+    let mut end = TurnOutcome::new(StopReason::EndTurn);
+    assert_eq!(end.end_note(), None);
+    end.ended_without_end_turn = true;
+    assert_eq!(
+        end.end_note(),
+        Some("Turn ended without a complete EndTurn call.")
+    );
+
+    for (status, note) in [
+        (EndTurnStatus::Complete, None),
+        (
+            EndTurnStatus::Blocked,
+            Some("Turn blocked: the agent cannot proceed."),
+        ),
+        (
+            EndTurnStatus::NeedsInput,
+            Some("Turn needs input: the agent is waiting on you."),
+        ),
+    ] {
+        let mut end = TurnOutcome::new(StopReason::EndTurn);
+        end.end_status = Some(status);
+        assert_eq!(end.end_note(), note);
+        assert_eq!(TurnOutcome::end_note_for(Some(status), false), note);
+        // A declared status wins over the implicit-end flag.
+        end.ended_without_end_turn = true;
+        assert_eq!(end.end_note(), note);
+        assert_eq!(TurnOutcome::end_note_for(Some(status), true), note);
+    }
+    assert_eq!(
+        TurnOutcome::end_note_for(None, true),
+        Some("Turn ended without a complete EndTurn call.")
+    );
+    assert_eq!(TurnOutcome::end_note_for(None, false), None);
+}
+
+#[test]
+fn explicit_end_fields_survive_wire_round_trip() {
+    let legacy = serde_json::to_value(LoopEvent::turn_end(
+        TurnOutcome::new(StopReason::EndTurn),
+        Usage::default(),
+        9,
+    ))
+    .unwrap();
+    for (key, value) in [
+        ("endStatus", Value::from("needs_input")),
+        ("endedWithoutEndTurn", Value::from(true)),
+    ] {
+        assert!(legacy.get(key).is_none());
+        let mut frame = legacy.clone();
+        frame[key] = value;
+        let read: LoopEvent = serde_json::from_value(frame.clone()).unwrap();
+        let rebuilt = LoopEvent::turn_end(read.to_turn_outcome().unwrap(), Usage::default(), 9);
+        assert_eq!(serde_json::to_value(rebuilt).unwrap(), frame);
+    }
+}
+
 /// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
 fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Result<LoopEvent> {
     let mut line = serde_json::to_value(&ev).unwrap();
@@ -143,7 +204,7 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(
         matches!(
             &end,
-            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_) }))
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_), .. }))
                 if e == "past the moon"
         ),
         "{end:?}"
@@ -228,4 +289,20 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(serde_json::from_str::<StopReason>(r#""paused""#).is_err());
     assert!(serde_json::from_str::<MediaKind>(r#""hologram""#).is_err());
     assert!(serde_json::from_str::<Limit>(r#"{"setting":"max_moons","value":1}"#).is_err());
+}
+
+/// A host reads a call's view by these keys: renaming one is a wire change.
+#[test]
+fn a_call_shown_is_a_json_line_of_id_kind_and_canonical() {
+    let shown = LoopEvent::ToolCallShown {
+        id: "c1".into(),
+        kind: "shell.exec".into(),
+        canonical: serde_json::from_value(serde_json::json!({"command": "ls"})).unwrap(),
+    };
+    assert_eq!(
+        serde_json::to_string(&shown).unwrap(),
+        r#"{"type":"tool_call_shown","id":"c1","kind":"shell.exec","canonical":{"command":"ls"}}"#
+    );
+    let back: LoopEvent = serde_json::from_str(&serde_json::to_string(&shown).unwrap()).unwrap();
+    assert!(matches!(back, LoopEvent::ToolCallShown { id, .. } if id == "c1"));
 }
