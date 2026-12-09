@@ -342,4 +342,34 @@ async fn input_no_turn_can_read_runs_again_once_only() {
         within(session.settled()).await;
         session.close().await;
     }
+    // The person stops another program's input's second run: that stop is
+    // theirs, not a turn that cannot read it, so it is steered again and
+    // runs, rather than its callers hearing the stopped turn's end.
+    let go = Arc::new(Notify::new());
+    let model = ScriptedProvider::new([
+        text_answer("went on"),
+        tool_answer(&[("c1", "Wait", json!({}))]),
+        text_answer("ran"),
+    ]);
+    let wait = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+    let mut driven = Recorded::new(agent(&model, wait), 5);
+    driven.leaves_unread = 2;
+    let session = start(driven, hub());
+    let end = pin!(session.turn(Input::agent("typed")));
+    let mut end = end.fuse();
+    let asked = model.clone();
+    let stalled = eventually(move || asked.requests().len() == 2);
+    tokio::select! {
+        () = stalled => {}
+        end = &mut end => panic!("ended before its second run waited: {end:?}"),
+    }
+    press(&session, &go, Esc::Pressed).await;
+    let end = within(end).await;
+    assert!(
+        matches!(&end, Ok(e) if e.stop_reason == StopReason::EndTurn),
+        "{end:?}"
+    );
+    assert!(read(&model, "typed"));
+    within(session.settled()).await;
+    session.close().await;
 }

@@ -650,7 +650,9 @@ below).
   it read it: its resume failed) runs that input next, a person's as
   theirs, where its callers heard that turn's end and the input was lost.
   It runs again once only: left unread a second time, the person's comes
-  back unread and another program's callers hear that turn's end.
+  back unread and another program's callers hear that turn's end. A stop
+  in that second run is the person's like any other: another program's
+  input is steered again and runs.
 - haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
   where it returned `()`: a call used as a `()` expression (a `match` arm)
   needs braces.
