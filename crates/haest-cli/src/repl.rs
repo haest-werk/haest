@@ -93,11 +93,16 @@ const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool outpu
 /// One line the human typed: a slash command runs on the conversation; text
 /// goes as the human's turn, after the turns that waited. False = quit.
 /// Ctrl+C gives up a command that does not end (a mod's that never answers).
+/// `stops`: how many turns the human had stopped ([`TermUi::stops`]) when
+/// the line was read. One they stopped since (the turn that waited for the
+/// line ran first) gives the line back unsent, as the stop gives back what
+/// the conversation took and did not read.
 async fn handle(
     session: &Session,
     ui: &TermUi,
     prompt: &Prompt,
     line: &str,
+    stops: u64,
 ) -> anyhow::Result<bool> {
     if line.trim().strip_prefix('/') == Some(EXPAND) {
         ui.term.lock().unwrap().expand();
@@ -111,6 +116,10 @@ async fn handle(
     // Held, so the line is queued before a turn could start that it would
     // be steered into.
     let hold = session.hold().await?;
+    if ui.stops() != stops {
+        prompt.give_back(SENT.fetch_add(1, Ordering::Relaxed), line);
+        return Ok(true);
+    }
     let typed = line.to_string();
     let line = typed.clone();
     let cancel = CancellationToken::new();

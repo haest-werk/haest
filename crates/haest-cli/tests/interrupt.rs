@@ -142,6 +142,82 @@ fn ctrl_c_before_a_turn_reads_the_line_gives_it_back_unrun() {
     }
 }
 
+/// Round 2 U-B1: with `wake_on_arrival = off`, a background job's end
+/// waits while the prompt reads; the human types a line and presses Enter,
+/// so what waited runs first, and they press Ctrl+C in that turn. The line
+/// was typed before the stop and no turn read it: the prompt opens on it,
+/// unrun. Without the Ctrl+C, the waiting turn ends and the line runs.
+#[test]
+fn ctrl_c_in_the_turn_that_waited_gives_back_the_line_typed_before_it() {
+    for stop in [true, false] {
+        let home = Home::new(&format!("interrupt-waited-{stop}"));
+        let (job_go, go) = (home.0.join("w/job-go"), home.0.join("w/go"));
+        let job = serde_json::json!({
+            "command": "until [ -e job-go ]; do sleep 0.05; done",
+            "description": "wait",
+            "run_in_background": true,
+        });
+        let model = FakeModel::new([
+            Reply::Tool("Bash".into(), job),
+            Reply::Text("started a job".into()),
+            bash("until [ -e go ]; do sleep 0.05; done"),
+            Reply::Text("the job's turn done".into()),
+            Reply::Text("the typed line ran".into()),
+        ]);
+        home.serve(&model);
+        let (mut pty, end) = Pty::open();
+        let on = || Stdio::from(end.try_clone().unwrap());
+        let args = ["-w", "real", "--approvals=false", "--tools", "bash"];
+        let mut command = home.command(&[&args[..], &["-m", "local:m", "start a job"]].concat());
+        command
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .env("HAEST_WAKE_ON_ARRIVAL", "off")
+            .stdin(on())
+            .stdout(on())
+            .stderr(on());
+        in_the_foreground(&mut command);
+        let haest = Reaped(command.spawn().unwrap());
+        drop(end);
+
+        let started = |s: &str| {
+            s.find("started a job")
+                .is_some_and(|at| s[at..].contains(PROMPT_OPEN))
+        };
+        let opened = pty.wait_for(Duration::from_secs(30), started);
+        assert!(opened, "no prompt:\n{:?}", pty.screen());
+        File::create(&job_go).unwrap();
+        let waits = |s: &str| s.contains("haest takes it when you press Enter.");
+        let arrived = pty.wait_for(Duration::from_secs(30), waits);
+        assert!(arrived, "the job's end never waited:\n{:?}", pty.screen());
+        pty.type_keys("my line\r");
+        let _tool = tool_running(&haest, "until [ -e go ]");
+        let since = pty.screen().len();
+        if stop {
+            pty.type_keys("\x03");
+        } else {
+            File::create(&go).unwrap();
+        }
+        let reopened = |s: &str| {
+            let Some(at) = s.get(since..).and_then(|s| s.rfind(PROMPT_OPEN)) else {
+                return false;
+            };
+            let (before, drawn) = s[since..].split_at(at);
+            if stop {
+                drawn.contains("my line")
+            } else {
+                before.contains("the typed line ran")
+            }
+        };
+        let opened = pty.wait_for(Duration::from_secs(30), reopened);
+        assert!(opened, "stop {stop}:\n{:?}", pty.screen());
+        let asked = model.requests();
+        let ran = asked.iter().any(|r| r.to_string().contains("my line"));
+        assert_eq!(ran, !stop, "stop {stop}: {asked:?}\n{:?}", pty.screen());
+        File::create(&go).unwrap();
+        let _ = pty.hang_up();
+    }
+}
+
 /// T57 B7: the line prompt keeps what is typed during a turn through a
 /// Ctrl+C (`NOFLSH` on the terminal). A second Ctrl+C quits haest with 130
 /// and leaves the terminal as haest found it: the shell it ran from gets

@@ -22,6 +22,9 @@ use crate::{
     term::TermUi,
 };
 
+/// Said when the stop gave back the answers to the answer's questions.
+const ANSWERS_GIVEN_BACK: &str = "Your answers to the questions were not sent: the stop came first. Type them as your message to send them.";
+
 /// How the conversation at the prompt stopped.
 pub(super) enum Stopped {
     /// The human quit; the session is still held.
@@ -72,7 +75,7 @@ async fn prompting(
 ) -> anyhow::Result<Hold> {
     let mut questions = anvil::questions(session).await?;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, prompt, &p).await?,
+        Some(p) => handle(session, ui, prompt, &p, ui.stops()).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -107,8 +110,10 @@ async fn prompting(
                 }
                 Then::Stamps(stamps) => {
                     // The answers to the questions, not typed text: given
-                    // back, they are not put back.
-                    let _ = send(session, hold, stamps).await?;
+                    // back, they are not put back, and the human hears so.
+                    if !send(session, hold, stamps).await? {
+                        ui.warn(ANSWERS_GIVEN_BACK);
+                    }
                     continue;
                 }
             }
@@ -132,6 +137,7 @@ async fn prompting(
             go_on = true;
             continue;
         };
+        let stops = ui.stops();
         *untaken = match &line {
             Ok(line) => Some(line.clone()),
             Err(ReadlineError::Eof) => Some(String::new()),
@@ -153,7 +159,7 @@ async fn prompting(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                let go_on = handle(session, ui, prompt, &line).await?;
+                let go_on = handle(session, ui, prompt, &line, stops).await?;
                 *untaken = None;
                 go_on
             }

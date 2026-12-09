@@ -10,7 +10,10 @@ mod show;
 
 use std::{
     io::{Stderr, Stdout},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
@@ -49,6 +52,8 @@ pub(crate) struct TermUi {
     log: Mutex<AgentLog>,
     /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
+    /// How many times the human stopped a turn here ([`Self::stopped_a_turn`]).
+    stops: AtomicU64,
 }
 
 /// How far the terminal has shown the stream ([`show()`]). Declared in this
@@ -85,7 +90,21 @@ impl TermUi {
             lines: HubUi::new(hub),
             log: Mutex::default(),
             shown: watch::Sender::new(ShownUpTo::Through(0)),
+            stops: AtomicU64::new(0),
         }
+    }
+
+    /// The human stopped a turn (Ctrl+C at the line prompt's terminal, the
+    /// pane's Ctrl+C or Esc): a line they gave the prompt before it and the
+    /// conversation has not taken yet goes back to them unsent.
+    pub(crate) fn stopped_a_turn(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many times the human stopped a turn so far: a line read when it
+    /// said one number is the human's again once it says another.
+    pub(crate) fn stops(&self) -> u64 {
+        self.stops.load(Ordering::SeqCst)
     }
 
     /// An approval refused, since nobody could answer it here: a warning in

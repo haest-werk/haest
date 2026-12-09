@@ -165,6 +165,7 @@ pub(crate) fn watch_interrupts(
                     if !runs && !brakes.control.running() {
                         continue;
                     }
+                    ui.stopped_a_turn();
                     brakes.stop_turn(&session);
                     if asked {
                         brakes.halt_programs();
