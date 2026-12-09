@@ -199,7 +199,8 @@ Sessions:
   goes on takes its seat again without the caps' check (it counted when it
   started), its time is not fitted again, and its spend hold takes what
   still fits of its budget. A foreground subagent that goes on with no
-  `model` in its call runs on main's model of now; a background one on the
+  `model` in its call runs on `subagent_model` when that is set, else on
+  main's model of now; a background one on the
   model it started on. A host that runs a subagent on deps of its own
   (`MemberRun::deps`) makes it durable only when those deps have a run
   store. A subagent's own subagents (`max_agent_depth` above 1) take the

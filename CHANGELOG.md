@@ -632,6 +632,19 @@ below).
   `cancelled` (`session/cancel` or `$/cancel_request`, of it or of the
   prompt it was steered into), where it failed with an internal error;
   one given back with no cancel (`Unreadable`) is still an internal error.
+- haest-settings, haest-config, haest-runtime, haest-cli: the
+  `subagent_model` setting (`Settings::subagent_model_spec`,
+  `HAEST_SUBAGENT_MODEL`, `--subagent-model`), the model a subagent runs on
+  when its Agent call names none, so a subagent's reading and searching go
+  to a cheaper model while main keeps its own. Unset, in bare haest and in
+  every built-in profile, a subagent runs on the conversation's model, as
+  before. A call that names a model still gets it, and the Agent tool's
+  `model` parameter names the default when one is set. With `agents` on, a
+  build whose `subagent_model` names a provider haest does not know, or one
+  it holds no key for, fails with the new
+  `BuildError::SubagentModel { spec, source }` before anything starts, and
+  the CLI says to set its key or pick another with `--subagent-model`. No
+  built-in profile sets it: a model is the user's to pick (PLAN D89).
 
 ### Breaking changes
 
@@ -695,6 +708,8 @@ below).
   did not open answered `Transport` or `NoAnswer` and a failed write
   answered `Transport`: a caller that matched those for a request never
   sent matches `NotSent`.
+- haest-settings: `Settings` gains `subagent_model_spec` (`None` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no
   longer ends the turn until the protocol nudge has bounced twice, and a

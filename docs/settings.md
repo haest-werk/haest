@@ -31,7 +31,7 @@ whole config files.
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`explicit_end_turn`](#explicit_end_turn), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
@@ -851,6 +851,21 @@ Turns in a row a job or an agent starts with no human message; past it haest hol
 config.toml   max_agent_turns = 10
 variable      HAEST_MAX_AGENT_TURNS=10
 flag          --max-agent-turns 10
+```
+
+### `subagent_model`
+
+provider:model a subagent runs on when its Agent call names none (unset: the conversation's own).
+Sends a subagent's reading and searching to a cheaper model while main keeps its own: the files a subagent reads stay out of main's context, and their tokens are billed at the subagent model's price. An Agent call that names a model still gets that one, and the Agent tool's `model` parameter tells the model which one it gets when it names none. Read only when `agents` is on; then a model haest cannot use (an unknown provider, no key) fails the start, as `model` does, so nothing runs on a model you did not pick. A subagent gets the conversation's `effort`, fitted to its model.
+
+- Takes: text
+- Default: unset
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_model = "openrouter:anthropic/claude-haiku-5.5"
+variable      HAEST_SUBAGENT_MODEL=openrouter:anthropic/claude-haiku-5.5
+flag          --subagent-model openrouter:anthropic/claude-haiku-5.5
 ```
 
 ### `max_agent_depth`

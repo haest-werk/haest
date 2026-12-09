@@ -30,7 +30,8 @@ pub const DEFAULT_MODEL: &str = "openrouter:anthropic/claude-sonnet-5.5";
 /// paths are only values until a runtime uses them). Each field is the haest
 /// setting of the same name, so `skill_catalog` is also the TOML key
 /// haest-config reads into it, `HAEST_SKILL_CATALOG` and `--skill-catalog`
-/// (`model_spec` is the `model` setting); the caps are grouped in
+/// (`model_spec` is the `model` setting, `subagent_model_spec` the
+/// `subagent_model` one); the caps are grouped in
 /// [`CapSettings`] and haest-core's [`SubagentCaps`].
 ///
 /// The helper methods turn fields into what the loop and the tools take:
@@ -194,6 +195,12 @@ pub struct Settings {
     /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
     /// `subagent_budgets` and `subagent_resumes` settings).
     pub subagents: SubagentCaps,
+    /// The `subagent_model` setting: the model spec a subagent runs on when
+    /// its Agent call names none (`openrouter:anthropic/claude-haiku-5.5`), so
+    /// reading and searching go to a cheaper model while main keeps its own.
+    /// A call that names a model still gets it. Read only when `agents` is
+    /// on. Bare: None, the conversation's own model.
+    pub subagent_model_spec: Option<String>,
     /// Where sessions, the REPL's history and spilled tool output go.
     pub data_dir: PathBuf,
     /// haest's own config dir; the human's mods are in `<config_dir>/mods`.
@@ -274,6 +281,7 @@ impl Settings {
             wind_down_at: WindDown::OFF,
             max_agent_turns: 30,
             subagents: SubagentCaps::default(),
+            subagent_model_spec: None,
             data_dir: home.join(".local/share/haest"),
             config_dir: home.join(".config/haest"),
             debug: false,

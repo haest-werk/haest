@@ -2,8 +2,9 @@
 //! subagent gets the conversation's deps, the
 //! mod-wrapped base tools (Code included) behind its own deferral, the system
 //! prompt for ITS model and tools plus what the mods append, and runs on the
-//! conversation's current model and effort unless the call names one. Its life
-//! goes to the [`Ui`](crate::Ui).
+//! `subagent_model` setting's model (else the conversation's current one) and
+//! the conversation's effort unless the call names a model. Its life goes to
+//! the [`Ui`](crate::Ui).
 
 use std::sync::Arc;
 
@@ -95,13 +96,25 @@ impl SubagentParent for RuntimeParent {
             .await
     }
 
+    /// The `subagent_model` setting's model, else main's current one.
     fn default_model(&self) -> (String, Option<Effort>) {
-        (self.hooks.model_spec(), self.hooks.effort())
+        let spec = (self.hooks.settings().subagent_model_spec.clone())
+            .unwrap_or_else(|| self.hooks.model_spec());
+        (spec, self.hooks.effort())
     }
 
-    /// The Agent tool teaches delegating with `tool_guidance` on.
+    /// The Agent tool teaches delegating with `tool_guidance` on, and its
+    /// `model` parameter names the `subagent_model` setting's model when one
+    /// is set (haest's own text says a subagent gets the caller's).
     fn agent_tool_options(&self) -> AgentToolOptions {
-        AgentToolOptions::default().with_guidance(self.hooks.settings().tool_guidance)
+        let s = self.hooks.settings();
+        let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
+        match &s.subagent_model_spec {
+            Some(spec) => options.with_model_description(format!(
+                "provider:model to run it on (optional; defaults to {spec}: name your own model for work that needs it)"
+            )),
+            None => options,
+        }
     }
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per

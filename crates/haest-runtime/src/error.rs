@@ -12,8 +12,9 @@ use crate::world::WorkspaceError;
 /// starts and before a new session's file is written, so there is nothing to
 /// undo.
 ///
-/// The `Display` of each is its cause's own; [`std::error::Error::source`]
-/// goes on down the chain.
+/// The `Display` of each is its cause's own, but
+/// [`SubagentModel`](Self::SubagentModel)'s, which names the setting;
+/// [`std::error::Error::source`] goes on down the chain.
 ///
 /// A `match` on it has a `_` arm: haest may add a cause in a minor release.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +28,17 @@ pub enum BuildError {
     /// malformed, its provider unknown, or the host hands in no key for it.
     #[error(transparent)]
     Model(#[from] ModelError),
+    /// Subagents are on, and the model the `subagent_model` setting names
+    /// ([`Settings::subagent_model_spec`](haest_settings::Settings::subagent_model_spec))
+    /// cannot be used, for the same reasons as [`Model`](Self::Model).
+    #[error("the subagent_model setting's model \"{spec}\" cannot be used")]
+    SubagentModel {
+        /// The setting's model spec.
+        spec: String,
+        /// Why it cannot be used.
+        #[source]
+        source: ModelError,
+    },
     /// The workspace the settings pick cannot open.
     #[error(transparent)]
     Workspace(#[from] WorkspaceError),

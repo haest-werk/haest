@@ -37,7 +37,9 @@ pub trait SubagentParent: Inbox {
     /// The system prompt for an agent on `model_spec` with `tools`; the hub
     /// appends the subagent note. Built again before every model call.
     async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String;
-    /// What a subagent runs on when the call names no model: the conversation's own.
+    /// What a subagent runs on when its call names no model, and the effort
+    /// it runs at: the conversation's own, or a model the host picks for
+    /// subagents (haest-runtime's `subagent_model` setting).
     fn default_model(&self) -> (String, Option<Effort>);
     /// Whether subagents use the explicit-end policy. Off by default. A
     /// parent that enables it must give its subagents the `EndTurn` tool.
