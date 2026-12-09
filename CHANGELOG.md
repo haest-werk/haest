@@ -782,8 +782,7 @@ below).
 
 - haest-core: steering queued when a turn reached its time cap, or when the
   person stopped it (`AgentControl::abort`), at an answer that would end the
-  turn or after a sole `EndTurn`, landed as a user message the model never
-  answered. It now stays queued (`AgentControl::queued`, `take_queued`) for
+  turn, landed as a user message the model never answered. It now stays queued (`AgentControl::queued`, `take_queued`) for
   the caller.
 
 - haest-tools: an agent's message to another agent (SendMessage) reaches its

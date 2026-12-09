@@ -144,7 +144,9 @@ impl AgentControl {
     /// leaves it (a call it kept from starting gets no result), and a
     /// resume goes on where it stopped. For a host that
     /// closes while a turn runs, not for the human's interrupt. Outside a
-    /// durable run it is `abort`. Does nothing between turns.
+    /// durable run it stops the turn as `abort` does, except that steering
+    /// queued by then still lands: only the human's stop leaves it queued.
+    /// Does nothing between turns.
     pub fn suspend(&self) {
         if let Some(c) = self.inner.cancel().as_ref() {
             c.cancel();

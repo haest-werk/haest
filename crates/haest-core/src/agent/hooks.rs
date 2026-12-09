@@ -52,7 +52,7 @@ impl Agent {
         settle(ran, &spent, t).err()
     }
 
-    /// An answer without tool calls, no steering queued, would end the turn
+    /// An answer without tool calls, no steering read, would end the turn
     /// with `outcome`: [`before_turn_end`](crate::AgentHooks::before_turn_end)
     /// may keep it going, its text added as steering is. How the turn ends,
     /// or None to go on: the next step is under the turn's caps and guard as

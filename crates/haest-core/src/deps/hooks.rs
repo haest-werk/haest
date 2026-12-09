@@ -191,12 +191,13 @@ pub trait AgentHooks: Send + Sync {
         Ok(())
     }
 
-    /// Asked when a turn is about to end on its own, no steering queued: an
+    /// Asked when a turn is about to end on its own, no steering read: an
     /// answer without tool calls, or, under the explicit-end policy, an
     /// answer whose sole call is a successful `EndTurn` (its result lands
     /// after the hook returns). Steering queued by then takes the hook's
-    /// place: it lands (after the `EndTurn` result) and the turn goes on.
-    /// Steering queued while the hook runs is read only if the hook keeps the
+    /// place: it lands (after the `EndTurn` result) and the turn goes on. A
+    /// turn the human stopped or that reached its time cap reads none: the
+    /// hook is still asked, its `cancel` fired. Steering queued while the hook runs is read only if the hook keeps the
     /// turn going; else it waits for the caller's next turn. The stop hook: a
     /// host keeps a turn going here until its check passes (the tests pass,
     /// the file is written).
