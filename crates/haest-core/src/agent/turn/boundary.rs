@@ -19,7 +19,14 @@ impl Agent {
 
     /// Queued steering input becomes a user message now; false when there
     /// was none. Dropped before it landed (the time cap), it stays queued.
+    /// A turn the person has stopped reads none: what was steered stays
+    /// queued for the caller (the session driver gives it back). A host's
+    /// suspend is not the person's stop: a durable run it parks lands its
+    /// steering, so the resume has it in the records.
     pub(in crate::agent) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
+        if self.control.interrupted() {
+            return false;
+        }
         let Some(unread) = self.control.take_unread() else {
             return false;
         };

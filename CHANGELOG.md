@@ -836,6 +836,13 @@ below).
 
 ### Fixes
 
+- haest-core: a turn the person stopped (`AgentControl::abort`) landed input
+  steered while a tool ran as a user message at the stopped boundary, so the
+  stop's give-back never saw it. It now stays queued on the control
+  (`AgentControl::queued`, `take_queued`) for the caller to hand back; a
+  host's `suspend` still lands it, so a durable run's resume has it in the
+  records.
+
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
   `</agent-message>`, where it was a `[Message from agent "scout"]` line above
