@@ -1276,6 +1276,340 @@
           }
         }
       ]
+    },
+    {
+      "label": "OpenCode Go",
+      "models": [
+        {
+          "spec": "opencode-go:grok-4.7",
+          "label": "OpenCode Go -- Grok 4.7",
+          "family": "x-ai",
+          "generation": 4.7,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 500000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:deepseek-v4-pro",
+          "label": "OpenCode Go -- DeepSeek V4 Pro",
+          "family": "deepseek",
+          "tier": "pro",
+          "generation": 4,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:glm-5.4",
+          "label": "OpenCode Go -- GLM-5.4",
+          "family": "z-ai",
+          "generation": 5.4,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:kimi-k3.1-pro",
+          "label": "OpenCode Go -- Kimi K3.1 Pro",
+          "family": "moonshotai",
+          "tier": "pro",
+          "generation": 3.1,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:kimi-k3",
+          "label": "OpenCode Go -- Kimi K3",
+          "family": "moonshotai",
+          "generation": 3,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:qwen4-max",
+          "label": "OpenCode Go -- Qwen4 Max",
+          "family": "qwen",
+          "tier": "max",
+          "generation": 4,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "xhigh",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:minimax-m4",
+          "label": "OpenCode Go -- MiniMax M4",
+          "family": "minimax",
+          "generation": 4,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:mimo-v2.6-pro",
+          "label": "OpenCode Go -- MiMo-V2.6 Pro",
+          "family": "xiaomi",
+          "tier": "pro",
+          "generation": 2.6,
+          "input": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ],
+          "contextWindow": 1048576
+        },
+        {
+          "spec": "opencode-go:step-5",
+          "label": "OpenCode Go -- Step 5",
+          "family": "stepfun",
+          "generation": 5,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1000000
+        },
+        {
+          "spec": "opencode-go:hy4",
+          "label": "OpenCode Go -- Hy4",
+          "family": "tencent",
+          "generation": 4,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": false,
+            "efforts": [
+              "high",
+              "none"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:claude-haiku-5-5",
+          "label": "OpenCode Go -- Claude Haiku 5.5",
+          "family": "anthropic",
+          "tier": "haiku",
+          "generation": 5.5,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:gpt-6-luna",
+          "label": "OpenCode Go -- GPT-6 Luna",
+          "family": "openai",
+          "tier": "luna",
+          "generation": 6,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1050000,
+          "reasoning": {
+            "mandatory": false,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low",
+              "none"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:deepseek-v4.1-flash",
+          "label": "OpenCode Go -- DeepSeek V4.1 Flash",
+          "family": "deepseek",
+          "tier": "flash",
+          "generation": 4.1,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:glm-5.3-flash",
+          "label": "OpenCode Go -- GLM-5.3 Flash",
+          "family": "z-ai",
+          "tier": "flash",
+          "generation": 5.3,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:qwen3.8-flash",
+          "label": "OpenCode Go -- Qwen3.8 Flash",
+          "family": "qwen",
+          "tier": "flash",
+          "generation": 3.8,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "xhigh",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:minimax-m3.1-flash",
+          "label": "OpenCode Go -- MiniMax M3.1 Flash",
+          "family": "minimax",
+          "tier": "flash",
+          "generation": 3.1,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "opencode-go:mimo-v2.6-flash",
+          "label": "OpenCode Go -- MiMo-V2.6 Flash",
+          "family": "xiaomi",
+          "tier": "flash",
+          "generation": 2.6,
+          "input": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ],
+          "contextWindow": 1048576
+        }
+      ]
     }
   ]
 }

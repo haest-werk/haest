@@ -14,6 +14,12 @@ below).
 
 ### Added
 
+- haest-providers: the catalog's `OpenCode Go` group, 17 `opencode-go:<model>`
+  rows for the frontier and flash models it already offers over OpenRouter
+  that OpenCode Go serves, with Go's own window, inputs and effort levels and
+  no price (Go books `0` inside the subscription). A `providers.json` entry
+  named `opencode-go` gets its window from them instead of the 200K fallback
+  (`OPENCODE-PARITY.md`).
 - haest-core, haest-settings, haest-config and haest-runtime: a per-response
   output token cap, `max_output_tokens` (`HAEST_MAX_OUTPUT_TOKENS`,
   `--max-output-tokens`, `CapSettings::max_output_tokens`,
