@@ -169,7 +169,7 @@ pub(crate) fn watch_interrupts(
                     // `running` can lag the turn it claimed), and stops
                     // nothing else. Only a turn running is told to the human,
                     // and only then does a second Ctrl+C quit.
-                    ui.stopped_a_turn();
+                    ui.stop_asked();
                     brakes.stop_turn(&session);
                     if !runs && !brakes.control.running() {
                         continue;

@@ -77,7 +77,7 @@ async fn prompting(
     // The lines given back to the prompt so far ([`handle`]).
     let mut given = 0;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, prompt, &p, ui.stops(), &mut given).await?,
+        Some(p) => handle(session, ui, prompt, &p, ui.stops_asked(), &mut given).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -136,7 +136,7 @@ async fn prompting(
         ui.term.lock().unwrap().set_wakes(waking);
         let hold = (!waking).then_some(hold);
         let (stops, line) =
-            counted_as_it_opens(|| ui.stops(), read_or_wake(prompt, ui, waking)).await;
+            counted_as_it_opens(|| ui.stops_asked(), read_or_wake(prompt, ui, waking)).await;
         let Some(line) = line? else {
             go_on = true;
             continue;

@@ -71,7 +71,10 @@ pub(super) struct App<S: Screen> {
     /// How many times the human stopped ([`Self::typed_back`]), and how
     /// many it was when the prompt last asked to read: a line that read
     /// was given before a stop since goes back with the lines the stop
-    /// gave back ([`Request::WithdrawRead`]), never to the next read.
+    /// gave back ([`Request::WithdrawRead`]), never to the next read. Not
+    /// `TermUi::stops_asked`: that one counts once the stop's SIGINT
+    /// reaches its watch, after this thread may have handled a withdrawn
+    /// read, so the pane counts its own as it gives the lines back.
     stops: u64,
     read_at: u64,
     /// haest exits now: told once the pane has left ([`Handoff::Leave`]).
