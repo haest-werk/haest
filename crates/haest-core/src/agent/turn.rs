@@ -31,6 +31,7 @@ mod stream;
 
 #[cfg(test)]
 pub(super) use explicit_end::MIXED_END_TURN;
+use explicit_end::TextEnd;
 pub(super) use in_time::timed_out;
 
 /// What a call of an answer is told when the turn ends before it ran, the
@@ -255,11 +256,15 @@ impl Agent {
             // Steered input keeps the turn going, in place of the protocol
             // nudge and the host's end hook: the model has something new to
             // answer, and no retry is spent.
-            if self.inject_queued(t).await || self.bounce_without_end_turn(answer, t) {
+            if self.inject_queued(t).await {
                 return None;
             }
             let mut ended = TurnOutcome::new(answer.stop_reason);
-            ended.ended_without_end_turn = self.ended_without_end_turn(answer, t);
+            match self.after_text_only(answer, t) {
+                TextEnd::Bounce => return None,
+                TextEnd::EndedWithout => ended.ended_without_end_turn = true,
+                TextEnd::Plain => {}
+            }
             return self.at_turn_end(ended, t).await;
         }
         if self.explicit_end(t) {

@@ -66,7 +66,12 @@ impl Agent {
     /// `user` in history, then shown. The `steering` it came from is marked
     /// landed in between, so a sink that panics on the event cannot queue it
     /// again.
-    fn land_user(&mut self, user: UserMessage, steering: Option<Unread>, t: &mut Turn<'_>) {
+    pub(in crate::agent) fn land_user(
+        &mut self,
+        user: UserMessage,
+        steering: Option<Unread>,
+        t: &mut Turn<'_>,
+    ) {
         append(
             &mut self.history,
             self.deps.shared().hooks().as_ref(),

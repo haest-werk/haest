@@ -1,7 +1,8 @@
-//! Steering queued as a run's sole EndTurn lands (T68): the end's result
-//! and the steered message land with no await between, so a run stopped
-//! while the steering's media loads resumes with the end's call open, never
-//! with a result that reads as an end the host let through.
+//! What lands right after a run's sole EndTurn result: steering queued by
+//! then (T68), or the host's continuation from `before_turn_end`. Each
+//! lands with the result, no await between, so a run stopped while its
+//! media loads resumes with the end's call open, never with a result that
+//! reads as an end the host let through.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -97,4 +98,64 @@ async fn a_run_dropped_while_steering_loads_at_its_end_resumes_with_the_steering
         "only the real end asks"
     );
     assert_eq!(agent.control().queued(), 0);
+}
+
+const GO_ON: &str = "check the rest";
+
+/// A host that keeps the first end going with [`GO_ON`], whose media never
+/// loads: the process dies there.
+#[derive(Default)]
+struct DiesLoadingItsContinuation {
+    loading: Notify,
+}
+
+#[async_trait]
+impl AgentHooks for DiesLoadingItsContinuation {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &CancellationToken,
+    ) -> (Vec<MediaPart>, Vec<String>) {
+        if text == GO_ON {
+            self.loading.notify_one();
+            std::future::pending::<()>().await;
+        }
+        (Vec::new(), Vec::new())
+    }
+    async fn before_turn_end(
+        &self,
+        _: &mut Agent,
+        _: &TurnOutcome,
+        _: &CancellationToken,
+    ) -> Result<Option<String>, BoxError> {
+        Ok(Some(GO_ON.into()))
+    }
+}
+
+/// T68 review 2, B2: a run killed while the hook's continuation loads its
+/// media. Its resume must not read the end's result as an accepted end.
+#[tokio::test]
+async fn a_run_killed_while_the_hooks_continuation_loads_does_not_resume_as_an_end() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let p = ScriptedProvider::new([end_call("first")]);
+    let mut agent = explicit_durable(&p, &store);
+    let host = Arc::new(DiesLoadingItsContinuation::default());
+    agent.map_deps(|d| d.with_hooks(host.clone()));
+    kill_when(
+        &host.loading,
+        agent.run_durable(&key, "go", &mut no_events()),
+    )
+    .await;
+    drop(agent);
+
+    let p2 = ScriptedProvider::new([end_call("last")]);
+    let mut agent = explicit_durable(&p2, &store);
+    let resumed = agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+
+    assert_eq!(resumed.served, Served::Resumed);
+    assert_eq!(p2.requests().len(), 1, "the resume asks the model again");
+    assert_eq!(resumed.end_status, Some(EndTurnStatus::Complete));
 }

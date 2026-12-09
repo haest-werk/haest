@@ -6,6 +6,7 @@ use super::Turn;
 use crate::{
     agent::{Agent, hooks::settle},
     events::{END_TURN, TurnOutcome},
+    media::user_message,
     messages::{AssistantMessage, StopReason, ToolCall},
     tool::ToolOutput,
     tool_batch::{Answer, Replacement},
@@ -24,6 +25,17 @@ const END_TURN_NUDGE: &str = "No tool call was made. If the work for this turn i
 /// What the EndTurn call of a mixed answer is told: it never runs.
 pub(in crate::agent) const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
      the other calls first, then end the turn with EndTurn alone.";
+
+/// What a text-only answer does under the explicit-end policy
+/// ([`Agent::after_text_only`]).
+pub(super) enum TextEnd {
+    /// Sent back with the nudge: the turn goes on.
+    Bounce,
+    /// Every nudge spent: the turn ends flagged "ended without EndTurn".
+    EndedWithout,
+    /// The turn ends as it would without the policy.
+    Plain,
+}
 
 impl Agent {
     /// Whether the tool source offers `EndTurn` now. A policy with no tool to
@@ -44,35 +56,31 @@ impl Agent {
         self.explicit_end_turn && t.end_offered
     }
 
-    /// A text-only answer under the explicit-end policy: send it back with the
-    /// fixed nudge while the turn has retries left, unless it ended as a
-    /// refusal, was cut, or is winding down. Returns whether the turn goes on.
-    pub(super) fn bounce_without_end_turn(
+    /// A text-only answer under the explicit-end policy, `answer`, that no
+    /// steering kept going: sent back with the fixed nudge while the turn
+    /// has retries left ([`TextEnd::Bounce`]), unless the policy is off, the
+    /// answer did not end as a plain end (a refusal, a cut), or the turn is
+    /// winding down.
+    pub(super) fn after_text_only(
         &mut self,
         answer: &AssistantMessage,
         t: &mut Turn<'_>,
-    ) -> bool {
+    ) -> TextEnd {
         if !self.explicit_end(t)
-            || t.cut.is_cancelled()
-            || t.guard.winding().is_some()
             || answer.stop_reason != StopReason::EndTurn
-            || t.explicit_end_retries >= EXPLICIT_END_RETRIES
+            || t.guard.winding().is_some()
         {
-            return false;
+            return TextEnd::Plain;
+        }
+        if t.explicit_end_retries >= EXPLICIT_END_RETRIES {
+            return TextEnd::EndedWithout;
+        }
+        if t.cut.is_cancelled() {
+            return TextEnd::Plain;
         }
         t.explicit_end_retries += 1;
         self.inject_nudge(Some(END_TURN_NUDGE.to_string()), t);
-        true
-    }
-
-    /// Whether a text-only answer the policy did not send back ends the turn
-    /// as "ended without EndTurn": every nudge spent on a plain end, the
-    /// turn not winding down.
-    pub(super) fn ended_without_end_turn(&self, answer: &AssistantMessage, t: &Turn<'_>) -> bool {
-        self.explicit_end(t)
-            && answer.stop_reason == StopReason::EndTurn
-            && t.explicit_end_retries >= EXPLICIT_END_RETRIES
-            && t.guard.winding().is_none()
+        TextEnd::Bounce
     }
 
     /// A batch with `EndTurn` beside other calls: they run in order, every
@@ -160,22 +168,29 @@ impl Agent {
         self.holds_open = was_held;
         let spent = self.take_side_spend();
         match settle(ran, &spent, t) {
-            // A cancel cut the call before it answered.
+            // A stop or the cap while the host was asked: the call is
+            // answered CANCELLED (or left to the cap or the resume),
+            // although the tool ran (T88).
             Err(end) if end.stop_reason == StopReason::Aborted => {
                 self.answer_unrun_unless_left(std::slice::from_ref(&answer.call), CANCELLED, t);
                 Some(end)
             }
             // A hook's error came after the tool ran: its real result lands.
-            settled => {
+            Err(end) => {
                 self.land(answer, t);
-                match settled {
-                    Err(end) => Some(end),
-                    Ok(None) => Some(outcome),
-                    Ok(Some(text)) => {
-                        self.add_user(&text, t).await;
-                        None
-                    }
-                }
+                Some(end)
+            }
+            Ok(None) => {
+                self.land(answer, t);
+                Some(outcome)
+            }
+            // The continuation's media loads before anything lands, then it
+            // lands with the result, no await between (durable/redo.rs).
+            Ok(Some(text)) => {
+                let user = user_message(&text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+                self.land(answer, t);
+                self.land_user(user, None, t);
+                None
             }
         }
     }
