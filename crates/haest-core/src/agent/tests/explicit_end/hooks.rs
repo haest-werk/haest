@@ -3,11 +3,14 @@
 
 use super::*;
 
+/// The hook keeps an explicit end going once; a steer queued after it did
+/// (as the end's result lands) takes the next end's hook's place.
 #[tokio::test]
 async fn an_explicit_end_can_continue_once_through_the_hook() {
     let p = ScriptedProvider::new([
         end_call("first", EndTurnStatus::Blocked),
-        end_call("last", EndTurnStatus::Complete),
+        end_call("last", EndTurnStatus::Blocked),
+        end_call("final", EndTurnStatus::Complete),
     ]);
     let host = Arc::new(Asking {
         go_on: Mutex::new(vec!["check the rest"]),
@@ -15,27 +18,32 @@ async fn an_explicit_end_can_continue_once_through_the_hook() {
     });
     let mut agent = with_policy(&p, true);
     agent.map_deps(|d| d.with_hooks(host.clone()));
-    let end = agent.run("go", &mut Vec::new()).await;
+    let control = agent.control();
+    let end = agent
+        .run("go", &mut |ev| {
+            if matches!(ev, LoopEvent::ToolResult { ref call, .. } if call.id == "first") {
+                control.steer("next end");
+            }
+        })
+        .await;
 
     assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
     let requests = p.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     let sent = &requests[1].messages;
     assert_eq!(roles(sent), ["user", "assistant", "tool", "user"]);
     assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "check the rest"));
+    let sent = &requests[2].messages;
+    assert_eq!(roles(&sent[4..]), ["assistant", "tool", "user"]);
+    assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "next end"));
+    let turn_end = Asked::TurnEnd {
+        assistant_last: true,
+    };
     let seen = host.seen.lock().unwrap();
     assert!(matches!(
         seen.as_slice(),
-        [
-            Asked::Answer { .. },
-            Asked::TurnEnd {
-                assistant_last: true
-            },
-            Asked::Answer { .. },
-            Asked::TurnEnd {
-                assistant_last: true
-            }
-        ]
+        [Asked::Answer { .. }, a, Asked::Answer { .. }, Asked::Answer { .. }, b]
+            if *a == turn_end && *b == turn_end
     ));
 }
 

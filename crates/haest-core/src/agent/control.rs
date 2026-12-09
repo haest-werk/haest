@@ -108,9 +108,13 @@ impl AgentControl {
     /// Queue input for the running turn; it lands at the next step boundary.
     ///
     /// The boundary comes after the tool results of the current model call,
-    /// or after an answer without tools, which then does not end the turn.
-    /// Input queued while no turn runs waits for [`take_queued`](Self::take_queued)
-    /// or the next turn's first boundary.
+    /// or after an answer that would end the turn, which then does not: one
+    /// without tools, or, under the explicit-end policy, one whose sole call
+    /// is a successful `EndTurn` (the input lands after its result). A turn
+    /// the person stopped ([`abort`](Self::abort)) or that reached its time
+    /// cap reads none. Input left queued, or queued while no turn runs,
+    /// waits for [`take_queued`](Self::take_queued) or the next turn's first
+    /// boundary.
     pub fn steer(&self, text: impl Into<String>) {
         self.inner.queue().push(text.into());
     }

@@ -21,10 +21,11 @@ below).
   answer in the assistant message and calls `EndTurn` alone with `status`:
   `complete`, `blocked` or `needs_input`. A sole call runs through the normal
   tool runner, then `before_turn_end`, and ends the turn with no extra model
-  call; input steered while that answer streamed is read first, in the same
-  turn (the result lands, the text after it, the model answers again), and a
-  text-only answer that has steered input waiting joins it in place of the
-  nudge, with no retry spent. A mixed batch runs every
+  call. Steering queued before the call's result lands takes the place of
+  `before_turn_end`: the result lands, the steered text after it, and the
+  turn goes on. Steering that arrives later waits for the next turn, unless
+  the hook keeps this one going. A text-only answer with steering waiting
+  reads it in place of the nudge, with no retry spent. A mixed batch runs every
   call in order and answers `EndTurn` with a fixed "must be the only call"
   error, so the model reads the other results. A text-only answer gets a
   fixed protocol nudge at most twice; the third ends the turn with
@@ -778,6 +779,12 @@ below).
   `inputs.with_remedies(|limit: Limit| ...)`.
 
 ### Fixes
+
+- haest-core: steering queued when a turn reached its time cap, or when the
+  person stopped it (`AgentControl::abort`), at an answer that would end the
+  turn or after a sole `EndTurn`, landed as a user message the model never
+  answered. It now stays queued (`AgentControl::queued`, `take_queued`) for
+  the caller.
 
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...

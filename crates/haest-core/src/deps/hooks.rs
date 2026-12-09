@@ -191,11 +191,15 @@ pub trait AgentHooks: Send + Sync {
         Ok(())
     }
 
-    /// Asked when a turn is about to end on its own: an answer without tool
-    /// calls, no steering queued; under the explicit-end policy, an answer
-    /// whose sole call is a successful `EndTurn` (its result lands after the
-    /// hook returns, and steering queued meanwhile waits for the next turn). The stop hook: a host keeps a turn going here
-    /// until its check passes (the tests pass, the file is written).
+    /// Asked when a turn is about to end on its own, no steering queued: an
+    /// answer without tool calls, or, under the explicit-end policy, an
+    /// answer whose sole call is a successful `EndTurn` (its result lands
+    /// after the hook returns). Steering queued by then takes the hook's
+    /// place: it lands (after the `EndTurn` result) and the turn goes on.
+    /// Steering queued while the hook runs is read only if the hook keeps the
+    /// turn going; else it waits for the caller's next turn. The stop hook: a
+    /// host keeps a turn going here until its check passes (the tests pass,
+    /// the file is written).
     ///
     /// `Ok(Some(text))` adds `text` as a user message, as steering does, and
     /// the loop makes another model call under the turn's caps and guard: a
@@ -207,7 +211,8 @@ pub trait AgentHooks: Send + Sync {
     /// The answer is the last message in `agent`'s history. The host may read
     /// the history and switch models with [`Agent::set_model_spec`]; input
     /// steered from here with [`Agent::control`] waits for the caller's next
-    /// turn (return it to go on in this one). A model call made here through
+    /// turn unless this hook keeps the turn going (return it to go on with
+    /// it now). A model call made here through
     /// [`compact`](crate::compaction::compact) counts toward the turn's caps.
     /// A resumed durable run ([`Agent::run_durable`]) whose last answer landed
     /// without the run's end asks again: its records do not say what this said.
