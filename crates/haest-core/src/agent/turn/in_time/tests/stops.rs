@@ -141,3 +141,54 @@ async fn steering_queued_while_the_explicit_end_runs_across_the_cap_stays_queued
     assert_eq!(users, 1, "only the input: the steering did not land");
     assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
 }
+
+/// A host whose media for "more" loads until its cancel fires.
+struct LoadsUntilCut;
+
+#[async_trait]
+impl AgentHooks for LoadsUntilCut {
+    async fn attach_media(
+        &self,
+        text: &str,
+        cancel: &CancellationToken,
+    ) -> (Vec<MediaPart>, Vec<String>) {
+        if text == "more" {
+            cancel.cancelled().await;
+        }
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// T68 review 2, B1: the cap reached while the steering's media loads at the
+/// explicit end: the turn ends on the cap, the steering back in the queue.
+#[tokio::test(start_paused = true)]
+async fn steering_whose_media_loads_across_the_cap_at_the_end_stays_queued() {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let steers = control.clone();
+    let end_turn = FnTool::arc(END_TURN, true, move |_, _| {
+        let steers = steers.clone();
+        async move {
+            steers.get().expect("set before the turn ran").steer("more");
+            Ok(ToolOutput::text("complete"))
+        }
+    });
+    let p = ScriptedProvider::new([
+        tool_answer(&[("end", END_TURN, json!({"status": "complete"}))]),
+        text_answer("never asked"),
+    ]);
+    let options = AgentOptions::new("fake:m1").with_explicit_end_turn(true);
+    let mut agent = agent_on(p.clone(), vec![end_turn], &ledger(), options);
+    agent.map_deps(|d| d.with_hooks(LoadsUntilCut));
+    control.set(agent.control()).unwrap();
+    let start = Instant::now();
+    let end = agent.run("go", &mut Vec::new()).await;
+    assert_eq!(start.elapsed(), CAP);
+    assert!(capped_on_time(&end), "{end:?}");
+    check_pairs(agent.history().to_vec()).unwrap();
+    assert_eq!(p.requests().len(), 1);
+    let users = (agent.history().iter())
+        .filter(|m| matches!(m, Message::User(_)))
+        .count();
+    assert_eq!(users, 1, "only the input: the steering did not land");
+    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+}
