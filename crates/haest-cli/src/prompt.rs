@@ -134,7 +134,8 @@ impl Prompt {
 
     /// `text`, sent from this prompt as its `sent`th turn (any number that
     /// grows with each turn sent) and given back unread by the conversation
-    /// (the human stopped before a turn read it), back where the human
+    /// (no turn read it: the human stopped first, or its second try also
+    /// ended before reading it), back where the human
     /// types: the next read opens on it, in front of what they typed since,
     /// among the texts given back before it in the order they were sent
     /// ([`GivenBack`](haest::wire::GivenBack)). Nothing is sent.

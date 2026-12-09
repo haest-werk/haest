@@ -116,7 +116,7 @@ pub struct MainWindow {
     shown: Option<(String, String, Option<String>)>,
     /// The composer's placeholder now ([`composer_hint`]).
     hint: &'static str,
-    /// Where the texts the person's stop gave back go in the composer.
+    /// Where the texts given back unread go in the composer.
     given_back: GivenBack,
     _subs: Vec<Subscription>,
 }
@@ -250,7 +250,7 @@ impl MainWindow {
     }
 
     /// Keep the pickers and the composer's hint on the shown session, and
-    /// put what the person's stop gave back unread into the composer.
+    /// put what came back unread into the composer.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let composer = self.composer.clone();
         for (sent, text) in self.store.update(cx, |s, _| s.take_given_back()) {

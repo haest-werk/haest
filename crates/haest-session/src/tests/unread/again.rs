@@ -79,7 +79,7 @@ async fn input_no_turn_can_read_runs_again_once_only() {
         };
         let end = within(session.turn(input)).await;
         if human {
-            assert!(matches!(end, Err(SessionError::Unread)), "{end:?}");
+            assert!(matches!(end, Err(SessionError::Unreadable)), "{end:?}");
         } else {
             assert!(matches!(&end, Ok(e) if e.input_unread), "{end:?}");
         }

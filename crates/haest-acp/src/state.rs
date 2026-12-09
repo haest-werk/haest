@@ -17,7 +17,7 @@ use agent_client_protocol::{
 };
 use haest_mods::ApprovalRequest;
 use haest_runtime::{HubUi, Runtime, SlashBackend};
-use haest_session::{Backend, Control, SessionHandle};
+use haest_session::{Backend, SessionHandle};
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::ConversationsRef;
@@ -127,23 +127,9 @@ pub(crate) struct Live {
     pub(crate) relay: Relay,
     /// The task telling the client its stream.
     pub(crate) forward: JoinHandle<()>,
-    /// How many `session/cancel`s it got, so a prompt the session gives
-    /// back unread knows whether the client cancelled it ([`Self::cancel`]).
-    pub(crate) cancelled: AtomicU64,
 }
 
 impl Live {
-    /// The client's `session/cancel`: counted, then the conversation's stop.
-    pub(crate) async fn cancel(&self) {
-        self.cancelled.fetch_add(1, Ordering::SeqCst);
-        let _ = self.backend.control(Control::Interrupt).await;
-    }
-
-    /// How many `session/cancel`s it got so far.
-    pub(crate) fn cancels(&self) -> u64 {
-        self.cancelled.load(Ordering::SeqCst)
-    }
-
     /// End the conversation (what it started stopped, its file saved), then
     /// the task that told its stream.
     pub(crate) async fn close(&self) {

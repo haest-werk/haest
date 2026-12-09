@@ -20,9 +20,10 @@ use crate::{
 /// `text` as the human's turn, after the turns that waited: it is queued
 /// while `hold` still holds, then the hold goes, and this returns once the
 /// turn ends or the gate refused it (either way the prompt is back). False
-/// when the conversation gave it back unread ([`SessionError::Unread`]:
-/// no turn read it, the human having stopped first or a second try also
-/// having ended before it read it): the prompt puts it back.
+/// when the conversation gave it back unread: the human stopped before a
+/// turn read it ([`SessionError::Unread`]), or its second try also ended
+/// before reading it ([`SessionError::Unreadable`]). The prompt puts it
+/// back.
 ///
 /// # Errors
 ///
@@ -34,7 +35,11 @@ pub(super) async fn send(
 ) -> Result<bool, SessionError> {
     let turn = session.send_input(Input::human(text))?;
     drop(hold);
-    Ok(!matches!(turn.await, Err(SessionError::Unread)))
+    let end = turn.await;
+    Ok(!matches!(
+        end,
+        Err(SessionError::Unread | SessionError::Unreadable)
+    ))
 }
 
 /// One line the human typed: a slash command runs on the conversation;

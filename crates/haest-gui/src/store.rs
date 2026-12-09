@@ -184,8 +184,9 @@ impl Store {
         let Some(s) = self.sessions.iter_mut().find(|s| s.sid == sid) else {
             return;
         };
-        // The person stopped before a turn read it, or it never reached the
-        // haest: its text goes back into the composer, nothing refused.
+        // No turn read it (the person stopped first, or its second try also
+        // ended before reading it), or it never reached the haest: its text
+        // goes back into the composer, nothing refused.
         if let (
             Tag::Turn { sent, text },
             Err(e @ (LinkError::Unread { .. } | LinkError::NotSent { .. })),

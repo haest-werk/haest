@@ -15,8 +15,9 @@ pub enum LinkError {
         /// What the haest said.
         why: String,
     },
-    /// The haest gave the turn back unread: the person stopped before a
-    /// turn read it, so its text goes back into the composer.
+    /// The haest gave the turn back unread (no turn read it: the person
+    /// stopped first, or its second try also ended before reading it), so
+    /// its text goes back into the composer. Which one, `why` says.
     #[error("not read: {why}")]
     Unread {
         /// What the haest said.

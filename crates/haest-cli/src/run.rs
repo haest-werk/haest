@@ -151,8 +151,9 @@ pub(crate) async fn stop_on<T>(
 /// A turn the human started: the mods' `prompt.submit` may rewrite the text
 /// first, then anything the gate held rides in ahead of it (the session's
 /// way with a person's input). Its end, or why there is none: the session
-/// is gone, or the human stopped before a turn read it
-/// ([`SessionError::Unread`]).
+/// is gone, the human stopped before a turn read it
+/// ([`SessionError::Unread`]), or its second try also ended before reading
+/// it ([`SessionError::Unreadable`]).
 pub(crate) async fn human(session: &Session, text: String) -> Result<TurnOutcome, SessionError> {
     session.turn(Input::human(text)).await
 }

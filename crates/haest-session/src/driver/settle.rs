@@ -44,6 +44,9 @@ pub(super) struct Settled {
     pub(super) read: Vec<Waiter>,
     /// The person's, given back unread: the person stopped first.
     pub(super) given: Vec<Waiter>,
+    /// The person's, given back unread: its second try also ended before
+    /// reading it, with no stop.
+    pub(super) unreadable: Vec<Waiter>,
     /// Left for the next turn.
     pub(super) left: Leftover,
 }
@@ -58,7 +61,8 @@ pub(super) struct Settled {
 /// again, to run next, the person's as theirs, another program's as it is
 /// (it passed the gate); once only: one that runs `again` and is left
 /// unread once more (the turn cannot read it: a wait whose end cannot be
-/// written) goes back to the person unread, and another program's callers
+/// written) goes back to the person unread (as unreadable, not stopped),
+/// and another program's callers
 /// hear the turn's end, which says it went unread, unless the person
 /// stopped that run: then it is steered again as after any stop (it only
 /// repeats while the person keeps stopping it). Each try is a turn of its
@@ -70,6 +74,7 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
     let mut settled = Settled {
         read: Vec::new(),
         given: Vec::new(),
+        unreadable: Vec::new(),
         left: Leftover {
             steers: Vec::new(),
             outcome: ran.outcome.clone(),
@@ -95,7 +100,7 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
     } = own;
     match (ran.outcome.input_unread, text) {
         (true, _) if stopped && human => settled.given.append(&mut waiters),
-        (true, Some(_)) if again && human => settled.given.append(&mut waiters),
+        (true, Some(_)) if again && human => settled.unreadable.append(&mut waiters),
         (true, Some(_)) if again && !stopped => settled.read.append(&mut waiters),
         (true, Some(text)) => settled.left.steers.push(Steer {
             id: control.steer(text),

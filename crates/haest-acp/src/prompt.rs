@@ -73,7 +73,6 @@ pub(crate) async fn run(
     if cancelled.is_cancelled() {
         return Ok(PromptResponse::new(AcpStop::Cancelled));
     }
-    let cancels = live.cancels();
     let turn = live.backend.turn(Input::human(text));
     tokio::pin!(turn);
     let ended = tokio::select! {
@@ -84,27 +83,29 @@ pub(crate) async fn run(
             ended
         }
     };
+    // Told first, an unread input's reason line too ("The input did not
+    // run: ..."), however the turn ended.
+    live.told().await;
     let outcome = match ended {
         Ok(outcome) => outcome,
-        Err(e) => return not_run(e, cancelled.is_cancelled() || live.cancels() != cancels),
+        Err(e) => return not_run(e),
     };
-    live.told().await;
     match stop_reason(outcome.stop_reason, outcome.limit.as_ref()) {
         Some(reason) => Ok(PromptResponse::new(reason)),
         None => Err(turn_failed(outcome)),
     }
 }
 
-/// The answer to a prompt the session did not run. One no turn read
-/// ([`SessionError::Unread`]) after the client `cancelled` (this request,
-/// or `session/cancel` while it ran) answers cancelled, as the spec has a
-/// cancelled prompt answer; putting its text back in the editor's box is
-/// the editor's to do. With no cancel (a second try also ended before it
-/// read it: a wait whose end could not be written) it is an error, as any
-/// other refusal is: the client never cancelled it.
-fn not_run(e: SessionError, cancelled: bool) -> Result<PromptResponse, Error> {
+/// The answer to a prompt the session did not run. One the client's
+/// cancel gave back unread ([`SessionError::Unread`]: the cancel stopped
+/// the turn before it read it, by this request or any other) answers
+/// cancelled, as the spec has a cancelled prompt answer; putting its text
+/// back in the editor's box is the editor's to do. One no turn could read
+/// with no cancel ([`SessionError::Unreadable`]) is an error, as any other
+/// refusal is.
+fn not_run(e: SessionError) -> Result<PromptResponse, Error> {
     match e {
-        SessionError::Unread if cancelled => Ok(PromptResponse::new(AcpStop::Cancelled)),
+        SessionError::Unread => Ok(PromptResponse::new(AcpStop::Cancelled)),
         e => Err(session_failed(e)),
     }
 }

@@ -61,7 +61,8 @@ pub(super) struct Following {
 }
 
 /// The lines this terminal sent as turns, and those the session gave back
-/// unread (`unread`: the person stopped before a turn read them), for the
+/// unread (`unread`: no turn read them, the person having stopped first or
+/// a second try also having ended before reading them), for the
 /// prompt to put back where the human types. Only the terminal that sent a
 /// line gets it back: a reply goes to its sender alone.
 #[derive(Default)]

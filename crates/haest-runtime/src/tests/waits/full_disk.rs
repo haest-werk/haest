@@ -235,7 +235,7 @@ async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back(
     let back = tokio::time::timeout(Duration::from_secs(10), typed)
         .await
         .expect("the turn ends, the session does not loop");
-    assert!(matches!(back, Err(SessionError::Unread)), "{back:?}");
+    assert!(matches!(back, Err(SessionError::Unreadable)), "{back:?}");
     assert_eq!(model.requests().len(), 1, "no model call");
     let waits = session.with(|rt| Box::pin(async move { rt.waiting().is_some() }));
     assert!(waits.await.unwrap(), "the turn still waits");

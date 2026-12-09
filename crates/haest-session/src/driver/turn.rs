@@ -11,7 +11,7 @@ use haest_core::AgentControl;
 use haest_wire::{Origin, Outbound, Path, State};
 
 use super::{
-    Command, Driver, Leftover, Next, TurnInput, answer,
+    Command, Driver, Leftover, Next, TurnInput, answer, fail,
     give_back::{give_back_left, give_back_waiting, unread},
     settle::{Own, Ran, Settled, settle},
     sink::TurnSink,
@@ -93,6 +93,7 @@ impl<D: Driven> Driver<D> {
         let Settled {
             read,
             given,
+            unreadable,
             mut left,
         } = settle(ran, own, stopped, &control);
         if stopped {
@@ -104,6 +105,7 @@ impl<D: Driven> Driver<D> {
         self.publish_status(State::Idle);
         answer(read, &outcome);
         given.into_iter().for_each(|w| unread(Some(w)));
+        fail(unreadable, || SessionError::Unreadable);
         self.drain(steering, &control, &mut left).await;
         if !left.steers.is_empty() {
             self.leftover = Some(left);

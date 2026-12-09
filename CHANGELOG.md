@@ -577,8 +577,10 @@ below).
 - haest-wire: the refusal code `unread` (`UNREAD`): a person's `turn` that
   no turn read, given back: the person stopped first (`interrupt`), or a
   second try also ended before reading it (a wait whose end could not be
-  written). Sent again, it runs. haest-session: `SessionError::Unread` is that refusal
-  (`code()` says `unread`). See Breaking changes for when a session gives
+  written). Sent again, it runs. haest-session: `SessionError::Unread`
+  (the person stopped first) and `SessionError::Unreadable` (the second
+  try) are that refusal, both `code()` `unread`; the wire tells them
+  apart only by the reason. See Breaking changes for when a session gives
   input back. haest-transport: `Peer::call` says such a refusal as
   `TransportError::Unread`, beside `RetryLater`.
 - haest-cli: the stop hands back what the human typed and no turn read,
@@ -627,9 +629,9 @@ below).
   separate replies, as a byte offset and the text to insert there;
   `GivenBack::BETWEEN` is the blank line it puts between them.
   haest-acp answers a prompt the cancel gave back unread with
-  `cancelled`, where it failed with an internal error; one given back
-  with no cancel (its second try also ended before reading it) is still
-  an internal error.
+  `cancelled` (`session/cancel` or `$/cancel_request`, of it or of the
+  prompt it was steered into), where it failed with an internal error;
+  one given back with no cancel (`Unreadable`) is still an internal error.
 
 ### Breaking changes
 
@@ -658,7 +660,7 @@ below).
   it read it: its resume failed) runs that input next, a person's as
   theirs, where its callers heard that turn's end and the input was lost.
   It runs again once only: left unread a second time, the person's comes
-  back unread and another program's callers hear that turn's end. A stop
+  back `Unreadable` and another program's callers hear that turn's end. A stop
   in that second run is the person's like any other: another program's
   input is steered again and runs.
 - haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
