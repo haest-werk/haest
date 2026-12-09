@@ -16,7 +16,7 @@ use crate::{
 
 /// Queued steering taken to land, its user message built
 /// ([`Agent::take_steering`]).
-pub(in crate::agent) struct Steering {
+pub(in crate::agent) struct Landing {
     user: UserMessage,
     unread: Unread,
 }
@@ -51,7 +51,7 @@ impl Agent {
     /// ends on the cap): the input stays queued for the caller, each input
     /// under its own receipt (the session driver gives it back), as it does
     /// when the step is dropped while the media loads.
-    pub(in crate::agent) async fn take_steering(&mut self, t: &mut Turn<'_>) -> Option<Steering> {
+    pub(in crate::agent) async fn take_steering(&mut self, t: &mut Turn<'_>) -> Option<Landing> {
         if self.reads_no_steering(t) {
             return None;
         }
@@ -59,7 +59,7 @@ impl Agent {
         let user = self.user_input(&unread.text(), &t.cut).await;
         // A stop or the cap that came while the media loaded: `unread`
         // goes back to the queue.
-        (!self.reads_no_steering(t)).then_some(Steering { user, unread })
+        (!self.reads_no_steering(t)).then_some(Landing { user, unread })
     }
 
     /// The person's stop, or the time cap: the turn reads no more steering.
@@ -72,7 +72,7 @@ impl Agent {
     }
 
     /// `steering` from [`take_steering`](Self::take_steering) in history.
-    pub(in crate::agent) fn land_steering(&mut self, steering: Steering, t: &mut Turn<'_>) {
+    pub(in crate::agent) fn land_steering(&mut self, steering: Landing, t: &mut Turn<'_>) {
         self.land_user(steering.user, Some(steering.unread), t);
     }
 

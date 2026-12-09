@@ -166,12 +166,14 @@ impl AgentControl {
     /// EXPERIMENTAL: stop the running turn as [`abort`](Self::abort) does,
     /// to go on with it later: a durable run stays unfinished, as a kill
     /// leaves it (a call it kept from starting gets no result), and a
-    /// resume goes on where it stopped. For a host that
-    /// closes while a turn runs, not for the human's interrupt. Outside a
-    /// durable run it stops the turn as `abort` does, except where the
+    /// resume goes on where it stopped. For a host that closes while a turn
+    /// runs, not for the human's interrupt, and not the person's stop:
+    /// [`interrupted`](Self::interrupted) stays false, and a busy period
+    /// ([`busy`](Self::busy)) goes on with its later turns. Wherever the
     /// stopped step still reaches a boundary (its calls answered, a sole
-    /// `EndTurn`'s result): steering queued by then lands there; after
-    /// `abort` it stays queued. Does nothing between turns.
+    /// `EndTurn`'s result), steering queued by then lands there, in a
+    /// durable run too; after `abort` it stays queued. Does nothing between
+    /// turns.
     pub fn suspend(&self) {
         if let Some(c) = self.inner.turn().cancel.as_ref() {
             c.cancel();
