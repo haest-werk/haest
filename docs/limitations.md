@@ -625,6 +625,11 @@ Where what the human typed is still lost, or runs after their stop:
   where the prompt holds the terminal and rustyline has not put it in raw
   mode yet (or has put it back): a Ctrl+C typed then is a signal, and what
   was typed ahead of it may go either way, as above.
+- In the TUI with `wake_on_arrival`, a turn haest starts by itself is
+  drawn a moment before the pane hears that its read was withdrawn
+  (`tui.rs`, `read_until`). A Ctrl+C or Esc in that moment is the
+  prompt's: Ctrl+C drops what the composer holds, and neither key stops
+  the turn.
 - An approval asked at the terminal drops what was typed ahead of it
   (`ask.rs`, `read_answer`): a key meant for the prompt must not answer
   the ask. Lines typed during a turn before an ask came are gone once it

@@ -126,7 +126,10 @@ async fn handle(
     let stop = cancel.clone();
     let resolved = session.with(move |rt| Box::pin(async move { rt.slash(&line, &stop).await }));
     let Some(outcome) = run::unless_interrupted(&cancel, resolved).await else {
-        ui.warn("Stopped the command.");
+        match given_back_when_stopped(&typed) {
+            Some(text) => give_back(text),
+            None => ui.warn("Stopped the command."),
+        }
         return Ok(true);
     };
     let outcome = outcome?;
@@ -145,6 +148,14 @@ async fn handle(
         // Done, or an outcome newer than this host: the prompt is back.
         _ => Ok(true),
     }
+}
+
+/// What of `typed` goes back to the prompt when Ctrl+C stopped it on its way
+/// to the conversation, before it was sent: all of it when it is text, which
+/// nothing ran; nothing when it is a slash command, which may have run part
+/// of the way and is said stopped.
+fn given_back_when_stopped(typed: &str) -> Option<&str> {
+    (!typed.trim_start().starts_with('/')).then_some(typed)
 }
 
 /// The next line at `prompt`, which opens once the terminal has drawn what
@@ -300,4 +311,22 @@ pub(crate) async fn repl(
     }
     prompt.close().await;
     quit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::given_back_when_stopped;
+
+    /// Round 3 UI N2: a text line Ctrl+C caught between the prompt and the
+    /// conversation (in `session.with`, before `send`) comes back to the
+    /// prompt; it was neither run nor given back, only "Stopped the command."
+    #[test]
+    fn a_text_line_stopped_on_its_way_goes_back_and_a_command_does_not() {
+        assert_eq!(
+            given_back_when_stopped("fix the build"),
+            Some("fix the build")
+        );
+        assert_eq!(given_back_when_stopped("  /compact now"), None);
+        assert_eq!(given_back_when_stopped("/my-mod-command"), None);
+    }
 }

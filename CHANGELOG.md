@@ -599,10 +599,13 @@ below).
   an older line Up shows; one the human edited is kept, with what they had
   typed before Up after it), a blank line between, the cursor where the
   human types, in the order the texts were sent however many replies
-  bring them back; nothing is sent. haest-gui puts such a text back into
-  its composer the same way (`Store::take_given_back`, `LinkError::Unread`
-  for the reply). Answers to an answer's ANVIL questions that the stop
-  gave back are said to be unsent.
+  bring them back; nothing is sent. A text line Ctrl+C catches on its way
+  from the line prompt to the conversation comes back the same way, where
+  it was dropped with "Stopped the command." Answers to an answer's ANVIL
+  questions that the stop gave back are said to be unsent.
+- haest-gui: a text the window sent that comes back unread goes back into
+  its composer as haest-cli puts it back (`Store::take_given_back`), and
+  `LinkError::Unread` is that reply.
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
 - haest-transport: `reply_result`, what a `reply` says of its request as
@@ -662,13 +665,7 @@ below).
   caller that matched `Refused` for every refusal also matches `Unread`.
 - haest-gui: `Tag::Turn` carries the text sent and its place in the order
   sent (`Tag::Turn { sent, text }`), for the reply that gives it back
-  (Added, haest-cli). What the window asks of a haest goes on one
-  connection in the order asked, where each request had its own: a stop
-  no longer passes the turn sent before it. Detaching closes that
-  connection. A haest that takes the connection and never says `hello`
-  has each request answered "no answer" once 10 s passed, where the
-  first such request held the stop and everything after it.
-
+  (Added, haest-cli).
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no
   longer ends the turn until the protocol nudge has bounced twice, and a
@@ -934,7 +931,11 @@ below).
   time (counted twice, its nudge twice). A turn whose input a close (or
   every handle gone) kept in the rewriter answers its caller `Closed`,
   where it said the turn ended `Aborted`.
-
+- haest-gui: what the window asks of a haest goes on one connection in
+  the order asked, where each request had its own: a stop no longer
+  passes the turn sent before it. Detaching closes that connection. A
+  haest that takes the connection and never says `hello` has each request
+  answered "no answer" once 10 s passed, where it was never answered.
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
   `</agent-message>`, where it was a `[Message from agent "scout"]` line above
