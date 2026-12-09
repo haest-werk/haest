@@ -16,8 +16,8 @@ use agent_client_protocol::{
     v1::schema::{ClientCapabilities, SessionId, ToolCallContent},
 };
 use haest_mods::ApprovalRequest;
-use haest_runtime::{HubUi, Runtime};
-use haest_session::SessionHandle;
+use haest_runtime::{HubUi, Runtime, SlashBackend};
+use haest_session::{Backend, SessionHandle};
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::ConversationsRef;
@@ -120,6 +120,9 @@ pub(crate) struct Live {
     pub(crate) id: SessionId,
     /// Its conversation.
     pub(crate) session: Session,
+    /// The conversation behind [`SlashBackend`], so a person's slash commands
+    /// and turns share one interrupt path.
+    pub(crate) backend: SlashBackend<HubUi>,
     /// How far its stream has been told the client.
     pub(crate) relay: Relay,
     /// The task telling the client its stream.
@@ -130,7 +133,7 @@ impl Live {
     /// End the conversation (what it started stopped, its file saved), then
     /// the task that told its stream.
     pub(crate) async fn close(&self) {
-        self.session.close().await;
+        self.backend.close().await;
         self.forward.abort();
     }
 

@@ -717,6 +717,12 @@ below).
 
 ### Fixes
 
+- haest-acp and haest-runtime: `session/cancel` (and request cancellation)
+  now stops a running `/compact` or any other slash command instead of
+  waiting until it finishes, ending the prompt as `cancelled`. `haest-acp`
+  now routes prompts and interrupts through `haest_runtime::SlashBackend`,
+  whose `turn` reports `StopReason::Aborted` when a slash command is
+  interrupted.
 - haest-tools and haest-runtime: a subagent's background Bash job told
   main when it ended, while the subagent, told "You will be told when it
   exits", heard nothing (T83). `JobHub::set_subagents` routes a job's end to

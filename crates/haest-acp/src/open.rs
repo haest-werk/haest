@@ -25,7 +25,8 @@ use agent_client_protocol::{
 use haest_core::{Message, ToolSourceRef, error::report, task_board::Task};
 use haest_mods::{PLAN_COMMAND, PlanMod};
 use haest_runtime::{
-    BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError, build,
+    BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError,
+    SlashBackend, build,
 };
 use haest_session::{Hub, start};
 use tokio::sync::oneshot;
@@ -152,7 +153,9 @@ pub(crate) async fn open(
         history: rt.agent().history().to_vec(),
         tasks: board.list(),
     });
+    let ui = HubUi::new(hub.clone());
     let session = start(rt, hub);
+    let backend = SlashBackend::new(session.clone(), ui, crate::prompt::NO_EXIT);
 
     if let Some(saved) = saved {
         replay(&tell, &saved.history, &saved.tasks, &tools, &cwd);
@@ -165,6 +168,7 @@ pub(crate) async fn open(
     let live = Arc::new(Live {
         id,
         session,
+        backend,
         relay,
         forward,
     });
