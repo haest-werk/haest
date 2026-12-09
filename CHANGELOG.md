@@ -573,15 +573,26 @@ below).
   `TransportError::Unread`, beside `RetryLater`.
 - haest-cli: the stop hands back what the human typed and no turn read,
   unrun (T57). In the TUI, Ctrl+C in a turn puts the lines typed meanwhile
-  into the composer, where they ran after the stop. At the line prompt,
-  the lines typed while a turn runs come back at the next read, where the
-  terminal threw them away with the Ctrl+C; a line the conversation gives
-  back unread comes back there too. `haest attach` puts back a line it sent
+  into the composer, where they ran after the stop, a line given to the
+  prompt just before a turn that started by itself took its place
+  included. At the line prompt, the lines typed while a turn runs come
+  back at the next read, where the terminal threw them away with the
+  Ctrl+C: the terminal keeps them through the signal (`NOFLSH`), haest
+  takes them before anything stops, so the prompt the stop opens again
+  never races for them, and a failure to read them is said (an approval
+  asked meanwhile still drops them, and docs/limitations.md lists where
+  else they are lost). The second Ctrl+C that quits puts the terminal's
+  modes back first. A line the conversation gives back unread comes back
+  there too, and so does a line entered while what waited ran first, when
+  the human stops that turn. `haest attach` puts back a line it sent
   that comes back unread, even when another terminal sent the same words
-  first. Each comes back in front of what was typed since, a blank line
-  between, the cursor where the human types, in the order the texts were
-  sent however many replies bring them back; nothing is sent. haest-gui
-  puts such a text back into its composer the same way.
+  first. Each comes back in front of what was typed since (not in front of
+  an older line Up shows), a blank line between, the cursor where the
+  human types, in the order the texts were sent however many replies
+  bring them back; nothing is sent. haest-gui puts such a text back into
+  its composer the same way (`Store::take_given_back`, `LinkError::Unread`
+  for the reply). Answers to an answer's ANVIL questions that the stop
+  gave back are said to be unsent.
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
 - haest-transport: `reply_result`, what a `reply` says of its request as
@@ -589,7 +600,8 @@ below).
   one connection (`Peer::send`, `Peer::recv`).
 - haest-wire: `GivenBack`, where a front end puts the texts it sent that
   came back `unread`: in front of the draft, in the order sent, across
-  separate replies, as a byte offset and the text to insert there.
+  separate replies, as a byte offset and the text to insert there;
+  `GivenBack::BETWEEN` is the blank line it puts between them.
   haest-acp answers a prompt the cancel gave back unread with
   `cancelled`, where it failed with an internal error.
 
@@ -633,12 +645,11 @@ below).
   `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
   caller that matched `Refused` for every refusal also matches `Unread`.
 - haest-gui: `Tag::Turn` carries the text sent and its place in the order
-  sent (`Tag::Turn { sent, text }`); `LinkError::Unread` is new, and
-  `Store::take_given_back` returns each text given back with its place in
-  the order sent, for the composer to place (haest-wire's `GivenBack`).
-  What the window asks of a haest goes on one connection in the order
-  asked, where each request had its own: a stop no longer passes the turn
-  sent before it.
+  sent (`Tag::Turn { sent, text }`), for the reply that gives it back
+  (Added, haest-cli). What the window asks of a haest goes on one
+  connection in the order asked, where each request had its own: a stop
+  no longer passes the turn sent before it. Detaching closes that
+  connection.
 
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no
@@ -885,18 +896,9 @@ below).
   `interrupt`, as `haest attach` sends), where it stopped the agent's turn
   directly: what the human sent that no turn read comes back. It also
   stops a turn whose input a `prompt.submit` hook still has, where it did
-  nothing until the hook answered and the line then ran. Print mode exits
-  130 for such a stop.
-- haest-cli: the lines typed during a turn are kept at a Ctrl+C before
-  anything stops, so the prompt the stop opens again no longer races to
-  the terminal for them (and could drop them, or read them as keys and
-  run them). A failure to read them is said. The second Ctrl+C that quits
-  puts the terminal's modes back first: a shell after haest got its
-  Ctrl+C's flush back only at haest's normal exit.
-- haest-cli: in the TUI, a line given to the prompt just before a turn
-  that started by itself took its place, then stopped (Ctrl+C or Esc),
-  ran as the next turn. It now goes back into the composer with the
-  lines typed after it.
+  nothing until the hook answered and the line then ran, and between the
+  session's turns it gives back what waits, where it did nothing. Print
+  mode exits 130 for such a stop.
 - haest-core: a turn the person stopped (`AgentControl::abort`) landed input
   steered while a tool ran as a user message at the stopped boundary (also
   when the stop came while that input's media loaded), so the stop's

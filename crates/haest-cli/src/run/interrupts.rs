@@ -102,9 +102,11 @@ fn turn_runs(frame: &Frame) -> Option<bool> {
 /// line) or the agent's ([`AgentControl::running`]), and the stop is the
 /// session's ([`Brakes::stop_turn`]): the human's input no turn read comes
 /// back unread. Each Ctrl+C first has the terminal's reader deal with what
-/// was typed ahead ([`Reader::interrupted`](crate::term::Reader::interrupted)).
-/// Between turns it does nothing more here: the prompt reads its
-/// own Ctrl+C, a slash command has its own
+/// was typed ahead ([`Reader::interrupted`](crate::term::Reader::interrupted)),
+/// and is the session's stop even between its turns, where that gives back
+/// what the human sent and no turn took yet (the stream's `running` lags
+/// the turn the session claimed). Between turns it does nothing more here:
+/// the prompt reads its own Ctrl+C, a slash command has its own
 /// ([`unless_interrupted`](super::unless_interrupted)), and print mode's
 /// wait has its own ([`settle`](super::settle)). `stream` says when a new
 /// turn starts; the watch ends with it. While a stop is asked, `term` says
@@ -162,11 +164,16 @@ pub(crate) fn watch_interrupts(
                     if let Err(e) = ui.reader.interrupted() {
                         brakes.warn(&format!("What was typed meanwhile could not be kept: {e}"));
                     }
+                    // The session's stop either way: between its turns it
+                    // gives back what the human sent that waits (the stream's
+                    // `running` can lag the turn it claimed), and stops
+                    // nothing else. Only a turn running is told to the human,
+                    // and only then does a second Ctrl+C quit.
+                    ui.stopped_a_turn();
+                    brakes.stop_turn(&session);
                     if !runs && !brakes.control.running() {
                         continue;
                     }
-                    ui.stopped_a_turn();
-                    brakes.stop_turn(&session);
                     if asked {
                         brakes.halt_programs();
                         let ended = turn_ended(&brakes.control);

@@ -583,7 +583,8 @@ Approval asks:
   on a call made for it, titled with its command or its tool, its preview
   in the dialog: never on a call that could be the other agent's.
 
-What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`):
+What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`),
+and the places it does not reach:
 
 - A line sent into a running turn (`haest attach`, haest-gui, an ACP
   client's prompt) enters the conversation at the next step's end that no
@@ -595,17 +596,6 @@ What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`):
 - The same holds for a durable turn whose wait is not due yet: what the
   human typed enters history as the resume replays, before any model
   call. A stop that came before then gives it back; one after, not.
-- `haest --bg "first prompt"`: that first prompt has nobody waiting on
-  its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
-- In one process, Ctrl+C is the session's stop while the session says a
-  turn runs, from the moment it takes the human's line (a `prompt.submit`
-  hook may still have it). In the instant between one of the session's
-  turns and the next it is idle, and a Ctrl+C there stops nothing: the
-  next turn runs.
-- At the line prompt, what was typed while a slash command ran is kept at
-  its Ctrl+C by the same watch that stops turns, while the command's own
-  stop gives the prompt back: the prompt can take the terminal first, and
-  then reads that input as keys.
 - With durable turns on, a resumed turn the human stopped gives back their
   line, and what the `max_agent_turns` gate held for it stays and runs
   next: it keeps the "[The human's message:]" label that introduced the
@@ -615,6 +605,46 @@ What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`):
   back, while what the human types now still starts with them as they
   were put there. Once the human sent or edited that part, the next one
   given back starts afresh, in front of it all.
+
+Where what the human typed is still lost, or runs after their stop:
+
+- `haest --bg "first prompt"`: that first prompt has nobody waiting on
+  its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
+- In one process, Ctrl+C is always the session's stop, but it is told,
+  and a second one quits, only while a turn runs (the stream says so, or
+  the agent's own turn does). In the instant between one of the session's
+  turns and the next, the stop gives back what the human sent that waits,
+  and a turn that is not the human's (an arrival's, another program's
+  input) still runs.
+- At the line prompt, what was typed while a slash command ran is kept at
+  its Ctrl+C by the same watch that stops turns, while the command's own
+  stop gives the prompt back: the prompt can take the terminal first, and
+  then the terminal flushes that input with the signal, or the editor
+  reads it as keys.
+- At the line prompt, there is an instant as each read opens and closes
+  where the prompt holds the terminal and rustyline has not put it in raw
+  mode yet (or has put it back): a Ctrl+C typed then is a signal, and what
+  was typed ahead of it may go either way, as above.
+- An approval asked at the terminal drops what was typed ahead of it
+  (`ask.rs`, `read_answer`): a key meant for the prompt must not answer
+  the ask. Lines typed during a turn before an ask came are gone once it
+  is asked.
+- The line editor keeps the draft aside while Up shows older lines: when
+  `haest attach` gets a line back while Up shows one, its read gives way
+  and opens again on what Up showed, the line given back in front, and the
+  draft the human was writing is lost. The TUI's composer keeps it.
+- An ACP client's prompt that a cancel gives back unread is answered
+  `cancelled` (haest-acp): ACP has no way to say "unread", and a client
+  that takes `cancelled` as the end of that prompt does not put its text
+  back where it was typed, so the human types it again.
+- A session closed (not stopped) while a `prompt.submit` hook still has
+  the human's line answers that turn's caller `Aborted`, though no turn
+  read the line: a close is not the human's stop, so nothing is given
+  back.
+- With durable turns on, a waiting turn that the human's input woke early
+  and that ended without reading it, and without a stop (it waits again),
+  leaves the input queued on the control: it runs later as a turn nobody
+  started, through the `max_agent_turns` gate, not as the human's.
 
 Elsewhere:
 
