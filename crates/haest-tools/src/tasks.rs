@@ -137,9 +137,10 @@ impl Tool for TaskCreateTool {
             "properties": {
                 "subject": {"type": "string", "description": "Short imperative title"},
                 "description": {"type": "string", "description": "What needs to be done"},
-                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"}
+                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"},
+                "metadata": {"type": "object", "description": "Arbitrary key-value data to attach to the task"}
             },
-            "required": ["subject"]
+            "required": ["subject", "description"]
         })
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
@@ -147,8 +148,15 @@ impl Tool for TaskCreateTool {
             .0
             .create(NewTask {
                 subject: req_str(&input, "subject")?.into(),
-                description: opt_str(&input, "description")?.map(Into::into),
+                description: Some(req_str(&input, "description")?.into()),
                 active_form: opt_str(&input, "activeForm")?.map(Into::into),
+                metadata: match input.get("metadata") {
+                    None => None,
+                    Some(v @ serde_json::Value::Object(_)) => Some(v.clone()),
+                    Some(_) => {
+                        return Err(ToolError::Input("metadata must be a JSON object".into()));
+                    }
+                },
             })
             .map_err(on_board)?;
         Ok(ToolOutput::text(format!(

@@ -13,8 +13,8 @@ use async_trait::async_trait;
 use haest_core::{
     __private::{advertised_tools, callable_tools},
     ToolRef, ToolSourceRef, Tools,
-    deferred_tools::{DeferMode, ToolDeferral, search_tools},
-    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, ToolSource, req_str},
+    deferred_tools::{DEFAULT_MAX_RESULTS, DeferMode, ToolDeferral, search_tools},
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, ToolSource, opt_count, req_str},
 };
 use serde_json::{Value, json};
 
@@ -86,12 +86,18 @@ impl Tool for ToolSearchTool {
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {"query": {"type": "string", "description": "\"select:a,b\" or keywords"}},
-            "required": ["query"]
+            "properties": {
+                "query": {"type": "string", "description": "\"select:a,b\" or keywords"},
+                "max_results": {"type": "integer", "description": "Maximum number of tools to load (default 5)"}
+            },
+            "required": ["query", "max_results"]
         })
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let found = search_tools(&self.deferred, req_str(&input, "query")?);
+        let max = opt_count(&input, "max_results")?
+            .map(|n| n as usize)
+            .unwrap_or(DEFAULT_MAX_RESULTS);
+        let found = search_tools(&self.deferred, req_str(&input, "query")?, max);
         if found.is_empty() {
             return Err(ToolError::Input(
                 "no deferred tool matches; try other keywords or select:<exact name>".into(),

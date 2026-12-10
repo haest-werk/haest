@@ -17,7 +17,7 @@ use haest_core::tool::{
 use serde_json::{Value, json};
 
 use crate::{
-    canonical::{SHELL_COMMAND, pick},
+    canonical::{MONITOR_CANONICAL, pick},
     jobs::{JobHub, MAX_MONITOR_LINES, NewJob, told_while},
 };
 
@@ -65,7 +65,7 @@ A command that never ends stays armed until its timeout, so never use one for a 
 
 Silence is not success: match every way the watched thing can end, not only the good one (`grep -E --line-buffered 'ready|error|FAILED|panicked|Killed'`). If it crashed now, would your filter print anything?
 
-Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout` (default {} minutes, at most {}), and you are told; start it again if you still need it. KillShell stops it early; BashOutput reads all it printed.",
+Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout_ms` (default {} minutes, at most {}), and you are told; start it again if you still need it. KillShell stops it early; BashOutput reads all it printed.",
             MONITOR_TIMEOUT.as_secs() / 60,
             MONITOR_MAX_TIMEOUT.as_secs() / 60
         )
@@ -79,13 +79,13 @@ Each line is a message, so print only what matters: a monitor that prints more t
             "properties": {
                 "command": {"type": "string", "description": "Each line it prints is a message; its exit ends the monitor"},
                 "description": {"type": "string", "description": "What it watches, shown on every message"},
-                "timeout": {"type": "number", "description": format!("Milliseconds until it is killed (default {}, max {})", MONITOR_TIMEOUT.as_millis(), MONITOR_MAX_TIMEOUT.as_millis())}
+                "timeout_ms": {"type": "integer", "description": format!("Milliseconds until it is killed (default {}, max {})", MONITOR_TIMEOUT.as_millis(), MONITOR_MAX_TIMEOUT.as_millis())}
             },
             "required": ["command", "description"]
         })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(input, SHELL_COMMAND)
+        pick(input, MONITOR_CANONICAL)
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let command = req_str(&input, "command")?;
@@ -93,7 +93,7 @@ Each line is a message, so print only what matters: a monitor that prints more t
         if let Some(description) = opt_str(&input, "description")? {
             job = job.with_description(description);
         }
-        let timeout = opt_count(&input, "timeout")?
+        let timeout = opt_count(&input, "timeout_ms")?
             .map_or(MONITOR_TIMEOUT, Duration::from_millis)
             .clamp(MONITOR_MIN_TIMEOUT, MONITOR_MAX_TIMEOUT);
         let job = (self.jobs)

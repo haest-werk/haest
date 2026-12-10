@@ -50,21 +50,24 @@ crate::word_enum! {
     }
 }
 
-const MAX_MATCHES: usize = 5;
+/// Keyword results when a call names no `max_results` (Claude Code's default).
+pub const DEFAULT_MAX_RESULTS: usize = 5;
 
-/// Exact `select:a,b`, else keyword match over name + description, best first (at most 5).
+/// Exact `select:a,b`, else keyword match over name + description, best
+/// first (at most `max_results`).
 ///
 /// `select:` returns the named tools in `pool` order, unknown names skipped.
 /// A keyword query scores each tool per word: 3 for a hit in the name, 1 for
 /// a hit anywhere in name or description, case-insensitive; ties keep `pool`
 /// order and tools that score nothing are left out.
-pub fn search_tools(pool: &[ToolRef], query: &str) -> Tools {
+pub fn search_tools(pool: &[ToolRef], query: &str, max_results: usize) -> Tools {
     let q = query.trim();
     if let Some(list) = q.strip_prefix("select:") {
         let wanted: HashSet<&str> = list.split(',').map(str::trim).collect();
         return pool
             .iter()
             .filter(|t| wanted.contains(t.name()))
+            .take(max_results)
             .cloned()
             .collect();
     }
@@ -87,7 +90,7 @@ pub fn search_tools(pool: &[ToolRef], query: &str) -> Tools {
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     scored
         .into_iter()
-        .take(MAX_MATCHES)
+        .take(max_results)
         .map(|(_, t)| t.clone())
         .collect()
 }

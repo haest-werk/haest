@@ -25,7 +25,7 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    canonical::{SHELL_COMMAND, pick},
+    canonical::{BASH_CANONICAL, pick},
     jobs::{JobHub, JobRecord, NewJob, told_while},
 };
 use shell::{run_now, shell_schema};
@@ -236,7 +236,7 @@ impl Tool for BashTool {
         })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(input, SHELL_COMMAND)
+        pick(input, BASH_CANONICAL)
     }
     /// A call cut off by a stop is reported as interrupted (a command may
     /// have run); one that started a durable run's background job answers

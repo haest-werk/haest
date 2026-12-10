@@ -48,16 +48,26 @@ fn marker(_: &[ToolRef]) -> Tools {
 #[test]
 fn keyword_search_ranks_name_hits_over_description_hits() {
     let pool = &all()[1..];
-    assert_eq!(names(&search_tools(pool, "weather")), ["mcp__x__weather"]);
-    assert_eq!(names(&search_tools(pool, "quotes")), ["mcp__x__stocks"]);
-    let ranked = search_tools(pool, "stocks city");
+    assert_eq!(
+        names(&search_tools(pool, "weather", DEFAULT_MAX_RESULTS)),
+        ["mcp__x__weather"]
+    );
+    assert_eq!(
+        names(&search_tools(pool, "quotes", DEFAULT_MAX_RESULTS)),
+        ["mcp__x__stocks"]
+    );
+    let ranked = search_tools(pool, "stocks city", DEFAULT_MAX_RESULTS);
     assert_eq!(names(&ranked), ["mcp__x__stocks", "mcp__x__weather"]);
-    assert!(search_tools(pool, "nothing-like-it").is_empty());
+    assert!(search_tools(pool, "nothing-like-it", DEFAULT_MAX_RESULTS).is_empty());
 }
 
 #[test]
 fn select_takes_exact_names_in_pool_order() {
-    let found = search_tools(&all(), " select:mcp__x__stocks, Read ,nope");
+    let found = search_tools(
+        &all(),
+        " select:mcp__x__stocks, Read ,nope",
+        DEFAULT_MAX_RESULTS,
+    );
     assert_eq!(names(&found), ["Read", "mcp__x__stocks"]);
 }
 

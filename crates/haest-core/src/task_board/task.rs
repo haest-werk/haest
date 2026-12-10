@@ -172,6 +172,10 @@ pub struct Task {
     /// Who works on it, free text, if the model named anyone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Arbitrary key-value data the creator attached (Claude Code's
+    /// `metadata`), shown with the task; absent when none was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
     /// When it last changed, by the board's clock (ms since the epoch).
     pub updated_at: u64,
     /// When it was last marked completed; never cleared.
@@ -251,4 +255,6 @@ pub struct NewTask {
     pub description: Option<String>,
     /// Present-continuous label shown while in_progress ("Running tests").
     pub active_form: Option<String>,
+    /// Arbitrary key-value data to attach, if any (must be a JSON object).
+    pub metadata: Option<serde_json::Value>,
 }

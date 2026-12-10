@@ -715,3 +715,8 @@ Elsewhere:
   `ask` refuses the call, a prompt cannot be refused, `continue: false` is
   ignored, and matchers are haest's, not regular expressions. The list is in
   [haest-bridges' README](../crates/haest-bridges/README.md#dialects).
+- `Read` takes Claude Code's `pages` parameter (a PDF page range) but
+  cannot honor it: haest attaches a PDF whole and has no page-range
+  reader. A well-formed range on a PDF is refused with a correction
+  (read the whole PDF); on any other file it is an input error. The range
+  syntax is validated either way.

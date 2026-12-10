@@ -141,7 +141,7 @@ fn tool_search_says_what_each_deferred_tool_is_for_in_one_short_line() {
 async fn keyword_search_ranks_name_hits_over_description_hits() {
     let pool = &all()[1..];
     let hits = |q: &str| -> Vec<String> {
-        search_tools(pool, q)
+        search_tools(pool, q, DEFAULT_MAX_RESULTS)
             .iter()
             .map(|t| t.name().to_string())
             .collect()

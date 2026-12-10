@@ -32,7 +32,7 @@ use async_trait::async_trait;
 use haest_core::{
     fs::{FsStat, looks_binary},
     media::{media_from_bytes, media_type_from_name},
-    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, req_str},
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
 };
 use serde_json::{Value, json};
 
@@ -52,6 +52,46 @@ pub use paging::{READ_TOKEN_BUDGET, read_text_output};
 /// should page through (Read's 25,000-token budget is about 100 KB), and above
 /// the 20 MB the largest media may be.
 pub(crate) const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Validate a `pages` range (Claude Code's shape, T94 S10): `1-5`, `3`, or
+/// `1,4,6-9`. Haest attaches a PDF whole and has no page-range reader, so a
+/// well-formed range on a PDF is refused honestly (docs/limitations.md)
+/// rather than silently ignored; on any other file it is a caller error.
+fn check_pages(path: &str, pages: &str) -> Result<(), ToolError> {
+    let bad = || {
+        ToolError::Input(format!(
+            "pages must be a range like \"1-5\", \"3\" or \"1,4,6-9\"; got {pages:?}"
+        ))
+    };
+    for item in pages.split(',') {
+        let item = item.trim();
+        let mut nums = item.split('-').map(str::trim);
+        let (Some(lo), hi) = (nums.next(), nums.next()) else {
+            return Err(bad());
+        };
+        let lo: u64 = lo.parse().map_err(|_| bad())?;
+        if lo == 0 {
+            return Err(bad());
+        }
+        if let Some(hi) = hi {
+            if nums.next().is_some() {
+                return Err(bad());
+            }
+            let hi: u64 = hi.parse().map_err(|_| bad())?;
+            if hi < lo {
+                return Err(bad());
+            }
+        }
+    }
+    if !path.to_lowercase().ends_with(".pdf") {
+        return Err(ToolError::Input(format!(
+            "pages is only for PDF files; {path} is not one"
+        )));
+    }
+    Err(ToolError::Input(
+        "reading specific PDF pages is not supported yet; read the whole PDF".into(),
+    ))
+}
 
 /// Refuse a file over [`MAX_FILE_BYTES`] by its stat, saying what to do instead.
 pub(crate) fn within_cap(stat: &FsStat, shown: &str, instead: &str) -> Result<(), ToolError> {
@@ -268,8 +308,9 @@ impl Tool for ReadTool {
             "type": "object",
             "properties": {
                 "file_path": {"type": "string", "description": "Absolute path (or relative to the working directory)"},
-                "offset": {"type": "number", "description": "1-based line to start from"},
-                "limit": {"type": "number", "description": "Number of lines to read"},
+                "offset": {"type": "integer", "description": "1-based line to start from"},
+                "limit": {"type": "integer", "description": "Number of lines to read"},
+                "pages": {"type": "string", "description": "PDF pages to read, e.g. \"1-5\", \"3\" or \"1,4,6-9\" (PDF files only)"},
                 "allow_large": {
                     "type": "boolean",
                     "description": "Read past the 25,000-token default in one call, up to the room the context has left"
@@ -310,6 +351,9 @@ impl Tool for ReadTool {
             && let Some(answer) = intercept.intercept(raw, &input, ctx).await
         {
             return answer;
+        }
+        if let Some(pages) = opt_str(&input, "pages")? {
+            check_pages(raw, pages)?;
         }
         self.read_fs(&input, ctx).await
     }
