@@ -4,6 +4,7 @@
 use haest_core::caps::SubagentCaps;
 
 use super::{SCHEMA_RETRIES, SubagentBudget, budget::Reach};
+use crate::jobs::JobHub;
 
 /// A host's kinds of subagent, under the common `subagent_type` key: what
 /// the model may pick, and what it reads about each. The default hub has the
@@ -89,7 +90,7 @@ impl SubagentTypes {
 ///
 /// The default: the Agent tool, haest's own `model` text, no kinds, no
 /// budgets. The `with_*` setters change each.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct AgentToolOptions {
     /// The Agent tool is there.
     pub(super) can_spawn: bool,
@@ -112,6 +113,27 @@ pub struct AgentToolOptions {
     pub(super) guidance: bool,
     /// How many times a typed answer that does not match is asked again.
     pub(super) schema_retries: usize,
+    /// The background-jobs hub TaskStop also stops jobs from; None and
+    /// TaskStop stops subagents only.
+    pub(super) jobs: Option<JobHub>,
+}
+
+/// Two option sets are equal when every setting matches; the jobs hub is a
+/// handle, not a setting, so equality ignores which hub it names.
+impl PartialEq for AgentToolOptions {
+    fn eq(&self, other: &Self) -> bool {
+        self.can_spawn == other.can_spawn
+            && self.types == other.types
+            && self.model_description == other.model_description
+            && self.budget_caps == other.budget_caps
+            && self.budget_reach == other.budget_reach
+            && self.reopen == other.reopen
+            && self.max_concurrent == other.max_concurrent
+            && self.caps == other.caps
+            && self.guidance == other.guidance
+            && self.schema_retries == other.schema_retries
+            && self.jobs.is_some() == other.jobs.is_some()
+    }
 }
 
 impl Default for AgentToolOptions {
@@ -127,6 +149,7 @@ impl Default for AgentToolOptions {
             caps: None,
             guidance: false,
             schema_retries: SCHEMA_RETRIES,
+            jobs: None,
         }
     }
 }
@@ -233,6 +256,14 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_guidance(mut self, on: bool) -> Self {
         self.guidance = on;
+        self
+    }
+
+    /// TaskStop stops background jobs from this hub as well as subagents:
+    /// one tool, `task_id` naming either (Claude Code's shape, T94 S4).
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: JobHub) -> Self {
+        self.jobs = Some(jobs);
         self
     }
 

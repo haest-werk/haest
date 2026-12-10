@@ -5,7 +5,7 @@
 //! Bash call that exits once it holds.
 //!
 //! A Monitor is a job of the conversation's [`JobHub`] ([`JobHub::monitor`]):
-//! BashOutput reads all it printed, KillShell stops it, and its messages go
+//! BashOutput reads all it printed, TaskStop stops it, and its messages go
 //! where its end goes ([`JobHub::set_subagents`]).
 
 use std::time::Duration;
@@ -29,7 +29,7 @@ const MONITOR_MAX_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MONITOR_MIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The Monitor tool (`Monitor`, kind `shell.exec`) over `jobs`:
-/// [`builtin_tools`](crate::builtin_tools) adds it after KillShell with
+/// [`builtin_tools`](crate::builtin_tools) adds it after BashOutput with
 /// [`BashOptions::with_monitor`](crate::BashOptions::with_monitor).
 #[derive(Debug)]
 pub(crate) struct MonitorTool {
@@ -65,7 +65,7 @@ A command that never ends stays armed until its timeout, so never use one for a 
 
 Silence is not success: match every way the watched thing can end, not only the good one (`grep -E --line-buffered 'ready|error|FAILED|panicked|Killed'`). If it crashed now, would your filter print anything?
 
-Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout_ms` (default {} minutes, at most {}), and you are told; start it again if you still need it. KillShell stops it early; BashOutput reads all it printed.",
+Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout_ms` (default {} minutes, at most {}), and you are told; start it again if you still need it. TaskStop stops it early; BashOutput reads all it printed.",
             MONITOR_TIMEOUT.as_secs() / 60,
             MONITOR_MAX_TIMEOUT.as_secs() / 60
         )
@@ -101,7 +101,7 @@ Each line is a message, so print only what matters: a monitor that prints more t
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         let id = &job.id;
         Ok(ToolOutput::text(format!(
-            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it. Stop it with KillShell (shell_id \"{id}\").",
+            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it. Stop it with TaskStop (task_id \"{id}\").",
             told_while(ctx)
         )))
     }

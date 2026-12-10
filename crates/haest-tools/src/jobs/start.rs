@@ -14,7 +14,7 @@ use super::{Job, JobHub, MAX_JOBS, NewJob, monitor::Monitor, task::run};
 pub enum JobError {
     /// As many jobs run as one hub allows ([`MAX_JOBS`]): the model stops one
     /// first.
-    #[error("{max} background jobs are already running; KillShell one first")]
+    #[error("{max} background jobs are already running; TaskStop one first")]
     TooMany {
         /// How many may run at once.
         max: usize,

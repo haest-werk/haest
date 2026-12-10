@@ -275,7 +275,7 @@ fn the_agent_tools_state_their_kinds_and_the_agent_call_its_name_and_model() {
     };
     assert_eq!(kind("Agent"), "task.spawn");
     assert_eq!(kind("SendMessage"), "agent.message");
-    assert_eq!(kind("StopAgent"), "agent.stop");
+    assert_eq!(kind("TaskStop"), "task.stop");
 
     let call = input(json!({
         "description": "d", "prompt": "p", "name": "bob", "model": "m:1",

@@ -1,7 +1,9 @@
-//! BashOutput / KillShell: reading and stopping background jobs
-//! ([`crate::jobs`]). [`job_tools`] makes both over one [`JobHub`];
-//! [`builtin_tools`](crate::builtin_tools) adds them after Bash when
+//! BashOutput: reading a background job's output ([`crate::jobs`]).
+//! [`job_tools`] makes it over a [`JobHub`];
+//! [`builtin_tools`](crate::builtin_tools) adds it after Bash when
 //! [`BashOptions::with_jobs`](crate::BashOptions::with_jobs) set a hub.
+//! Stopping a job is TaskStop's (`task_id` or the deprecated `shell_id`),
+//! which needs the agent hub beside this one (T94 S4).
 //!
 //! Keys follow the common agent-tool convention (`bash_id`, `shell_id`), so
 //! models already know the calls.
@@ -89,59 +91,16 @@ impl Tool for BashOutputTool {
     }
 }
 
-/// KillShell: stops a background job and everything it started.
-#[derive(Debug)]
-struct KillShellTool {
-    jobs: JobHub,
-}
-
-#[async_trait]
-impl Tool for KillShellTool {
-    fn name(&self) -> &str {
-        "KillShell"
-    }
-    fn kind(&self) -> &str {
-        "shell.kill"
-    }
-    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(input, &[("id", "shell_id")])
-    }
-    fn description(&self) -> String {
-        "Stop a background job and everything it started.".into()
-    }
-    fn prompt_guide(&self) -> Option<String> {
-        Some("Use KillShell to stop a background job you no longer need.".into())
-    }
-    fn parameters(&self) -> Value {
-        id_schema("shell_id")
-    }
-    async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let id = req_str(&input, "shell_id")?;
-        let job = self.jobs.get(id).ok_or_else(|| unknown(&self.jobs, id))?;
-        Ok(ToolOutput::text(if self.jobs.kill(id) {
-            format!("Killed job {id} ({}).", job.command)
-        } else {
-            format!("Job {id} already {}.", job.state())
-        }))
-    }
-}
-
-/// The tools that read and stop the jobs of `jobs`, in the order the model
-/// sees them, both kind `shell.exec`:
+/// The tool that reads the jobs of `jobs`:
 ///
 /// - **BashOutput** (input `bash_id`): the job's output since the model last
 ///   looked, and how it stands. Reading marks the output read (so it is not
 ///   read-only). When the job printed more than the 1 MB buffer holds between
 ///   two looks, a note says how many bytes were dropped.
-/// - **KillShell** (input `shell_id`): stops the job and everything it started
-///   ([`JobHub::kill`]). A job that already ended is reported as such.
 ///
 /// An unknown id is an input error that lists the running jobs.
 pub fn job_tools(jobs: JobHub) -> Tools {
-    Tools::from_iter([
-        ToolRef::new(BashOutputTool { jobs: jobs.clone() }),
-        ToolRef::new(KillShellTool { jobs }),
-    ])
+    Tools::from_iter([ToolRef::new(BashOutputTool { jobs })])
 }
 
 #[cfg(test)]

@@ -242,18 +242,18 @@ async fn a_program_gets_its_subagents_answers_as_values() {
 }
 
 /// A program steers and stops a subagent it started while that one still
-/// runs: SendMessage and StopAgent go beside its Agent call, not after it.
+/// runs: SendMessage and TaskStop go beside its Agent call, not after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_program_steers_and_stops_a_subagent_it_started() {
     let program = "const a = tools.Agent({ name: 'a', description: 'wait', prompt: 'wait' })
          await tools.SendMessage({ to: 'a', message: 'hurry' })
-         await tools.StopAgent({ name: 'a' })
+         await tools.TaskStop({ task_id: 'a' })
          const answer = await a
          return answer.includes('alone') ? 'it ran to its end' : 'stopped while it ran'";
     // Its one subagent waits for a second that never comes (5 s at most).
     let model = Fan::new([code(program)], 2);
     let settings = Settings {
-        code_tools: ["Agent", "SendMessage", "StopAgent"].map(Into::into).into(),
+        code_tools: ["Agent", "SendMessage", "TaskStop"].map(Into::into).into(),
         ..settings(SubagentCaps::default())
     };
     let mut rt = built(settings, &model).await;
@@ -264,7 +264,7 @@ async fn a_program_steers_and_stops_a_subagent_it_started() {
 }
 
 /// At the depth cap a subagent has no Agent, only SendMessage and
-/// StopAgent: its Code says they run side by side and teaches no fan-out
+/// TaskStop: its Code says they run side by side and teaches no fan-out
 /// of either.
 #[tokio::test(flavor = "multi_thread")]
 async fn at_the_depth_cap_code_teaches_no_fan_out_of_messages() {
@@ -288,7 +288,7 @@ async fn at_the_depth_cap_code_teaches_no_fan_out_of_messages() {
     );
     assert!(code_tool.contains("SendMessage"), "{code_tool}");
     assert!(code_tool.contains("run side by side"), "{code_tool}");
-    for taught in ["tools.SendMessage(", "tools.StopAgent("] {
+    for taught in ["tools.SendMessage(", "tools.TaskStop("] {
         assert!(!code_tool.contains(taught), "{taught}: {code_tool}");
     }
     rt.shut_down().await;

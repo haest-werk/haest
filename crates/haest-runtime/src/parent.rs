@@ -15,7 +15,7 @@ use haest_core::{
 };
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, Inbox, SubagentEvent, SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentToolOptions, Inbox, JobHub, SubagentEvent, SubagentHub, SubagentParent,
 };
 
 use crate::{
@@ -49,6 +49,9 @@ pub(crate) struct RuntimeParent {
     /// Where a subagent's message for main, or a background subagent's
     /// answer, goes.
     pub(crate) inbox: InboxSender,
+    /// The conversation's background jobs: TaskStop stops them beside
+    /// subagents (T94 S4).
+    pub(crate) jobs: Option<JobHub>,
 }
 
 impl RuntimeParent {
@@ -105,6 +108,10 @@ impl SubagentParent for RuntimeParent {
     fn agent_tool_options(&self) -> AgentToolOptions {
         let s = self.hooks.settings();
         let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
+        let options = match &self.jobs {
+            Some(jobs) => options.with_jobs(jobs.clone()),
+            None => options,
+        };
         match &s.subagent_model_spec {
             Some(spec) => options.with_model_description(format!(
                 "provider:model to run it on (optional; defaults to {spec}: name your own model for work that needs it)"

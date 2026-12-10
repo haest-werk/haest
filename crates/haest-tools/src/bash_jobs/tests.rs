@@ -1,18 +1,21 @@
-//! BashOutput / KillShell / Bash's background switch, and the conversation
-//! half: a background job's exit wakes the model.
+//! BashOutput / Bash's background switch, TaskStop on the job side, and the
+//! conversation half: a background job's exit wakes the model.
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, LoopEvent, Message, SharedDeps, ToolRef, Tools,
     testing::{ScriptedProvider, text_answer, tool_answer},
     tool::{Tool, ToolError, ToolOutput},
 };
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::job_tools;
 use crate::{
-    BashOptions, BashTool,
+    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, BashOptions, BashTool,
+    SpawnInput, SpawnOutcome, agent_tools,
     jobs::{
         JobStatus, MAX_JOBS,
         tests::{HANG_MS, Rig, until},
@@ -28,12 +31,55 @@ async fn call(tool: &dyn Tool, r: &Rig, v: Value) -> Result<ToolOutput, ToolErro
     tool.execute(input(v), &r.ctx).await
 }
 
+/// A directory with no subagents: TaskStop's agent side finds nothing, so
+/// the job side is what answers.
+struct NoAgents;
+
+#[async_trait]
+impl AgentDirectory for NoAgents {
+    async fn spawn(
+        &self,
+        _: &AgentRef,
+        _: SpawnInput,
+        _: &CancellationToken,
+    ) -> Result<SpawnOutcome, AgentError> {
+        Err(AgentError::UnknownAgent {
+            name: "none".into(),
+            running: Vec::new(),
+        })
+    }
+    fn deliver(&self, _: AgentMessage) -> Result<String, AgentError> {
+        Err(AgentError::UnknownAgent {
+            name: "none".into(),
+            running: Vec::new(),
+        })
+    }
+    fn stop(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// TaskStop over `r`'s jobs (and no subagents).
+fn task_stop(r: &Rig) -> ToolRef {
+    let tools = agent_tools(
+        NoAgents,
+        AgentRef::main(),
+        AgentToolOptions::default().with_jobs(r.hub.clone()),
+    );
+    tools
+        .iter()
+        .find(|t| t.name() == "TaskStop")
+        .unwrap()
+        .clone()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_background_command_returns_at_once_and_the_job_tools_read_and_stop_it() {
+async fn a_background_command_returns_at_once_and_its_output_is_read() {
     let r = Rig::real();
-    let [output, kill] = <[ToolRef; 2]>::try_from(Vec::from_iter(job_tools(r.hub.clone())))
+    let [output] = <[ToolRef; 1]>::try_from(Vec::from_iter(job_tools(r.hub.clone())))
         .ok()
         .unwrap();
+    let kill = task_stop(&r);
     let started = call(
         &bash(&r),
         &r,
@@ -56,11 +102,11 @@ async fn a_background_command_returns_at_once_and_the_job_tools_read_and_stop_it
         .unwrap();
     assert!(!again.content.contains("42"), "only what is new");
 
-    call(kill.as_ref(), &r, json!({"shell_id": id}))
+    call(kill.as_ref(), &r, json!({"task_id": id}))
         .await
         .unwrap();
     assert_eq!(r.hub.get(&id).unwrap().status, JobStatus::Killed);
-    let twice = call(kill.as_ref(), &r, json!({"shell_id": id}))
+    let twice = call(kill.as_ref(), &r, json!({"shell_id": id})) // the deprecated spelling still stops jobs
         .await
         .unwrap();
     assert!(!twice.is_error);

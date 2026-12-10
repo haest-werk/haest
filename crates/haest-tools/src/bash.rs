@@ -3,7 +3,7 @@
 //!
 //! With a job hub ([`BashOptions::with_jobs`]) it also takes `run_in_background`:
 //! the command keeps running and the call returns at once ([`crate::jobs`]);
-//! BashOutput and KillShell ([`crate::bash_jobs`]) read and stop it.
+//! BashOutput ([`crate::bash_jobs`]) reads it and TaskStop stops it.
 
 mod options;
 mod shell;
@@ -131,7 +131,7 @@ async fn run_in_background(
 /// is told of its exit ([`told_while`]).
 fn started(id: &str, told_while: &str) -> String {
     format!(
-        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits{told_while} -- do not poll in a loop."
+        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with TaskStop (task_id \"{id}\"). You will be told when it exits{told_while} -- do not poll in a loop."
     )
 }
 

@@ -41,7 +41,7 @@
 //! | Edit | replaces an exact, unique string in a file | no | `edit` | the workspace's files |
 //! | Bash | runs a command line in the workspace's shell | no | `bash` | the workspace's shell; a [`JobHub`] for `run_in_background` |
 //! | BashOutput | a background job's output since the last look | no | `bash` | the [`JobHub`] (only with one) |
-//! | KillShell | stops a background job and everything it started | no | `bash` | the [`JobHub`] (only with one) |
+//! | TaskStop (jobs) | stops a background job and everything it started, by `task_id` (or deprecated `shell_id`) | no | `bash` + agent tools | the [`JobHub`] beside [`agent_tools`] (T94 S4) |
 //! | Grep | ripgrep over the files | yes | `grep` | an `rg` the workspace can run |
 //! | Glob | files by glob pattern, newest first | yes | `glob` | the workspace's files |
 //! | WebFetch | one public web page as markdown, or as media | yes | `web_fetch` | a [`WebFetchNet`] (the default resolves with the system and fetches with its own guarded client) |
@@ -53,7 +53,7 @@
 //!
 //! | Tool | What it does | Read-only | Built by | Needs from the host |
 //! |---|---|---|---|---|
-//! | Agent, SendMessage, StopAgent | start, message and stop subagents | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
+//! | Agent, SendMessage, TaskStop | start, message and stop subagents (TaskStop also stops jobs) | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
 //! | ToolSearch (and CallTool) | loads a deferred tool's schema (calls one, in proxy mode) | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
 //! | GenerateImage | makes an image with an image model, saves and shows it | no | [`GenerateImageTool`] | an Image API key ([`GenerateImageOptions`]) |
 //! | WebSearch | one web search through Exa: each result's title, URL, date and highlights | yes | [`WebSearchTool`] | an Exa API key |

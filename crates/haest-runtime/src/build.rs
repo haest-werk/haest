@@ -353,6 +353,7 @@ where
         prompt: prompt.clone(),
         mods: mods.clone(),
         inbox: sender,
+        jobs: jobs.clone(),
     }
     .hub();
     // A subagent's background job tells that subagent of its end while it runs.

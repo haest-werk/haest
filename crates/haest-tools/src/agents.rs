@@ -347,7 +347,7 @@ pub trait AgentDirectory: Send + Sync {
     /// [`AgentError::ResumesUsedUp`], [`AgentError::Refused`] (a sender
     /// other than main) or what refuses a spawn (a cap, the budget).
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError>;
-    /// StopAgent: stop the agent `name`; false when it is not running.
+    /// TaskStop, agent side: stop the agent `name`; false when it is not running.
     fn stop(&self, name: &str) -> bool;
 }
 

@@ -61,7 +61,6 @@ async fn a_job_hub_adds_the_job_tools_after_bash() {
             "Edit",
             "Bash",
             "BashOutput",
-            "KillShell",
             "Grep",
             "Glob"
         ]
@@ -85,7 +84,7 @@ async fn a_host_picks_built_ins_by_word_and_bash_brings_its_job_tools() {
     let hub = JobHub::new(inbox::NoInbox);
     assert_eq!(
         pick(&[BuiltinTool::Bash], Some(hub)),
-        ["Bash", "BashOutput", "KillShell"]
+        ["Bash", "BashOutput"]
     );
     let every = builtin_tools(BuiltinOptions::default());
     assert!(every.iter().all(|t| BuiltinTool::of(t.name()).is_some()));
@@ -159,15 +158,7 @@ fn every_tool_states_the_kind_and_canonical_input_a_host_draws_it_from() {
         ("shell.output".into(), canon(json!({"id": "b1"})))
     );
     assert_eq!(
-        shown("KillShell", json!({"shell_id": "b1"})),
-        ("shell.kill".into(), canon(json!({"id": "b1"})))
-    );
-    assert_eq!(
-        shown(
-            "Grep",
-            json!({"pattern": "x", "-i": true, "context": 3})
-        )
-        .1,
+        shown("Grep", json!({"pattern": "x", "-i": true, "context": 3})).1,
         canon(json!({"pattern": "x", "-i": true, "contextLines": 3}))
     );
 }

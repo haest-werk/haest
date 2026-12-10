@@ -21,7 +21,7 @@ use crate::{
 /// ```
 /// use haest_tools::BuiltinTool;
 ///
-/// assert_eq!(BuiltinTool::of("KillShell"), Some(BuiltinTool::Bash));
+/// assert_eq!(BuiltinTool::of("BashOutput"), Some(BuiltinTool::Bash));
 /// assert_eq!(BuiltinTool::of("TaskGet"), Some(BuiltinTool::Tasks));
 /// assert_eq!(BuiltinTool::of("GenerateImage"), None);
 /// assert_eq!(BuiltinTool::WebFetch.to_string(), "web_fetch");
@@ -37,7 +37,7 @@ pub enum BuiltinTool {
     Write,
     /// Edit.
     Edit,
-    /// Bash, and BashOutput and KillShell with a job hub.
+    /// Bash, and BashOutput with a job hub.
     Bash,
     /// Grep.
     Grep,
@@ -87,7 +87,7 @@ impl BuiltinTool {
             "Read" => Self::Read,
             "Write" => Self::Write,
             "Edit" => Self::Edit,
-            "Bash" | "BashOutput" | "KillShell" | "Monitor" => Self::Bash,
+            "Bash" | "BashOutput" | "Monitor" => Self::Bash,
             "Grep" => Self::Grep,
             "Glob" => Self::Glob,
             "WebFetch" => Self::WebFetch,
@@ -185,8 +185,7 @@ impl BuiltinOptions {
         self
     }
 
-    /// Bash's default timeout, and the job hub that adds background jobs
-    /// (with BashOutput and KillShell).
+    /// Bash's default timeout, and the job hub that adds BashOutput.
     #[must_use]
     pub fn with_bash(mut self, bash: BashOptions) -> Self {
         self.bash = bash;
@@ -235,7 +234,7 @@ impl BuiltinOptions {
 }
 
 /// Every built-in tool `opts` makes possible, in the order the model sees
-/// them: Read, Write, Edit, Bash, then BashOutput and KillShell with a job hub
+/// them: Read, Write, Edit, Bash, then BashOutput with a job hub
 /// ([`BashOptions::with_jobs`]) and Monitor with it on
 /// ([`BashOptions::with_monitor`]), Grep, Glob, then WebFetch, the four task tools and
 /// Skill when their option is given.
