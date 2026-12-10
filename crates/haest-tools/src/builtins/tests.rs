@@ -165,9 +165,9 @@ fn every_tool_states_the_kind_and_canonical_input_a_host_draws_it_from() {
     assert_eq!(
         shown(
             "Grep",
-            json!({"pattern": "x", "case_insensitive": true, "context": 3})
+            json!({"pattern": "x", "-i": true, "context": 3})
         )
         .1,
-        canon(json!({"pattern": "x", "caseInsensitive": true, "contextLines": 3}))
+        canon(json!({"pattern": "x", "-i": true, "contextLines": 3}))
     );
 }

@@ -94,7 +94,7 @@ fn rg_answering(answer: ExecResult) -> Arc<TestWorkspace> {
 #[tokio::test]
 async fn grep_builds_one_argv_with_the_pattern_behind_e() {
     let ws = rg_answering(ExecResult::ok("a.ts\n"));
-    let call = json!({"pattern": "x", "path": "src", "output_mode": "content", "case_insensitive": true,
+    let call = json!({"pattern": "x", "path": "src", "output_mode": "content", "-i": true,
         "glob": "*.ts", "context": 2.7, "multiline": "true"});
     GrepTool
         .execute(input(call), &ctx(ws.clone()))
@@ -114,7 +114,9 @@ async fn grep_builds_one_argv_with_the_pattern_behind_e() {
             "--multiline-dotall",
             "--glob",
             "*.ts",
-            "-C",
+            "-B",
+            "2",
+            "-A",
             "2",
             "-e",
             "x",
