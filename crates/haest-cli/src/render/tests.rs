@@ -82,38 +82,8 @@ pub(crate) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEven
 /// A turn that declared a status the person must act on says so at its
 /// end; a plain complete, and a plain end, stay quiet. The model's answer
 /// is untouched.
-#[test]
-fn an_end_needing_attention_is_shown_at_the_turn_end() {
-    let (_, err) = render(false, &[turn_end(StopReason::EndTurn, None)]);
-    for quiet in [
-        "Turn blocked",
-        "Turn needs input",
-        "Turn ended without a complete EndTurn call",
-    ] {
-        assert!(!err.contains(quiet), "{err}");
-    }
-
-    let mut implicit = haest::TurnOutcome::new(StopReason::EndTurn);
-    implicit.ended_without_end_turn = true;
-    let mut blocked = haest::TurnOutcome::new(StopReason::EndTurn);
-    blocked.end_status = Some(haest::EndTurnStatus::Blocked);
-    let mut needs_input = haest::TurnOutcome::new(StopReason::EndTurn);
-    needs_input.end_status = Some(haest::EndTurnStatus::NeedsInput);
-    for (outcome, want) in [
-        (implicit, "Turn ended without a complete EndTurn call."),
-        (blocked, "Turn blocked: the agent cannot proceed."),
-        (
-            needs_input,
-            "Turn needs input: the agent is waiting on you.",
-        ),
-    ] {
-        let end = LoopEvent::turn_end(outcome, Usage::default(), 1);
-        let (out, err) = render(false, &[end]);
-        assert_eq!(out, "");
-        assert!(err.lines().any(|line| line == want), "{err}");
-    }
-}
-
+/// T92: a plain end shows no end note: there is no declared status to
+/// report, and the model's own text says what it needs.
 /// A failed turn says why, once: a failed model call through its message,
 /// anything else (a hook's refusal, a turn that could not start) at its end.
 #[test]

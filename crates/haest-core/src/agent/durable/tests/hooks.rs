@@ -9,7 +9,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::{
-    EndTurnStatus,
     deps::AgentHooks,
     error::BoxError,
     messages::{AssistantMessage, StopReason, ToolResultMessage},
@@ -219,8 +218,12 @@ async fn a_run_killed_after_a_call_answered_does_not_ask_about_its_answer_again(
     );
 }
 
+/// T92: a run whose last records are a sole `EndTurn` call and its result
+/// (written by a haest with the explicit-end policy, its end record lost to
+/// the stop) resumes as ordinary history: the call is not re-run, one model
+/// call goes on from the result, and its text reply ends the turn.
 #[tokio::test]
-async fn a_sole_end_turn_whose_end_record_never_landed_finishes_without_a_model_call() {
+async fn an_old_sole_end_turn_tail_resumes_as_ordinary_history() {
     let key = RunKey::new("job");
     let answer = tool_answer(&[("end", "EndTurn", json!({"status": "needs_input"}))]);
     let store = shell(
@@ -231,27 +234,39 @@ async fn a_sole_end_turn_whose_end_record_never_landed_finishes_without_a_model_
             tool_result("end", "EndTurn", "needs_input", false),
         ],
     );
-    let p = ScriptedProvider::new([]);
-    let mut agent = explicit_durable(&p, &store);
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
     let mut events = Vec::new();
 
     let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
 
     assert_eq!(resumed.served, Served::Resumed);
-    assert_eq!(resumed.end_status, Some(EndTurnStatus::NeedsInput));
-    assert!(!resumed.ended_without_end_turn);
     assert_eq!(resumed.stop_reason, StopReason::EndTurn);
-    assert!(p.requests().is_empty(), "no model call on resume");
-    let outcome = events
+    assert_eq!(
+        p.requests().len(),
+        1,
+        "one model call goes on from the result"
+    );
+    let sent = &p.requests()[0].messages;
+    assert!(matches!(sent.last(), Some(Message::Tool(r))
+        if r.tool_call_id == "end" && !r.is_error));
+    let outcomes: Vec<_> = events
         .iter()
-        .find_map(LoopEvent::to_turn_outcome)
-        .expect("turn_end");
-    assert_eq!(outcome.end_status, Some(EndTurnStatus::NeedsInput));
-    assert_eq!(agent.history().len(), 3, "no second tool result landed");
+        .filter_map(LoopEvent::to_turn_outcome)
+        .collect();
+    assert_eq!(
+        outcomes.len(),
+        1,
+        "one turn end, from the reply that ended it"
+    );
+    assert_eq!(agent.history().len(), 4, "no second tool result landed");
 }
 
+/// T92: a mixed batch's landed results (one an error rejecting its
+/// `EndTurn`) resume the same way: the model reads the results it was
+/// given, and its next text reply ends the turn.
 #[tokio::test]
-async fn a_mixed_end_turn_whose_end_record_never_landed_still_lets_the_model_read_results() {
+async fn a_mixed_batch_tail_from_before_t92_resumes_and_the_model_reads_results() {
     let key = RunKey::new("job");
     let answer = tool_answer(&[
         ("read", "Echo", json!({"v": 1})),
@@ -263,22 +278,24 @@ async fn a_mixed_end_turn_whose_end_record_never_landed_still_lets_the_model_rea
             Message::user("go"),
             Message::Assistant(answer),
             tool_result("read", "Echo", "echo:1", false),
-            tool_result("mixed", "EndTurn", crate::agent::turn::MIXED_END_TURN, true),
+            tool_result(
+                "mixed",
+                "EndTurn",
+                "EndTurn must be the only call in the answer. It was not run: make \
+                 the other calls first, then end the turn with EndTurn alone.",
+                true,
+            ),
         ],
     );
-    let p = ScriptedProvider::new([tool_answer(&[(
-        "end",
-        "EndTurn",
-        json!({"status": "complete"}),
-    )])]);
-    let mut agent = explicit_durable(&p, &store);
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
 
     let resumed = agent
         .run_durable(&key, "go", &mut no_events())
         .await
         .unwrap();
 
-    assert_eq!(resumed.end_status, Some(EndTurnStatus::Complete));
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
     assert_eq!(p.requests().len(), 1);
     let sent = &p.requests()[0].messages;
     assert!(matches!(sent.last(), Some(Message::Tool(r))

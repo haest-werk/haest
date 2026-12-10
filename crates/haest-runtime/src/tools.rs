@@ -8,8 +8,8 @@ use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
 use haest_settings::BuiltinTools;
 use haest_tools::{
-    AgentRef, BuiltinOptions, EndTurnTool, GenerateImageOptions, GenerateImageTool,
-    SkillToolOptions, SubagentHub, WebSearchTool, builtin_tools_where,
+    AgentRef, BuiltinOptions, GenerateImageOptions, GenerateImageTool, SkillToolOptions,
+    SubagentHub, WebSearchTool, builtin_tools_where,
 };
 
 use crate::{code::CodeSetup, refused::RefusedTools};
@@ -43,7 +43,6 @@ pub(crate) fn own_tools(
     skills: Skills,
     image: Option<GenerateImageOptions>,
     search: Option<WebSearchTool>,
-    explicit_end_turn: bool,
 ) -> Tools {
     let opts = base
         .with_tasks(board)
@@ -55,9 +54,6 @@ pub(crate) fn own_tools(
     }
     if let Some(search) = search {
         tools.push(search);
-    }
-    if explicit_end_turn {
-        tools.push(EndTurnTool);
     }
     tools
 }

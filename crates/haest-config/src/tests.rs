@@ -167,30 +167,6 @@ tools = ["read", "grep"]"#;
 }
 
 #[tokio::test]
-async fn explicit_end_turn_follows_the_profile_and_its_overrides() {
-    let file = r#"explicit_end_turn = true
-[profiles.custom]
-tools = "all"
-[profiles.claude]
-explicit_end_turn = false"#;
-    for (profile, file, enabled) in [
-        ("claude", "", true),
-        ("full", "", true),
-        ("freehand", file, false),
-        ("claude", file, false),
-        ("custom", "[profiles.custom]\ntools = \"all\"", false),
-    ] {
-        let loaded = run("/w", &[(USER_FILE, file)], &[], &[("profile", profile)])
-            .await
-            .unwrap();
-        assert_eq!(
-            loaded.config.settings.explicit_end_turn, enabled,
-            "{profile}"
-        );
-    }
-}
-
-#[tokio::test]
 async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
     let file = r#"tools = ["read", "write", "bash"]
 code = true

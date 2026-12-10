@@ -64,8 +64,8 @@ impl Agent {
 
     /// The person's stop, or the time cap: the turn reads no more steering.
     /// A host's suspend is neither: a stopped step that still reaches a
-    /// boundary (its calls answered in a plain run, a sole `EndTurn`'s
-    /// result) lands what was steered by then, and a durable run's resume
+    /// boundary (its calls answered in a plain run, a text-only answer)
+    /// lands what was steered by then, and a durable run's resume
     /// has it in the records. A step it parks short of one leaves it queued.
     fn reads_no_steering(&self, t: &Turn<'_>) -> bool {
         self.control.interrupted() || t.out_of_time()

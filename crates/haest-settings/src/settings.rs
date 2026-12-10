@@ -128,8 +128,6 @@ pub struct Settings {
     pub code_catalog_tokens: usize,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
-    /// Offer `EndTurn` and require explicit turn completion. Bare: off.
-    pub explicit_end_turn: bool,
     /// The Agent and Bash descriptions teach delegating and waiting: when to
     /// start a subagent, how to brief one, never another agent program
     /// through Bash, and one call that waits for a condition instead of a
@@ -266,7 +264,6 @@ impl Settings {
             code_catalog: CodeCatalog::All,
             code_catalog_tokens: 3_000,
             agents: false,
-            explicit_end_turn: false,
             tool_guidance: false,
             monitor: false,
             web_search: None,

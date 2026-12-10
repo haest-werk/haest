@@ -185,8 +185,6 @@ impl Stream {
                 limit,
                 error_kind,
                 wound_down,
-                end_status,
-                ended_without_end_turn,
                 ..
             } => {
                 self.close_live();
@@ -195,10 +193,6 @@ impl Stream {
                 // A failed call's notice said it where the call failed.
                 let said = self.failed.take();
                 let error = error.clone().filter(|e| said.as_ref() != Some(e));
-                let end_note = haest::core::TurnOutcome::end_note_for(
-                    *end_status,
-                    *ended_without_end_turn,
-                );
                 self.push(ItemKind::TurnEnd(TurnSummary {
                     stop_reason: stop_reason.as_str().to_string(),
                     limit: *limit,
@@ -207,7 +201,6 @@ impl Stream {
                     error,
                     error_kind: error_kind.map(|k| k.as_str().to_string()),
                     wound_down: wound_down.map(|m| m.to_string()),
-                    end_note,
                     hint: None,
                 }));
             }

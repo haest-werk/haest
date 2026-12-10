@@ -18,28 +18,11 @@ use crate::{
     messages::{Message, ToolCall, Usage},
     run::Journal,
     tool::{Attempt, ToolContext, ToolOutput},
-    tool_batch::{Answer, Redo, Replacement, redo_calls, run_tool_batches},
-    tool_exec::{ToolIndex, run_call, tool_result_message},
+    tool_batch::{Answer, Redo, redo_calls, run_tool_batches},
+    tool_exec::{ToolIndex, tool_result_message},
 };
 
 impl Agent {
-    /// `calls` run (read-only ones in parallel batches), their results landing in
-    /// call order. `replacing` answers one call without running it.
-    async fn run_tools_inner(
-        &mut self,
-        redo: &[Redo],
-        calls: &[ToolCall],
-        replacing: Option<&Replacement>,
-        t: &mut Turn<'_>,
-    ) {
-        let caps = self.turn_caps();
-        let ctx = self.tool_context(t);
-        let tools = ToolIndex::new(self.deps.tools().callable());
-        let (mut delivery, usage) = self.delivery(caps, t);
-        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
-        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery, replacing).await;
-    }
-
     /// Read-only calls run in parallel batches (tool_batch.rs); results still land
     /// in CALL order -- history, the guard's repeat count and the transcript all
     /// read them that way -- each one as soon as every call before it has answered.
@@ -47,7 +30,12 @@ impl Agent {
     /// `redo` is a resumed durable run's (durable.rs): calls that may have run
     /// before the stop, answered one by one by their tool's `OnResume` before `calls`.
     pub(super) async fn run_tools(&mut self, redo: &[Redo], calls: &[ToolCall], t: &mut Turn<'_>) {
-        self.run_tools_inner(redo, calls, None, t).await;
+        let caps = self.turn_caps();
+        let ctx = self.tool_context(t);
+        let tools = ToolIndex::new(self.deps.tools().callable());
+        let (mut delivery, usage) = self.delivery(caps, t);
+        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
+        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery).await;
     }
 
     /// The context one call runs under, for the tool that answers it.
@@ -72,34 +60,6 @@ impl Agent {
             // Cut at the time cap, nothing goes on with a call: its stop is final.
             final_stop: Some(t.out_of_time.clone()),
         }
-    }
-
-    /// One call run on its own, without landing its answer: the explicit-end
-    /// path needs the result before the `before_turn_end` hook sees it, so a
-    /// bad call never ends the turn.
-    pub(super) async fn run_one(&mut self, call: &ToolCall, mut ctx: ToolContext) -> ToolOutput {
-        let tools = ToolIndex::new(self.deps.tools().callable());
-        ctx.tool_call_id = Some(call.id.clone());
-        run_call(&tools, call, &ctx).await
-    }
-
-    /// One answer landed through the normal delivery path.
-    pub(super) fn land(&mut self, answer: Answer, t: &mut Turn<'_>) {
-        let caps = self.turn_caps();
-        let (mut delivery, usage) = self.delivery(caps, t);
-        delivery.answer(answer, usage);
-    }
-
-    /// One answer replaced before its call runs, for the explicit-end
-    /// policy's mixed-call rejection.
-    pub(in crate::agent) async fn run_tools_replacing(
-        &mut self,
-        redo: &[Redo],
-        calls: &[ToolCall],
-        replacing: &Replacement,
-        t: &mut Turn<'_>,
-    ) {
-        self.run_tools_inner(redo, calls, Some(replacing), t).await;
     }
 
     /// Each of `calls` answered with the error `why`, none run: the turn ends

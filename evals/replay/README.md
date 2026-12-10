@@ -106,6 +106,8 @@ harness does not replay haest's history rewrites.
 
 Session files live in `~/.local/share/haest/sessions/` (haest run directly) and
 `~/.rclaude/haest/sessions/` (sessions rclaude drives). Each one is local to this machine.
+The `sub-*` scenarios (T95) are the exception: haest stores no sub-agent transcripts, so
+their sessions are synthetic, committed in `sessions/`, and say so in their `note`.
 
 ## Variants
 

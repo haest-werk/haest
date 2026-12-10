@@ -160,7 +160,6 @@ mod bash;
 mod bash_jobs;
 mod builtins;
 mod canonical;
-mod end_turn;
 mod files;
 mod fs_walk;
 mod guide;
@@ -199,7 +198,6 @@ pub use builtins::{
     BuiltinOptions, BuiltinTool, MissingOption, ParseBuiltinToolError, builtin_tools,
     builtin_tools_where,
 };
-pub use end_turn::EndTurnTool;
 pub use files::{EditTool, WriteTool};
 pub use guide::{FILE_TOOLS, touches_workspace};
 pub use image::{

@@ -40,7 +40,7 @@ export type Variant = {
 	maxSteps?: number;
 };
 
-/** haest's current texts, byte for byte (crates/haest-tools/src/end_turn.rs, explicit_end.rs). */
+/** haest's pre-T92 texts, byte for byte: frozen as the history these replays rewrite. Haest has no EndTurn since T92; `asis` variants stay comparable only because these stay. */
 export const HAEST = {
 	guide:
 		"End every turn with EndTurn, alone, after your final answer. A reply with no tool call is sent back to you: if you said you would do something, make that call now.",
@@ -249,6 +249,57 @@ function answerParam(req: Request): Request {
 	return r;
 }
 
+/** Claude Code's auto-mode sub-agent end (T92 correction, binary @303899280): the report is the call's argument. */
+const HANDBACK_TOOL = {
+	name: "SubagentHandback",
+	description:
+		"Deliver your report to the agent that spawned you and end your run. `message` is the whole report: your findings, what you changed, or the question you need your caller to answer. The caller reads only `message`, never your other text. Call it alone, once, when the work is done.",
+	input_schema: {
+		type: "object",
+		properties: {
+			message: { type: "string", description: "Your full report to the caller." },
+		},
+		required: ["message"],
+		additionalProperties: false,
+	},
+};
+
+/** The guide line the handback variant adds beside CC's final-message line (T95). */
+const HANDBACK_LINE =
+	"You are a sub-agent: the agent that spawned you reads no text you write outside a tool call. Your run ends only when you call SubagentHandback with your full report in `message`. A reply with no tool call delivers nothing and is sent back to you.";
+
+/** Claude Code's enforce re-prompt (@304878434), sent after a text-only or empty reply, up to 3 times (maxSteps). */
+const HANDBACK_ENFORCE =
+	"[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.";
+
+/**
+ * The handback loop: a sole SubagentHandback with a message ends the run (no follow-up); any other
+ * tool call also gets none (the sample stops at this decision point, scored still-working); a
+ * text-only, empty or empty-message reply gets the enforce re-prompt while steps remain.
+ */
+const handbackEnforce: Policy = (reply, stop) => {
+	if (cutOff(stop)) return null;
+	const calls = reply.filter((b) => b.type === "tool_use");
+	const hand = calls.find((b) => b.name === "SubagentHandback");
+	if (calls.length === 1 && hand && String((hand.input as { message?: string })?.message ?? "").trim() !== "") return null;
+	if (calls.length > 0 && !hand) return null;
+	return [{ type: "text", text: HANDBACK_ENFORCE }];
+};
+
+/** haest's wind-down tail (wind_down/fact.rs `notice`), as the handback loop would have written it. */
+const WIND_DOWN_TAIL = "end your turn with your answer";
+const HANDBACK_WIND_DOWN_TAIL = "call SubagentHandback with your full report in `message`";
+
+function subHandback(req: Request): Request {
+	const r = implicit(req, CC_FINAL_LINE);
+	r.tools = [...(r.tools ?? []), structuredClone(HANDBACK_TOOL)];
+	appendSystem(r, HANDBACK_LINE);
+	for (const m of r.messages)
+		for (const b of m.content)
+			if (b.type === "text" && typeof b.text === "string") b.text = b.text.replace(WIND_DOWN_TAIL, HANDBACK_WIND_DOWN_TAIL);
+	return r;
+}
+
 export const VARIANTS: Record<string, Variant> = {
 	asis: {
 		name: "asis",
@@ -387,5 +438,19 @@ export const VARIANTS: Record<string, Variant> = {
 		apply: (req) => implicit(req, CC_FINAL_LINE, CODEX_PERSIST_LINE),
 		policy: ccEmptyReply,
 		maxSteps: 2,
+	},
+	"implicit-sub": {
+		name: "implicit-sub",
+		about: "T95 O1: a sub-agent as claude -p ends one: implicit end, CC's two lines, its one empty-reply re-prompt; the last text is the report",
+		apply: (req) => implicit(req, CC_FINAL_LINE, CC_END_LINE),
+		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"implicit-sub-handback": {
+		name: "implicit-sub-handback",
+		about: "T95 O2: Claude Code auto mode's SubagentHandback{message} ends the sub-agent run; text-only replies get the enforce re-prompt, up to 3",
+		apply: subHandback,
+		policy: handbackEnforce,
+		maxSteps: 4,
 	},
 };

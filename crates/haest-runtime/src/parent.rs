@@ -80,10 +80,6 @@ impl SubagentParent for RuntimeParent {
         self.tools.tools()
     }
 
-    fn explicit_end_turn(&self) -> bool {
-        self.hooks.settings().explicit_end_turn
-    }
-
     async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String {
         let prompt = AgentPrompt {
             prompt: self.prompt.clone(),

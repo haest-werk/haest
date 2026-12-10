@@ -220,7 +220,7 @@ pub(crate) fn stop_reason(reason: StopReason, limit: Option<&Limit>) -> Option<A
         StopReason::MaxTokens => AcpStop::MaxTokens,
         StopReason::Refusal => AcpStop::Refusal,
         StopReason::Aborted => AcpStop::Cancelled,
-        // EndTurn, ToolUse (a turn never ends on it) and a reason newer than
+        // A plain finish (StopReason::EndTurn) and any reason newer than
         // this crate: the turn is over.
         _ => AcpStop::EndTurn,
     })

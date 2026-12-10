@@ -56,16 +56,6 @@ fn room_share(room: Option<u64>, batch_size: usize) -> Option<u64> {
     room.map(|r| r / batch_size.max(1) as u64)
 }
 
-/// A call's answer replaced before it runs: the explicit-end policy's
-/// rejection of an `EndTurn` that was not the answer's only call.
-#[derive(Debug, Clone)]
-pub(crate) struct Replacement {
-    /// The calls to answer without running.
-    pub(crate) call_ids: Vec<String>,
-    /// What it is answered with.
-    pub(crate) output: ToolOutput,
-}
-
 /// One finished tool call, as [`run_tool_batches`] delivers it.
 #[derive(Debug, Clone)]
 pub(crate) struct Answer {
@@ -117,7 +107,6 @@ pub(crate) async fn run_tool_batches(
     ctx: &ToolContext,
     usage: &mut Usage,
     to: &mut Delivery<'_>,
-    replacing: Option<&Replacement>,
 ) {
     for batch in tool_batches(calls, tools) {
         if to.stopped() {
@@ -148,10 +137,7 @@ pub(crate) async fn run_tool_batches(
                 ctx.context_room_tokens = room;
                 ctx.tool_call_id = Some(call.id.clone());
                 async move {
-                    let output = match replacing {
-                        Some(r) if r.call_ids.contains(&call.id) => r.output.clone(),
-                        _ => run_call(tools, call, &ctx).await,
-                    };
+                    let output = run_call(tools, call, &ctx).await;
                     (call, output, started.elapsed().as_millis() as u64)
                 }
             })

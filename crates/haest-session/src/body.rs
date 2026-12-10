@@ -133,32 +133,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_panel_receives_needs_input_in_the_turn_end_frame() {
-        let mut end = TurnOutcome::new(StopReason::EndTurn);
-        end.end_status = Some(haest_core::EndTurnStatus::NeedsInput);
-        let event = LoopEvent::turn_end(end.clone(), Usage::default(), 9);
-        let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(event));
-        let mut wire = serde_json::to_value(frame).unwrap();
-        assert_eq!(wire["endStatus"], "needs_input");
-        assert!(wire.get("endedWithoutEndTurn").is_none());
-        let back: Frame = serde_json::from_value(wire.clone()).unwrap();
-        let Body::Loop(event) = back.body else {
-            panic!("expected a loop event")
-        };
-        assert_eq!(event.to_turn_outcome(), Some(end));
-
-        wire["endStatus"] = "future_status".into();
-        let back: Frame = serde_json::from_value(wire).unwrap();
-        let Body::Loop(event) = back.body else {
-            panic!("expected a loop event")
-        };
-        assert_eq!(
-            event.to_turn_outcome(),
-            Some(TurnOutcome::new(StopReason::EndTurn))
-        );
-    }
-
     /// Only a `running` status starts the turn the ring keeps whole: a
     /// compaction between turns is no turn, and must not push the last
     /// one out of the ring.
