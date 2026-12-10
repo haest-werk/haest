@@ -54,8 +54,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
 fn holds(input: &str, line: &str) -> bool {
     const BETWEEN: &str = "\n\n";
     input == line
-        || input.strip_prefix(line).is_some_and(|r| r.starts_with(BETWEEN))
-        || input.strip_suffix(line).is_some_and(|r| r.ends_with(BETWEEN))
+        || input
+            .strip_prefix(line)
+            .is_some_and(|r| r.starts_with(BETWEEN))
+        || input
+            .strip_suffix(line)
+            .is_some_and(|r| r.ends_with(BETWEEN))
         || input.contains(&format!("{BETWEEN}{line}{BETWEEN}"))
 }
 

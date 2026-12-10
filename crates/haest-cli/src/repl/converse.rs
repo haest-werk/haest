@@ -44,7 +44,7 @@ fn ended(e: &anyhow::Error) -> bool {
 
 /// The conversation at the prompt, until the human quits or it ends. A quit
 /// is warned of the edits only in `sandbox`. `sent`: how many lines this
-/// prompt sent, shared with the pane's lines sent at once ([`handle`]).
+/// prompt sent, shared with the pane's lines sent at once ([`handle()`]).
 pub(super) async fn converse(
     session: &Session,
     sandbox: Option<&Sandbox>,

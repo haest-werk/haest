@@ -211,7 +211,11 @@ impl<D: Driven> Driver<D> {
         macro_rules! now {
             () => {{
                 let inside = self.inside.steering_now(control, steering.len());
-                running(&self.status, waits(&self.queue, &self.deferred, inside), &self.hub)
+                running(
+                    &self.status,
+                    waits(&self.queue, &self.deferred, inside),
+                    &self.hub,
+                )
             }};
         }
         // How many waited, as the last status this turn sent said; a new

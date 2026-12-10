@@ -148,7 +148,10 @@ async fn steered_input_is_counted_as_it_arrives_and_not_once_it_landed() {
     let statuses = (before[prompt..].iter())
         .filter(|f| matches!(&f.body, Body::Wire(Outbound::Status(_))))
         .count();
-    assert_eq!(statuses, 1, "only the input's, none for the prompt: {before:?}");
+    assert_eq!(
+        statuses, 1,
+        "only the input's, none for the prompt: {before:?}"
+    );
     go.notify_one();
     let frames = until(&mut sub, |f| running_with(f, 0)).await;
     assert!(
