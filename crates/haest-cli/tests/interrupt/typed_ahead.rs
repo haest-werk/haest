@@ -64,7 +64,10 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_ahead_back_at_the_prompt_unrun() {
             if stop {
                 drawn.contains("typed ahead") && drawn.contains("half")
             } else {
-                before.contains("the typed line ran")
+                // The keys typed after the line's Enter are still at the
+                // prompt once that line ran (T76): rustyline must not
+                // drop the bytes it read past the Enter.
+                before.contains("the typed line ran") && drawn.contains("half")
             }
         };
         let opened = pty.wait_for(Duration::from_secs(30), reopened);
