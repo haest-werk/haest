@@ -189,6 +189,9 @@ function implicit(req: Request, ...lines: string[]): Request {
 const CC_FINAL_LINE =
 	"Text you write between tool calls may not be shown to the user. Everything the user needs from this turn, including answers, summaries, findings, conclusions, and deliverables, must be in the final text message of your turn, with no tool calls after it. Keep text between tool calls to brief status notes.";
 
+/** Claude Code 2.1.327, verbatim (binary @297094229): when to end the turn. */
+const CC_END_LINE = "End your turn when the request is done or nothing is left that you can do without them.";
+
 /** Codex prompt.md:125, verbatim. */
 const CODEX_PERSIST_LINE =
 	"Please keep going until the query is completely resolved, before ending your turn and yielding back to the user. Only terminate your turn when you are sure that the problem is solved.";
@@ -370,6 +373,13 @@ export const VARIANTS: Record<string, Variant> = {
 		name: "implicit-final",
 		about: "implicit + one haest guide line: the reply with no tool call ends the turn, so never end it on announced work",
 		apply: (req) => implicit(req, FINAL_LINE),
+	},
+	"implicit-cc-end": {
+		name: "implicit-cc-end",
+		about: "Claude Code's whole turn end: implicit, its final-message line, its \"End your turn when...\" line, its empty-reply re-prompt",
+		apply: (req) => implicit(req, CC_FINAL_LINE, CC_END_LINE),
+		policy: ccEmptyReply,
+		maxSteps: 2,
 	},
 	"implicit-cc-codex": {
 		name: "implicit-cc-codex",

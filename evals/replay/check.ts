@@ -62,7 +62,7 @@ for (const f of readdirSync(join(HERE, "scenarios")).filter((f) => f.endsWith(".
 			if (r.messages.some((m) => m.content.some((b) => b.type === "text" && b.text === HAEST.nudge))) fail(where, "a bounce left in the history");
 		}
 		for (const [needle, variants] of [
-			["Text you write between tool calls may not be shown to the user.", ["implicit-cc", "implicit-cc-codex"]],
+			["Text you write between tool calls may not be shown to the user.", ["implicit-cc", "implicit-cc-codex", "implicit-cc-end"]],
 			["Please keep going until the query is completely resolved", ["implicit-codex", "implicit-cc-codex"]],
 		] as const) {
 			const want = (variants as readonly string[]).includes(v.name) ? 1 : 0;
