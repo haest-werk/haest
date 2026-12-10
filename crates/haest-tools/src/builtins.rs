@@ -8,8 +8,8 @@ use haest_core::{ToolRef, Tools, task_board::TaskBoard};
 
 use crate::{
     BashOptions, BashTool, EditTool, GlobTool, GrepTool, ReadInterceptRef, ReadTool, SkillTool,
-    SkillToolOptions, WebFetchNet, WebFetchTool, WriteTool, job_tools, monitor::MonitorTool,
-    task_tools,
+    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, job_tools,
+    monitor::MonitorTool, task_tools,
 };
 
 /// A built-in tool, by the word the `tools` setting picks it with: `read`,
@@ -154,6 +154,7 @@ pub struct BuiltinOptions {
     read_intercept: Option<ReadInterceptRef>,
     bash: BashOptions,
     web_fetch: Option<WebFetchNet>,
+    web_fetch_model: Option<WebFetchModelRef>,
     tasks: Option<TaskBoard>,
     skill: Option<SkillToolOptions>,
 }
@@ -164,6 +165,7 @@ impl Default for BuiltinOptions {
             read_intercept: None,
             bash: BashOptions::default(),
             web_fetch: Some(WebFetchNet::default()),
+            web_fetch_model: None,
             tasks: None,
             skill: None,
         }
@@ -203,6 +205,14 @@ impl BuiltinOptions {
     #[must_use]
     pub fn without_web_fetch(mut self) -> Self {
         self.web_fetch = None;
+        self
+    }
+
+    /// The model WebFetch runs its prompt on; without one a text page is
+    /// refused rather than returned raw (see [`WebFetchTool::with_model`]).
+    #[must_use]
+    pub fn with_web_fetch_model(mut self, model: impl Into<WebFetchModelRef>) -> Self {
+        self.web_fetch_model = Some(model.into());
         self
     }
 
@@ -253,7 +263,12 @@ pub fn builtin_tools(opts: BuiltinOptions) -> Tools {
     tools.extend(monitor.map(ToolRef::new));
     tools.extend([ToolRef::new(GrepTool::new()), ToolRef::new(GlobTool::new())]);
     if let Some(net) = opts.web_fetch {
-        tools.push(WebFetchTool::new(net));
+        let tool = WebFetchTool::new(net);
+        let tool = match opts.web_fetch_model {
+            Some(model) => tool.with_model(model),
+            None => tool,
+        };
+        tools.push(tool);
     }
     tools.extend(opts.tasks.map(task_tools).unwrap_or_default());
     tools.extend(opts.skill.map(SkillTool::new));

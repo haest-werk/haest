@@ -199,17 +199,26 @@
     }
   },
   {
-    "description": "Fetch one public web page (http/https GET) and return it as markdown. Other text (JSON, plain text) comes back as it is; an image or PDF is attached so you can see it. Private and local network addresses are refused. Long pages are saved to a file you can Read in pieces.",
+    "description": "Fetch one public web page (http/https GET) and run your prompt on it with a small model, returning the model's answer about the page: the page itself does not come back, so ask for what you need. HTML is read as markdown, other text as it is. For a long page, call again with offset to read further characters. An image or PDF is attached instead so you can see it (your prompt is not run on it). Private and local network addresses are refused.",
     "name": "WebFetch",
     "parameters": {
       "properties": {
+        "offset": {
+          "description": "Character offset to start reading the page from, for long pages (default 0)",
+          "type": "integer"
+        },
+        "prompt": {
+          "description": "The prompt to run on the fetched content: what information to extract from the page",
+          "type": "string"
+        },
         "url": {
           "description": "The full http(s) URL",
           "type": "string"
         }
       },
       "required": [
-        "url"
+        "url",
+        "prompt"
       ],
       "type": "object"
     }
