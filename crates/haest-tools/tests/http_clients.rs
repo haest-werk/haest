@@ -22,7 +22,8 @@ use haest_core::{
 };
 use haest_http::testing::{Respond, Server};
 use haest_tools::{
-    GenerateImageOptions, GenerateImageTool, Resolve, WebFetchNet, WebFetchTool, http::BoxError,
+    GenerateImageOptions, GenerateImageTool, Resolve, WebFetchModel, WebFetchNet, WebFetchTool,
+    http::BoxError,
 };
 use serde_json::json;
 
@@ -111,14 +112,33 @@ impl Resolve for PublicOnce {
     }
 }
 
+/// Answers any prompt with anything: the fetch is what is under test, and
+/// it never gets that far here.
+struct AnyModel;
+
+#[async_trait]
+impl WebFetchModel for AnyModel {
+    async fn answer(
+        &self,
+        _prompt: &str,
+        _content: &str,
+        _cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<String, String> {
+        Ok("anything".into())
+    }
+}
+
 #[tokio::test]
 async fn webfetch_never_goes_through_an_env_proxy() {
     let proxy = proxy_in_env();
     let url = "http://site.test:8080/page";
     let resolve = Arc::new(PublicOnce(AtomicUsize::new(0)));
-    let tool = WebFetchTool::new(WebFetchNet::new(resolve.clone()));
+    let tool = WebFetchTool::new(WebFetchNet::new(resolve.clone())).with_model(AnyModel);
     let ctx = ToolContext::new("/", ShutWorkspace);
-    let input = json!({"url": url}).as_object().unwrap().clone();
+    let input = json!({"url": url, "prompt": "anything"})
+        .as_object()
+        .unwrap()
+        .clone();
     // Through the proxy this would be answered at once, and the name never
     // resolved here; direct, the client's own lookup fails.
     let fetched = tool.execute(input, &ctx).await;

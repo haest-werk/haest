@@ -452,7 +452,7 @@ flag          --mcp-config '~/.config/haest/mcp/github.json'
 
 ### `deferred_tools`
 
-How MCP tools reach the model: behind ToolSearch (grow) or all up front (off).
+How MCP tools reach the model: behind ToolSearch (grow, the default) or all up front (off).
 ToolSearch lists each held-back tool with its description's first sentence. A host linking haest can hold back its own tools too, all but a list it names (`ToolDeferral::deferring_all_except`, `DeferredTools`); a held-back tool the model calls by name still runs, and loads.
 
 - Takes: one of `off`, `grow`
@@ -460,9 +460,9 @@ ToolSearch lists each held-back tool with its description's first sentence. A ho
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   deferred_tools = "grow"
-variable      HAEST_DEFERRED_TOOLS=grow
-flag          --deferred-tools grow
+config.toml   deferred_tools = "off"
+variable      HAEST_DEFERRED_TOOLS=off
+flag          --deferred-tools off
 ```
 
 ## Workspace, mods and trust

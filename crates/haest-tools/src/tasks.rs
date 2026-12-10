@@ -99,7 +99,7 @@ struct TaskGetTool(TaskBoard);
 /// let board = TaskBoard::default();
 /// let tools = task_tools(board.clone());
 /// let ctx = ToolContext::new("/", ShutWorkspace);
-/// tools[0].execute(input(json!({"subject": "Write the docs"}))?, &ctx).await?;
+/// tools[0].execute(input(json!({"subject": "Write the docs", "description": "the readme and the guide"}))?, &ctx).await?;
 /// // The host sees the model's list on its own board: a clone is the same board.
 /// assert_eq!(board.list()[0].subject, "Write the docs");
 /// # Ok(())
