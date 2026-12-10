@@ -13,7 +13,7 @@ use haest_core::{
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{HANG_MS, Rig, until};
+use super::Rig;
 use crate::{
     AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, BashOptions, BashTool,
     SpawnInput, SpawnOutcome, agent_tools,

@@ -120,7 +120,7 @@ use settle::{Open, Work};
 /// // Main's agent tools; a host adds them to main's tool list.
 /// let tools = hub.tools_for(&AgentRef::main());
 /// let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
-/// assert_eq!(names, ["Agent", "SendMessage", "StopAgent"]);
+/// assert_eq!(names, ["Agent", "SendMessage", "TaskStop"]);
 /// assert_eq!(names, haest_tools::AGENT_TOOLS);
 ///
 /// // What the Agent tool does: one subagent turn, its final answer back.

@@ -98,9 +98,9 @@ Sessions:
   output going to a file beside the session file (`<id>.d/jobs/`), not a
   pipe, and records it (its pid and the time the system says that process
   started) before the model hears it started. A resume takes the jobs on
-  again: one still running is watched again (BashOutput reads what is new
-  since the model last read, KillShell kills it, its end reaches the
-  model, so a Wait for it hears it); one that ended meanwhile is reported
+  again: one still running is watched again (TaskStop kills it, its end
+  reaches the model with the end of what it printed, so a Wait for it
+  hears it); one that ended meanwhile is reported
   to the model with its exit code and the end of its output; one whose
   end is not known (gone with no exit code: killed from outside, the
   machine went down) is reported as not known. A pid the system has given
@@ -113,18 +113,18 @@ Sessions:
   a session not resumed by then finds it `killed when its lease ran out`.
 - Durable background jobs, as built: macOS and Linux only (elsewhere a
   job runs on pipes, and dies with haest). A job's end counts as told
-  once main took its notice in (or read the ended job with BashOutput):
+  once main took its notice in (or a host read the ended job with take):
   a haest stopped before that tells it again at the resume, so a kill
   right after main took it in, before the note landed, may tell it twice.
   A read is noted without waiting for the disk, so one lost to a kill
   shows its output again. The model reads the last 1 MB of the output at
   most: a job that prints faster than haest reads is skipped ahead, and
-  BashOutput says how much was missed. The output file is cut back once
+  the notice says how much was missed. The output file is cut back once
   it passes 64 MB, starting with a line that says so; it is checked each
   second, so a job printing hundreds of MB a second overshoots by that
   much, and a cut that comes after the model's last read and before a
   stop, once the file grew past that read again, makes the resume start
-  from that offset of the new file. A job haest killed (KillShell, or the
+  from that offset of the new file. A job haest killed (TaskStop, or the
   end of its turn) leaves no files. An ended job's other files stay until
   the model has read all it printed (when its notice showed all of it:
   once main took the notice in), or 16 newer jobs have ended, cut down to
@@ -179,7 +179,7 @@ Sessions:
   subagent that is not back yet waits for it, until the resumed turn is
   over (then main gets it); one whose Agent call had its answer before
   the stop does not come back, so an answer for it goes to main at once.
-  SendMessage and StopAgent reach a subagent that went on, and a new
+  SendMessage and TaskStop reach a subagent that went on, and a new
   subagent never gets the name of one from before the stop. When haest
   stops after a turn that ended, its subagents are stopped for good (none
   comes back at a resume, its answer read or not); when the turn is not
@@ -276,7 +276,7 @@ Sessions:
   it). A Code call that a stop cut off (a kill, or a suspended turn) runs
   again from the start when its program may call only read-only tools, or
   when each call on record was a read, or ran beside the others and is
-  one its tool can answer, go on with or run again (Agent, StopAgent): a
+  one its tool can answer, go on with or run again (Agent, TaskStop): a
   subagent that finished answers from its record with no model call, and
   one cut off goes on from its own run. Anything else is not run again,
   so no inner call runs twice: a program that wrote a file or ran a
@@ -378,7 +378,7 @@ guard against it:
   `events {after}` when it connects again.
 - A `JobEvents` handler must not panic. One that panics on a job's output
   loses the rest of that output and the job is reported ended with exit
-  code -1; the job table stays right, so BashOutput and KillShell still
+  code -1; the job table stays right, so a host's take and TaskStop still
   read it.
 - A `Threshold`'s `Drop` must not panic: it can run while the agent holds
   its threshold list, and every later turn of that agent would panic too.

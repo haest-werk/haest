@@ -85,10 +85,9 @@ mod tests {
         ));
         tools.push(GenerateImageTool::new(GenerateImageOptions::new("k")));
         tools.push(WebSearchTool::new("k"));
-        for mode in [DeferMode::Grow] {
-            let deferral = ToolDeferral::new(mode).deferring_all_except(Vec::<String>::new());
-            tools.extend(DeferredTools::new(tools.clone(), deferral).tools());
-        }
+        let deferral =
+            ToolDeferral::new(DeferMode::Grow).deferring_all_except(Vec::<String>::new());
+        tools.extend(DeferredTools::new(tools.clone(), deferral).tools());
         let untaught: Vec<_> = tools
             .iter()
             .filter(|t| t.prompt_guide().is_none_or(|l| l.trim().is_empty()))

@@ -57,8 +57,8 @@ pub(super) struct Leftover {
 
 /// EXPERIMENTAL: the notice of a durable run's job's end, sent to the model
 /// and not taken in yet: noted told once it is
-/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once BashOutput
-/// read the ended job.
+/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once take read
+/// the ended job.
 pub(super) struct Owed {
     pub id: String,
     pub notice: String,

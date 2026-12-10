@@ -69,7 +69,9 @@ fn check_pages(path: &str, pages: &str) -> Result<(), ToolError> {
         let (Some(lo), hi) = (nums.next(), nums.next()) else {
             return Err(bad());
         };
-        let lo: u64 = lo.parse().map_err(|_| bad())?;
+        let Ok(lo) = lo.parse::<u64>() else {
+            return Err(bad());
+        };
         if lo == 0 {
             return Err(bad());
         }
@@ -77,7 +79,9 @@ fn check_pages(path: &str, pages: &str) -> Result<(), ToolError> {
             if nums.next().is_some() {
                 return Err(bad());
             }
-            let hi: u64 = hi.parse().map_err(|_| bad())?;
+            let Ok(hi) = hi.parse::<u64>() else {
+                return Err(bad());
+            };
             if hi < lo {
                 return Err(bad());
             }

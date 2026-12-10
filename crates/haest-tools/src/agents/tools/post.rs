@@ -177,13 +177,13 @@ impl Tool for TaskStopTool {
                         .into(),
                 )
             })?;
-        if self.hub.stop(&id) {
+        if self.hub.stop(id) {
             return Ok(ToolOutput::text(format!("Stopped subagent \"{id}\".")));
         }
         match &self.jobs {
             None => Ok(ToolOutput::text(format!("\"{id}\" is not running."))),
-            Some(jobs) => match jobs.get(&id) {
-                Some(job) => Ok(ToolOutput::text(if jobs.kill(&id) {
+            Some(jobs) => match jobs.get(id) {
+                Some(job) => Ok(ToolOutput::text(if jobs.kill(id) {
                     format!("Killed job {id} ({}).", job.command)
                 } else {
                     format!("Job {id} already {}.", job.state())

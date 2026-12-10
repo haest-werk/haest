@@ -137,14 +137,15 @@ pub(super) async fn settled_cuts(
     }
 }
 
-/// How much of an ended job's file is kept at most: what BashOutput can
-/// give, less room for the line that says what went.
+/// How much of an ended job's file is kept at most: a buffer's worth,
+/// less room for the line that says what went.
 pub(super) const KEPT: u64 = MAX_BUFFER as u64 - 256;
 
 /// An ended job's output file, which the model has read to `read_to` (an
 /// offset at the workspace's `cuts`th cut of it), cut down to what it has
 /// not read, the last [`KEPT`] bytes of it at most, once it holds more than
-/// [`MAX_BUFFER`]: a kept file holds no more than BashOutput can give. A
+/// [`MAX_BUFFER`]: a kept file holds no more than the buffer the notice
+/// draws its tail from. A
 /// line at its start says how much went unread. The model's read is
 /// recorded as starting over first, so a stop before the cut shows the
 /// file's end again, never less than it had not read. Returns the file's

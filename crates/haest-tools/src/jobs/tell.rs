@@ -58,8 +58,8 @@ impl Shared {
         }
     }
 
-    /// Job `id`'s end is known to the model (BashOutput said how it
-    /// ended): a notice of it owed is told.
+    /// Job `id`'s end is known to the model (take said how it ended): a
+    /// notice of it owed is told.
     pub(super) fn told(&self, id: &str) {
         let done: Vec<Owed> = {
             let mut owed = self.lock_owed();

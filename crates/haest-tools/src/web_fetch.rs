@@ -185,13 +185,18 @@ impl fmt::Debug for WebFetchNet {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One prompt run: what to ask the page, where to start reading it, and
+/// the model that answers (None: refused, see [`answered`]).
+struct PromptRun<'a> {
+    prompt: &'a str,
+    offset: usize,
+    model: Option<&'a WebFetchModelRef>,
+}
+
 async fn to_output(
     url: &Url,
     res: Response,
-    prompt: &str,
-    offset: usize,
-    model: Option<&WebFetchModelRef>,
+    run: &PromptRun<'_>,
     ctx: &ToolContext,
 ) -> Result<ToolOutput, ToolError> {
     let media_type = res
@@ -219,7 +224,7 @@ async fn to_output(
                 ..Default::default()
             });
         }
-        return answered(head, &shown, prompt, offset, model, ctx).await;
+        return answered(head, &shown, run, ctx).await;
     }
     let label = url
         .path_segments()
@@ -236,11 +241,10 @@ async fn to_output(
 async fn answered(
     head: String,
     text: &str,
-    prompt: &str,
-    offset: usize,
-    model: Option<&WebFetchModelRef>,
+    run: &PromptRun<'_>,
     ctx: &ToolContext,
 ) -> Result<ToolOutput, ToolError> {
+    let (prompt, offset, model) = (run.prompt, run.offset, run.model);
     let total = text.chars().count();
     if total == 0 {
         return Ok(ToolOutput::text(format!(
@@ -422,7 +426,12 @@ impl Tool for WebFetchTool {
             .map_err(|e| ToolError::Input(format!("\"{raw}\" is not a valid URL: {e}")))?;
         let (res, at) =
             bounded(ctx, "fetch", self.net.timeout, guarded_get(&url, &self.net)).await?;
-        to_output(&at, res, prompt, offset, self.model.as_ref(), ctx).await
+        let run = PromptRun {
+            prompt,
+            offset,
+            model: self.model.as_ref(),
+        };
+        to_output(&at, res, &run, ctx).await
     }
 }
 
