@@ -41,11 +41,6 @@ pub trait SubagentParent: Inbox {
     /// it runs at: the conversation's own, or a model the host picks for
     /// subagents (haest-runtime's `subagent_model` setting).
     fn default_model(&self) -> (String, Option<Effort>);
-    /// Whether subagents use the explicit-end policy. Off by default. A
-    /// parent that enables it must give its subagents the `EndTurn` tool.
-    fn explicit_end_turn(&self) -> bool {
-        false
-    }
     /// What the Agent tool of every agent here offers the model: the host's
     /// kinds of subagent (`subagent_type`) and the `model` parameter's text.
     /// Default: no kinds, haest's own text.

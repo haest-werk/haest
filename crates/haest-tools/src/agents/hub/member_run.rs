@@ -147,9 +147,7 @@ impl SubagentHub {
         // answer gives them the ids its parent's have.
         let deps =
             AgentDeps::new(base.with_turn_caps(child_caps), source, prompt).with_subagent(&run.id);
-        let mut opts = AgentOptions::new(model_spec)
-            .with_history(history)
-            .with_explicit_end_turn(self.0.parent.explicit_end_turn());
+        let mut opts = AgentOptions::new(model_spec).with_history(history);
         if let Some(effort) = effort {
             opts = opts.with_effort(effort);
         }

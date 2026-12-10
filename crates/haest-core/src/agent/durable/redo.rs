@@ -6,8 +6,8 @@
 use crate::{
     agent::{Agent, turn::Turn},
     compaction::last_context_tokens,
-    events::{END_TURN, TurnOutcome},
-    messages::{Message, StopReason, ToolCall},
+    events::TurnOutcome,
+    messages::{Message, ToolCall},
     run::{ReplayedRun, call_records, finished},
     session::INTERRUPTED,
     tool::ResumeCall,
@@ -56,20 +56,11 @@ impl Agent {
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
         if run.pending.is_empty() {
-            // A sole EndTurn's result landed, then the run stopped before
-            // its end. The result lands alone only once the hook let the
-            // end through, or failed (T88: that error is read back here as
-            // the end); steering or the hook's continuation lands with it,
-            // no await between (turn/explicit_end.rs). So finishing needs
-            // no hook and no model call.
-            if self.explicit_end_turn
-                && self.end_turn_offered()
-                && let Some(end) = self.replayed_explicit_end()
-            {
-                return Some(end);
-            }
             // The last answer landed and the run's end did not: the turn was
-            // ending on its own, and the hooks may not have seen it.
+            // ending on its own, and the hooks may not have seen it. A tail
+            // of [answer, its call's result] from before T92 (when a sole
+            // EndTurn ended a turn) goes on here as ordinary history: the
+            // next step's reply ends the turn.
             return match last {
                 Message::Assistant(a)
                     if a.tool_calls().next().is_none() && finished(a.stop_reason) =>
@@ -90,32 +81,6 @@ impl Agent {
         }
         let (redo, rest) = self.redo_plan(run);
         self.tools_then_boundary(&redo, &rest, t).await
-    }
-
-    /// The explicit end a replayed history already holds: its last two messages
-    /// are one assistant answer whose only call is `EndTurn` and that call's
-    /// successful result. None otherwise.
-    fn replayed_explicit_end(&self) -> Option<TurnOutcome> {
-        let mut tail = self.history.iter().rev();
-        let Message::Tool(result) = tail.next()? else {
-            return None;
-        };
-        let Message::Assistant(answer) = tail.next()? else {
-            return None;
-        };
-        let mut calls = answer.tool_calls();
-        let call = calls.next()?;
-        if calls.next().is_some() || call.name != END_TURN || result.is_error {
-            return None;
-        }
-        if result.tool_call_id != call.id {
-            return None;
-        }
-        let status = result.content.parse().ok()?;
-        Some(TurnOutcome {
-            end_status: Some(status),
-            ..TurnOutcome::new(StopReason::EndTurn)
-        })
     }
 
     /// What to do with each call of `run` that has no result. Results land

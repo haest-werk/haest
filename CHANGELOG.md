@@ -28,35 +28,6 @@ below).
   in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
   `mandatory`, so the row copies the OpenRouter one.
-- haest-tools, haest-core, haest-config, haest-runtime, haest-cli, haest-gui:
-  the opt-in `EndTurn` tool and `explicit_end_turn` setting, independent of
-  the built-in tool list. `claude` and `full` turn it on, and their subagents
-  inherit it; `freehand` and bare haest leave it off. The model puts its
-  answer in the assistant message and calls `EndTurn` alone with `status`:
-  `complete`, `blocked` or `needs_input`. A sole call runs through the normal
-  tool runner, then `before_turn_end`, and ends the turn with no extra model
-  call. Steering queued before the call's result lands takes the place of
-  `before_turn_end`: the result lands, the steered text after it, and the turn
-  goes on. Steering that arrives later waits for the next turn, unless the
-  hook keeps this one going. A text-only answer with steering waiting reads it
-  in place of the nudge, with no retry spent. A mixed batch runs every call in
-  order and answers `EndTurn` with a fixed "must be the only call" error, so
-  the model reads the other results. A text-only answer gets a fixed protocol
-  nudge at most twice; the third ends the turn with `ended_without_end_turn`.
-  Cancellation, abort and wind-down never bounce. `TurnOutcome`,
-  `LoopEvent::TurnEnd` and durable run ends carry `end_status` and
-  `ended_without_end_turn` (`endStatus` and `endedWithoutEndTurn` on the wire,
-  absent when unset); a resume of a landed sole `EndTurn` finishes from its
-  result without a model call. The terminal, TUI and GUI show one warning for
-  `blocked`, `needs_input` or an implicit end; `complete` stays quiet. A host
-  sets the policy with `AgentOptions::with_explicit_end_turn`, and tells its
-  subagents with `SubagentParent::explicit_end_turn`; it holds only while the
-  model's last request offered a tool named `END_TURN` (`"EndTurn"`, exported
-  by haest-core and used by `EndTurnTool`), so a host that sets one without
-  the other keeps the implicit end. `TurnOutcome::end_note` and `end_note_for`
-  give front ends the one-line warning. A `before_turn_end` error after a sole
-  `EndTurn` ran lands the call's real result before the turn ends as an error.
-
 - haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
   the `tool_call_shown` frame. A host draws a call from it: the tool's own
   `Tool::kind` and `Tool::canonical_input`, told once per call right before the
@@ -665,6 +636,27 @@ below).
 
 ### Breaking changes
 
+- haest-core, haest-tools, haest-runtime, haest-config, haest-settings,
+  haest-cli, haest-session, haest-gui: **the explicit-end policy is deleted
+  (T92).** A turn ends on a reply with no tool call, as Claude Code's does
+  (`-p` included): there is no `EndTurn` tool and nothing is sent back
+  after a text-only reply, except one re-prompt when the reply had no
+  visible text. Removed: `EndTurnTool`; the `explicit_end_turn` setting
+  (`HAEST_EXPLICIT_END_TURN`, `--explicit-end-turn`, both profiles'
+  entries; a config naming it now reads as an unknown key);
+  `AgentOptions::with_explicit_end_turn`; `SubagentParent::explicit_end_turn`;
+  `haest_core::END_TURN`, `EndTurnStatus`; `TurnOutcome::end_status` /
+  `ended_without_end_turn` and `end_note` / `end_note_for`; and the same
+  two fields (`endStatus`, `endedWithoutEndTurn`) on the wire `turn_end`
+  frame and the durable `run_end` record. To adapt: delete `EndTurn`
+  calls from prompts and mods (`turn.end` hooks are unchanged, and
+  `before_turn_end` still keeps a turn going); a host that read
+  `end_status` reads the turn's last text instead. Session files and run
+  records an older haest wrote still read (the dropped fields are
+  ignored), and their `EndTurn` calls resume as ordinary tool calls. The
+  default system prompt gains Claude Code's final-message and
+  end-your-turn lines. Sub-agents end the same way (T95: implicit, as
+  `claude -p` ends one).
 - haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
   `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
   frontmatter's `agents` list, see Added); a downstream struct literal

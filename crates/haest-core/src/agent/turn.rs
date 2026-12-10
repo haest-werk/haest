@@ -1,8 +1,9 @@
-//! The inside of one turn: steps and model calls. The step boundary, where
-//! steering input and the guard's nudge ride in, is in boundary.rs; the
-//! explicit-end policy, in explicit_end.rs; the race against the turn's
-//! time cap, in in_time.rs. The tools a step runs are answered in
-//! delivery.rs; what the loop asks the host's hooks, in hooks.rs.
+//! The inside of one turn: steps and model calls, and how a turn ends on
+//! its own: a reply with no tool call. The step boundary, where steering
+//! input and the guard's nudge ride in, is in boundary.rs; the race
+//! against the turn's time cap, in in_time.rs. The tools a step runs are
+//! answered in delivery.rs; what the loop asks the host's hooks, in
+//! hooks.rs.
 
 use std::time::Instant;
 
@@ -14,9 +15,9 @@ use crate::{
     caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
-    events::{END_TURN, EventSink, LoopEvent, TurnOutcome},
+    events::{EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
-    messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
+    messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
@@ -24,15 +25,15 @@ use crate::{
 };
 
 mod boundary;
-mod explicit_end;
 mod in_time;
 mod journaled;
 mod stream;
 
-#[cfg(test)]
-pub(super) use explicit_end::MIXED_END_TURN;
-use explicit_end::TextEnd;
 pub(super) use in_time::timed_out;
+
+/// Claude Code's one re-prompt after a reply with no visible text: the
+/// human saw nothing, so the turn is asked once more for a visible answer.
+const EMPTY_REPROMPT: &str = "[Your previous response had no visible output. Please continue and produce a user-visible response.]";
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -59,12 +60,8 @@ pub(super) struct Turn<'s> {
     /// A call answered that the turn waits (a durable run only): it ends
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
-    /// Text-only answers sent back under the explicit-end policy so far.
-    explicit_end_retries: u8,
-    /// The latest model request offered the model `EndTurn`: the policy is
-    /// judged on what the model was shown, not on what the tool source holds
-    /// by the time the answer is read.
-    end_offered: bool,
+    /// This turn already spent its one empty-reply re-prompt.
+    empty_reprompted: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -83,8 +80,7 @@ impl<'s> Turn<'s> {
             journal: None,
             refused_by: None,
             waiting: false,
-            explicit_end_retries: 0,
-            end_offered: false,
+            empty_reprompted: false,
         }
     }
 
@@ -267,29 +263,30 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            // Steered input keeps the turn going, in place of the protocol
-            // nudge and the host's end hook: the model has something new to
-            // answer, and no retry is spent.
+            // A reply with no tool call ends the turn, and that reply is
+            // the answer: nothing is sent back. Steered input first keeps
+            // the turn going in its place: the model has something new to
+            // answer.
             if self.inject_queued(t).await {
                 return None;
             }
-            let mut ended = TurnOutcome::new(answer.stop_reason);
-            match self.after_text_only(answer, t) {
-                TextEnd::Bounce => return None,
-                TextEnd::EndedWithout => ended.ended_without_end_turn = true,
-                TextEnd::Plain => {}
-            }
-            return self.at_turn_end(ended, t).await;
-        }
-        if self.explicit_end(t) {
-            if let [end] = calls.as_slice()
-                && end.name == END_TURN
+            // The one exception (T92 D3): a finished reply the human
+            // cannot see (thinking only, or empty or white-space text)
+            // gets one re-prompt. A cut or refused reply is not asked
+            // again: a re-prompt would not change why it said nothing. A
+            // winding-down turn concludes as it is.
+            if !t.empty_reprompted
+                && answer.stop_reason == StopReason::EndTurn
+                && t.guard.winding().is_none()
+                && !t.cut.is_cancelled()
+                && !has_visible_text(answer)
             {
-                return self.at_explicit_end(end.clone(), t).await;
+                t.empty_reprompted = true;
+                self.inject_nudge(Some(EMPTY_REPROMPT.to_string()), t);
+                return None;
             }
-            if calls.iter().any(|c| c.name == END_TURN) {
-                return self.reject_mixed_end(&calls, t).await;
-            }
+            let ended = TurnOutcome::new(answer.stop_reason);
+            return self.at_turn_end(ended, t).await;
         }
         self.tools_then_boundary(&[], &calls, t).await
     }
@@ -312,7 +309,6 @@ impl Agent {
             t.refused_by = too_big.limit;
             return refuse(resolved.model(), &too_big.text, t);
         }
-        t.end_offered = req.sent_tools().iter().any(|tool| tool.name == END_TURN);
         t.sink.emit(LoopEvent::ModelStart {
             provider: resolved.provider().id().to_string(),
             model: resolved.model().to_string(),
@@ -373,6 +369,15 @@ impl Agent {
 
 /// The kind of a call of a tool that is not there.
 const UNKNOWN_KIND: &str = "agent.unknown";
+
+/// Whether a reply shows the human anything: a text part with more than
+/// white space in it. Thinking is not the human's to read.
+fn has_visible_text(answer: &AssistantMessage) -> bool {
+    answer.content.iter().any(|part| match part {
+        AssistantPart::Text { text } => !text.trim().is_empty(),
+        _ => false,
+    })
+}
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,
 /// and history must stay replayable.

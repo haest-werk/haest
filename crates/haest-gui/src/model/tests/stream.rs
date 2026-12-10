@@ -106,47 +106,6 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     assert!(!how[2].contains("stopped early"), "{how:?}");
 }
 
-/// A turn end carries the note a person must act on, from core's wording;
-/// a plain complete and a plain end carry none.
-#[test]
-fn a_turn_end_carries_its_end_note() {
-    let mut s = session();
-    let mut blocked = TurnOutcome::new(StopReason::EndTurn);
-    blocked.end_status = Some(haest::EndTurnStatus::Blocked);
-    let mut needs = TurnOutcome::new(StopReason::EndTurn);
-    needs.end_status = Some(haest::EndTurnStatus::NeedsInput);
-    let mut implicit = TurnOutcome::new(StopReason::EndTurn);
-    implicit.ended_without_end_turn = true;
-    let mut complete = TurnOutcome::new(StopReason::EndTurn);
-    complete.end_status = Some(haest::EndTurnStatus::Complete);
-    feed(
-        &mut s,
-        [blocked, needs, implicit, complete, TurnOutcome::new(StopReason::EndTurn)]
-            .map(|e| LoopEvent::turn_end(e, Usage::default(), 0))
-            .to_vec(),
-    );
-    let notes: Vec<_> = s
-        .stream(MAIN)
-        .unwrap()
-        .items
-        .iter()
-        .filter_map(|i| match &i.kind {
-            ItemKind::TurnEnd(end) => Some(end.end_note),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        notes,
-        [
-            Some("Turn blocked: the agent cannot proceed."),
-            Some("Turn needs input: the agent is waiting on you."),
-            Some("Turn ended without a complete EndTurn call."),
-            None,
-            None,
-        ]
-    );
-}
-
 /// A turn a cap stopped names the cap on its line, though it ends
 /// `max_tokens` like a turn the model's own output limit cut, which still
 /// says max tokens.

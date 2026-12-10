@@ -124,9 +124,8 @@ impl AgentControl {
     /// [`is_queued`](Self::is_queued).
     ///
     /// The boundary comes after the tool results of the current model call,
-    /// or after an answer that would end the turn, which then does not: one
-    /// without tools, or, under the explicit-end policy, one whose sole call
-    /// is a successful `EndTurn` (the input lands after its result). A turn
+    /// or after an answer that would end the turn, which then does not: an
+    /// answer without tools. A turn
     /// the person stopped ([`abort`](Self::abort)) or that reached its time
     /// cap reads none. Input left queued, or queued while no turn runs,
     /// waits for [`take_queued`](Self::take_queued) or the next turn's first
@@ -170,8 +169,8 @@ impl AgentControl {
     /// runs, not for the human's interrupt, and not the person's stop:
     /// [`interrupted`](Self::interrupted) stays false, and a busy period
     /// ([`busy`](Self::busy)) goes on with its later turns. Wherever the
-    /// stopped step still reaches a boundary (its calls answered, a sole
-    /// `EndTurn`'s result), steering queued by then lands there, in a
+    /// stopped step still reaches a boundary (its calls answered, a
+    /// text-only answer), steering queued by then lands there, in a
     /// durable run too; after `abort` it stays queued. Does nothing between
     /// turns.
     pub fn suspend(&self) {

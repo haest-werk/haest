@@ -74,12 +74,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 stop_reason,
                 error,
                 limit,
-                end_status,
-                ended_without_end_turn,
                 ..
             } => {
-                let note = haest::TurnOutcome::end_note_for(*end_status, *ended_without_end_turn);
-                self.turn_end(*stop_reason, error.as_deref(), *limit, note);
+                self.turn_end(*stop_reason, error.as_deref(), *limit);
             }
             // A model call shows in the spinner, the human typed the input,
             // and a kind newer than this terminal is not shown yet.
@@ -121,15 +118,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// ends its line, then what [`Ending`] says of it: a failure unless the
     /// model call's failure already said it (an error), haest's stop text
     /// (a warning), how a message goes on (dim). An interrupt is a warning
-    /// that says only that. Then the declared end status, when it needs
-    /// the person (blocked, needs input, or an implicit end).
-    fn turn_end(
-        &mut self,
-        stop_reason: StopReason,
-        error: Option<&str>,
-        limit: Option<Limit>,
-        end_note: Option<&'static str>,
-    ) {
+    /// that says only that.
+    fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>, limit: Option<Limit>) {
         self.end_answer();
         let shown = self.shown_error.take();
         let ending = Ending::of(stop_reason, error, limit);
@@ -145,9 +135,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         if stop_reason == StopReason::Aborted {
             self.note(Tone::Warning, "interrupted");
-        }
-        if let Some(note) = end_note {
-            self.note(Tone::Warning, note);
         }
     }
 }

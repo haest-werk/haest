@@ -169,7 +169,6 @@ pub(crate) struct Opts {
     pub ledger: Option<Ledger>,
     pub workspace: Option<WorkspaceRef>,
     pub spill_dir: Option<&'static str>,
-    pub explicit_end_turn: bool,
     /// What the agent resumes from ([`AgentOptions::with_history`]).
     pub history: Vec<Message>,
 }
@@ -212,9 +211,7 @@ pub(crate) fn agent_with(p: &ScriptedProvider, opts: Opts) -> (Agent, Arc<TestHo
     if let Some(dir) = opts.spill_dir {
         deps = deps.with_spill_dir(dir);
     }
-    let opts = AgentOptions::new("fake:m1")
-        .with_history(opts.history)
-        .with_explicit_end_turn(opts.explicit_end_turn);
+    let opts = AgentOptions::new("fake:m1").with_history(opts.history);
     (Agent::new(deps, opts), hooks)
 }
 

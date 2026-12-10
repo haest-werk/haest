@@ -17,20 +17,20 @@ fn build(picked: &BuiltinTools) -> Tools {
         skills,
         None,
         None,
-        false,
     )
 }
 
+/// T92: no agent is offered an `EndTurn` tool, whatever `tools` picks:
+/// a turn ends on its reply, not on a call.
 #[tokio::test]
-async fn explicit_end_turn_is_offered_to_main_and_subagents_independent_of_tools() {
+async fn no_end_turn_tool_is_offered_to_main_or_subagents() {
     use haest_core::testing::{ScriptedProvider, text_answer};
     use haest_tools::{AgentDirectory, SpawnInput};
     use tokio_util::sync::CancellationToken;
 
-    for (enabled, tools) in [(true, BuiltinTools::NONE), (false, BuiltinTools::ALL)] {
+    for tools in [BuiltinTools::NONE, BuiltinTools::ALL] {
         let model = ScriptedProvider::new([text_answer("main"), text_answer("child")]);
         let settings = Settings {
-            explicit_end_turn: enabled,
             tools,
             agents: true,
             ..crate::testkit::settings()
@@ -59,7 +59,7 @@ async fn explicit_end_turn_is_offered_to_main_and_subagents_independent_of_tools
         let requests = model.requests();
         for (agent, request) in ["main", "subagent"].into_iter().zip(&requests) {
             let offered = request.tools.iter().filter(|t| t.name == "EndTurn").count();
-            assert_eq!(offered, usize::from(enabled), "{agent}");
+            assert_eq!(offered, 0, "{agent}");
         }
     }
 }
@@ -78,15 +78,7 @@ fn bash_says_the_configured_timeouts() {
     let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
     let skills = Skills::new(haest_core::MemFs::new());
     let base = crate::caps::builtin_options(&s, None);
-    let tools = own_tools(
-        &bash_only,
-        base,
-        TaskBoard::default(),
-        skills,
-        None,
-        None,
-        false,
-    );
+    let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
     let bash = tools.iter().find(|t| t.name() == "Bash").unwrap();
     assert!(
         bash.description()
@@ -109,15 +101,7 @@ fn tool_guidance_reaches_bash_with_background_jobs() {
         let base = crate::caps::builtin_options(&s, Some(jobs));
         let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
         let skills = Skills::new(haest_core::MemFs::new());
-        let tools = own_tools(
-            &bash_only,
-            base,
-            TaskBoard::default(),
-            skills,
-            None,
-            None,
-            false,
-        );
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
         let bash = tools.iter().find(|t| t.name() == "Bash").unwrap().clone();
         (bash.description(), bash.parameters(), bash.prompt_guide())
     };
@@ -139,15 +123,7 @@ fn monitor_reaches_the_tools_with_background_jobs() {
         let base = crate::caps::builtin_options(&s, hub);
         let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
         let skills = Skills::new(haest_core::MemFs::new());
-        let tools = own_tools(
-            &bash_only,
-            base,
-            TaskBoard::default(),
-            skills,
-            None,
-            None,
-            false,
-        );
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
         tools
             .iter()
             .map(|t| t.name().to_string())
@@ -177,7 +153,6 @@ fn every_built_in_that_runs_a_command_is_judged_by_the_approval_brake() {
         skills,
         None,
         None,
-        false,
     );
     let runs_a_command = tools
         .iter()
@@ -209,7 +184,6 @@ fn every_built_in_s_guide_line_is_old_or_held_back_by_tool_guidance() {
         skills,
         None,
         None,
-        true,
     );
     for t in tools.iter().filter(|t| t.prompt_guide().is_some()) {
         let name = t.name();

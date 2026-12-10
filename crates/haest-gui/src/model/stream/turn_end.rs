@@ -28,9 +28,6 @@ pub struct TurnSummary {
     /// The meter it was told to wind down on (`the turn's USD`), when it
     /// was: it concluded with what it had, its work maybe unfinished.
     pub wound_down: Option<String>,
-    /// What the person is told when the turn needs them: blocked, needs
-    /// input, or an implicit end after the EndTurn policy's retries.
-    pub end_note: Option<&'static str>,
     /// How the person goes on, when a turn cap stopped main's turn: the
     /// next message starts a new turn under fresh caps (haest-core's
     /// `Limit::next_turn_hint`, as haest-cli says it). Never on a

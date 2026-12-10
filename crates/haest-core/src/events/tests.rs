@@ -113,65 +113,27 @@ fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
     assert_eq!(back.to_turn_outcome(), Some(end));
 }
 
-/// The end note is one line for the states a person must act on. A
-/// declared complete and a plain end are quiet; an implicit end after the
-/// policy's retries is the one warning without a declared status.
+/// T92: a `turn_end` frame an older haest wrote (with `endStatus` /
+/// `endedWithoutEndTurn`, the explicit-end fields) still reads; the fields
+/// are dropped, the ending survives. A session or event stream from before
+/// the deletion resumes and replays.
 #[test]
-fn an_end_note_only_needs_attention() {
-    let mut end = TurnOutcome::new(StopReason::EndTurn);
-    assert_eq!(end.end_note(), None);
-    end.ended_without_end_turn = true;
-    assert_eq!(
-        end.end_note(),
-        Some("Turn ended without a complete EndTurn call.")
-    );
-
-    for (status, note) in [
-        (EndTurnStatus::Complete, None),
-        (
-            EndTurnStatus::Blocked,
-            Some("Turn blocked: the agent cannot proceed."),
-        ),
-        (
-            EndTurnStatus::NeedsInput,
-            Some("Turn needs input: the agent is waiting on you."),
-        ),
-    ] {
-        let mut end = TurnOutcome::new(StopReason::EndTurn);
-        end.end_status = Some(status);
-        assert_eq!(end.end_note(), note);
-        assert_eq!(TurnOutcome::end_note_for(Some(status), false), note);
-        // A declared status wins over the implicit-end flag.
-        end.ended_without_end_turn = true;
-        assert_eq!(end.end_note(), note);
-        assert_eq!(TurnOutcome::end_note_for(Some(status), true), note);
-    }
-    assert_eq!(
-        TurnOutcome::end_note_for(None, true),
-        Some("Turn ended without a complete EndTurn call.")
-    );
-    assert_eq!(TurnOutcome::end_note_for(None, false), None);
-}
-
-#[test]
-fn explicit_end_fields_survive_wire_round_trip() {
-    let legacy = serde_json::to_value(LoopEvent::turn_end(
+fn a_turn_end_frame_from_before_t92_still_reads() {
+    let mut frame = serde_json::to_value(LoopEvent::turn_end(
         TurnOutcome::new(StopReason::EndTurn),
         Usage::default(),
         9,
     ))
     .unwrap();
-    for (key, value) in [
-        ("endStatus", Value::from("needs_input")),
-        ("endedWithoutEndTurn", Value::from(true)),
-    ] {
-        assert!(legacy.get(key).is_none());
-        let mut frame = legacy.clone();
-        frame[key] = value;
-        let read: LoopEvent = serde_json::from_value(frame.clone()).unwrap();
-        let rebuilt = LoopEvent::turn_end(read.to_turn_outcome().unwrap(), Usage::default(), 9);
-        assert_eq!(serde_json::to_value(rebuilt).unwrap(), frame);
-    }
+    frame["endStatus"] = Value::from("needs_input");
+    frame["endedWithoutEndTurn"] = Value::from(true);
+    let read: LoopEvent = serde_json::from_value(frame).unwrap();
+    let end = read.to_turn_outcome().expect("a turn end");
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    let rebuilt = LoopEvent::turn_end(end, Usage::default(), 9);
+    let line = serde_json::to_value(rebuilt).unwrap();
+    assert!(line.get("endStatus").is_none());
+    assert!(line.get("endedWithoutEndTurn").is_none());
 }
 
 /// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
