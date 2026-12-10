@@ -147,6 +147,28 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
     }
 }
 
+/// One CSI key at `fd` (its `ESC [` taken): dropped to its final
+/// byte, a paste's own brackets setting `pasting`. False when nothing
+/// more waits mid-sequence.
+fn csi(fd: RawFd, pushed: &mut Option<u8>, pasting: &mut bool) -> bool {
+    let mut seq: Vec<u8> = Vec::new();
+    loop {
+        let Some(s) = next_queued_byte(fd, pushed) else {
+            return false;
+        };
+        let done = (0x40..=0x7e).contains(&s);
+        seq.push(s);
+        if done {
+            if seq == b"200~" {
+                *pasting = true;
+            } else if seq == b"201~" {
+                *pasting = false;
+            }
+            return true;
+        }
+    }
+}
+
 /// One escape key at `fd`, dropped as [`text`] drops it, save a
 /// paste's own brackets: false when nothing more waits mid-key. A lone
 /// Esc takes nothing after it (a control byte is pushed back for the
@@ -158,22 +180,7 @@ fn skip_escape(fd: RawFd, pushed: &mut Option<u8>, pasting: &mut bool) -> bool {
         return false;
     };
     if second == b'[' {
-        let mut seq: Vec<u8> = Vec::new();
-        loop {
-            let Some(s) = next_queued_byte(fd, pushed) else {
-                return false;
-            };
-            let done = (0x40..=0x7e).contains(&s);
-            seq.push(s);
-            if done {
-                if seq == b"200~" {
-                    *pasting = true;
-                } else if seq == b"201~" {
-                    *pasting = false;
-                }
-                return true;
-            }
-        }
+        csi(fd, pushed, pasting)
     } else if second == b'O' {
         if let Some(s) = next_queued_byte(fd, pushed)
             && !(0x40..=0x7e).contains(&s)
@@ -246,11 +253,11 @@ fn text(bytes: &[u8]) -> String {
             // An Alt key: ESC and the key, neither of them text. A lone Esc
             // takes nothing after it (a line end, another escape).
             '\x1b' => {
-                chars.next_if(|c| !c.is_control());
+                chars.next_if(|c| !c.is_ascii_control());
             }
             '\n' | '\r' if !pasting => lines.push(std::mem::take(&mut line)),
             '\n' | '\r' => line.push('\n'),
-            c if c.is_control() && c != '\t' => {}
+            c if c.is_ascii_control() && c != '\t' => {}
             c => line.push(c),
         }
     }

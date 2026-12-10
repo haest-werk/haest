@@ -88,6 +88,14 @@ async fn queued_line_lone_esc_and_ss3_leave_the_enter() {
     // Alt + a non-ASCII char drops the char whole, as `text` does.
     let read = piped("a\x1bés\n".as_bytes());
     assert_eq!(take(&read), Some(Queued::Line("as".into())));
+    // An Alt char cut off by the queue's end leaves the line so far.
+    let read = piped(b"a\x1b\xc3");
+    assert_eq!(take(&read), Some(Queued::Partial("a".into())));
+    // A C1 control (U+0085, as only a paste sends) is text on both
+    // paths: kept by `text` and by the byte loop alike.
+    assert_eq!(text(b"one\xc2\x85\n"), "one\u{85}");
+    let read = piped(b"one\xc2\x85\n");
+    assert_eq!(take(&read), Some(Queued::Line("one\u{85}".into())));
 }
 
 /// A paste's line ends stay in its line, as in `text`; nothing queued
