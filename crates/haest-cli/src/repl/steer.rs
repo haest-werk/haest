@@ -61,12 +61,12 @@ fn ended(ui: &TermUi, back: &GiveBack, at: u64, line: &str, end: Result<(), Sess
     let mut term = ui.term.lock().unwrap();
     match end {
         Ok(()) => term.steered_read(line),
-        // The human stopped first (T57), or the conversation is gone.
-        Err(SessionError::Unread | SessionError::Unreadable | SessionError::Closed) => {
+        // The human stopped first (T57, unread), the conversation is
+        // gone, or a gate refused it: the line never entered, and typed
+        // text is never dropped silently - back into the composer.
+        Err(_) => {
             term.unsteered(line);
             back.give_back(at, line);
         }
-        // A gate refused it.
-        Err(_) => term.unsteered(line),
     }
 }
