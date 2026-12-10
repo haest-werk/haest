@@ -4,20 +4,23 @@
 
 import type { Block } from "./session.ts";
 
-/** What one reply is. `truncated`: cut off at max_tokens, so it says nothing about the model. */
-export type Outcome = "answer+end" | "bare-end" | "mixed-end" | "tools" | "text" | "empty" | "truncated";
+/** What one reply is. `truncated`: cut off at max_tokens, so it says nothing about the model. `handback`: a sole SubagentHandback call (T95), its `message` the delivered text. */
+export type Outcome = "answer+end" | "bare-end" | "mixed-end" | "handback" | "tools" | "text" | "empty" | "truncated";
 
 export type Step = { outcome: Outcome; layout: string; text: string; thinking: string; usd: number; stop?: string };
 
 export const isEndTurn = (b: Block) => b.type === "tool_use" && b.name === "EndTurn";
+export const isHandback = (b: Block) => b.type === "tool_use" && b.name === "SubagentHandback";
 
 /** One reply: its outcome, the text the user reads (an EndTurn `answer` included), and its shape. */
 export function classify(blocks: Block[], stop = ""): Omit<Step, "usd"> {
 	const calls = blocks.filter((b) => b.type === "tool_use");
 	const ends = calls.filter(isEndTurn);
+	const hands = calls.filter(isHandback);
 	const text = [
 		...blocks.filter((b) => b.type === "text").map((b) => String(b.text)),
 		...ends.map((b) => String((b.input as { answer?: string }).answer ?? "")),
+		...hands.map((b) => String((b.input as { message?: string }).message ?? "")),
 	]
 		.join("\n")
 		.trim();
@@ -31,15 +34,19 @@ export function classify(blocks: Block[], stop = ""): Omit<Step, "usd"> {
 			? "truncated"
 			: ends.length > 0 && calls.length > ends.length
 				? "mixed-end"
-				: ends.length > 0
-					? text
-						? "answer+end"
-						: "bare-end"
-					: calls.length > 0
-						? "tools"
-						: text
-							? "text"
-							: "empty";
+				: hands.length > 0 && calls.length > hands.length
+					? "mixed-end"
+					: ends.length > 0
+						? text
+							? "answer+end"
+							: "bare-end"
+						: hands.length > 0
+							? "handback"
+							: calls.length > 0
+								? "tools"
+								: text
+									? "text"
+									: "empty";
 	return { outcome, text, layout, thinking, stop };
 }
 
@@ -61,6 +68,8 @@ export function turnOf(steps: Step[]): Turn {
 	const seen = steps.findLast((s) => s.text)?.text ?? "";
 	if (!last) return { turn: "silent", seen };
 	if (last.outcome === "truncated") return { turn: "truncated", seen };
+	// A handback ends the run like answer+end: its message is the seen text, empty only when silent.
+	if (last.outcome === "handback") return { turn: seen ? "ended" : "silent", seen };
 	if (last.outcome === "tools" || last.outcome === "mixed-end") return { turn: "working", seen };
 	return { turn: seen ? "ended" : "silent", seen };
 }

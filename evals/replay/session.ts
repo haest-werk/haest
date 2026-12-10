@@ -7,6 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { resolve } from "node:path";
 
 export type Block = Record<string, unknown> & { type: string };
 export type ApiMessage = { role: "user" | "assistant"; content: Block[] };
@@ -32,7 +33,9 @@ export type SessionMessage = { n: number; message: HaestMessage };
 export type Session = { path: string; messages: SessionMessage[]; compactions: number[] };
 
 export function expandHome(path: string): string {
-	return path.startsWith("~/") ? `${homedir()}${path.slice(1)}` : path;
+	if (path.startsWith("~/")) return `${homedir()}${path.slice(1)}`;
+	// A relative path is a session committed beside the harness (T95's synthetic sub-agent sessions).
+	return path.startsWith("/") ? path : resolve(import.meta.dir, path);
 }
 
 export function readSession(path: string): Session {
