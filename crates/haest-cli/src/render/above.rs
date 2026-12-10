@@ -152,6 +152,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.write_held(held);
     }
 
+    /// The line prompt closed on a line taken before rustyline drew
+    /// anything (typed ahead at its open): it took no rows, so nothing
+    /// is erased; the human's turn is drawn where the cursor is.
+    pub(crate) fn prompt_closes_undrawn(&mut self, line: &str) {
+        self.unspin();
+        let held = self.prompt_gone();
+        if !line.trim().is_empty() {
+            self.echo(line);
+        }
+        self.write_held(held);
+    }
+
     /// The line prompt gave way to a turn that started by itself, on
     /// `line`, which the next prompt opens on: lines go to stderr again,
     /// and the rows the prompt took are erased, so the turn is drawn where

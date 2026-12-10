@@ -168,6 +168,9 @@ enum Read {
     Line(rustyline::Result<String>),
     /// It gave way, on this line.
     GaveWay(String),
+    /// A line taken before rustyline drew anything (typed ahead): the
+    /// prompt took no rows, so closing erases none.
+    Taken(String),
 }
 
 /// The line prompt.
@@ -262,6 +265,10 @@ impl LinePrompt {
                 term.prompt_gives_way(&line);
                 Ok(None)
             }
+            Ok(Read::Taken(line)) => {
+                term.prompt_closes_undrawn(&line);
+                Ok(Some(Ok(line)))
+            }
             Err(e) => {
                 term.prompt_closes(None);
                 Err(e)
@@ -287,7 +294,7 @@ impl LinePrompt {
         // so far opens the read, as a kept line does.
         if initial.is_none() && self.typed_ahead.is_some() {
             match queued_line(libc::STDIN_FILENO) {
-                Some(Queued::Line(line)) => return Ok(Read::Line(Ok(line))),
+                Some(Queued::Line(line)) => return Ok(Read::Taken(line)),
                 Some(Queued::Partial(text)) => {
                     let at = text.len();
                     initial = Some((text, at));

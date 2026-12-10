@@ -77,6 +77,17 @@ async fn queued_line_lone_esc_and_ss3_leave_the_enter() {
     assert_eq!(take(&read), Some(Queued::Line("two".into())));
     let read = piped(b"a\x1bOPb\n");
     assert_eq!(take(&read), Some(Queued::Line("ab".into())));
+    // The second Esc is a key of its own: the CSI after it is still one
+    // key, and the line after it still ends the line.
+    let read = piped(b"x\x1b\x1b[Ay\n");
+    assert_eq!(take(&read), Some(Queued::Line("xy".into())));
+    let read = piped(b"a\x1bbc\n");
+    assert_eq!(take(&read), Some(Queued::Line("ac".into())));
+    let read = piped(b"one\x1b");
+    assert_eq!(take(&read), Some(Queued::Partial("one".into())));
+    // Alt + a non-ASCII char drops the char whole, as `text` does.
+    let read = piped("a\x1bés\n".as_bytes());
+    assert_eq!(take(&read), Some(Queued::Line("as".into())));
 }
 
 /// A paste's line ends stay in its line, as in `text`; nothing queued

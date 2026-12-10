@@ -124,48 +124,13 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
     let mut buf: Vec<u8> = Vec::new();
     let mut pasting = false;
     let mut consumed = false;
-    'outer: while let Some(b) = next_queued_byte(fd, &mut pushed) {
+    while let Some(b) = next_queued_byte(fd, &mut pushed) {
         consumed = true;
         match b {
             0x1b => {
-                // A control sequence, dropped as `text` drops it, save
-                // a paste's own brackets. A lone Esc takes nothing
-                // after it: a control byte after it is the next key's,
-                // pushed back for the loop above.
-                let Some(second) = next_queued_byte(fd, &mut pushed) else {
-                    break 'outer;
-                };
-                if second == b'[' {
-                    let mut seq: Vec<u8> = Vec::new();
-                    loop {
-                        let Some(s) = next_queued_byte(fd, &mut pushed) else {
-                            break 'outer;
-                        };
-                        let done = (0x40..=0x7e).contains(&s);
-                        seq.push(s);
-                        if done {
-                            if seq == b"200~" {
-                                pasting = true;
-                            } else if seq == b"201~" {
-                                pasting = false;
-                            }
-                            break;
-                        }
-                    }
-                } else if second == b'O' {
-                    // SS3: one final byte, only in 0x40..=0x7e (as
-                    // `text`); anything else is the next key's byte.
-                    if let Some(s) = next_queued_byte(fd, &mut pushed)
-                        && !(0x40..=0x7e).contains(&s)
-                    {
-                        pushed = Some(s);
-                    }
-                } else if second.is_ascii_control() {
-                    pushed = Some(second);
+                if !skip_escape(fd, &mut pushed, &mut pasting) {
+                    break;
                 }
-                // Else an Alt key's byte, dropped. An Alt non-ASCII
-                // char loses only its first byte here, where `text`
-                // drops the char whole: its remaining bytes stay text.
             }
             b'\r' | b'\n' if !pasting => {
                 return Some(Queued::Line(String::from_utf8_lossy(&buf).into_owned()));
@@ -179,6 +144,58 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
         None
     } else {
         Some(Queued::Partial(String::from_utf8_lossy(&buf).into_owned()))
+    }
+}
+
+/// One escape key at `fd`, dropped as [`text`] drops it, save a
+/// paste's own brackets: false when nothing more waits mid-key. A lone
+/// Esc takes nothing after it (a control byte is pushed back for the
+/// next key); SS3 takes one final byte in `0x40..=0x7e` only, anything
+/// else pushed back; an Alt char takes its UTF-8 continuation bytes
+/// with it, the byte after the char pushed back.
+fn skip_escape(fd: RawFd, pushed: &mut Option<u8>, pasting: &mut bool) -> bool {
+    let Some(second) = next_queued_byte(fd, pushed) else {
+        return false;
+    };
+    if second == b'[' {
+        let mut seq: Vec<u8> = Vec::new();
+        loop {
+            let Some(s) = next_queued_byte(fd, pushed) else {
+                return false;
+            };
+            let done = (0x40..=0x7e).contains(&s);
+            seq.push(s);
+            if done {
+                if seq == b"200~" {
+                    *pasting = true;
+                } else if seq == b"201~" {
+                    *pasting = false;
+                }
+                return true;
+            }
+        }
+    } else if second == b'O' {
+        if let Some(s) = next_queued_byte(fd, pushed)
+            && !(0x40..=0x7e).contains(&s)
+        {
+            *pushed = Some(s);
+        }
+        true
+    } else if second.is_ascii_control() {
+        *pushed = Some(second);
+        true
+    } else if second >= 0xC0 {
+        loop {
+            let Some(s) = next_queued_byte(fd, pushed) else {
+                return false;
+            };
+            if !(0x80..=0xbf).contains(&s) {
+                *pushed = Some(s);
+                return true;
+            }
+        }
+    } else {
+        true
     }
 }
 
