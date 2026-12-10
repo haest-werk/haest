@@ -88,10 +88,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 // At the line prompt nothing lists what waits (the pane
                 // has rows for it): a peer's text that newly waits while
                 // a turn (or a /compact) runs is said once, dim, as its
-                // own line. Between turns nothing is said, and a line
-                // this terminal sent itself (`own`, a watcher's prompt)
-                // is drawn as sent already, never announced as queued.
-                if self.pane.is_none() && status.state != State::Idle {
+                // own line. Between turns nothing is said, a line this
+                // terminal sent itself (`own`) is drawn as sent already,
+                // and a watcher (`attach`) never announces: a text a
+                // stop gives back unread was never shown there.
+                if self.pane.is_none() && !self.watching && status.state != State::Idle {
                     let mut seen = self.waiting.clone();
                     seen.extend(self.own.iter().map(|(_, line)| line.clone()));
                     let mut fresh: Vec<&str> = Vec::new();
