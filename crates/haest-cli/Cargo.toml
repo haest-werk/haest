@@ -55,9 +55,12 @@ uuid = { version = "1", features = ["v4"] }
 # - it ignores external prints while its history search (Ctrl+R) or count
 #   (Alt+digit) prompt is up;
 # - it calls `highlight_prompt` with `default` false for exactly those
-#   prompts, before the line, at every draw.
+#   prompts, before the line, at every draw;
+# - with `buffer-redux`, bytes it read past a line's Enter stay in its
+#   buffer for the next read (`unbuffer`), where the plain BufReader
+#   drops them (T76: keys typed after a typed-ahead line were lost).
 # Check each again before moving the pin.
-rustyline = "=19.0.0"
+rustyline = { version = "=19.0.0", features = ["buffer-redux"] }
 # poll(2) on stdin, so an approval ask's read can be withdrawn (ask.rs).
 # haest-cli is Unix only (a compile_error! elsewhere, src/main.rs).
 libc = "0.2"
