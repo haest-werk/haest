@@ -22,6 +22,7 @@ use crate::{
     Setup, config,
     prompt::session_failed,
     state::{Live, State},
+    translate::shown,
 };
 
 /// Switch plan mode as `mode` says: the `/plan` command, so plan mode's
@@ -97,7 +98,7 @@ pub(crate) async fn list(
             let info = SessionInfo::new(s.id, s.cwd).updated_at(iso_utc(s.modified_ms));
             match s.preview.trim() {
                 "" => info,
-                preview => info.title(preview.to_string()),
+                preview => info.title(shown(preview)),
             }
         })
         .collect();
