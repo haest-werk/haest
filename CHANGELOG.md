@@ -14,6 +14,10 @@ below).
 
 ### Added
 
+- haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
+  in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
+  Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
+  `mandatory`, so the row copies the OpenRouter one.
 - haest-tools, haest-core, haest-config, haest-runtime, haest-cli, haest-gui:
   the opt-in `EndTurn` tool and `explicit_end_turn` setting, independent of
   the built-in tool list. `claude` and `full` turn it on, and their subagents

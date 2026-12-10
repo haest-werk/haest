@@ -651,6 +651,32 @@
               "minimal"
             ]
           }
+        },
+        {
+          "spec": "openrouter:meta/muse-ember-1.1:free",
+          "label": "Muse Ember 1.1 (free)",
+          "family": "meta",
+          "tier": "ember",
+          "generation": 1.1,
+          "input": [
+            "text",
+            "image",
+            "video",
+            "file",
+            "audio"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low",
+              "minimal"
+            ]
+          }
         }
       ]
     },
@@ -1608,6 +1634,31 @@
             "video"
           ],
           "contextWindow": 1048576
+        },
+        {
+          "spec": "opencode-go:muse-ember-1.1-free",
+          "label": "Muse Ember 1.1 (free)",
+          "family": "meta",
+          "tier": "ember",
+          "generation": 1.1,
+          "input": [
+            "text",
+            "image",
+            "video",
+            "file"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low",
+              "minimal"
+            ]
+          }
         }
       ]
     }
