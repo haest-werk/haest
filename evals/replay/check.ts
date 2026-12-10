@@ -65,7 +65,8 @@ for (const f of readdirSync(join(HERE, "scenarios")).filter((f) => f.endsWith(".
 			["Text you write between tool calls may not be shown to the user.", ["implicit-cc", "implicit-cc-codex", "implicit-cc-end", "implicit-sub", "implicit-sub-handback"]],
 			["Please keep going until the query is completely resolved", ["implicit-codex", "implicit-cc-codex"]],
 		] as const) {
-			const want = (variants as readonly string[]).includes(v.name) ? 1 : 0;
+			// Fixture-relative since T92: a post-T92 fixture's identity already carries the line.
+			const want = count(systemText(base), needle) + ((variants as readonly string[]).includes(v.name) ? 1 : 0);
 			if (count(sys, needle) !== want) fail(where, `"${needle.slice(0, 30)}..." appears ${count(sys, needle)} times, want ${want}`);
 		}
 	}
