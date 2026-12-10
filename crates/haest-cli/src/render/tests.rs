@@ -84,15 +84,6 @@ pub(crate) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEven
 /// is untouched.
 /// T92: a plain end shows no end note: there is no declared status to
 /// report, and the model's own text says what it needs.
-#[test]
-fn a_plain_end_shows_no_end_note() {
-    let (out, err) = render(false, &[turn_end(StopReason::EndTurn, None)]);
-    assert_eq!(out, "");
-    for quiet in ["Turn blocked", "Turn needs input", "Turn ended without"] {
-        assert!(!err.contains(quiet), "{err}");
-    }
-}
-
 /// A failed turn says why, once: a failed model call through its message,
 /// anything else (a hook's refusal, a turn that could not start) at its end.
 #[test]

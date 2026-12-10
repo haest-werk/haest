@@ -235,7 +235,7 @@ async fn an_old_sole_end_turn_tail_resumes_as_ordinary_history() {
         ],
     );
     let p = ScriptedProvider::new([text_answer("done")]);
-    let mut agent = durable_with_end_tool(&p, &store);
+    let (mut agent, _) = durable(&p, &store, &[], None);
     let mut events = Vec::new();
 
     let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
@@ -288,7 +288,7 @@ async fn a_mixed_batch_tail_from_before_t92_resumes_and_the_model_reads_results(
         ],
     );
     let p = ScriptedProvider::new([text_answer("done")]);
-    let mut agent = durable_with_end_tool(&p, &store);
+    let (mut agent, _) = durable(&p, &store, &[], None);
 
     let resumed = agent
         .run_durable(&key, "go", &mut no_events())

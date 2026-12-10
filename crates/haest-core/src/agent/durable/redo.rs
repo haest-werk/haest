@@ -27,6 +27,12 @@ impl Agent {
         self.history.truncate(run.base);
         let last = run.messages.last().cloned();
         self.history.extend(std::mem::take(&mut run.messages));
+        // The turn's one empty-reply re-prompt stays spent across the
+        // resume (T92 review F5): a run stopped after it landed does not
+        // get a second one for the same turn.
+        t.empty_reprompted = self.history.iter().any(
+            |m| matches!(m, Message::User(u) if u.content == crate::agent::turn::EMPTY_REPROMPT),
+        );
         // The guard was made before the run's messages came back, on a
         // history that may not hold them: its context is theirs.
         t.guard.set_context(last_context_tokens(&self.history));

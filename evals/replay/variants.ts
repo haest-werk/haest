@@ -40,7 +40,7 @@ export type Variant = {
 	maxSteps?: number;
 };
 
-/** haest's current texts, byte for byte (crates/haest-tools/src/end_turn.rs, explicit_end.rs). */
+/** haest's pre-T92 texts, byte for byte: frozen as the history these replays rewrite. Haest has no EndTurn since T92; `asis` variants stay comparable only because these stay. */
 export const HAEST = {
 	guide:
 		"End every turn with EndTurn, alone, after your final answer. A reply with no tool call is sent back to you: if you said you would do something, make that call now.",

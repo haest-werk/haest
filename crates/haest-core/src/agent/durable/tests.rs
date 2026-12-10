@@ -150,24 +150,6 @@ fn durable(
     (agent, hooks)
 }
 
-/// A durable agent on `p` whose runs are in `store`, offering a tool named
-/// `EndTurn` (an ordinary tool since T92) beside Echo.
-fn durable_with_end_tool(p: &ScriptedProvider, store: &MemoryRunStore) -> Agent {
-    let end_tool = FnTool::arc("EndTurn", true, |input, _| async move {
-        let status = input["status"]
-            .as_str()
-            .ok_or_else(|| ToolError::Input("EndTurn takes a status".into()))?;
-        Ok(ToolOutput::text(status))
-    });
-    let opts = Opts {
-        tools: Some(vec![end_tool, echo_tool()]),
-        ..Default::default()
-    };
-    let (mut agent, _) = agent_with(p, opts);
-    agent.map_deps(|d| d.with_run_store(store.clone()));
-    agent
-}
-
 /// Drive `run` until `signal` says a tool hung, then drop it: the process died.
 async fn kill_when(signal: &Notify, run: impl Future) {
     tokio::select! {

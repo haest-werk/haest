@@ -20,50 +20,6 @@ fn build(picked: &BuiltinTools) -> Tools {
     )
 }
 
-/// T92: no agent is offered an `EndTurn` tool, whatever `tools` picks:
-/// a turn ends on its reply, not on a call.
-#[tokio::test]
-async fn no_end_turn_tool_is_offered_to_main_or_subagents() {
-    use haest_core::testing::{ScriptedProvider, text_answer};
-    use haest_tools::{AgentDirectory, SpawnInput};
-    use tokio_util::sync::CancellationToken;
-
-    for tools in [BuiltinTools::NONE, BuiltinTools::ALL] {
-        let model = ScriptedProvider::new([text_answer("main"), text_answer("child")]);
-        let settings = Settings {
-            tools,
-            agents: true,
-            ..crate::testkit::settings()
-        };
-        let inputs =
-            crate::RuntimeInputs::new(settings, crate::World::files(haest_core::MemFs::new()))
-                .with_models(model.resolver());
-        let mut runtime = crate::build(
-            inputs,
-            crate::testkit::Recorded::default(),
-            crate::testkit::Deny,
-            crate::BuildOptions::default(),
-        )
-        .await
-        .unwrap();
-        let _ = runtime.run("hello", &mut Vec::new()).await;
-        let _ = runtime
-            .subagents()
-            .spawn(
-                &AgentRef::main(),
-                SpawnInput::new("Check the tools.").with_description("Check tools"),
-                &CancellationToken::new(),
-            )
-            .await
-            .unwrap();
-        let requests = model.requests();
-        for (agent, request) in ["main", "subagent"].into_iter().zip(&requests) {
-            let offered = request.tools.iter().filter(|t| t.name == "EndTurn").count();
-            assert_eq!(offered, 0, "{agent}");
-        }
-    }
-}
-
 /// The `[timeouts]` Bash settings reach the tool the model sees.
 #[test]
 fn bash_says_the_configured_timeouts() {

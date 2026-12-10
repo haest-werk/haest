@@ -177,3 +177,88 @@ async fn a_call_of_a_tool_named_end_turn_is_an_ordinary_call() {
     assert!(matches!(agent.history().last(),
         Some(Message::Assistant(a)) if a.text() == "the answer"));
 }
+
+/// Steering queued as an empty answer lands takes the re-prompt's place:
+/// the steered text lands, the next reply answers it, and no re-prompt
+/// is sent or spent (T92 review F4).
+#[tokio::test]
+async fn steering_queued_at_an_empty_reply_lands_instead_of_a_re_prompt() {
+    let p = ScriptedProvider::new([
+        empty_reply(),
+        text_answer("steered answer"),
+        text_answer("unused"),
+    ]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    let control = agent.control();
+    let mut steered = false;
+    let mut sink = |ev: LoopEvent| {
+        if !steered && matches!(ev, LoopEvent::Assistant { .. }) {
+            steered = true;
+            control.steer("one more thing");
+        }
+    };
+    let end = agent.run("question", &mut sink).await;
+
+    assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
+    assert_eq!(p.requests().len(), 2);
+    assert!(
+        agent
+            .history()
+            .iter()
+            .any(|m| matches!(m, Message::User(u) if u.content == "one more thing"))
+    );
+    assert!(matches!(agent.history().last(),
+        Some(Message::Assistant(a)) if a.text() == "steered answer"));
+}
+
+/// An empty reply while the turn winds down ends as it is: the notice
+/// already told the model to conclude, and asking again would spend the
+/// turn it has left (T92 review F4).
+#[tokio::test]
+async fn an_empty_reply_while_winding_down_is_not_re_prompted() {
+    use crate::{threshold::Thresholds, wind_down::WindDown};
+
+    let p = ScriptedProvider::new([
+        tool_answer(&[("read", "Echo", serde_json::json!({"v": 1}))]),
+        empty_reply(),
+        text_answer("unused"),
+    ]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    agent.map_deps(|d| {
+        d.with_turn_caps(|_: &str| Some(turn_caps(|c| c.max_turn_tokens = 20)))
+            .with_thresholds(Thresholds::default().wind_down(WindDown::at(0.5).unwrap()))
+    });
+    let mut events = Vec::new();
+    let end = agent.run("go", &mut events).await;
+
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(end.wound_down.is_some());
+    assert_eq!(p.requests().len(), 2, "no re-prompt call");
+    assert!(
+        guards(&events)
+            .iter()
+            .all(|g| !g.contains("no visible output")),
+        "the re-prompt was sent: {:?}",
+        guards(&events)
+    );
+}
+
+/// An empty reply as the person stops the turn is not re-prompted: the
+/// stop reads no more input into the turn (T92 review F4).
+#[tokio::test]
+async fn an_empty_reply_as_the_person_stops_is_not_re_prompted() {
+    let p = ScriptedProvider::new([empty_reply(), text_answer("unused")]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    let control = agent.control();
+    let mut guard_seen = false;
+    let mut sink = |ev: LoopEvent| match ev {
+        LoopEvent::Assistant { .. } => control.abort(),
+        LoopEvent::Guard { .. } => guard_seen = true,
+        _ => {}
+    };
+    let end = agent.run("question", &mut sink).await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(p.requests().len(), 1);
+    assert!(!guard_seen);
+}

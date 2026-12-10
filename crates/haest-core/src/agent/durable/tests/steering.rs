@@ -57,7 +57,7 @@ impl AgentHooks for StuckOnce {
 async fn a_run_dropped_while_steering_loads_at_its_end_resumes_with_the_steering() {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
     let p = ScriptedProvider::new([text_answer("done"), text_answer("after steering")]);
-    let mut agent = durable_with_end_tool(&p, &store);
+    let (mut agent, _) = durable(&p, &store, &[], None);
     let host = Arc::new(StuckOnce::default());
     agent.map_deps(|d| d.with_hooks(host.clone()));
     let control = agent.control();
@@ -141,7 +141,7 @@ impl AgentHooks for DiesLoadingItsContinuation {
 async fn a_run_killed_while_the_hooks_continuation_loads_does_not_resume_as_an_end() {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
     let p = ScriptedProvider::new([text_answer("done")]);
-    let mut agent = durable_with_end_tool(&p, &store);
+    let (mut agent, _) = durable(&p, &store, &[], None);
     let host = Arc::new(DiesLoadingItsContinuation::default());
     agent.map_deps(|d| d.with_hooks(host.clone()));
     kill_when(
@@ -152,7 +152,7 @@ async fn a_run_killed_while_the_hooks_continuation_loads_does_not_resume_as_an_e
     drop(agent);
 
     let p2 = ScriptedProvider::new([text_answer("after")]);
-    let mut agent = durable_with_end_tool(&p2, &store);
+    let (mut agent, _) = durable(&p2, &store, &[], None);
     agent.map_deps(|d| d.with_hooks(host));
     let resumed = agent
         .run_durable(&key, "go", &mut no_events())

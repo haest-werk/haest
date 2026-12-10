@@ -28,6 +28,12 @@ below).
   in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
   `mandatory`, so the row copies the OpenRouter one.
+- haest-core: a turn ends on a reply with no tool call, as Claude Code's
+  does (T92; PLAN D97). The default prompt carries Claude Code's
+  final-message and end-your-turn lines; a finished reply with no visible
+  text gets one re-prompt ("produce a user-visible response"), and a
+  second empty reply ends the turn. No tool is called to end a turn, in
+  any run kind (`-p` included), and sub-agents end the same way (T95).
 - haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
   the `tool_call_shown` frame. A host draws a call from it: the tool's own
   `Tool::kind` and `Tool::canonical_input`, told once per call right before the
@@ -636,27 +642,6 @@ below).
 
 ### Breaking changes
 
-- haest-core, haest-tools, haest-runtime, haest-config, haest-settings,
-  haest-cli, haest-session, haest-gui: **the explicit-end policy is deleted
-  (T92).** A turn ends on a reply with no tool call, as Claude Code's does
-  (`-p` included): there is no `EndTurn` tool and nothing is sent back
-  after a text-only reply, except one re-prompt when the reply had no
-  visible text. Removed: `EndTurnTool`; the `explicit_end_turn` setting
-  (`HAEST_EXPLICIT_END_TURN`, `--explicit-end-turn`, both profiles'
-  entries; a config naming it now reads as an unknown key);
-  `AgentOptions::with_explicit_end_turn`; `SubagentParent::explicit_end_turn`;
-  `haest_core::END_TURN`, `EndTurnStatus`; `TurnOutcome::end_status` /
-  `ended_without_end_turn` and `end_note` / `end_note_for`; and the same
-  two fields (`endStatus`, `endedWithoutEndTurn`) on the wire `turn_end`
-  frame and the durable `run_end` record. To adapt: delete `EndTurn`
-  calls from prompts and mods (`turn.end` hooks are unchanged, and
-  `before_turn_end` still keeps a turn going); a host that read
-  `end_status` reads the turn's last text instead. Session files and run
-  records an older haest wrote still read (the dropped fields are
-  ignored), and their `EndTurn` calls resume as ordinary tool calls. The
-  default system prompt gains Claude Code's final-message and
-  end-your-turn lines. Sub-agents end the same way (T95: implicit, as
-  `claude -p` ends one).
 - haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
   `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
   frontmatter's `agents` list, see Added); a downstream struct literal

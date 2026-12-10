@@ -33,7 +33,7 @@ pub(super) use in_time::timed_out;
 
 /// Claude Code's one re-prompt after a reply with no visible text: the
 /// human saw nothing, so the turn is asked once more for a visible answer.
-const EMPTY_REPROMPT: &str = "[Your previous response had no visible output. Please continue and produce a user-visible response.]";
+pub(super) const EMPTY_REPROMPT: &str = "[Your previous response had no visible output. Please continue and produce a user-visible response.]";
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -61,7 +61,7 @@ pub(super) struct Turn<'s> {
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
     /// This turn already spent its one empty-reply re-prompt.
-    empty_reprompted: bool,
+    pub(super) empty_reprompted: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -371,12 +371,14 @@ impl Agent {
 const UNKNOWN_KIND: &str = "agent.unknown";
 
 /// Whether a reply shows the human anything: a text part with more than
-/// white space in it. Thinking is not the human's to read.
+/// white space in it. Thinking is not the human's to read. (Not
+/// `tool_changes::says_something`: that counts signed thinking, for the
+/// tool-change placement gate.)
 fn has_visible_text(answer: &AssistantMessage) -> bool {
-    answer.content.iter().any(|part| match part {
-        AssistantPart::Text { text } => !text.trim().is_empty(),
-        _ => false,
-    })
+    answer
+        .content
+        .iter()
+        .any(|p| matches!(p, AssistantPart::Text { text } if !text.trim().is_empty()))
 }
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,
