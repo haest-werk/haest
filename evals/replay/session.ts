@@ -18,22 +18,50 @@ type HaestPart =
 
 type HaestMessage =
 	| { role: "user"; content: string | Block[] }
-	| { role: "assistant"; content: HaestPart[] }
+	| { role: "assistant"; content: HaestPart[]; provider?: string; model?: string }
 	| { role: "tool"; toolCallId: string; content: string | Block[]; isError?: boolean };
 
 export type SessionMessage = { n: number; message: HaestMessage };
+
+/**
+ * A session's messages, plus where it was compacted: for each compaction or
+ * history rewrite, the number of the first message after it. A replay cut
+ * after one of those would need haest's own replay of the rewrite, which this
+ * harness does not do, so `historyBefore` refuses it.
+ */
+export type Session = { path: string; messages: SessionMessage[]; compactions: number[] };
 
 export function expandHome(path: string): string {
 	return path.startsWith("~/") ? `${homedir()}${path.slice(1)}` : path;
 }
 
-export function readSession(path: string): SessionMessage[] {
-	return readFileSync(expandHome(path), "utf8")
-		.split("\n")
-		.filter((line) => line.trim())
-		.map((line) => JSON.parse(line))
-		.filter((rec) => rec.type === "message")
-		.map((rec) => ({ n: rec.n, message: rec.message }));
+export function readSession(path: string): Session {
+	const messages: SessionMessage[] = [];
+	const compactions: number[] = [];
+	let rewritten = false;
+	for (const line of readFileSync(expandHome(path), "utf8").split("\n")) {
+		if (!line.trim()) continue;
+		const rec = JSON.parse(line);
+		if (rec.type === "compaction" || rec.type === "history") rewritten = true;
+		if (rec.type !== "message") continue;
+		if (rewritten) compactions.push(rec.n);
+		rewritten = false;
+		messages.push({ n: rec.n, message: rec.message });
+	}
+	return { path, messages, compactions };
+}
+
+/** Merge neighbours of one role, after dropping the blocks `keep` rejects and messages left empty. */
+export function mergeRoles(messages: ApiMessage[], keep: (b: Block, m: ApiMessage) => boolean = () => true): ApiMessage[] {
+	const out: ApiMessage[] = [];
+	for (const m of messages) {
+		const content = m.content.filter((b) => keep(b, m));
+		if (content.length === 0) continue;
+		const last = out.at(-1);
+		if (last?.role === m.role) last.content.push(...content);
+		else out.push({ role: m.role, content: [...content] });
+	}
+	return out;
 }
 
 function userBlocks(content: string | Block[]): Block[] {
@@ -54,31 +82,58 @@ function assistantBlock(part: HaestPart): Block {
 }
 
 /** The history before message `at` (exclusive), as the API reads it. */
-export function historyBefore(messages: SessionMessage[], at: number): ApiMessage[] {
-	const out: ApiMessage[] = [];
-	const push = (role: ApiMessage["role"], blocks: Block[]) => {
-		const last = out.at(-1);
-		if (last?.role === role) last.content.push(...blocks);
-		else out.push({ role, content: [...blocks] });
-	};
-	for (const { n, message } of messages) {
-		if (n >= at) break;
-		if (message.role === "assistant") push("assistant", message.content.map(assistantBlock));
-		else if (message.role === "tool")
-			push("user", [
-				{
-					type: "tool_result",
-					tool_use_id: message.toolCallId,
-					content: message.content,
-					...(message.isError ? { is_error: true } : {}),
-				},
-			]);
-		else push("user", userBlocks(message.content));
-	}
-	return out;
+export function historyBefore(session: Session, at: number): ApiMessage[] {
+	const rewrite = session.compactions.find((n) => n <= at);
+	if (rewrite !== undefined)
+		throw new Error(`${session.path}: compacted before message ${rewrite}, so the history before ${at} cannot be rebuilt`);
+	return mergeRoles(
+		session.messages
+			.filter(({ n }) => n < at)
+			.map(({ message }): ApiMessage => {
+				if (message.role === "assistant") return { role: "assistant", content: message.content.map(assistantBlock) };
+				if (message.role === "tool")
+					return {
+						role: "user",
+						content: [
+							{
+								type: "tool_result",
+								tool_use_id: message.toolCallId,
+								content: message.content,
+								...(message.isError ? { is_error: true } : {}),
+							},
+						],
+					};
+				return { role: "user", content: userBlocks(message.content) };
+			}),
+	);
 }
 
-/** The assistant message the session recorded at `at`, for the report. */
-export function recordedAt(messages: SessionMessage[], at: number): HaestMessage | undefined {
-	return messages.find((m) => m.n === at)?.message;
+/** The message the session recorded at `at`. */
+export function recordedAt(session: Session, at: number): HaestMessage | undefined {
+	return session.messages.find((m) => m.n === at)?.message;
+}
+
+/** The recorded assistant message at `at` as Messages API blocks, if it is one. */
+export function recordedBlocks(session: Session, at: number): Block[] | undefined {
+	const m = recordedAt(session, at);
+	return m?.role === "assistant" ? m.content.map(assistantBlock) : undefined;
+}
+
+/** Every provider:model that wrote an assistant message before `at`. */
+export function writersBefore(session: Session, at: number): Set<string> {
+	return new Set(
+		session.messages
+			.filter(({ n, message }) => n < at && message.role === "assistant")
+			.map(({ message }) => (message.role === "assistant" ? `${message.provider ?? ""}:${message.model ?? ""}` : "")),
+	);
+}
+
+/** The user's last words in a history: what a judge reads as the ask. */
+export function lastUserText(messages: ApiMessage[]): string {
+	return (
+		[...messages]
+			.reverse()
+			.flatMap((m) => (m.role === "user" ? m.content.filter((b) => b.type === "text").map((b) => String(b.text)) : []))
+			.at(0) ?? ""
+	);
 }

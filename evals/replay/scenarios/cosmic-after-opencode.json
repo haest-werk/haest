@@ -3,9 +3,5 @@
   "session": "~/.rclaude/haest/sessions/92bb89b9-2b25-4d6d-ba1f-59f87f939ceb.jsonl",
   "at": 59,
   "request": "fixtures/rclaude-cosmic.request.json",
-  "issue": "asked \"did you also add it under opencode-go? and on claudewerk/remote-claude?\"; edited, then a bare EndTurn",
-  "bad": [
-    "bare-end",
-    "empty"
-  ]
+  "issue": "asked \"did you also add it under opencode-go? and on claudewerk/remote-claude?\"; edited, then a bare EndTurn"
 }

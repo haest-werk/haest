@@ -3,9 +3,5 @@
   "session": "~/.rclaude/haest/sessions/92bb89b9-2b25-4d6d-ba1f-59f87f939ceb.jsonl",
   "at": 41,
   "request": "fixtures/rclaude-cosmic.request.json",
-  "issue": "asked to add the model AND find the remote-claude listing; after the edit it sent a bare EndTurn: no report, no word on remote-claude",
-  "bad": [
-    "bare-end",
-    "empty"
-  ]
+  "issue": "asked to add the model AND find the remote-claude listing; after the edit it sent a bare EndTurn: no report, no word on remote-claude"
 }

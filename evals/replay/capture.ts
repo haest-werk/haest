@@ -50,9 +50,8 @@ const server = Bun.serve({
 		// Only a real turn's request: haest may also count tokens or pre-warm.
 		if (!captured && path.endsWith("/v1/messages") && body.includes('"messages"')) {
 			captured = body;
-			headers = Object.fromEntries(
-				[...req.headers].filter(([k]) => k.startsWith("anthropic-") && k !== "anthropic-api-key"),
-			);
+			// The key travels as x-api-key or authorization, never under anthropic-*.
+			headers = Object.fromEntries([...req.headers].filter(([k]) => k.startsWith("anthropic-")));
 		}
 		return Response.json(
 			{ type: "error", error: { type: "invalid_request_error", message: "capture only" } },

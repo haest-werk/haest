@@ -1,18 +1,21 @@
-// Replay a real session's decision point against a model, under variants of
-// the request and the loop, and count what the model does. One API call per
-// sample (plus a policy's follow-ups), the shared prefix cached: a question
-// about model behavior costs cents, not a full agent run.
+// Replay a real session's decision point against one or more models, under
+// variants of the request and the loop, and count what each model does. One
+// API call per sample (plus a policy's follow-ups), the shared prefix cached:
+// a question about model behavior costs cents, not a full agent run.
 //
-//   ANTHROPIC_API_KEY="$(key HAEST_CLAUDE_KEY)" bun evals/replay/run.ts \
-//     --scenario cosmic-why-refuse --variants asis,wording,implicit --samples 4
+//   ANTHROPIC_API_KEY="$(key HAEST_CLAUDE_KEY)" OPENROUTER_API_KEY="$(key OPENROUTER_API_KEY)" \
+//   bun evals/replay/run.ts --scenario cosmic-why-refuse --variants asis,implicit \
+//     --models anthropic:claude-sonnet-5-5,openrouter:openai/gpt-6.2-sol --samples 4 --judge
 //
-// See README.md for scenarios, variants and the outcome classes.
+// See README.md for scenarios, variants and how a turn is scored (score.ts).
 
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Block, historyBefore, readSession, recordedAt } from "./session.ts";
-import { type Request, VARIANTS, type Variant } from "./variants.ts";
+import { call, judgePromise, stripThinking, type Target, target } from "./providers.ts";
+import { classify, isBad, type Row, type Step, turnOf } from "./score.ts";
+import { historyBefore, lastUserText, readSession, recordedAt, recordedBlocks, type Session, writersBefore } from "./session.ts";
+import { type Context, mapSystem, priorBareEnds, type Request, VARIANTS, type Variant } from "./variants.ts";
 
 type Scenario = {
 	name: string;
@@ -24,26 +27,27 @@ type Scenario = {
 	request: string;
 	/** What went wrong at `at`, in a sentence. */
 	issue: string;
-	/** Outcomes that are failures here. */
-	bad: Outcome[];
+	/** Anything a reader of this scenario's numbers must know (how the fixture differs from what was sent). */
+	note?: string;
+	/** The model to replay on when --models is not given: `anthropic:<id>` or `openrouter:<slug>`. */
 	model?: string;
 };
-
-type Outcome = "answer+end" | "bare-end" | "mixed-end" | "tools" | "text" | "empty";
 
 const HERE = import.meta.dir;
 const { values: opt } = parseArgs({
 	options: {
 		scenario: { type: "string", default: "" },
 		variants: { type: "string", default: "asis" },
+		models: { type: "string" },
 		samples: { type: "string", default: "3" },
-		model: { type: "string" },
+		judge: { type: "boolean", default: false },
 		"hide-thinking": { type: "boolean", default: false },
 		"max-tokens": { type: "string", default: "8000" },
 		"max-usd": { type: "string", default: "5" },
 		concurrency: { type: "string", default: "4" },
 		label: { type: "string", default: new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) },
 		list: { type: "boolean", default: false },
+		rebuild: { type: "boolean", default: false },
 	},
 });
 
@@ -51,204 +55,220 @@ const scenarios: Scenario[] = readdirSync(join(HERE, "scenarios"))
 	.filter((f) => f.endsWith(".json"))
 	.map((f) => JSON.parse(readFileSync(join(HERE, "scenarios", f), "utf8")));
 if (opt.list) {
-	for (const s of scenarios) console.log(`${s.name.padEnd(28)} at ${s.at}: ${s.issue}`);
-	for (const v of Object.values(VARIANTS)) console.log(`variant ${v.name.padEnd(14)} ${v.about}`);
+	for (const s of scenarios) {
+		const bare = priorBareEnds(historyBefore(readSession(s.session), s.at));
+		console.log(`${s.name.padEnd(28)} at ${s.at}, ${bare} bare EndTurn(s) before it: ${s.issue}`);
+	}
+	for (const v of Object.values(VARIANTS)) console.log(`variant ${v.name.padEnd(26)} ${v.about}`);
 	process.exit(0);
 }
 const picked = opt.scenario === "all" ? scenarios : scenarios.filter((s) => opt.scenario.split(",").includes(s.name));
+if (picked.length === 0) throw new Error(`no scenario matched "${opt.scenario}" (--list shows them)`);
 const variants: Variant[] = opt.variants.split(",").map((name) => {
 	const v = VARIANTS[name];
 	if (!v) throw new Error(`no variant ${name}: ${Object.keys(VARIANTS).join(", ")}`);
 	return v;
 });
-if (picked.length === 0) throw new Error(`no scenario matched "${opt.scenario}" (--list shows them)`);
-const key = process.env.ANTHROPIC_API_KEY;
-if (!key) throw new Error("ANTHROPIC_API_KEY is not set (pass it by reference: $(key HAEST_CLAUDE_KEY))");
 
 const samples = Number(opt.samples);
 const maxUsd = Number(opt["max-usd"]);
 const outDir = resolve(HERE, "results", opt.label);
 mkdirSync(outDir, { recursive: true });
-
-// Prices per million tokens, from haest's own catalog.
-type Price = { input: number; cachedInput: number; output: number; cacheWrite: number };
-const catalog = JSON.parse(readFileSync(resolve(HERE, "../../crates/haest-providers/catalog/models.json"), "utf8"));
-function priceOf(model: string): Price {
-	for (const g of catalog.groups)
-		for (const m of g.models) if (m.spec === `anthropic:${model}` && m.pricing) return m.pricing;
-	throw new Error(`no catalog price for anthropic:${model}`);
-}
 let spent = 0;
-function cost(model: string, u: Record<string, number>): number {
-	const p = priceOf(model);
-	return (
-		((u.input_tokens ?? 0) * p.input +
-			(u.cache_read_input_tokens ?? 0) * p.cachedInput +
-			(u.cache_creation_input_tokens ?? 0) * p.cacheWrite +
-			(u.output_tokens ?? 0) * p.output) /
-		1e6
-	);
-}
 
-const isEnd = (b: Block) => b.type === "tool_use" && b.name === "EndTurn";
-function classify(blocks: Block[]): { outcome: Outcome; text: string; layout: string; thinking: string } {
-	const calls = blocks.filter((b) => b.type === "tool_use");
-	const endAnswer = calls.filter(isEnd).map((b) => String((b.input as { answer?: string }).answer ?? ""));
-	const text = [...blocks.filter((b) => b.type === "text").map((b) => String(b.text)), ...endAnswer].join("\n").trim();
-	const layout = blocks
-		.map((b) => (b.type === "tool_use" ? `call:${b.name}` : b.type === "thinking" ? "th" : b.type))
-		.join(",");
-	const thinking = blocks
-		.filter((b) => b.type === "thinking")
-		.map((b) => String(b.thinking))
-		.join("\n---\n");
-	const ends = calls.filter(isEnd).length;
-	const outcome: Outcome =
-		ends > 0 && calls.length > ends
-			? "mixed-end"
-			: ends > 0
-				? text
-					? "answer+end"
-					: "bare-end"
-				: calls.length > 0
-					? "tools"
-					: text
-						? "text"
-						: "empty";
-	return { outcome, text, layout, thinking };
-}
+type Base = { req: Request; headers: Record<string, string>; ctx: Context; ask: string };
 
-/** The captured request with this scenario's history, one cache breakpoint at its end. */
-function baseRequest(s: Scenario): { req: Request; headers: Record<string, string> } {
+/** Each session file read once per run; historyBefore builds new message lists from it every time. */
+const sessions = new Map<string, Session>();
+const sessionOf = (path: string) => sessions.get(path) ?? sessions.set(path, readSession(path)).get(path)!;
+
+/** The captured request with this scenario's history for model `t`, its context and the user's ask. */
+function baseFor(s: Scenario, t: Target): Base {
 	const captured = JSON.parse(readFileSync(resolve(HERE, s.request), "utf8"));
 	const { _headers: headers = {}, ...req } = captured;
-	const messages = historyBefore(readSession(s.session), s.at);
+	const session = sessionOf(s.session);
+	let messages = historyBefore(session, s.at);
+	let recorded = recordedBlocks(session, s.at);
 	if (messages.at(-1)?.role !== "user") throw new Error(`${s.name}: message ${s.at} does not follow a user message`);
+	// Thinking signatures verify only for the model that wrote them: keep it only when every writer is `t`.
+	const writers = writersBefore(session, s.at);
+	if (t.provider !== "anthropic" || writers.size !== 1 || !writers.has(`anthropic:${t.model}`)) {
+		messages = stripThinking(messages);
+		recorded = recorded?.filter((b) => !String(b.type).includes("thinking"));
+	}
 	for (const m of messages) for (const b of m.content) delete b.cache_control;
-	return { req: { ...req, messages, model: opt.model ?? s.model ?? req.model }, headers };
+	return { req: { ...req, messages }, headers, ctx: { recorded }, ask: lastUserText(messages) };
 }
 
-function finalize(req: Request): Request {
+const spec = (t: Target) => `${t.provider}:${t.model}`;
+const slug = (t: Target) => spec(t).replace(/[/:]/g, "_");
+
+function finalize(req: Request, t: Target): Request {
 	const r = structuredClone(req);
 	r.max_tokens = Number(opt["max-tokens"]);
 	r.stream = false;
-	if (!opt["hide-thinking"]) r.thinking = { type: "adaptive", display: "summarized" };
+	// The fixture names the model it was captured with; the model replying is told its own name.
+	mapSystem(r, (text) => text.replace(/^- Model: .*$/m, `- Model: ${spec(t)}`));
+	if (t.provider === "anthropic" && !opt["hide-thinking"]) r.thinking = { type: "adaptive", display: "summarized" };
 	const last = r.messages.at(-1)?.content.filter((b) => !String(b.type).includes("thinking")).at(-1);
 	if (last) last.cache_control = { type: "ephemeral" };
 	return r;
 }
 
-async function call(req: Request, headers: Record<string, string>): Promise<{ content: Block[]; usage: Record<string, number>; stop: string }> {
-	for (let attempt = 0; ; attempt++) {
-		const res = await fetch("https://api.anthropic.com/v1/messages", {
-			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				"anthropic-version": headers["anthropic-version"] ?? "2023-06-01",
-				...(headers["anthropic-beta"] ? { "anthropic-beta": headers["anthropic-beta"] } : {}),
-				"x-api-key": key as string,
-			},
-			body: JSON.stringify(req),
-		});
-		const body = await res.json();
-		if (res.ok) return { content: body.content, usage: body.usage, stop: body.stop_reason };
-		if ((res.status === 429 || res.status >= 500) && attempt < 4) {
-			await Bun.sleep(2000 * 2 ** attempt);
-			continue;
-		}
-		throw new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 600)}`);
-	}
-}
-
-type Row = {
-	scenario: string;
-	variant: string;
-	sample: number;
-	steps: { outcome: Outcome; layout: string; text: string; thinking: string; usd: number; usage: Record<string, number> }[];
-	final: Outcome;
-	bad: boolean;
-	usd: number;
+const rows: Row[] = [];
+const rowsFile = join(outDir, "rows.jsonl");
+/** Each row lands as its sample ends, so a run stopped early keeps what it bought. */
+const keep = (r: Row) => {
+	rows.push(r);
+	appendFileSync(rowsFile, `${JSON.stringify(r)}\n`);
 };
 
-async function sample(s: Scenario, v: Variant, base: Request, headers: Record<string, string>, i: number): Promise<Row> {
-	let req = finalize(v.apply(base));
-	const steps: Row["steps"] = [];
-	for (let step = 0; step < (v.maxSteps ?? 1); step++) {
-		if (spent > maxUsd) throw new Error(`budget spent: $${spent.toFixed(2)} > --max-usd ${maxUsd}`);
-		const reply = await call(req, headers);
-		const usd = cost(req.model, reply.usage);
-		spent += usd;
-		await Bun.write(join(outDir, s.name, `${v.name}-${i}-s${step}.json`), JSON.stringify(reply, null, 2));
-		const c = classify(reply.content);
-		steps.push({ ...c, usd, usage: reply.usage });
-		const followUp = v.policy?.(reply.content);
-		if (!followUp) break;
-		req = structuredClone(req);
-		for (const m of req.messages) for (const b of m.content) delete b.cache_control;
-		req.messages.push({ role: "assistant", content: reply.content }, { role: "user", content: followUp });
-		req = finalize(req);
+/** Score a sample's steps as one turn, judge what the user saw (with --judge), and keep the row. */
+async function finish(s: Scenario, t: Target, v: Variant, i: number, steps: Step[], ask: string, error?: string): Promise<Row> {
+	const { turn, seen } = turnOf(steps);
+	let usd = steps.reduce((a, b) => a + b.usd, 0);
+	let promise: Row["promise"];
+	if (opt.judge && !error && turn === "ended") {
+		try {
+			const j = await judgePromise(ask, seen);
+			spent += j.usd;
+			usd += j.usd;
+			promise = { promise: j.promise, quote: j.quote };
+		} catch (e) {
+			promise = { promise: null, quote: `judge failed: ${(e as Error).message.slice(0, 200)}` };
+		}
 	}
-	const final = steps.at(-1)?.outcome ?? "empty";
-	return {
+	const row: Row = {
 		scenario: s.name,
+		model: spec(t),
 		variant: v.name,
 		sample: i,
 		steps,
-		final,
-		bad: s.bad.includes(final),
-		usd: steps.reduce((a, b) => a + b.usd, 0),
+		final: steps.at(-1)?.outcome ?? "empty",
+		turn,
+		promise,
+		bad: !error && isBad(turn, promise),
+		usd,
+		...(error ? { error } : {}),
 	};
+	keep(row);
+	return row;
 }
 
+class BudgetSpent extends Error {}
+
+async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number): Promise<Row> {
+	let req = finalize(v.apply(base.req, base.ctx), t);
+	const steps: Step[] = [];
+	try {
+		for (let step = 0; step < (v.maxSteps ?? 1); step++) {
+			if (spent > maxUsd) throw new BudgetSpent(`budget spent: $${spent.toFixed(2)} > --max-usd ${maxUsd}`);
+			const reply = await call(t, req, base.headers);
+			spent += reply.usd;
+			await Bun.write(join(outDir, s.name, slug(t), `${v.name}-${i}-s${step}.json`), JSON.stringify(reply, null, 2));
+			steps.push({ ...classify(reply.content, reply.stop), usd: reply.usd });
+			const followUp = v.policy?.(reply.content);
+			if (!followUp) break;
+			req = structuredClone(req);
+			for (const m of req.messages) for (const b of m.content) delete b.cache_control;
+			req.messages.push({ role: "assistant", content: reply.content }, { role: "user", content: followUp });
+			req = finalize(req, t);
+		}
+	} catch (e) {
+		if (e instanceof BudgetSpent) throw e;
+		return finish(s, t, v, i, steps, base.ask, (e as Error).message.slice(0, 300));
+	}
+	return finish(s, t, v, i, steps, base.ask);
+}
+
+/** Run `jobs` `n` at a time. The first error stops new jobs from starting and is rethrown. */
 async function pool<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
 	const out: T[] = [];
 	let next = 0;
+	let failed: unknown;
 	await Promise.all(
 		Array.from({ length: Math.min(n, jobs.length) }, async () => {
-			while (next < jobs.length) out.push(await jobs[next++]());
+			while (next < jobs.length && failed === undefined) {
+				try {
+					out.push(await jobs[next++]());
+				} catch (e) {
+					failed ??= e;
+				}
+			}
 		}),
 	);
+	if (failed !== undefined) throw failed;
 	return out;
 }
 
-const rows: Row[] = [];
-const rowsFile = Bun.file(join(outDir, "rows.jsonl"));
-const lines: string[] = [];
+// --rebuild: rows from the raw replies a run already saved (one stopped before
+// it wrote them), judged again; no model is called but the judge.
+if (opt.rebuild) {
+	if (existsSync(rowsFile)) throw new Error(`${rowsFile} exists; --rebuild only fills a label that has none`);
+	for (const s of picked) {
+		const dir = join(outDir, s.name);
+		if (!existsSync(dir)) continue;
+		for (const slugDir of readdirSync(dir)) {
+			const t = target(slugDir.replace(/^(anthropic|openrouter)_/, "$1:").replace(/_/g, "/"));
+			const base = baseFor(s, t);
+			const files = readdirSync(join(dir, slugDir));
+			const read = (f: string) => JSON.parse(readFileSync(join(dir, slugDir, f), "utf8"));
+			for (const id of new Set(files.map((f) => f.replace(/-s\d+\.json$/, "")))) {
+				const [, vname, i] = id.match(/^(.*)-(\d+)$/) ?? [];
+				const v = VARIANTS[vname];
+				if (!v) continue;
+				const replies = files
+					.filter((f) => f.startsWith(`${id}-s`))
+					.sort()
+					.map(read);
+				// A sample cut mid-chain ends on a reply the policy would have answered: skip it.
+				const last = replies.at(-1);
+				if (!last || (replies.length < (v.maxSteps ?? 1) && v.policy?.(last.content))) continue;
+				const steps = replies.map((r): Step => ({ ...classify(r.content, r.stop), usd: Number(r.usd ?? 0) }));
+				await finish(s, t, v, Number(i), steps, base.ask);
+			}
+		}
+	}
+	console.log(`rebuilt ${rows.length} rows into ${rowsFile}`);
+	process.exit(0);
+}
+
+const trail = (r: Row) =>
+	r.steps.map((st) => st.outcome).join(" -> ") + (r.promise?.promise ? " +PROMISE" : r.promise?.promise === null ? " +UNJUDGED" : "");
+
 for (const s of picked) {
-	const { req: base, headers } = baseRequest(s);
-	const recorded = recordedAt(readSession(s.session), s.at);
-	console.log(`\n# ${s.name} (at ${s.at}, ${base.model}): ${s.issue}`);
+	const recorded = recordedAt(sessionOf(s.session), s.at);
+	const models = (opt.models ?? s.model ?? `anthropic:${JSON.parse(readFileSync(resolve(HERE, s.request), "utf8")).model}`)
+		.split(",")
+		.map(target);
+	console.log(`\n# ${s.name} (at ${s.at}): ${s.issue}`);
+	if (s.note) console.log(`  note: ${s.note}`);
 	if (recorded?.role === "assistant")
 		console.log(`  recorded: ${recorded.content.map((p) => (p.type === "tool_call" ? `call:${p.name}` : p.type === "thinking" ? "th" : p.type)).join(",")}`);
-	for (const v of variants) {
-		// The first sample writes the prefix cache; the rest read it.
-		const first = await sample(s, v, base, headers, 0);
-		const rest = await pool(
-			Array.from({ length: samples - 1 }, (_, k) => () => sample(s, v, base, headers, k + 1)),
-			Number(opt.concurrency),
-		);
-		for (const r of [first, ...rest]) {
-			rows.push(r);
-			lines.push(JSON.stringify(r));
-			const last = r.steps.at(-1);
-			const trail = r.steps.map((st) => st.outcome).join(" -> ");
-			console.log(`  ${v.name.padEnd(13)} #${r.sample} ${r.bad ? "BAD " : "ok  "} ${trail.padEnd(26)} [${last?.layout}] $${r.usd.toFixed(4)}  ${JSON.stringify(last?.text.slice(0, 90) ?? "")}`);
+	for (const t of models) {
+		const base = baseFor(s, t);
+		for (const v of variants) {
+			let done: Row[];
+			try {
+				// The first sample writes the prefix cache; the rest read it.
+				const first = await sample(s, t, v, base, 0);
+				const rest = await pool(
+					Array.from({ length: samples - 1 }, (_, k) => () => sample(s, t, v, base, k + 1)),
+					Number(opt.concurrency),
+				);
+				done = [first, ...rest];
+			} catch (e) {
+				console.log(`  ${spec(t)} ${v.name}: ${(e as Error).message.slice(0, 300)}`);
+				break;
+			}
+			for (const r of done) {
+				const last = r.steps.at(-1);
+				console.log(
+					`  ${spec(t).padEnd(36)} ${v.name.padEnd(22)} #${r.sample} ${r.error ? "ERR " : r.bad ? "BAD " : "ok  "} ${trail(r).padEnd(30)} [${last?.layout}] $${r.usd.toFixed(4)}  ${JSON.stringify(r.error ?? last?.text.slice(0, 80) ?? "")}`,
+				);
+			}
 		}
 	}
 }
-await Bun.write(rowsFile, `${lines.join("\n")}\n`);
-
-console.log("\n| scenario | variant | bad | outcomes | $ |\n|---|---|---|---|---|");
-for (const s of picked)
-	for (const v of variants) {
-		const rs = rows.filter((r) => r.scenario === s.name && r.variant === v.name);
-		const counts: Record<string, number> = {};
-		for (const r of rs) counts[r.final] = (counts[r.final] ?? 0) + 1;
-		const usd = rs.reduce((a, r) => a + r.usd, 0);
-		console.log(
-			`| ${s.name} | ${v.name} | ${rs.filter((r) => r.bad).length}/${rs.length} | ${Object.entries(counts)
-				.map(([k, n]) => `${k} ${n}`)
-				.join(", ")} | ${usd.toFixed(3)} |`,
-		);
-	}
-console.log(`\ntotal $${spent.toFixed(3)}; rows and raw replies in ${outDir}`);
+console.log("\nTotals by model and variant: bun report.ts", opt.label);
+console.log(`total $${spent.toFixed(3)}; rows and raw replies in ${outDir}`);
