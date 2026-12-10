@@ -141,7 +141,11 @@
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps`.
   That run alone catches a public doc linking to a private item
   (`rustdoc::private_intra_doc_links` fires only when private items are not
-  documented). The private items' docs get a run of their own, with the same
+  documented). Neither run builds a crate without its features, and
+  haest-session's docs name its `approvals`-only items, so they also get a
+  no-feature run:
+  `RUSTDOCFLAGS="-D warnings" cargo +nightly doc -p haest-session --no-deps`.
+  The private items' docs get a run of their own, with the same
   flags and `--document-private-items`; docs.rs never builds them, so only
   this run checks their links.
   Neither run documents the CLI: its binary is `doc = false`, since it shares the
