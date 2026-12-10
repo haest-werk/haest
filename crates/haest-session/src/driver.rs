@@ -290,7 +290,7 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let waits = waits(&self.queue, &self.deferred, self.inside);
+                        let waits = waits(&self.queue, &self.deferred, self.inside.clone());
                         let _ = tx.send(last_said(&self.status, waits, &self.hub));
                     }
                     Some(cmd) => {
@@ -322,7 +322,7 @@ impl<D: Driven> Driver<D> {
     /// asked anew.
     fn snapshot(&mut self, state: State) -> Snapshot {
         self.inside = Inside::of(&self.driven);
-        let waits = waits(&self.queue, &self.deferred, self.inside);
+        let waits = waits(&self.queue, &self.deferred, self.inside.clone());
         snapshot(&self.status, state, waits, self.hub.last_seq())
     }
 
@@ -461,7 +461,7 @@ impl Inside {
             waiting: driven.waiting(),
             held: driven.held(),
             steered: control.queued(),
-            texts: control.queued_texts(),
+            texts: steered_texts(&control),
         }
     }
 
@@ -470,15 +470,23 @@ impl Inside {
     /// `control` now, and `rewriting` inputs more on their way into the
     /// turn. Steering lands at the turn's next step, so this changes
     /// during it.
-    fn steering_now(self, control: &AgentControl, rewriting: usize) -> Self {
+    fn steering_now(&self, control: &AgentControl, rewriting: usize) -> Self {
         let steered = control.queued();
         Self {
             waiting: self.waiting.saturating_sub(self.steered) + steered + rewriting,
             held: self.held,
             steered,
-            texts: control.queued_texts(),
+            texts: steered_texts(control),
         }
     }
+}
+
+/// The control's steered texts, cut to what a snapshot carries: more are
+/// counted in `waiting`, never listed past [`SHOWN`].
+fn steered_texts(control: &AgentControl) -> Vec<String> {
+    let mut texts = control.queued_texts();
+    texts.truncate(SHOWN);
+    texts
 }
 
 /// What waits: the inputs in `queue` and `deferred`, and `inside`.

@@ -151,6 +151,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// enters the conversation: drawn as the human's turn then
     /// ([`Self::steering`]).
     steered: VecDeque<String>,
+    /// What waited, by its text (`Snapshot::waiting`), as the last status
+    /// said: at the line prompt a text that newly waits mid-turn is
+    /// announced once (`queued: <text>`, stream.rs).
+    waiting: Vec<String>,
     /// The answer is shown [`inert`](fn@inert) too: stdout is not a regular
     /// file, so it may end on this terminal (a pipe into `tee`). Into a file
     /// it goes byte for byte.
@@ -217,6 +221,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             watching: false,
             own: VecDeque::new(),
             steered: VecDeque::new(),
+            waiting: Vec::new(),
             inert_answer: false,
             question: None,
             ended: false,

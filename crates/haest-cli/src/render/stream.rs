@@ -85,6 +85,25 @@ impl<O: Write, E: Write> Renderer<O, E> {
                         "Input from another program waits: haest runs it when you press Enter.",
                     );
                 }
+                // At the line prompt nothing lists what waits (the pane
+                // has rows for it): a text that newly waits while a turn
+                // runs is said once, dim, as its own line. Between turns
+                // the human's own sent line is drawn as sent already.
+                if self.pane.is_none() && status.state == State::Running {
+                    let mut seen = self.waiting.clone();
+                    let mut fresh: Vec<&str> = Vec::new();
+                    for text in &status.waiting {
+                        if let Some(at) = seen.iter().position(|t| t == text) {
+                            seen.remove(at);
+                        } else {
+                            fresh.push(text);
+                        }
+                    }
+                    for text in fresh {
+                        self.note(Tone::Dim, &format!("queued: {text}"));
+                    }
+                }
+                self.waiting.clone_from(&status.waiting);
                 self.inputs = status.inputs;
                 self.on_state(ran);
                 if status.state == State::Idle

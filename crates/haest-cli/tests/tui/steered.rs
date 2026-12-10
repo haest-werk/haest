@@ -18,7 +18,9 @@ fn typed_while_the_tool_runs(home: &Home, model: &FakeModel, answer: &str) -> St
     pty.type_keys("wait for go\r");
     let _tool = tool_running(&child, "until");
     pty.type_keys("typed ahead\r");
-    let counted = pty.wait_for(Duration::from_secs(30), |s| shown(s).contains("1 waiting"));
+    let counted = pty.wait_for(Duration::from_secs(30), |s| {
+        shown(s).contains("queued  typed ahead")
+    });
     assert!(counted, "never counted:\n{}", shown(&pty.screen()));
     std::fs::File::create(home.0.join("w/go")).unwrap();
     let answered = pty.wait_for(Duration::from_secs(30), |s| {

@@ -668,6 +668,10 @@ Elsewhere:
   mode, the turn's lines, an approval asked), so a line typed then is read
   once the turn ends, and runs as a turn of its own. The TUI's pane
   (`ui = tui`) sends it at once; so do `haest attach` and `haest ctl send`.
+  A message another program sends during a turn is shown at the line
+  prompt as one dim `queued: <text>` line when it arrives; at most the
+  first few waiting texts ride the status frame (`Snapshot::waiting`),
+  so a sixth waiting message is counted in `queued` but not listed.
 - At the line prompt (`ui = line`), a turn haest did not start for you (a
   background subagent's or job's end, another program's message) starts by
   itself (`wake_on_arrival = auto`) only where the line editor can print

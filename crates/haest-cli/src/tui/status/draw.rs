@@ -79,7 +79,12 @@ impl StatusRow {
         width: u16,
     ) -> Vec<Line<'static>> {
         let unseen = self.queued.saturating_sub(self.waiting.len());
-        super::queued::rows(self.waiting.iter().map(String::as_str), unseen, typed, width)
+        super::queued::rows(
+            self.waiting.iter().map(String::as_str),
+            unseen,
+            typed,
+            width,
+        )
     }
 
     /// The two rows under the composer, `width` columns each: where, with

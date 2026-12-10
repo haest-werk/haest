@@ -266,6 +266,11 @@ impl<D: Driven> Driver<D> {
                 () = entered.notified() => say!(),
                 Some((input, done)) = steering.next(), if !steering.is_empty() => {
                     steered.push(steer(control, input, done));
+                    // Its text waits in the control now (Snapshot::waiting):
+                    // the count did not change, so say!() would not send it.
+                    let now = now!();
+                    said = now.queued;
+                    self.hub.publish(Path::main(), Outbound::Status(now));
                 }
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(cmd @ Command::Submit { .. }) => {

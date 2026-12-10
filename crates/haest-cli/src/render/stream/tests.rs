@@ -95,6 +95,35 @@ fn input_queued_under_a_watchers_prompt_waits_for_no_key() {
     assert!(err.is_empty() && out.is_empty());
 }
 
+/// A running status carrying `texts` as what waits.
+fn running_with(texts: &[&str]) -> Outbound {
+    let mut status = status_of(State::Running, "m");
+    status.waiting = texts.iter().map(|t| (*t).to_owned()).collect();
+    status.queued = texts.len();
+    Outbound::Status(status)
+}
+
+/// At the line prompt, input another program sends while a turn runs is
+/// one dim `queued: <text>` line when it first waits (T3): said once
+/// while it keeps waiting, silent between turns (the human's own sent
+/// line is drawn as sent), and said again if the same text waits again
+/// after it landed.
+#[test]
+fn a_peers_input_arriving_mid_turn_is_announced_once_at_the_line_prompt() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, running_with(&[])), Instant::now());
+        r.frame(&wire_frame(2, running_with(&["also this"])), Instant::now());
+        r.frame(&wire_frame(3, running_with(&["also this"])), Instant::now());
+        r.frame(&wire_frame(4, running_with(&[])), Instant::now());
+        r.frame(&wire_frame(5, running_with(&["also this"])), Instant::now());
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(err.matches("queued: also this").count(), 2, "{err}");
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+}
+
 /// The draw that asks the open line prompt to give way (`GiveUp::ask`).
 const ASKS_TO_GIVE_WAY: &str = "\x1b[A";
 
