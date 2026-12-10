@@ -185,7 +185,7 @@ pub(crate) struct LinePrompt {
     /// and what was typed ahead ([`TypedAhead`]).
     kept: Arc<Kept>,
     /// Lines typed ahead given back at a Ctrl+C, when asked ([`Self::new`]).
-    _typed_ahead: Option<TypedAhead>,
+    typed_ahead: Option<TypedAhead>,
     /// Where the texts the conversation gave back unread go in `kept`.
     given_back: Mutex<GivenBack>,
 }
@@ -224,7 +224,7 @@ impl LinePrompt {
             added: Mutex::default(),
             give_up,
             kept,
-            _typed_ahead: typed_ahead,
+            typed_ahead,
             given_back: Mutex::default(),
         })
     }
@@ -285,7 +285,7 @@ impl LinePrompt {
         // taken first, byte by byte to its Enter, so rustyline's read
         // never drains (and drops) what follows it (T76). A part typed
         // so far opens the read, as a kept line does.
-        if initial.is_none() && self._typed_ahead.is_some() {
+        if initial.is_none() && self.typed_ahead.is_some() {
             match queued_line(libc::STDIN_FILENO) {
                 Some(Queued::Line(line)) => return Ok(Read::Line(Ok(line))),
                 Some(Queued::Partial(text)) => {

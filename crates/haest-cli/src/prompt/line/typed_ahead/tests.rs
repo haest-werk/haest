@@ -37,3 +37,53 @@ fn an_ss3_key_leaves_nothing_behind() {
     assert_eq!(text(b"a\x1bOAb\x1bOSc"), "abc");
     assert_eq!(text(b"one\x1bO\ntwo"), "one\n\ntwo");
 }
+
+/// A pipe holding `bytes`, its writer gone: what [`queued_line`] takes
+/// from it, call by call.
+fn piped(bytes: &[u8]) -> std::io::PipeReader {
+    use std::io::Write as _;
+    let (read, mut write) = std::io::pipe().unwrap();
+    write.write_all(bytes).unwrap();
+    drop(write);
+    read
+}
+
+fn take(read: &std::io::PipeReader) -> Option<Queued> {
+    use std::os::fd::AsRawFd as _;
+    queued_line(read.as_raw_fd())
+}
+
+/// T76: the first queued line is taken whole, byte by byte to its
+/// Enter, and what follows it stays queued for the next take.
+#[tokio::test]
+async fn queued_line_takes_one_line_and_leaves_the_rest() {
+    let read = piped(b"one\ntwo\nhalf");
+    assert_eq!(take(&read), Some(Queued::Line("one".into())));
+    assert_eq!(take(&read), Some(Queued::Line("two".into())));
+    assert_eq!(take(&read), Some(Queued::Partial("half".into())));
+    assert_eq!(take(&read), None);
+}
+
+/// T76 review round 2: a lone Esc and an `ESC O` take nothing after
+/// them past their own final byte, as in `text`: the Enter after
+/// either still ends the line, and the next line stays queued.
+#[tokio::test]
+async fn queued_line_lone_esc_and_ss3_leave_the_enter() {
+    let read = piped(b"one\x1b\ntwo\n");
+    assert_eq!(take(&read), Some(Queued::Line("one".into())));
+    assert_eq!(take(&read), Some(Queued::Line("two".into())));
+    let read = piped(b"one\x1bO\ntwo\n");
+    assert_eq!(take(&read), Some(Queued::Line("one".into())));
+    assert_eq!(take(&read), Some(Queued::Line("two".into())));
+    let read = piped(b"a\x1bOPb\n");
+    assert_eq!(take(&read), Some(Queued::Line("ab".into())));
+}
+
+/// A paste's line ends stay in its line, as in `text`; nothing queued
+/// takes nothing.
+#[tokio::test]
+async fn queued_line_keeps_a_pastes_line_ends() {
+    let read = piped(b"a\x1b[200~x\ny\x1b[201~b\n");
+    assert_eq!(take(&read), Some(Queued::Line("ax\nyb".into())));
+    assert_eq!(take(&piped(b"")), None);
+}

@@ -103,6 +103,7 @@ fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
 /// Taken byte by byte, never past the first Enter outside a paste, so
 /// what follows it stays in the terminal. None when nothing waits, or
 /// only keys that say nothing waited (arrows, functions).
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Queued {
     /// A line, taken whole.
     Line(String),
@@ -119,32 +120,27 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
         m.c_cc[libc::VMIN] = 0;
         m.c_cc[libc::VTIME] = 0;
     });
-    // The next byte waiting at `fd`, without waiting for one.
-    let byte = || loop {
-        if !modes::readable(fd, Duration::ZERO).unwrap_or(false) {
-            return None;
-        }
-        match modes::read_byte(fd) {
-            Ok(Some(b)) => return Some(b),
-            Ok(None) => return None,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return None,
-        }
-    };
+    let mut pushed: Option<u8> = None;
     let mut buf: Vec<u8> = Vec::new();
     let mut pasting = false;
     let mut consumed = false;
-    'outer: while let Some(b) = byte() {
+    'outer: while let Some(b) = next_queued_byte(fd, &mut pushed) {
         consumed = true;
         match b {
             0x1b => {
                 // A control sequence, dropped as `text` drops it, save
-                // a paste's own brackets.
-                let Some(second) = byte() else { break 'outer };
+                // a paste's own brackets. A lone Esc takes nothing
+                // after it: a control byte after it is the next key's,
+                // pushed back for the loop above.
+                let Some(second) = next_queued_byte(fd, &mut pushed) else {
+                    break 'outer;
+                };
                 if second == b'[' {
                     let mut seq: Vec<u8> = Vec::new();
                     loop {
-                        let Some(s) = byte() else { break 'outer };
+                        let Some(s) = next_queued_byte(fd, &mut pushed) else {
+                            break 'outer;
+                        };
                         let done = (0x40..=0x7e).contains(&s);
                         seq.push(s);
                         if done {
@@ -157,8 +153,19 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
                         }
                     }
                 } else if second == b'O' {
-                    let _ = byte();
+                    // SS3: one final byte, only in 0x40..=0x7e (as
+                    // `text`); anything else is the next key's byte.
+                    if let Some(s) = next_queued_byte(fd, &mut pushed)
+                        && !(0x40..=0x7e).contains(&s)
+                    {
+                        pushed = Some(s);
+                    }
+                } else if second.is_ascii_control() {
+                    pushed = Some(second);
                 }
+                // Else an Alt key's byte, dropped. An Alt non-ASCII
+                // char loses only its first byte here, where `text`
+                // drops the char whole: its remaining bytes stay text.
             }
             b'\r' | b'\n' if !pasting => {
                 return Some(Queued::Line(String::from_utf8_lossy(&buf).into_owned()));
@@ -172,6 +179,25 @@ pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
         None
     } else {
         Some(Queued::Partial(String::from_utf8_lossy(&buf).into_owned()))
+    }
+}
+
+/// The next byte waiting at `fd`, without waiting for one: `pushed`
+/// back first, when a key's byte turned out to be the next key's.
+fn next_queued_byte(fd: RawFd, pushed: &mut Option<u8>) -> Option<u8> {
+    if let Some(b) = pushed.take() {
+        return Some(b);
+    }
+    loop {
+        if !modes::readable(fd, Duration::ZERO).unwrap_or(false) {
+            return None;
+        }
+        match modes::read_byte(fd) {
+            Ok(Some(b)) => return Some(b),
+            Ok(None) => return None,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
     }
 }
 
