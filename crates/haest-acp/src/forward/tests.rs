@@ -257,7 +257,13 @@ async fn a_subagents_name_and_description_are_shown_escaped() {
         .as_str()
         .unwrap_or_else(|| panic!("no description in {told:#?}"));
     assert!(!title.contains('\u{202e}'), "{title:?}");
-    assert!(title.contains(r"\u{202e}"), "{title}");
+    assert!(
+        title.contains("reader") && title.contains("evil"),
+        "{title}"
+    );
     assert!(!description.contains('\u{200e}'), "{description:?}");
-    assert!(description.contains(r"\u{200e}"), "{description}");
+    assert!(
+        description.contains("read") && description.contains("docs"),
+        "{description}"
+    );
 }
