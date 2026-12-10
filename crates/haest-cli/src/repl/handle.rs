@@ -2,7 +2,10 @@
 //! a slash command run, or text sent as the human's turn ([`send`]), or
 //! given back to the prompt when the human stopped first.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 
 use haest::{
     runtime::{Slash, Ui},
@@ -51,20 +54,21 @@ pub(super) async fn send(
 /// ([`TermUi::stops_asked`]) as the line's read opened. One asked since
 /// (the turn that waited for the line ran first) gives the line back
 /// unsent, as the stop gives back what the conversation took and did not
-/// read. `given`: how many lines went back to the prompt so far, each
-/// one's place in the order sent ([`Prompt::give_back`]): one text at a
-/// time comes back here, as a turn is sent only once the one before
-/// returned, so a count is the order.
+/// read. `sent`: how many lines this prompt sent so far, the lines the
+/// pane sent at once during a turn included (`steer.rs`): the line takes
+/// its place in the order sent from it, which places it among the texts
+/// given back ([`Prompt::give_back`]) when one stop gives back several.
 pub(super) async fn handle(
     session: &Session,
     ui: &TermUi,
     prompt: &Prompt,
-    line: &str,
-    stops: u64,
-    given: &mut u64,
+    (line, stops): (&str, u64),
+    sent: &AtomicU64,
 ) -> anyhow::Result<bool> {
+    let at = sent.fetch_add(1, Ordering::SeqCst);
     let interrupt = tokio::signal::ctrl_c();
-    handle_on(session, ui, prompt, (line, stops, given), interrupt).await
+    let give_back = |text: &str| prompt.give_back(at, text);
+    handle_on(session, ui, (line, stops), give_back, interrupt).await
 }
 
 /// How far a line got through
@@ -81,23 +85,20 @@ enum Reached {
     Send,
 }
 
-/// [`handle`], with Ctrl+C as `interrupt`. Stopped before the line was
-/// sent, it comes back to the prompt as typed when nothing ran yet or it
-/// was to go out as a turn (text, a skill's or mod's prompt, though a
-/// mod's handler may have run to make it); a command stopped while it
-/// ran is said stopped and its line dropped. How far it got is the
-/// conversation's call, not the text's.
+/// [`handle`], with Ctrl+C as `interrupt`, and `give_back` putting a text
+/// back where the human types. Stopped before the line was sent, it comes
+/// back as typed when nothing ran yet or it was to go out as a turn
+/// (text, a skill's or mod's prompt, though a mod's handler may have run
+/// to make it); a command stopped while it ran is said stopped and its
+/// line dropped. How far it got is the conversation's call, not the
+/// text's.
 pub(super) async fn handle_on(
     session: &Session,
     ui: &TermUi,
-    prompt: &Prompt,
-    (line, stops, given): (&str, u64, &mut u64),
+    (line, stops): (&str, u64),
+    mut give_back: impl FnMut(&str),
     interrupt: impl Future<Output = std::io::Result<()>>,
 ) -> anyhow::Result<bool> {
-    let mut give_back = |text: &str| {
-        prompt.give_back(*given, text);
-        *given += 1;
-    };
     if line.trim().strip_prefix('/') == Some(EXPAND) {
         ui.term.lock().unwrap().expand();
         return Ok(true);

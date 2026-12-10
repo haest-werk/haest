@@ -9,7 +9,10 @@ use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
 use haest::wire::GivenBack;
 
-use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
+use tokio::sync::{
+    mpsc::{UnboundedReceiver, UnboundedSender},
+    oneshot,
+};
 
 pub(super) use self::asking::Asking;
 use super::{
@@ -50,6 +53,10 @@ pub(super) enum Request {
     /// `sent`th turn: into the composer in the order sent, never run (the
     /// human stopped first).
     GiveBack { sent: u64, text: String },
+    /// From now on a line typed while no read waits (a turn runs) goes
+    /// here at once, unless it is a slash command (T68): the REPL sends it
+    /// to the conversation, to join the turn at its next step.
+    SendAtOnce(UnboundedSender<String>),
     /// The slash commands Tab completes.
     Commands(Vec<String>),
     /// A line for the history.
@@ -66,8 +73,14 @@ pub(super) struct App<S: Screen> {
     pub(super) asking: Option<Asking>,
     /// The prompt waits for a line.
     reading: Option<oneshot::Sender<Typed>>,
-    /// What was typed while it did not, oldest first.
+    /// What was typed while it did not and was not sent at once
+    /// ([`Request::SendAtOnce`]): a slash command, Ctrl+D, a line when
+    /// nothing takes lines at once (`haest attach`, whose prompt reads
+    /// through its turns), oldest first. The prompt's next reads get it.
     pub(super) typed: VecDeque<Typed>,
+    /// Where a line typed while no read waits goes at once, once the REPL
+    /// asked ([`Request::SendAtOnce`]).
+    at_once: Option<UnboundedSender<String>>,
     /// How many times the human stopped ([`Self::typed_back`]), and how
     /// many it was when the prompt last asked to read: a line that read
     /// was given before a stop since goes back with the lines the stop
@@ -95,6 +108,7 @@ impl<S: Screen> App<S> {
             asking: None,
             reading: None,
             typed: VecDeque::new(),
+            at_once: None,
             stops: 0,
             read_at: 0,
             leaving: None,
@@ -208,6 +222,7 @@ impl<S: Screen> App<S> {
                 }
             }
             Request::GiveBack { sent, text } => self.composer.give_back(sent, &text),
+            Request::SendAtOnce(to) => self.at_once = Some(to),
             Request::Commands(commands) => self.composer.set_commands(commands),
             Request::Remember(line) => self.composer.remember(&line),
             Request::Save(file) => self.composer.save(&file),
@@ -220,14 +235,35 @@ impl<S: Screen> App<S> {
         self.reading.is_some()
     }
 
-    /// `typed` for the prompt now, or kept until it reads.
+    /// `typed` for the prompt now; while it does not read, a line sent at
+    /// once ([`Self::send_at_once`]), anything else kept until it reads.
     pub(super) fn typed(&mut self, typed: Typed) -> io::Result<()> {
-        match self.reading.take() {
-            Some(tx) => self.give(tx, typed),
-            None => {
-                self.typed.push_back(typed);
-                Ok(())
+        if let Some(tx) = self.reading.take() {
+            return self.give(tx, typed);
+        }
+        let kept = match typed {
+            Typed::Line(line) => match self.send_at_once(line) {
+                Ok(()) => return Ok(()),
+                Err(line) => Typed::Line(line),
+            },
+            other => other,
+        };
+        self.typed.push_back(kept);
+        Ok(())
+    }
+
+    /// `line`, typed while no read waits, to where lines go at once
+    /// ([`Request::SendAtOnce`]), and into the history as a line read is;
+    /// back when it is not a message (blank, or a slash command, which
+    /// runs between turns: never text for the model) or nothing takes it.
+    fn send_at_once(&mut self, line: String) -> Result<(), String> {
+        let message = !line.trim().is_empty() && !line.trim_start().starts_with('/');
+        match &self.at_once {
+            Some(to) if message => {
+                self.composer.remember(&line);
+                to.send(line).map_err(|lost| lost.0)
             }
+            _ => Err(line),
         }
     }
 

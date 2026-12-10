@@ -39,9 +39,10 @@ mod converse;
 mod ended;
 mod handle;
 mod quit;
+mod steer;
 mod theme;
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::AtomicU64};
 
 use haest::{
     runtime::{Sandbox, Ui},
@@ -53,6 +54,7 @@ use self::{
     converse::{Stopped, converse},
     ended::{after_the_end, say_the_end},
     handle::{handle, send},
+    steer::send_at_once,
 };
 use crate::{
     prompt::Prompt,
@@ -208,10 +210,23 @@ pub(crate) async fn repl(
     if matches!(prompt, Prompt::Pane(_)) {
         prompt.commands(commands(session).await);
     }
+    // The lines this prompt sent, in order; in the pane, a line typed
+    // while a turn runs goes to the conversation at once (T68).
+    let sent = Arc::new(AtomicU64::new(0));
+    let at_once = prompt.steered().map(|steered| {
+        let send = send_at_once(session.clone(), ui.clone(), steered, sent.clone());
+        Stops(tokio::spawn(send))
+    });
     let stopped = match history {
-        Some(_) => converse(session, sandbox.as_ref(), ui, &prompt, first, wakes).await,
+        Some(_) => {
+            let at = (&**ui, &prompt);
+            converse(session, sandbox.as_ref(), at, first, wakes, &sent).await
+        }
         None => Ok(Stopped::Ended(None)),
     };
+    // Stopped before the pane closes: it holds a way to the pane, which
+    // waits for every such way to go before it closes.
+    drop(at_once);
     let quit = match stopped {
         Ok(Stopped::Quit(hold)) => {
             say_how_to_resume(session, ui).await;

@@ -22,7 +22,7 @@ pub(crate) use self::line::GiveUp;
 use self::line::LinePrompt;
 use crate::{
     term::{Term, TermUi},
-    tui::{Tui, Typed},
+    tui::{Steered, Tui, Typed},
 };
 
 /// The prompt's line editor, and where a line goes while it waits for one.
@@ -123,6 +123,16 @@ impl Prompt {
         };
         drop(terminal);
         Ok(line)
+    }
+
+    /// In the pane, from now on, the lines typed while a turn runs, handed
+    /// over as typed, to be sent at once ([`Tui::steered`]); None at the
+    /// line prompt, which reads nothing while a turn runs.
+    pub(crate) fn steered(&self) -> Option<Steered> {
+        match self {
+            Self::Line(_) => None,
+            Self::Pane(tui) => Some(tui.steered()),
+        }
     }
 
     /// The slash commands Tab completes in the pane, without their `/`.

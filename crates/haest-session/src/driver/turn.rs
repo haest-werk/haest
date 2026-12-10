@@ -6,17 +6,18 @@
 //! on host code (the rewriter), so an interrupt or a close always reaches
 //! it.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::Arc};
 
 use haest_core::AgentControl;
 use haest_wire::{Origin, Outbound, Path, State};
+use tokio::sync::Notify;
 
 use super::{
     Command, Driver, Leftover, Next, TurnInput, answer, fail,
     give_back::{give_back_left, give_back_waiting, unread},
+    running,
     settle::{Own, Ran, Settled, settle},
     sink::TurnSink,
-    snapshot,
     steering::{Steering, steer},
     waits,
 };
@@ -195,8 +196,10 @@ impl<D: Driven> Driver<D> {
         steering: &mut Steering,
     ) -> Ran {
         let mut steered = Vec::new();
+        let entered = Arc::new(Notify::new());
         let mut sink = TurnSink {
             hub: self.hub.clone(),
+            entered: entered.clone(),
         };
         let run = if human {
             self.driven.human_turn(text, &mut sink)
@@ -204,23 +207,46 @@ impl<D: Driven> Driver<D> {
             self.driven.run(text, &mut sink)
         };
         tokio::pin!(run);
+        // What waits as it is now: steering lands at the turn's next step.
+        macro_rules! now {
+            () => {{
+                let inside = self.inside.steering_now(control, steering.len());
+                running(&self.status, waits(&self.queue, &self.deferred, inside), &self.hub)
+            }};
+        }
+        // How many waited, as the last status this turn sent said; a new
+        // status goes out when that changed.
+        let mut said = now!().queued;
+        macro_rules! say {
+            () => {{
+                let now = now!();
+                if now.queued != said {
+                    said = now.queued;
+                    self.hub.publish(Path::main(), Outbound::Status(now));
+                }
+            }};
+        }
         loop {
             tokio::select! {
                 // The turn first: it marks itself running on its first
                 // poll, so an interrupt that comes right after reaches it.
                 biased;
                 outcome = &mut run => return Ran { outcome, steered },
+                // A user message entered the conversation: steering that
+                // did no longer waits (the turn's own prompt changes nothing).
+                () = entered.notified() => say!(),
                 Some((input, done)) = steering.next(), if !steering.is_empty() => {
                     steered.push(steer(control, input, done));
                 }
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
-                    Some(cmd @ Command::Submit { .. })
-                        if waits_for_the_end(&cmd, &self.deferred, steering, self.stopped) =>
-                    {
-                        self.deferred.push_back(cmd);
-                    }
-                    Some(Command::Submit { input, done }) => {
-                        steering.push(rewriter.clone(), input, done);
+                    Some(cmd @ Command::Submit { .. }) => {
+                        if waits_for_the_end(&cmd, &self.deferred, steering, self.stopped) {
+                            self.deferred.push_back(cmd);
+                        } else if let Command::Submit { input, done } = cmd {
+                            steering.push(rewriter.clone(), input, done);
+                        }
+                        // One more waits, for this turn's next step or its end.
+                        say!();
                     }
                     Some(Command::Control { control: Control::Interrupt, reply }) => {
                         control.abort();
@@ -228,9 +254,7 @@ impl<D: Driven> Driver<D> {
                         let given = steering.give_back();
                         if give_back_waiting(&mut self.queue, &mut self.deferred) || given {
                             // What waits, as the person's stop left it.
-                            let waits = waits(&self.queue, &self.deferred, self.inside);
-                            let now = snapshot(&self.status, State::Running, waits, self.hub.last_seq());
-                            self.hub.publish(Path::main(), Outbound::Status(now));
+                            say!();
                         }
                         let _ = reply.send(Ok(()));
                     }
@@ -238,9 +262,7 @@ impl<D: Driven> Driver<D> {
                         let _ = reply.send(Err(SessionError::TurnRuns));
                     }
                     Some(Command::Snapshot(tx)) => {
-                        let waits = waits(&self.queue, &self.deferred, self.inside);
-                        let now = snapshot(&self.status, State::Running, waits, self.hub.last_seq());
-                        let _ = tx.send(now);
+                        let _ = tx.send(now!());
                     }
                     Some(cmd @ Command::Close(_)) => {
                         // The session closes, not the human interrupting:

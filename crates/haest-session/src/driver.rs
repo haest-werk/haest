@@ -13,7 +13,7 @@ mod turn;
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
-use haest_core::TurnOutcome;
+use haest_core::{AgentControl, TurnOutcome};
 use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -414,6 +414,11 @@ fn last_said(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
     snapshot(status, hub.last_state(), waits, hub.last_seq())
 }
 
+/// The running turn as a peer reads it, with what waits as `waits` says.
+fn running(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
+    snapshot(status, State::Running, waits, hub.last_seq())
+}
+
 /// What waits for a turn, read at once: together everything a snapshot
 /// counts (`Snapshot::queued`), what the conversation would drop if it
 /// closed now.
@@ -427,12 +432,14 @@ struct Waits {
 }
 
 /// What waits inside the conversation, read at once: everything
-/// ([`Driven::waiting`]), and of it what a gate holds for a person's next
-/// turn ([`Driven::held`], `Snapshot::held`).
+/// ([`Driven::waiting`]), of it what a gate holds for a person's next turn
+/// ([`Driven::held`], `Snapshot::held`), and the steering its control holds
+/// ([`AgentControl::queued`], counted in `waiting`).
 #[derive(Debug, Clone, Copy)]
 struct Inside {
     waiting: usize,
     held: usize,
+    steered: usize,
 }
 
 impl Inside {
@@ -440,6 +447,21 @@ impl Inside {
         Self {
             waiting: driven.waiting(),
             held: driven.held(),
+            steered: driven.control().queued(),
+        }
+    }
+
+    /// While a turn has the conversation (it cannot be asked then): as
+    /// read when the turn began, but the control's steering read from
+    /// `control` now, and `rewriting` inputs more on their way into the
+    /// turn. Steering lands at the turn's next step, so this changes
+    /// during it.
+    fn steering_now(self, control: &AgentControl, rewriting: usize) -> Self {
+        let steered = control.queued();
+        Self {
+            waiting: self.waiting.saturating_sub(self.steered) + steered + rewriting,
+            held: self.held,
+            steered,
         }
     }
 }

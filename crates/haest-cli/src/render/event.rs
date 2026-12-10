@@ -70,6 +70,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             LoopEvent::Guard { text } => self.note(Tone::Warning, &format!("! {text}")),
             LoopEvent::Assistant { message } => self.assistant(message),
             LoopEvent::User { message } if self.watching => self.user(&message.content),
+            LoopEvent::User { message } => self.entered(&message.content),
             LoopEvent::TurnEnd {
                 stop_reason,
                 error,

@@ -8,6 +8,8 @@ use haest::{
     runtime::{Sandbox, Ui},
     session::{Hold, SessionError},
 };
+use std::sync::atomic::AtomicU64;
+
 use rustyline::error::ReadlineError;
 
 use super::{
@@ -41,18 +43,20 @@ fn ended(e: &anyhow::Error) -> bool {
 }
 
 /// The conversation at the prompt, until the human quits or it ends. A quit
-/// is warned of the edits only in `sandbox`.
+/// is warned of the edits only in `sandbox`. `sent`: how many lines this
+/// prompt sent, shared with the pane's lines sent at once ([`handle`]).
 pub(super) async fn converse(
     session: &Session,
     sandbox: Option<&Sandbox>,
-    ui: &TermUi,
-    prompt: &Prompt,
+    (ui, prompt): (&TermUi, &Prompt),
     first: Option<String>,
     wakes: bool,
+    sent: &AtomicU64,
 ) -> anyhow::Result<Stopped> {
     // The human's last line until the conversation has taken it.
     let mut untaken = None;
-    match prompting(session, sandbox, ui, prompt, wakes, first, &mut untaken).await {
+    let at = (ui, prompt, sent);
+    match prompting(session, sandbox, at, wakes, first, &mut untaken).await {
         Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
         quit => quit.map(Stopped::Quit),
     }
@@ -67,17 +71,14 @@ pub(super) async fn converse(
 async fn prompting(
     session: &Session,
     sandbox: Option<&Sandbox>,
-    ui: &TermUi,
-    prompt: &Prompt,
+    (ui, prompt, sent): (&TermUi, &Prompt, &AtomicU64),
     wakes: bool,
     first: Option<String>,
     untaken: &mut Option<String>,
 ) -> anyhow::Result<Hold> {
     let mut questions = anvil::questions(session).await?;
-    // The lines given back to the prompt so far ([`handle`]).
-    let mut given = 0;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, prompt, &p, ui.stops_asked(), &mut given).await?,
+        Some(p) => handle(session, ui, prompt, (&p, ui.stops_asked()), sent).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -166,7 +167,7 @@ async fn prompting(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                let go_on = handle(session, ui, prompt, &line, stops, &mut given).await?;
+                let go_on = handle(session, ui, prompt, (&line, stops), sent).await?;
                 *untaken = None;
                 go_on
             }

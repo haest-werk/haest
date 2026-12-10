@@ -3,14 +3,24 @@
 //! turn to end and runs as a turn of its own after it.
 
 use super::*;
-use crate::Driven;
+use haest_core::AssistantMessage;
+
+use crate::{Driven, Frame};
 
 /// A [`Recorded`] conversation over a model that calls `Wait` once, then
-/// answers each of `then`; its rewriter marks a person's text.
+/// answers each of `then` with its text; its rewriter marks a person's text.
 fn waiting_conversation(go: &Arc<Notify>, then: &[&str], steers: bool) -> Recorded {
+    waiting_then(go, then.iter().map(|t| text_answer(t)), steers)
+}
+
+/// [`waiting_conversation`], its answers after the first `Wait` as given.
+fn waiting_then(
+    go: &Arc<Notify>,
+    then: impl IntoIterator<Item = AssistantMessage>,
+    steers: bool,
+) -> Recorded {
     let first = tool_answer(&[("c1", "Wait", json!({}))]);
-    let model =
-        ScriptedProvider::new(std::iter::once(first).chain(then.iter().map(|t| text_answer(t))));
+    let model = ScriptedProvider::new(std::iter::once(first).chain(then));
     let wait = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
     let mut recorded = Recorded::new(agent(&model, wait), 0);
     recorded.rewriter = Some(Marks.into());
@@ -101,6 +111,54 @@ async fn steering_a_persons_input_sent_mid_turn_joins_the_turn() {
         "the input landed after the tool's result, in the turn: {history:?}"
     );
     assert_eq!(log.lock().unwrap().len(), 2, "one turn");
+    session.close().await;
+}
+
+/// Whether `frame` is a status of the running turn saying `queued` wait.
+fn running_with(frame: &Frame, queued: usize) -> bool {
+    matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state == State::Running && s.queued == queued)
+}
+
+/// Input steered into a running turn waits until the turn's next step:
+/// a status says so as it arrives, and another, once it entered the
+/// conversation, says nothing waits, while the turn still runs (T68: a
+/// front end shows what waits from the status alone). The turn's own
+/// prompt entering sends no status of its own.
+#[tokio::test]
+async fn steered_input_is_counted_as_it_arrives_and_not_once_it_landed() {
+    let go = Arc::new(Notify::new());
+    // After the input landed the turn waits once more, so it still runs
+    // when the status comes.
+    let again = tool_answer(&[("c2", "Wait", json!({}))]);
+    let recorded = waiting_then(&go, [again, text_answer("both done")], true);
+    let log = recorded.log.clone();
+    let session = start(recorded, hub());
+    let mut sub = session.subscribe(0);
+
+    let first = tokio::spawn({
+        let s = session.clone();
+        async move { s.turn(Input::human("first")).await }
+    });
+    eventually(|| log.lock().unwrap().len() >= 2).await;
+    let second = session.send_input(Input::human("second")).unwrap();
+    let before = until(&mut sub, |f| running_with(f, 1)).await;
+    let prompt = (before.iter())
+        .position(|f| matches!(&f.body, Body::Loop(LoopEvent::User { .. })))
+        .expect("the turn's prompt entered");
+    let statuses = (before[prompt..].iter())
+        .filter(|f| matches!(&f.body, Body::Wire(Outbound::Status(_))))
+        .count();
+    assert_eq!(statuses, 1, "only the input's, none for the prompt: {before:?}");
+    go.notify_one();
+    let frames = until(&mut sub, |f| running_with(f, 0)).await;
+    assert!(
+        (frames.iter()).any(|f| matches!(&f.body, Body::Loop(LoopEvent::User { .. }))),
+        "it entered first: {frames:?}"
+    );
+    go.notify_one();
+    until(&mut sub, turn_end).await;
+    let _ = within(first).await.unwrap().unwrap();
+    let _ = within(second).await.unwrap();
     session.close().await;
 }
 

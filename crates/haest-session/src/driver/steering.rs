@@ -106,7 +106,12 @@ impl Steering {
 
     /// Nothing more goes in.
     pub(super) fn is_empty(&self) -> bool {
-        self.entries.iter().all(|e| e.given_back)
+        self.len() == 0
+    }
+
+    /// How many inputs are still on their way in.
+    pub(super) fn len(&self) -> usize {
+        self.entries.iter().filter(|e| !e.given_back).count()
     }
 
     /// The person stopped: their input still being rewritten never goes

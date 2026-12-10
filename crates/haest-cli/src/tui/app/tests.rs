@@ -127,19 +127,31 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
     );
 }
 
-/// A line typed while a turn runs waits, counted, and is the prompt's next
-/// line, given when the prompt reads again after the turn.
+/// A line typed while a turn runs goes to the conversation at once (T68),
+/// to join the turn at its next step: nothing waits in the pane, and the
+/// prompt's next read never gets it. A slash command typed then is no
+/// message for the model: it waits, counted, for the prompt's next read.
 #[test]
-fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
+fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     let mut app = app(40, 10);
+    let (tx, mut sent) = mpsc::unbounded_channel();
+    app.request(Request::SendAtOnce(tx)).unwrap();
     typed(&mut app, "next");
     enter(&mut app);
-    assert!(pane(&app).contains("1 waiting"), "counted:\n{}", pane(&app));
-    app.receive(Handoff::Line(Tone::Dim, "the turn's last line".into()))
-        .unwrap();
-    let mut line = read(&mut app);
-    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
+    assert_eq!(sent.try_recv().unwrap(), "next");
     assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
+    typed(&mut app, "/compact");
+    enter(&mut app);
+    assert!(sent.try_recv().is_err(), "a command is not sent");
+    assert!(pane(&app).contains("1 waiting"), "counted:\n{}", pane(&app));
+    let mut line = read(&mut app);
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("/compact".into()));
+    // Up shows the line sent, as one the prompt read.
+    let mut line = read(&mut app);
+    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+    enter(&mut app);
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
 }
 
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn

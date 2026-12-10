@@ -225,6 +225,16 @@ impl Tui {
         None
     }
 
+    /// From now on, the lines typed while no read waits (a turn runs),
+    /// handed over at once instead of kept for the next read; a slash
+    /// command is still kept (`App::typed`).
+    pub(crate) fn steered(&self) -> Steered {
+        let (to, lines) = mpsc::unbounded_channel();
+        self.send(Request::SendAtOnce(to));
+        let back = GiveBack(self.requests.clone());
+        Steered { lines, back }
+    }
+
     /// The slash commands Tab completes, without their `/`.
     pub(crate) fn commands(&self, commands: Vec<String>) {
         self.send(Request::Commands(commands));
@@ -238,8 +248,7 @@ impl Tui {
     /// `text`, sent as the `sent`th turn and given back unread by the
     /// conversation, into the composer.
     pub(crate) fn give_back(&self, sent: u64, text: &str) {
-        let text = text.to_owned();
-        self.send(Request::GiveBack { sent, text });
+        GiveBack(self.requests.clone()).give_back(sent, text);
     }
 
     /// The history into `file`, as the line prompt saves it.
@@ -267,6 +276,42 @@ impl Tui {
             while let Ok(handoff) = rest.try_recv() {
                 term.replay(handoff);
             }
+        }
+    }
+}
+
+/// The lines typed in the pane while no read waits, as they are typed
+/// ([`Tui::steered`]), and the way back into the composer for one the
+/// conversation gives back unread.
+pub(crate) struct Steered {
+    lines: UnboundedReceiver<String>,
+    back: GiveBack,
+}
+
+impl Steered {
+    /// The next line typed; None once the pane is gone.
+    pub(crate) async fn recv(&mut self) -> Option<String> {
+        self.lines.recv().await
+    }
+
+    /// Where a line given back goes.
+    pub(crate) fn back(&self) -> GiveBack {
+        self.back.clone()
+    }
+}
+
+/// Text given back unread into the composer ([`Tui::give_back`]), from
+/// any task; nothing once the pane is gone.
+#[derive(Clone)]
+pub(crate) struct GiveBack(Option<UnboundedSender<Request>>);
+
+impl GiveBack {
+    /// `text`, sent as the `sent`th turn, into the composer, among the
+    /// texts given back before it in the order sent.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
+        if let Some(requests) = &self.0 {
+            let text = text.to_owned();
+            let _ = requests.send(Request::GiveBack { sent, text });
         }
     }
 }
