@@ -45,6 +45,9 @@ pub(super) struct Following {
     /// The first frame, until it is drawn; then the answers it no longer
     /// waits for.
     pub(super) first: Catching,
+    /// Set once the first frame is shown: keys typed before it wait for
+    /// this, so a line is read below the history it was typed against.
+    pub(super) first_shown: watch::Sender<bool>,
     /// Who reads the terminal: the prompt, or one approval ask.
     pub(super) reader: Arc<Reader>,
     /// Where an approval's answer typed here goes, for the session.
@@ -201,6 +204,7 @@ impl Following {
                 for frame in &first.frames {
                     self.show(frame);
                 }
+                self.first_shown.send_replace(true);
             }
         }
     }

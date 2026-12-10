@@ -277,3 +277,57 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
+
+/// Keys typed the moment `haest attach` starts, before its first frame is
+/// drawn, wait for that frame: the line they make is read below the
+/// history it was typed against, never above it (T36).
+#[test]
+fn keys_typed_at_attach_wait_for_the_first_frame() {
+    let home = Home::new("attach-early");
+    let dir = ControlDir::new("atearly");
+    let model = FakeModel::new([
+        Reply::Text("the earlier answer".into()),
+        Reply::Text("the marker answer".into()),
+    ]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["question one"]);
+    idle_with(&dir, &bg.sid, 2);
+
+    let (mut pty, end) = Pty::open();
+    // Raw before haest starts, so the keys sit unread in the terminal
+    // instead of being echoed by it in cooked mode.
+    raw_before(&end);
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    pty.type_keys("marker line\n");
+    prompt_after(&pty, "the marker answer");
+    let screen = without_styles(&pty.screen());
+    let earlier = screen.find("the earlier answer").unwrap();
+    let marker = screen.find("marker line").unwrap();
+    let answer = screen.find("the marker answer").unwrap();
+    assert!(
+        earlier < marker && marker < answer,
+        "the line typed at attach did not wait for the first frame:\n{screen}"
+    );
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// `end` in raw mode, as a line editor leaves a terminal.
+#[expect(
+    unsafe_code,
+    reason = "tcsetattr(3) puts the pty slave in raw mode before haest starts"
+)]
+fn raw_before(end: &OwnedFd) {
+    use std::os::fd::AsRawFd;
+
+    // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
+    let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: `modes` is a valid out-pointer for the call.
+    let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
+    assert_eq!(got, 0);
+    // SAFETY: `modes` holds the slave's settings just read.
+    unsafe { libc::cfmakeraw(&raw mut modes) };
+    // SAFETY: `modes` holds the slave's settings just read.
+    let set = unsafe { libc::tcsetattr(end.as_raw_fd(), libc::TCSANOW, &raw const modes) };
+    assert_eq!(set, 0);
+}

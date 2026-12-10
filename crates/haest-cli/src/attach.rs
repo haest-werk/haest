@@ -171,6 +171,7 @@ async fn attached(
     let view = Arc::new(Mutex::new(View::new(inventory_request)));
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
+    let (first_shown_tx, mut first_shown) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
     let (answers, answered) = mpsc::unbounded_channel();
     if let Drawing::Lines(Some(note)) = &drawing {
@@ -194,6 +195,7 @@ async fn attached(
         view: view.clone(),
         left: left.clone(),
         first,
+        first_shown: first_shown_tx,
         reader: reader.clone(),
         answers,
         asking: HashMap::new(),
@@ -212,6 +214,15 @@ async fn attached(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
     let ended_text = "The background session has ended.".to_string();
+    // Keys typed before the first frame wait for it, so a line is read
+    // below the history it was typed against, never above it. The session
+    // ending and a Ctrl+C detach also start the read, so a session that
+    // dies before its first frame cannot hang the terminal here.
+    tokio::select! {
+        shown = first_shown.wait_for(|shown| *shown) => { let _ = shown; }
+        over = ended.wait_for(|over| *over) => { let _ = over; }
+        () = detaching.cancelled() => {}
+    }
     let said = loop {
         if *ended.borrow() {
             break ended_text;
