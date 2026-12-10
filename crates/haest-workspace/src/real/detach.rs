@@ -80,14 +80,15 @@ use super::{exec, process};
 /// seconds, `$4` the command, `$5` the output file, `$6` its cap in bytes,
 /// `$7` where the pipe's name goes while it opens, `$8` where its own tools
 /// are looked for first, `$9` the cut count file (its lock dir beside it,
-/// `$9.lock`). Its stdout is the output file (appended), its stderr
+/// `$9.lock`), `$10` how many times it tries that lock, 0.05 s apart,
+/// before it writes the end anyway. Its stdout is the output file (appended), its stderr
 /// nothing: its own notices (bash's `Terminated` for a command a signal
 /// ended) are not the command's output.
 /// The watchdog looks every second; its tools, the writer's and the
 /// wrapper's come from the system's own dirs, then the job's PATH (a system
 /// that keeps them elsewhere, NixOS or Guix); the command keeps the job's
 /// PATH. Where no pipe can be made, the command writes to the file itself.
-const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9
+const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9 lock_tries=$10
 trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
 (
   trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
@@ -139,7 +140,7 @@ while [ -n "$writer" ] && [ "$n" -lt 20 ] && kill -0 "$writer" 2>/dev/null; do
   n=$((n + 1))
 done
 n=0
-until PATH=$tools mkdir "$cuts.lock" 2>/dev/null || [ "$n" -ge 40 ]; do
+until PATH=$tools mkdir "$cuts.lock" 2>/dev/null || [ "$n" -ge "$lock_tries" ]; do
   PATH=$tools sleep 0.05
   n=$((n + 1))
 done
@@ -155,6 +156,12 @@ pub(crate) const OUTPUT_CAP: u64 = 64 * 1024 * 1024;
 /// Where the wrapper looks for its own tools first: the system's dirs.
 pub(crate) const TOOL_DIRS: &str = "/bin:/usr/bin";
 
+/// How many times, 0.05 s apart (two seconds at most), the wrapper tries
+/// the cut lock after the command ends before it writes the job's end
+/// anyway: a cut holding the lock past that is the documented exception
+/// (its `dd` may still run until the wrapper kills the group).
+pub(crate) const LOCK_TRIES: u32 = 40;
+
 /// How long a kill waits for the job's process to be gone.
 const KILL_WAIT: Duration = Duration::from_secs(2);
 
@@ -167,6 +174,10 @@ pub(crate) struct RealDetach {
     pub(crate) cap: u64,
     /// Where the wrapper looks for its own tools first ([`TOOL_DIRS`]).
     pub(crate) tool_dirs: String,
+    /// How many times the wrapper tries the cut lock before writing the
+    /// job's end anyway ([`LOCK_TRIES`]); a test holding a cut sets more,
+    /// so its wait ends by event, not by clock.
+    pub(crate) lock_tries: u32,
 }
 
 /// How the exit file says the job ended; None while it says nothing (not
@@ -238,6 +249,7 @@ impl Detach for RealDetach {
             .arg(files.dir().join("pipe"))
             .arg(&self.tool_dirs)
             .arg(cut_count(files))
+            .arg(self.lock_tries.to_string())
             .current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(out)
