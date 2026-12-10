@@ -1013,16 +1013,20 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     })
     .await;
     let (start, _) = rig.first_job();
+    // The notice held all of it, so taking it in was the read: its files
+    // go, and take has nothing left to give.
+    until(HANG_MS, || !start.files.dir().exists()).await;
+    assert!(!start.files.dir().exists(), "taken in whole: its files go");
     let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
     let adopted = rig.adopt(&again, &rig.records()).await;
     assert!(
         notices.try_recv().is_err() && adopted.ended.is_empty(),
         "told again"
     );
-    // Its output, not read yet, is take's to give.
-    assert_eq!(again.take("b1").unwrap().fresh, "result-42\n");
-    until(HANG_MS, || !start.files.dir().exists()).await;
-    assert!(!start.files.dir().exists(), "read: its files go");
+    assert!(
+        again.take("b1").is_none(),
+        "its files went with the telling"
+    );
 }
 
 /// A run store whose flushes wait while `shut` is set.

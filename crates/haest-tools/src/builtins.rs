@@ -155,6 +155,7 @@ pub struct BuiltinOptions {
     bash: BashOptions,
     web_fetch: Option<WebFetchNet>,
     web_fetch_model: Option<WebFetchModelRef>,
+    task_stop: Option<ToolRef>,
     tasks: Option<TaskBoard>,
     skill: Option<SkillToolOptions>,
 }
@@ -166,6 +167,7 @@ impl Default for BuiltinOptions {
             bash: BashOptions::default(),
             web_fetch: Some(WebFetchNet::default()),
             web_fetch_model: None,
+            task_stop: None,
             tasks: None,
             skill: None,
         }
@@ -205,6 +207,16 @@ impl BuiltinOptions {
     #[must_use]
     pub fn without_web_fetch(mut self) -> Self {
         self.web_fetch = None;
+        self
+    }
+
+    /// The TaskStop to offer beside Bash's background switch: a host with
+    /// jobs but no agent hub wires `task_stop_tool(None, jobs)` here (the
+    /// runtime does so when subagents are off, where the hub's own
+    /// TaskStop never reaches main). None offers none.
+    #[must_use]
+    pub fn with_task_stop(mut self, tool: Option<ToolRef>) -> Self {
+        self.task_stop = tool;
         self
     }
 
@@ -259,6 +271,7 @@ pub fn builtin_tools(opts: BuiltinOptions) -> Tools {
         ToolRef::new(BashTool::new(opts.bash)),
     ]);
     tools.extend(monitor.map(ToolRef::new));
+    tools.extend(opts.task_stop);
     tools.extend([ToolRef::new(GrepTool::new()), ToolRef::new(GlobTool::new())]);
     if let Some(net) = opts.web_fetch {
         let tool = WebFetchTool::new(net);

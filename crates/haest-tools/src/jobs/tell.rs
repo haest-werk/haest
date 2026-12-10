@@ -19,9 +19,9 @@ use crate::agents::WeakHub;
 /// printed that nobody has read -- there is no read-back tool (T94 S5),
 /// so the notice carries the output, as a durable job's re-told notice
 /// already did.
-pub(super) fn exit_notice(job: &Job, unread: &str, missed: usize) -> String {
+pub(super) fn exit_notice(job: &Job, unread: &str, missed: usize) -> (String, bool) {
     let how = format!("Background job {} {}", job.id, job.state());
-    durable::told(&how, job, unread, missed).0
+    durable::told(&how, job, unread, missed)
 }
 
 impl Shared {

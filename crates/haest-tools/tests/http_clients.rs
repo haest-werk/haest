@@ -22,8 +22,8 @@ use haest_core::{
 };
 use haest_http::testing::{Respond, Server};
 use haest_tools::{
-    GenerateImageOptions, GenerateImageTool, Resolve, WebFetchModel, WebFetchNet, WebFetchTool,
-    http::BoxError,
+    GenerateImageOptions, GenerateImageTool, Resolve, WebFetchAnswer, WebFetchModel, WebFetchNet,
+    WebFetchTool, http::BoxError,
 };
 use serde_json::json;
 
@@ -123,8 +123,11 @@ impl WebFetchModel for AnyModel {
         _prompt: &str,
         _content: &str,
         _cancel: &tokio_util::sync::CancellationToken,
-    ) -> Result<String, String> {
-        Ok("anything".into())
+    ) -> Result<WebFetchAnswer, haest_core::error::BoxError> {
+        Ok(WebFetchAnswer {
+            text: "anything".into(),
+            usage: haest_core::Usage::default(),
+        })
     }
 }
 

@@ -664,6 +664,26 @@ below).
   still attaches). TaskCreate requires `description` too and accepts
   `metadata`; ToolSearch requires `max_results`; Read's `offset`/`limit`
   are integers and it accepts (and refuses, honestly) `pages`.
+- haest-tools: `job_tools` is deleted with BashOutput (the job hub is
+  reached through Bash, Monitor and TaskStop now); `BuiltinTool::of`
+  answers `None` for `BashOutput` and `KillShell`; the tool kinds
+  `shell.output` and `shell.kill` are gone and `agent.stop` is
+  `task.stop` (hosts and ACP key on kinds). Grep's canonical input keys
+  are stable camelCase over the new flags (`caseInsensitive`,
+  `contextBefore`, `contextAfter`, `lineNumbers`, `onlyMatching`;
+  `-C` folds into `contextLines`), so a host drawing calls from
+  `canonical` sees new keys there too. Deviations from Claude Code,
+  recorded: ToolSearch's `select:` list is capped at `max_results`
+  (default 5); Grep keeps haest's `context` beside `-C`;
+  `-n: false` cannot turn content-mode line numbers off; WebFetch's
+  prompt runs on the host's chosen model (the runtime's subagent model,
+  else the conversation's), not a dedicated small one.
+- haest-core: `deferred_tools::search_tools` takes a `max_results`
+  argument now, and `DEFAULT_MAX_RESULTS` (5) is new. haest-tools:
+  `WEB_FETCH_PROMPT_CHARS` is new; `agent_tools` no longer includes
+  TaskStop (a `SubagentHub` adds it over itself and its parent's jobs;
+  `task_stop_tool` builds it anywhere else).
+
 - haest-core: `DeferMode::Proxy` and the `CallTool` tool are deleted:
   deferred tools are `grow` (loaded, then called directly by name) or
   `off`, and the default is `grow` now. A config naming

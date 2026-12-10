@@ -115,10 +115,13 @@ impl Tool for SendMessageTool {
 /// subagent or a background job; `shell_id` is the deprecated spelling of
 /// a job's id for calls written against KillShell. Neither name is
 /// required by the schema (Claude Code's shape); the call itself refuses
-/// a missing id, naming both spellings.
+/// a missing id, naming both spellings. Either side may be absent (a
+/// builtin-only host wires jobs alone; the agent hub wires both) -- see
+/// [`task_stop_tool`](super::task_stop_tool). A subagent's name wins
+/// over a job id of the same name.
 #[derive(Debug)]
 pub(super) struct TaskStopTool {
-    pub hub: AgentDirectoryRef,
+    pub hub: Option<AgentDirectoryRef>,
     pub jobs: Option<JobHub>,
 }
 
@@ -156,7 +159,7 @@ impl Tool for TaskStopTool {
         json!({
             "type": "object",
             "properties": {
-                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a Monitor id prints as its job id)"},
+                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a subagent's name wins over a job id of the same name; a Monitor id prints as its job id)"},
                 "shell_id": {"type": "string", "description": "Deprecated: a background job's id. task_id is preferred"}
             }
         })
@@ -168,16 +171,21 @@ impl Tool for TaskStopTool {
         Ok(ResumeCall::Rerun)
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let id = opt_str(&input, "task_id")?
-            .or(opt_str(&input, "shell_id")?)
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| {
-                ToolError::Input(
-                    "TaskStop needs task_id (a subagent's name or a background job's id); shell_id is the deprecated spelling of a job's id"
-                        .into(),
-                )
-            })?;
-        if self.hub.stop(id) {
+        // task_id first, and only an absent or empty one falls back to
+        // shell_id (an empty task_id with a real shell_id stops the job).
+        let named = opt_str(&input, "task_id")?.filter(|id| !id.is_empty());
+        let id = match named {
+            Some(id) => id,
+            None => opt_str(&input, "shell_id")?
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ToolError::Input(
+                        "TaskStop needs task_id (a subagent's name or a background job's id); shell_id is the deprecated spelling of a job's id"
+                            .into(),
+                    )
+                })?,
+        };
+        if self.hub.as_ref().is_some_and(|hub| hub.stop(id)) {
             return Ok(ToolOutput::text(format!("Stopped subagent \"{id}\".")));
         }
         match &self.jobs {

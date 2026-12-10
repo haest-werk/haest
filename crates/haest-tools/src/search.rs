@@ -37,9 +37,8 @@ const GREP_TIMEOUT: Duration = Duration::from_secs(60);
 /// would otherwise fill the answer with one line.
 const GREP_MAX_LINE_CHARS: usize = 500;
 
-const BOOL_FLAGS: [(&str, &[&str]); 4] = [
+const BOOL_FLAGS: [(&str, &[&str]); 3] = [
     ("-i", &["-i"]),
-    ("-n", &["-n"]),
     ("-o", &["-o"]),
     ("multiline", &["-U", "--multiline-dotall"]),
 ];
@@ -200,13 +199,13 @@ impl Tool for GrepTool {
                 ("pattern", "pattern"),
                 ("path", "path"),
                 ("glob", "glob"),
-                ("-i", "-i"),
-                ("-A", "-A"),
-                ("-B", "-B"),
-                ("-C", "-C"),
-                ("-n", "-n"),
-                ("-o", "-o"),
+                ("caseInsensitive", "-i"),
+                ("contextAfter", "-A"),
+                ("contextBefore", "-B"),
+                ("lineNumbers", "-n"),
+                ("onlyMatching", "-o"),
                 ("contextLines", "context"),
+                ("contextLines", "-C"),
                 ("outputMode", "output_mode"),
                 ("headLimit", "head_limit"),
             ],
@@ -216,6 +215,11 @@ impl Tool for GrepTool {
         Some(structured::schema())
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if input.contains_key("case_insensitive") {
+            return Err(ToolError::Input(
+                "case_insensitive is retired: use \"-i\" (boolean) instead".into(),
+            ));
+        }
         let pattern = req_str(&input, "pattern")?;
         // Passed as given: rg resolves a relative target against cwd and then prints
         // cwd-relative paths, which is what the model should see.

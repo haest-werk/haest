@@ -53,48 +53,14 @@ pub use paging::{READ_TOKEN_BUDGET, read_text_output};
 /// the 20 MB the largest media may be.
 pub(crate) const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Validate a `pages` range (Claude Code's shape, T94 S10): `1-5`, `3`, or
-/// `1,4,6-9`. Haest attaches a PDF whole and has no page-range reader, so a
-/// well-formed range on a PDF is refused honestly (docs/limitations.md)
-/// rather than silently ignored; on any other file it is a caller error.
-fn check_pages(path: &str, pages: &str) -> Result<(), ToolError> {
-    let bad = || {
-        ToolError::Input(format!(
-            "pages must be a range like \"1-5\", \"3\" or \"1,4,6-9\"; got {pages:?}"
-        ))
-    };
-    for item in pages.split(',') {
-        let item = item.trim();
-        let mut nums = item.split('-').map(str::trim);
-        let (Some(lo), hi) = (nums.next(), nums.next()) else {
-            return Err(bad());
-        };
-        let Ok(lo) = lo.parse::<u64>() else {
-            return Err(bad());
-        };
-        if lo == 0 {
-            return Err(bad());
-        }
-        if let Some(hi) = hi {
-            if nums.next().is_some() {
-                return Err(bad());
-            }
-            let Ok(hi) = hi.parse::<u64>() else {
-                return Err(bad());
-            };
-            if hi < lo {
-                return Err(bad());
-            }
-        }
-    }
-    if !path.to_lowercase().ends_with(".pdf") {
-        return Err(ToolError::Input(format!(
-            "pages is only for PDF files; {path} is not one"
-        )));
-    }
-    Err(ToolError::Input(
-        "reading specific PDF pages is not supported yet; read the whole PDF".into(),
-    ))
+/// `pages` (Claude Code's shape, T94 S10) is accepted and refused in one
+/// breath: haest attaches a PDF whole and has no page-range reader
+/// (docs/limitations.md), so there is nothing to validate a range into.
+fn refuse_pages() -> ToolError {
+    ToolError::Input(
+        "pages (PDF page ranges) are not supported yet: haest reads a PDF whole; remove pages and read the file without it"
+            .into(),
+    )
 }
 
 /// Refuse a file over [`MAX_FILE_BYTES`] by its stat, saying what to do instead.
@@ -356,8 +322,8 @@ impl Tool for ReadTool {
         {
             return answer;
         }
-        if let Some(pages) = opt_str(&input, "pages")? {
-            check_pages(raw, pages)?;
+        if opt_str(&input, "pages")?.is_some() {
+            return Err(refuse_pages());
         }
         self.read_fs(&input, ctx).await
     }

@@ -20,7 +20,7 @@ use crate::{
 /// Start a Monitor of `command`, `timeout` ms long; its job id.
 async fn monitor(r: &Rig, command: &str, timeout: u64) -> String {
     let tool = MonitorTool::new(r.hub.clone());
-    let v = json!({"command": command, "description": "test monitor", "timeout": timeout});
+    let v = json!({"command": command, "description": "test monitor", "timeout_ms": timeout});
     let out = tool.execute(input(v), &r.ctx).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     let id = r.hub.running()[0].id.clone();

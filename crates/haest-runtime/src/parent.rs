@@ -105,13 +105,13 @@ impl SubagentParent for RuntimeParent {
     /// The Agent tool teaches delegating with `tool_guidance` on, and its
     /// `model` parameter names the `subagent_model` setting's model when one
     /// is set (haest's own text says a subagent gets the caller's).
+    fn jobs(&self) -> Option<JobHub> {
+        self.jobs.clone()
+    }
+
     fn agent_tool_options(&self) -> AgentToolOptions {
         let s = self.hooks.settings();
         let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
-        let options = match &self.jobs {
-            Some(jobs) => options.with_jobs(jobs.clone()),
-            None => options,
-        };
         match &s.subagent_model_spec {
             Some(spec) => options.with_model_description(format!(
                 "provider:model to run it on (optional; defaults to {spec}: name your own model for work that needs it)"

@@ -19,8 +19,12 @@
 use std::{fmt, time::Duration};
 
 use async_trait::async_trait;
-use haest_core::tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_count, req_str};
-use haest_http::{HttpClientRef, Response};
+use haest_core::{
+    Usage,
+    error::BoxError,
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_count, req_str},
+};
+use haest_http::HttpClientRef;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -49,11 +53,40 @@ pub const WEB_FETCH_PROMPT_CHARS: usize = 100_000;
 /// answer, as data. A host wires one with
 /// [`WebFetchTool::with_model`]; Claude Code runs a small, fast model here,
 /// the runtime its subagent-or-conversation model.
+///
+/// ```
+/// use async_trait::async_trait;
+/// use haest_core::{Usage, error::BoxError};
+/// use haest_tools::{WebFetchAnswer, WebFetchModel};
+/// use tokio_util::sync::CancellationToken;
+///
+/// /// Hands the page slice back as the answer (a test double, say).
+/// struct Echo;
+///
+/// #[async_trait]
+/// impl WebFetchModel for Echo {
+///     async fn answer(
+///         &self,
+///         prompt: &str,
+///         content: &str,
+///         _cancel: &CancellationToken,
+///     ) -> Result<WebFetchAnswer, BoxError> {
+///         Ok(WebFetchAnswer {
+///             text: format!("{prompt}: {content}"),
+///             usage: Usage::default(),
+///         })
+///     }
+/// }
+/// ```
 #[async_trait]
 pub trait WebFetchModel: Send + Sync {
     /// Answer `prompt` from `content` (one [`WEB_FETCH_PROMPT_CHARS`]
-    /// slice of the page); `cancel` is the call's turn. Err says why not,
-    /// in words the model calling WebFetch can act on.
+    /// slice of the page); `cancel` is the call's turn, and the call
+    /// itself is bounded by the implementation (its own timeout besides
+    /// the cancel). The answer's usage is booked as the WebFetch call's
+    /// own spend. Err says why not, in words the model calling WebFetch
+    /// can act on; a failed or cut model call is an Err, never a partial
+    /// answer.
     ///
     /// # Errors
     ///
@@ -63,7 +96,17 @@ pub trait WebFetchModel: Send + Sync {
         prompt: &str,
         content: &str,
         cancel: &CancellationToken,
-    ) -> Result<String, String>;
+    ) -> Result<WebFetchAnswer, BoxError>;
+}
+
+/// One prompt run's answer and what the model call spent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebFetchAnswer {
+    /// The model's answer text.
+    pub text: String,
+    /// The model call's usage; its `cost_usd` (priced by the plug when
+    /// the provider reports none) becomes the WebFetch call's spend.
+    pub usage: Usage,
 }
 
 haest_core::plug_ref! {
@@ -193,22 +236,27 @@ struct PromptRun<'a> {
     model: Option<&'a WebFetchModelRef>,
 }
 
+/// A fetched page, body included: read inside the fetch's bound
+/// ([`bounded`]), before any prompt runs.
+struct Fetched {
+    status: u16,
+    ok: bool,
+    media_type: String,
+    body: Vec<u8>,
+}
+
 async fn to_output(
     url: &Url,
-    res: Response,
+    fetched: Fetched,
     run: &PromptRun<'_>,
     ctx: &ToolContext,
 ) -> Result<ToolOutput, ToolError> {
-    let media_type = res
-        .header("content-type")
-        .unwrap_or("application/octet-stream")
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    let (status, ok) = (res.status, res.is_success());
-    let body = capped_body(res).await?;
+    let Fetched {
+        status,
+        ok,
+        media_type,
+        body,
+    } = fetched;
     let head = format!("{url} -- HTTP {status} {media_type}, {} bytes", body.len());
     if is_text_type(&media_type) || !ok {
         let text = String::from_utf8_lossy(&body);
@@ -271,7 +319,7 @@ async fn answered(
     let answer = model
         .answer(prompt, &slice, ctx.cancel())
         .await
-        .map_err(ToolError::Failed)?;
+        .map_err(|e| ToolError::Failed(e.to_string()))?;
     let more = if end < total {
         format!(
             "\n\n[The model read characters {offset}..{end} of {total}. Call WebFetch again with offset {end} (and the prompt you still need answered) to read the rest.]"
@@ -279,7 +327,9 @@ async fn answered(
     } else {
         String::new()
     };
-    Ok(ToolOutput::text(format!("{head}\n\n{answer}{more}")))
+    let mut out = ToolOutput::text(format!("{head}\n\n{}{more}", answer.text));
+    out.cost_usd = answer.usage.cost_usd;
+    Ok(out)
 }
 
 /// The WebFetch tool (`WebFetch`, kind `web.fetch`, read-only): the answer
@@ -342,7 +392,9 @@ async fn answered(
 /// #[async_trait]
 /// impl haest_tools::WebFetchModel for Echo {
 ///     async fn answer(&self, prompt: &str, content: &str, _cancel: &tokio_util::sync::CancellationToken)
-///         -> Result<String, String> { Ok(format!("{prompt}: {content}")) }
+///         -> Result<haest_tools::WebFetchAnswer, haest_core::error::BoxError> {
+///         Ok(haest_tools::WebFetchAnswer { text: format!("{prompt}: {content}"), usage: haest_core::Usage::default() })
+///     }
 /// }
 /// let tool = WebFetchTool::new(WebFetchNet::unguarded(FakeWeb, FakeWeb)).with_model(Echo);
 /// let ctx = ToolContext::new("/", ShutWorkspace);
@@ -396,7 +448,7 @@ impl Tool for WebFetchTool {
         true
     }
     fn description(&self) -> String {
-        "Fetch one public web page (http/https GET) and run your prompt on it with a small model, returning the model's answer about the page: the page itself does not come back, so ask for what you need. HTML is read as markdown, other text as it is. For a long page, call again with offset to read further characters. An image or PDF is attached instead so you can see it (your prompt is not run on it). Private and local network addresses are refused.".into()
+        "Fetch one public web page (http/https GET) and run your prompt on it with a model, returning the model's answer about the page: the page itself does not come back, so ask for what you need. HTML is read as markdown, other text as it is. For a long page, call again with offset to read further characters. An image or PDF is attached instead so you can see it (your prompt is not run on it). Private and local network addresses are refused.".into()
     }
     fn prompt_guide(&self) -> Option<String> {
         Some("Use WebFetch to ask something of a web page whose URL you have: give it a prompt describing what to extract.".into())
@@ -424,14 +476,35 @@ impl Tool for WebFetchTool {
         let offset = opt_count(&input, "offset")?.unwrap_or(0) as usize;
         let url = Url::parse(raw)
             .map_err(|e| ToolError::Input(format!("\"{raw}\" is not a valid URL: {e}")))?;
-        let (res, at) =
-            bounded(ctx, "fetch", self.net.timeout, guarded_get(&url, &self.net)).await?;
+        // The fetch and its body read share the net's bound (a server
+        // that stalls the body is cut there); the prompt run after it is
+        // the model's own bound (its plug times out and takes the turn's
+        // cancel), not the fetch's.
+        let (at, fetched) = bounded(ctx, "fetch", self.net.timeout, async {
+            let (res, at) = guarded_get(&url, &self.net).await?;
+            let media_type = res
+                .header("content-type")
+                .unwrap_or("application/octet-stream")
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            let fetched = Fetched {
+                status: res.status,
+                ok: res.is_success(),
+                media_type,
+                body: capped_body(res).await?,
+            };
+            Ok::<_, ToolError>((at, fetched))
+        })
+        .await?;
         let run = PromptRun {
             prompt,
             offset,
             model: self.model.as_ref(),
         };
-        to_output(&at, res, &run, ctx).await
+        to_output(&at, fetched, &run, ctx).await
     }
 }
 

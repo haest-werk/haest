@@ -152,7 +152,7 @@ impl Tool for TaskCreateTool {
                 active_form: opt_str(&input, "activeForm")?.map(Into::into),
                 metadata: match input.get("metadata") {
                     None => None,
-                    Some(v @ serde_json::Value::Object(_)) => Some(v.clone()),
+                    Some(serde_json::Value::Object(m)) => Some(m.clone()),
                     Some(_) => {
                         return Err(ToolError::Input("metadata must be a JSON object".into()));
                     }
@@ -272,7 +272,16 @@ impl Tool for TaskGetTool {
         } else {
             format!("blocks {}", t.blocks.join(", "))
         };
-        let parts = [line(&t), t.description.clone().unwrap_or_default(), blocks];
+        let metadata = match &t.metadata {
+            Some(m) => format!("metadata: {}", serde_json::Value::Object(m.clone())),
+            None => String::new(),
+        };
+        let parts = [
+            line(&t),
+            t.description.clone().unwrap_or_default(),
+            blocks,
+            metadata,
+        ];
         let content: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         Ok(ToolOutput::text(content.join("\n")))
     }

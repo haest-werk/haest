@@ -187,7 +187,14 @@ impl SubagentHub {
     /// stopped at a cap when [`SubagentCaps::resumes`] is above 0. A
     /// program's Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
-        agent_tools(self.clone(), me.clone(), self.tool_options(me))
+        let mut tools = agent_tools(self.clone(), me.clone(), self.tool_options(me));
+        // TaskStop over this hub and the parent's jobs: always there for
+        // a hub's agents, so stopping never depends on the agent tools'
+        // options carrying a service handle.
+        if let Some(stop) = super::task_stop_tool(Some(self.clone()), self.0.parent.jobs()) {
+            tools.push(stop);
+        }
+        tools
     }
 
     /// What [`tools_for`](Self::tools_for) changes about `me`'s agent tools.

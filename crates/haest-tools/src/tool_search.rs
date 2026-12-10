@@ -91,6 +91,9 @@ impl Tool for ToolSearchTool {
         let max = opt_count(&input, "max_results")?
             .map(|n| n as usize)
             .unwrap_or(DEFAULT_MAX_RESULTS);
+        if max == 0 {
+            return Err(ToolError::Input("max_results must be at least 1".into()));
+        }
         let found = search_tools(&self.deferred, req_str(&input, "query")?, max);
         if found.is_empty() {
             return Err(ToolError::Input(

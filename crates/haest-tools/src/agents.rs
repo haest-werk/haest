@@ -31,7 +31,7 @@ pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
 pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;
-pub use tools::{AGENT_TOOLS, agent_tools};
+pub use tools::{AGENT_TOOLS, agent_tools, task_stop_tool};
 
 /// The conversation's own agent.
 pub const MAIN_AGENT: &str = "main";

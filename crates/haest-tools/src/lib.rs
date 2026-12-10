@@ -40,7 +40,7 @@
 //! | Write | creates or overwrites a file, making its directories | no | `write` | the workspace's files |
 //! | Edit | replaces an exact, unique string in a file | no | `edit` | the workspace's files |
 //! | Bash | runs a command line in the workspace's shell | no | `bash` | the workspace's shell; a [`JobHub`] for `run_in_background` |
-//! | TaskStop (jobs) | stops a background job and everything it started, by `task_id` (or deprecated `shell_id`) | no | `bash` + agent tools | the [`JobHub`] beside [`agent_tools`] (T94 S4) |
+//! | TaskStop (jobs) | stops a background job and everything it started, by `task_id` (or deprecated `shell_id`) | no | `bash` + [`BuiltinOptions::with_task_stop`] | the [`JobHub`] (T94 S4) |
 //! | Grep | ripgrep over the files | yes | `grep` | an `rg` the workspace can run |
 //! | Glob | files by glob pattern, newest first | yes | `glob` | the workspace's files |
 //! | WebFetch | one public web page, as a model's answer to `prompt` (media attached instead) | yes | `web_fetch` | a [`WebFetchNet`] (the default resolves with the system and fetches with its own guarded client) and a [`WebFetchModel`] |
@@ -188,7 +188,7 @@ pub use agents::{
     AgentToolOptions, Ending, Halted, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun,
     MemberStart, SCHEMA_RETRIES, Sender, SpawnInput, SpawnOutcome, Spend, SubagentBudget,
     SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools,
-    subagent_note,
+    subagent_note, task_stop_tool,
 };
 pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
 pub use builtins::{
@@ -217,7 +217,7 @@ pub use tasks::task_tools;
 pub use tool_search::DeferredTools;
 pub use turn_gate::{AgentTurnGate, AgentTurnSite, Held};
 pub use web_fetch::{
-    WEB_FETCH_PROMPT_CHARS, WEB_FETCH_TIMEOUT, WebFetchModel, WebFetchModelRef, WebFetchNet,
-    WebFetchTool, markdown_of,
+    WEB_FETCH_PROMPT_CHARS, WEB_FETCH_TIMEOUT, WebFetchAnswer, WebFetchModel, WebFetchModelRef,
+    WebFetchNet, WebFetchTool, markdown_of,
 };
 pub use web_search::{WEB_SEARCH_TIMEOUT, WebSearchTool};

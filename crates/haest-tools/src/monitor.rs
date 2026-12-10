@@ -88,6 +88,11 @@ Each line is a message, so print only what matters: a monitor that prints more t
         pick(input, MONITOR_CANONICAL)
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if input.contains_key("timeout") {
+            return Err(ToolError::Input(
+                "Monitor's timeout is timeout_ms now (integer milliseconds)".into(),
+            ));
+        }
         let command = req_str(&input, "command")?;
         let mut job = NewJob::new(command);
         if let Some(description) = opt_str(&input, "description")? {

@@ -295,14 +295,11 @@ where
             Search::Off
         })
         .split(http);
-    let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
-    ledger.set_remedies(hooks.remedies());
     let own = own_tools(
         &s.tools,
         builtin_options(s, jobs.clone()).with_web_fetch_model(crate::fetch_model::fetch_model(
             models.clone(),
-            s,
-            Some(ledger.clone()),
+            hooks.clone(),
         )),
         board.clone(),
         found.skills.clone(),
@@ -318,6 +315,8 @@ where
         code,
         refused.clone(),
     ));
+    let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
+    ledger.set_remedies(hooks.remedies());
     // A program's own tool spend goes on the conversation's, as a turn's does.
     let background_code = background_code.map(|b| b.with_ledger(ledger.clone()));
 

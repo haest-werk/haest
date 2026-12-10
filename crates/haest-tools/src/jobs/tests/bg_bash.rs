@@ -4,20 +4,18 @@
 
 use std::time::Duration;
 
-use async_trait::async_trait;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, LoopEvent, Message, SharedDeps, ToolRef, Tools,
     testing::{ScriptedProvider, text_answer, tool_answer},
     tool::{Tool, ToolError, ToolOutput},
 };
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
 
 use super::Rig;
 use crate::{
-    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, BashOptions, BashTool,
-    SpawnInput, SpawnOutcome, agent_tools,
+    BashOptions, BashTool,
     jobs::{JobStatus, MAX_JOBS},
+    task_stop_tool,
     testkit::input,
 };
 
@@ -29,46 +27,9 @@ async fn call(tool: &dyn Tool, r: &Rig, v: Value) -> Result<ToolOutput, ToolErro
     tool.execute(input(v), &r.ctx).await
 }
 
-/// A directory with no subagents: TaskStop's agent side finds nothing, so
-/// the job side is what answers.
-struct NoAgents;
-
-#[async_trait]
-impl AgentDirectory for NoAgents {
-    async fn spawn(
-        &self,
-        _: &AgentRef,
-        _: SpawnInput,
-        _: &CancellationToken,
-    ) -> Result<SpawnOutcome, AgentError> {
-        Err(AgentError::UnknownAgent {
-            name: "none".into(),
-            running: Vec::new(),
-        })
-    }
-    fn deliver(&self, _: AgentMessage) -> Result<String, AgentError> {
-        Err(AgentError::UnknownAgent {
-            name: "none".into(),
-            running: Vec::new(),
-        })
-    }
-    fn stop(&self, _: &str) -> bool {
-        false
-    }
-}
-
-/// TaskStop over `r`'s jobs (and no subagents).
+/// TaskStop over `r`'s jobs (no subagents wired).
 fn task_stop(r: &Rig) -> ToolRef {
-    let tools = agent_tools(
-        NoAgents,
-        AgentRef::main(),
-        AgentToolOptions::default().with_jobs(r.hub.clone()),
-    );
-    tools
-        .iter()
-        .find(|t| t.name() == "TaskStop")
-        .unwrap()
-        .clone()
+    task_stop_tool(None::<crate::AgentDirectoryRef>, Some(r.hub.clone())).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -193,4 +154,41 @@ async fn a_background_job_shows_in_the_running_set_and_its_exit_wakes_the_model_
         agent.history().last(),
         Some(Message::Assistant(_))
     ));
+}
+
+/// M3 regression: a long-running first job that ends after 16 later jobs
+/// already finished must not be forgotten before its exit notice reads
+/// its output (the notice must never say "printed nothing" for it).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_oldest_job_ending_last_still_gets_its_output_in_its_notice() {
+    let mut r = Rig::real();
+    let server = r.start("echo early-body; sleep 3; echo late-tail");
+    for _ in 0..16 {
+        let quick = r.start("true");
+        let id = quick.id.clone();
+        super::wait_for("a quick job ends", || {
+            r.hub.get(&id).is_some_and(|j| j.exit_code.is_some())
+        })
+        .await;
+    }
+    // Drain the quick jobs' notices until the server's own arrives.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let notice = loop {
+        let n = tokio::time::timeout(Duration::from_secs(30), r.notices.recv())
+            .await
+            .expect("the server's exit is announced")
+            .unwrap();
+        if n.contains(&server.command) {
+            break n;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server notice never came"
+        );
+    };
+    assert!(
+        notice.contains("\nlate-tail"),
+        "the notice carries the server's output tail: {notice}"
+    );
+    assert!(!notice.contains("It printed nothing"), "{notice}");
 }
