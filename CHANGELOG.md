@@ -24,6 +24,12 @@ below).
   (Claude Code ignores a frontmatter field it does not recognize); the
   strict Agent Skills validators accept only the spec's six fields, so a
   skill carrying `agents` is for local dirs.
+- haest-tools: `WebFetchModel` (and `WebFetchModelRef`), the plug a
+  WebFetch prompt runs on, wired with `WebFetchTool::with_model` or
+  `BuiltinOptions::with_web_fetch_model`; `AgentToolOptions::with_jobs`
+  gives TaskStop its job hub. The runtime wires its
+  subagent-or-conversation model for WebFetch and charges it to the
+  conversation's ledger.
 - haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
   in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
@@ -641,6 +647,31 @@ below).
   built-in profile sets it: a model is the user's to pick (PLAN D89).
 
 ### Breaking changes
+
+- haest-tools, haest-core, haest-settings: tool shapes now match Claude
+  Code's (T94), breaking the old ones. `StopAgent` and `KillShell` are
+  gone: one `TaskStop {task_id}` stops a subagent or a background job
+  (`shell_id` still answers as the deprecated spelling of a job's id).
+  `BashOutput` is gone: a job's end notice carries the end of what it
+  printed, and a still-running job's output is not peeked (Monitor
+  streams). Monitor's timeout is `timeout_ms` now (integer milliseconds;
+  Bash's `timeout` is untouched). Grep's `case_insensitive` is `-i` now,
+  with `-A`/`-B`/`-C` context counts, `-n` and `-o` (content mode) added.
+  WebFetch takes a required `prompt` and an optional `offset`: a model
+  wired with `WebFetchTool::with_model` reads the page from `offset`
+  characters on and answers the prompt -- the page itself no longer
+  comes back for text, and without a model a text page is refused (media
+  still attaches). TaskCreate requires `description` too and accepts
+  `metadata`; ToolSearch requires `max_results`; Read's `offset`/`limit`
+  are integers and it accepts (and refuses, honestly) `pages`.
+- haest-core: `DeferMode::Proxy` and the `CallTool` tool are deleted:
+  deferred tools are `grow` (loaded, then called directly by name) or
+  `off`, and the default is `grow` now. A config naming
+  `deferred_tools = "proxy"` is refused as an unknown word; set `grow`
+  or `off`.
+- haest-core: `NewTask` and `Task` (task_board) gain a `metadata` field
+  (`Option<Value>`, a JSON object or none): downstream struct literals
+  naming every field must name it.
 
 - haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
   `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
