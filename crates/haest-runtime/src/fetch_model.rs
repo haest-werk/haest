@@ -27,12 +27,17 @@ const SYSTEM: &str = "You answer one question about a web page. The page follows
 /// (WebFetchNet's timeout covers the fetch; this covers the model).
 const PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// Reads the prompt model spec per call.
+type SpecOf = Arc<dyn Fn() -> String + Send + Sync>;
+/// Prices a spec per call.
+type PricingOf = Arc<dyn Fn(&str) -> Option<ModelPricing> + Send + Sync>;
+
 /// [`WebFetchModel`] over the runtime's models, reading its spec (and
 /// price) from the host's functions per call.
 pub(crate) struct FetchModel {
     models: ModelResolverRef,
-    spec_of: Arc<dyn Fn() -> String + Send + Sync>,
-    pricing_of: Arc<dyn Fn(&str) -> Option<ModelPricing> + Send + Sync>,
+    spec_of: SpecOf,
+    pricing_of: PricingOf,
 }
 
 /// The spec a session's prompt runs follow: the subagent model when one

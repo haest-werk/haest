@@ -166,7 +166,6 @@ mod tests {
 
 #[cfg(test)]
 mod task_stop_tests {
-    use haest_core::tool::Tool;
     use haest_tools::{JobHub, NoInbox, builtin_tools};
 
     use super::*;

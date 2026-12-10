@@ -199,7 +199,7 @@
     }
   },
   {
-    "description": "Fetch one public web page (http/https GET) and run your prompt on it with a small model, returning the model's answer about the page: the page itself does not come back, so ask for what you need. HTML is read as markdown, other text as it is. For a long page, call again with offset to read further characters. An image or PDF is attached instead so you can see it (your prompt is not run on it). Private and local network addresses are refused.",
+    "description": "Fetch one public web page (http/https GET) and run your prompt on it with a model, returning the model's answer about the page: the page itself does not come back, so ask for what you need. HTML is read as markdown, other text as it is. For a long page, call again with offset to read further characters. An image or PDF is attached instead so you can see it (your prompt is not run on it). Private and local network addresses are refused.",
     "name": "WebFetch",
     "parameters": {
       "properties": {
@@ -434,7 +434,7 @@
           "type": "string"
         },
         "task_id": {
-          "description": "What to stop: a subagent's name or a background job's id (a Monitor id prints as its job id)",
+          "description": "What to stop: a subagent's name or a background job's id (a subagent's name wins over a job id of the same name; a Monitor id prints as its job id)",
           "type": "string"
         }
       },
