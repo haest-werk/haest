@@ -14,6 +14,18 @@ below).
 
 ### Added
 
+- haest-settings, haest-config, haest-session, haest-runtime: the
+  `queued_input` setting, what becomes of a message sent while a turn runs:
+  `steer` (the default, as before) joins it to the turn at its next step,
+  `after_turn` has it wait for the turn's end and run as a turn of its own,
+  in the order sent. It covers every front end alike (the TUI, `haest
+  attach`, `haest ctl send`, a peer over `--stdio`): the session decides.
+  A slash command sent during a turn is never steered as text; it runs as a
+  command once the turn ends. haest-settings: `QueuedInput` and
+  `Settings::queued_input`. haest-session: `Driven::steers_input` (default
+  `true`), asked as each turn begins; haest-runtime's `Runtime` answers it
+  from the setting. The `claude` and `full` profiles need no change:
+  `steer` is the default.
 - haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
   in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
@@ -655,6 +667,8 @@ below).
 
 ### Breaking changes
 
+- haest-settings: `Settings` gains `queued_input` (`QueuedInput::Steer` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-session: the person's stop (`Control::Interrupt`) now gives back
   every input of a person's (`Origin::Human`) that no turn read: one that
   waits for a turn of its own or behind a clear, rewind or new model, one

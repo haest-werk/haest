@@ -33,7 +33,7 @@ whole config files.
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
-| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`theme`](#theme) |
+| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`queued_input`](#queued_input), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -1162,6 +1162,21 @@ With auto, the prompt gives way to that turn and comes back after it on what you
 config.toml   wake_on_arrival = "off"
 variable      HAEST_WAKE_ON_ARRIVAL=off
 flag          --wake-on-arrival off
+```
+
+### `queued_input`
+
+What becomes of a message you send while a turn runs (typed in the TUI's pane, sent by haest attach, haest ctl send or another program): steer (it joins the turn at its next step) or after_turn (it waits for the turn to end and runs as a turn of its own).
+The next step comes after the tool calls that run, or after an answer that would have ended the turn, which then goes on with your message: a long tool call (a five-minute command) is not cut short for it, so the message lands once that call ends. A slash command typed during a turn is never sent to the model: it runs once the turn ends. What a background job or subagent sends is not changed. At the line prompt nothing is read while a turn runs, whatever this says: the line editor and the turn would fight for the terminal (see limitations).
+
+- Takes: one of `steer`, `after_turn`
+- Default: `steer`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   queued_input = "after_turn"
+variable      HAEST_QUEUED_INPUT=after_turn
+flag          --queued-input after_turn
 ```
 
 ### `theme`

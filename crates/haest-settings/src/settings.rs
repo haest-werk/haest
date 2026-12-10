@@ -15,7 +15,7 @@ use haest_core::{
 };
 
 use crate::{
-    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
+    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload, QueuedInput,
     TimeoutSettings,
     sets::{AnvilKinds, BuiltinTools},
 };
@@ -190,6 +190,11 @@ pub struct Settings {
     /// Turns in a row a background job or an agent may start with no human
     /// message; past it haest holds them. 0 = no cap.
     pub max_agent_turns: u32,
+    /// What becomes of input sent while a turn runs ([`QueuedInput`]): it
+    /// joins the turn at its next step, or waits for a turn of its own
+    /// after it. haest-runtime's session answers the driver with it. Bare:
+    /// it joins ([`QueuedInput::Steer`]).
+    pub queued_input: QueuedInput,
     /// The caps on the subagent tree, for haest-tools' hub: depth, how many
     /// at once, and each one's budget (the `max_agent_depth`,
     /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
@@ -280,6 +285,7 @@ impl Settings {
             limits: LimitSettings::default(),
             wind_down_at: WindDown::OFF,
             max_agent_turns: 30,
+            queued_input: QueuedInput::Steer,
             subagents: SubagentCaps::default(),
             subagent_model_spec: None,
             data_dir: home.join(".local/share/haest"),

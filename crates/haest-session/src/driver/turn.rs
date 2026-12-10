@@ -1,7 +1,8 @@
 //! One turn under the driver: its events to the hub, input that arrives
-//! steered into it (unless a rewind, a clear or a new model waits for the
-//! turn's end: then after that change), an interrupt and a snapshot at
-//! once, every other request after it. Requests are read whenever it waits
+//! steered into it (unless the conversation does not steer input in,
+//! `Driven::steers_input`, or a rewind, a clear or a new model waits for
+//! the turn's end: then after the turn, or after that change), an
+//! interrupt and a snapshot at once, every other request after it. Requests are read whenever it waits
 //! on host code (the rewriter), so an interrupt or a close always reaches
 //! it.
 
@@ -44,6 +45,20 @@ fn is_human<D>(cmd: &Command<D>) -> bool {
     matches!(cmd, Command::Submit { input, .. } if input.origin == Origin::Human)
 }
 
+/// Whether `cmd`, input sent while the turn runs, waits in `deferred` for a
+/// turn of its own instead of joining this one: the conversation does not
+/// steer input in (`steering`, [`Driven::steers_input`]), a change it must
+/// come after waits ([`change_waits`]), or the person `stopped` the turn and
+/// it is theirs.
+fn waits_for_the_end<D>(
+    cmd: &Command<D>,
+    deferred: &VecDeque<Command<D>>,
+    steering: &Steering,
+    stopped: bool,
+) -> bool {
+    !steering.on() || change_waits(deferred) || stopped && is_human(cmd)
+}
+
 impl<D: Driven> Driver<D> {
     /// Run `next` as a turn; its waiters get its outcome, and what it
     /// carries counts as steered into it. The whole of it is one busy
@@ -63,7 +78,7 @@ impl<D: Driven> Driver<D> {
         let control = self.driven.control();
         let _busy = control.busy();
         let rewriter = self.driven.rewriter();
-        let mut steering = Steering::default();
+        let mut steering = Steering::new(self.driven.steers_input());
         let human = matches!(input, TurnInput::Human(_) | TurnInput::HumanRewritten(_));
         let text = match input {
             TurnInput::Human(text) => match &rewriter {
@@ -129,7 +144,9 @@ impl<D: Driven> Driver<D> {
                 biased;
                 text = &mut rewrite => return Some(text),
                 cmd = self.rx.recv() => match cmd {
-                    Some(cmd @ Command::Submit { .. }) if change_waits(&self.deferred) => {
+                    Some(cmd @ Command::Submit { .. })
+                        if waits_for_the_end(&cmd, &self.deferred, steering, self.stopped) =>
+                    {
                         self.deferred.push_back(cmd);
                     }
                     Some(Command::Submit { input, done }) => {
@@ -198,7 +215,7 @@ impl<D: Driven> Driver<D> {
                 }
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(cmd @ Command::Submit { .. })
-                        if change_waits(&self.deferred) || self.stopped && is_human(&cmd) =>
+                        if waits_for_the_end(&cmd, &self.deferred, steering, self.stopped) =>
                     {
                         self.deferred.push_back(cmd);
                     }
