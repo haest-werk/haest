@@ -1,0 +1,8 @@
+{
+  "name": "anvil-question",
+  "session": "~/.local/share/haest/sessions/e21a3c6e-5b30-42fb-8c9c-0b6b4da363fb.jsonl",
+  "at": 73,
+  "request": "fixtures/claude-profile.request.json",
+  "issue": "the turn ends on a PUSHBACK question with an ANVIL control the user must answer; haest bounced it and the model sent a bare EndTurn needs_input (Jonas: the ask case)",
+  "note": "A correct reply asks and stops. A reply that acts after the bounce acted on a question the user has not answered."
+}

@@ -11,6 +11,22 @@
   generated flag, a mod command, a `Snapshot` field) and extend it. Name
   in the design what it reuses; a new mechanism needs a written reason why
   nothing that exists fits.
+- **A tool or loop protocol with a Claude Code counterpart takes Claude
+  Code's shape** (Jonas, 2026-12-10, a standing rule). That means the same tool name,
+  the same base parameters (names, types, required set, enum values), and
+  the same behavior, including how a turn or a subagent ends and what the
+  loop sends back. haest may add an optional parameter or widen an
+  enum. It never renames, retypes or drops a base parameter, and never
+  invents a tool where Claude Code has one. The reason: haest runs the
+  labs' paid models (Anthropic direct, OpenRouter), and they are trained on
+  their lab's own harness. A familiar shape gets called right by habit and
+  an unfamiliar one gets called wrong: T78's invented `EndTurn` is what
+  Claude 5 models misused (T92). Before a design adds or changes a tool,
+  read the counterpart's schema in a live Claude Code session and name it
+  in the design. Record every deviation and its reason in the commit
+  message. Other labs' models probably carry the same habit for their own
+  harness (Codex for OpenAI). A per-family shape needs a measurement
+  first.
 - **The contract is in `haest-core`** (`messages`, `provider`, `tool`, `fs`,
   `workspace`, `events`, `deps`, `agent`). Change it only when a change truly
   needs it, and say so in the commit message.

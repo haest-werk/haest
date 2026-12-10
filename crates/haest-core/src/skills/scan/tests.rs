@@ -53,6 +53,41 @@ fn lists_and_fallbacks() {
     assert_eq!(parsed.allowed_tools.unwrap(), ["Read", "Grep"]);
 }
 
+#[test]
+fn agents_is_a_list_a_scalar_or_absent() {
+    let listed = parse_skill_file("---\nname: a\nagents: [claude, haest]\n---\n", "a").unwrap();
+    assert_eq!(listed.agents.unwrap(), ["claude", "haest"]);
+    let scalar = parse_skill_file("---\nname: b\nagents: claude\n---\n", "b").unwrap();
+    assert_eq!(scalar.agents.unwrap(), ["claude"]);
+    let commas = parse_skill_file("---\nname: c\nagents: claude, codex\n---\n", "c").unwrap();
+    assert_eq!(commas.agents.unwrap(), ["claude", "codex"]);
+    let plain = parse_skill_file("---\nname: d\n---\n", "d").unwrap();
+    assert_eq!(plain.agents, None);
+    let empty = parse_skill_file("---\nname: e\nagents: []\n---\n", "e").unwrap();
+    assert_eq!(empty.agents, Some(vec![]));
+    // Present but unreadable names nobody, never "every harness".
+    let number = parse_skill_file("---\nname: n\nagents: 3\n---\n", "n").unwrap();
+    assert_eq!(number.agents, Some(vec![]));
+    let blank = parse_skill_file("---\nname: o\nagents:\n---\n", "o").unwrap();
+    assert_eq!(blank.agents, Some(vec![]));
+    // The flat fallback (YAML refused by the colon-space in the description)
+    // reads the list the same way.
+    let flat = parse_skill_file(
+        "---\nname: f\ndescription: Do X. Triggers: \"a\"\nagents: [claude]\n---\n",
+        "f",
+    )
+    .unwrap();
+    assert_eq!(flat.agents.unwrap(), ["claude"]);
+    // A block list under the flat reader is present but unreadable there,
+    // so it names nobody instead of vanishing from the map.
+    let block = parse_skill_file(
+        "---\nname: g\ndescription: Do X. Triggers: \"a\"\nagents:\n  - claude\n---\n",
+        "g",
+    )
+    .unwrap();
+    assert_eq!(block.agents, Some(vec![]));
+}
+
 const HOME: &str = "/r/home";
 const CLAUDE_DIR: &str = "/r/home/.claude";
 const REPO: &str = "/r/home/code/repo";
@@ -183,4 +218,40 @@ async fn agents_dirs_are_read_only_on_opt_in_and_claude_wins_a_tie_at_one_level(
     let opted = scanned(false, true).await;
     assert_eq!(opted["agents-user"].source, SkillSource::User);
     assert_eq!(opted["local"].description, "l");
+}
+
+fn agents_fixture() -> MemFs {
+    let f = |fm: &str| format!("---\n{fm}\n---\n\n# body\n");
+    MemFs::from_files([
+        // The generic copy sits farther out, the claude-only copy nearer:
+        // only a per-file drop lets the far one load (see the test below).
+        (
+            format!("{CLAUDE_DIR}/skills/claude-only/SKILL.md"),
+            f("name: claude-only\ndescription: user copy"),
+        ),
+        (
+            format!("{REPO}/.claude/skills/claude-only/SKILL.md"),
+            f("name: claude-only\ndescription: repo copy\nagents: [claude]"),
+        ),
+        (
+            format!("{CLAUDE_DIR}/skills/also-haest/SKILL.md"),
+            f("name: also-haest\ndescription: a\nagents: [claude, Haest]"),
+        ),
+        (
+            format!("{CLAUDE_DIR}/skills/nobody/SKILL.md"),
+            f("name: nobody\ndescription: n\nagents: []"),
+        ),
+    ])
+}
+
+#[tokio::test]
+async fn a_skill_for_another_agent_is_not_scanned_and_shadows_nothing() {
+    let found = scan_skills(&agents_fixture(), &roots(false, false)).await;
+    let by_name: HashMap<String, Skill> = found.into_iter().map(|s| (s.name.clone(), s)).collect();
+    // The nearer repo copy names claude only and is dropped per file, so
+    // the farther generic user copy loads instead of being shadowed.
+    assert_eq!(by_name["claude-only"].description, "user copy");
+    assert_eq!(by_name["claude-only"].source, SkillSource::User);
+    assert!(by_name.contains_key("also-haest"));
+    assert!(!by_name.contains_key("nobody"));
 }
