@@ -63,7 +63,9 @@ function replaceGuide(req: Request, line: string | null): void {
 		found = true;
 		return line === null ? text.replace(`- ${HAEST.guide}\n`, "").replace(HAEST.guide, "") : text.replace(HAEST.guide, line);
 	});
-	if (!found) throw new Error("the captured system prompt has no EndTurn guide line");
+	// A post-T92 fixture has no guide to remove (haest's prompt is already
+	// implicit, CC lines in the identity): removing nothing is that case.
+	if (!found && line !== null) throw new Error("the captured system prompt has no EndTurn guide line");
 }
 
 /** Add a paragraph at the end of the system prompt (its last text block). */
@@ -443,6 +445,20 @@ export const VARIANTS: Record<string, Variant> = {
 		name: "implicit-sub",
 		about: "T95 O1: a sub-agent as claude -p ends one: implicit end, CC's two lines, its one empty-reply re-prompt; the last text is the report",
 		apply: (req) => implicit(req, CC_FINAL_LINE, CC_END_LINE),
+		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"implicit-current": {
+		name: "implicit-current",
+		about: "post-T92 haest as it ships: implicit end (CC lines already in the identity of a new fixture), EndTurn history stripped, CC's empty-reply re-prompt",
+		apply: (req) => implicit(req),
+		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"implicit-current-final": {
+		name: "implicit-current-final",
+		about: "implicit-current plus haest's never-end-on-announced-work line appended (T92 D4 candidate, unmeasured on top of CC's lines)",
+		apply: (req) => implicit(req, FINAL_LINE),
 		policy: ccEmptyReply,
 		maxSteps: 2,
 	},

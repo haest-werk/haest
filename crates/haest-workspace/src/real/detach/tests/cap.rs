@@ -36,12 +36,20 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
     assert!(all.ends_with("last\n"), "{all:?}");
 }
 
+/// The wrapper's cut-lock tries in `the_jobs_end_waits_for_its_cut_under_way`:
+/// 800_000 tries at 0.05 s is about 11 hours, far past any test's wait,
+/// so the wrapper there waits until the cut is let go, by event.
+const HELD_LOCK_TRIES: u32 = 800_000;
+
 /// A job of `command` with a cap of 1000 bytes, run in a dir of its own
 /// beside the FIFO gates it waits at, its watchdog held part way through
 /// each cut: the watchdog's `dd`, found first on its tools' PATH, is a
 /// stand-in that waits at gate `dd-before` before the real one runs and at
 /// `dd-after` after it. The test, not the clock, moves each cut on. Its
 /// `mkdir` and `sleep` stand-ins log each call ([`log`](Self::log)).
+/// `lock_tries` is the wrapper's cut-lock tries ([`LOCK_TRIES`] in prod):
+/// a test that holds a cut past the wrapper's end sets enough that the
+/// wait ends by event, not by clock.
 struct HeldCut {
     detach: RealDetach,
     job: Started,
@@ -57,7 +65,7 @@ fn stand_in(dir: &Path, name: &str, body: &str) {
 }
 
 impl HeldCut {
-    async fn start(command: &str, gates: &[&str]) -> Self {
+    async fn start(command: &str, gates: &[&str], lock_tries: u32) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let tools = tempfile::tempdir().unwrap();
         let gate = |name: &str| dir.path().join(name);
@@ -84,6 +92,7 @@ impl HeldCut {
         let detach = RealDetach {
             cap: 1000,
             tool_dirs: tools.path().display().to_string(),
+            lock_tries,
             ..detach()
         };
         let files = JobFiles::new(dir.path().join("job"));
@@ -126,7 +135,7 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; echo; \
                    read -r _ < go-1; echo during-1; \
                    read -r _ < go-2; echo during-2; read -r _ < hold";
-    let held = HeldCut::start(command, &["go-1", "go-2", "hold"]).await;
+    let held = HeldCut::start(command, &["go-1", "go-2", "hold"], LOCK_TRIES).await;
     let text = || std::fs::read_to_string(held.job.files.output()).unwrap_or_default();
 
     let steps = [
@@ -164,7 +173,7 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
 #[tokio::test]
 async fn the_watchdog_counts_each_cut_once_it_is_done() {
     let command = "read -r _ < go; head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
-    let held = HeldCut::start(command, &["go", "hold"]).await;
+    let held = HeldCut::start(command, &["go", "hold"], LOCK_TRIES).await;
     assert_eq!(held.cuts().await, Cuts::Settled(0), "no cut yet");
     drop(waiting_at(&held.gate("go")).await);
     for at in ["dd-before", "dd-after"] {
@@ -192,7 +201,7 @@ async fn the_watchdog_counts_each_cut_once_it_is_done() {
 #[tokio::test]
 async fn a_cut_a_kill_broke_off_counts_as_not_done() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
-    let held = HeldCut::start(command, &["hold"]).await;
+    let held = HeldCut::start(command, &["hold"], LOCK_TRIES).await;
     let _gate = waiting_at(&held.gate("dd-before")).await;
     assert_eq!(held.cuts().await, Cuts::UnderWay);
     assert!(held.detach.kill(&held.job.process, &held.job.files).await);
@@ -202,11 +211,13 @@ async fn a_cut_a_kill_broke_off_counts_as_not_done() {
 /// The job's end waits for its cut under way: once the end is written, the
 /// count no longer moves, so a cut the end overtook would be counted as not
 /// done though it cut the file. The wrapper's try at the cut's lock, a
-/// second `mkdir` of it, says the job's command is over.
+/// second `mkdir` of it, says the job's command is over. The wrapper's
+/// tries are the test's to set here, so under load the wait ends when
+/// the cut is let go, not when its two seconds run out.
 #[tokio::test]
 async fn the_jobs_end_waits_for_its_cut_under_way() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
-    let held = HeldCut::start(command, &["go"]).await;
+    let held = HeldCut::start(command, &["go"], HELD_LOCK_TRIES).await;
     let before = waiting_at(&held.gate("dd-before")).await;
     drop(waiting_at(&held.gate("go")).await);
     let tries = |log: &str| log.lines().filter(|l| l.ends_with("cuts.lock")).count();
@@ -224,13 +235,34 @@ async fn the_jobs_end_waits_for_its_cut_under_way() {
     );
 }
 
+/// A cut holding the lock past the wrapper's tries does not hold the
+/// end: after [`LOCK_TRIES`] the wrapper writes it anyway (the documented
+/// exception), and `dd` may still run until the wrapper kills the group.
+/// Held at `dd-before` for the whole test, so the end lands by the tries
+/// running out, never by the cut finishing.
+#[tokio::test]
+async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
+    let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
+    let held = HeldCut::start(command, &["go"], LOCK_TRIES).await;
+    let before = waiting_at(&held.gate("dd-before")).await;
+    drop(waiting_at(&held.gate("go")).await);
+    let end = end_of(&held.job, Duration::from_secs(10)).await;
+    assert_eq!(
+        (end, held.cuts().await),
+        (DetachedState::Exited(0), Cuts::Settled(0)),
+        "the end was not written while the cut was still under way, \
+         its count settled as not done once the end landed"
+    );
+    drop(before);
+}
+
 /// The cut's last count byte found no room (a full disk; here the count is
 /// a dir for a moment): the watchdog adds it at its next look, so the count
 /// reads under way until then, never for good.
 #[tokio::test]
 async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
-    let held = HeldCut::start(command, &["hold"]).await;
+    let held = HeldCut::start(command, &["hold"], LOCK_TRIES).await;
     drop(waiting_at(&held.gate("dd-before")).await);
     let after = waiting_at(&held.gate("dd-after")).await;
     let count = held.job.files.dir().join("cuts");

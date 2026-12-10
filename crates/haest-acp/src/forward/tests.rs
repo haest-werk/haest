@@ -237,3 +237,33 @@ async fn a_writes_diff_is_told_again_only_after_an_ask() {
         }
     }
 }
+
+/// A subagent's name and description are a model's words, like a call's
+/// title: what the editor is told of them is shown escaped, so a bidi
+/// override in them cannot make what the human reads differ from what
+/// is there.
+#[tokio::test]
+async fn a_subagents_name_and_description_are_shown_escaped() {
+    let frame = SubagentStarted::new("reader\u{202e}evil", "main", "read\u{200e}docs");
+    let told = forwarded(&[], &Announced::default(), async |forward| {
+        forward.subagent("reader", &Body::Wire(Outbound::SubagentStarted(frame)));
+    })
+    .await;
+    let update = &told[0];
+    let title = update["title"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no title in {told:#?}"));
+    let description = update["description"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no description in {told:#?}"));
+    assert!(!title.contains('\u{202e}'), "{title:?}");
+    assert!(
+        title.contains("reader") && title.contains("evil"),
+        "{title}"
+    );
+    assert!(!description.contains('\u{200e}'), "{description:?}");
+    assert!(
+        description.contains("read") && description.contains("docs"),
+        "{description}"
+    );
+}

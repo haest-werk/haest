@@ -21,8 +21,8 @@
 //!   serves it over stdio, a Unix socket or a broker link). Its frames are
 //!   [`Frame`]s: the wire's envelope around a [`Body`], the conversation's
 //!   events or the wire's own frames.
-//! - [`SessionPrompter`] (feature `approvals`): approval asks answered by a
-//!   peer, for a conversation with no terminal; with one, [`OpenAsk`] puts
+//! - `SessionPrompter` (feature `approvals`): approval asks answered by a
+//!   peer, for a conversation with no terminal; with one, `OpenAsk` puts
 //!   each ask to the peers and the terminal at once, and the first answer
 //!   wins.
 //!
@@ -34,9 +34,9 @@
 //!
 //! 1. Make the [`Hub`] first, with the stream's id: whatever the build says
 //!    (a notice through the host's UI) is already in the stream.
-//! 2. Build the conversation, its prompter a [`SessionPrompter`] over the hub
+//! 2. Build the conversation, its prompter a `SessionPrompter` over the hub
 //!    when nobody sits at a terminal (or one that races its own question
-//!    against [`SessionPrompter::open`] when someone does).
+//!    against `SessionPrompter::open` when someone does).
 //! 3. [`start`] the session over it; subscribe the host's own display, attach
 //!    transports.
 //! 4. Drive it through the handle; [`SessionHandle::close`] at the end stops

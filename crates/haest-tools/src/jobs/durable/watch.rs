@@ -118,51 +118,72 @@ impl Watch {
     /// `cuts`th cut: started over if it was cut since `offset`, skipped
     /// ahead if it is far ahead, then read up to `size`.
     async fn read_to(&mut self, size: u64, cuts: u64, last: bool) {
+        let mut skipped = self.begin(size, cuts);
+        while self.offset < size {
+            if !self.chunk(size, last, &mut skipped).await {
+                break;
+            }
+        }
+        if let Some(n) = skipped {
+            self.skip(n, self.offset);
+        }
+    }
+
+    /// Start the read at `size` bytes, `cuts`th cut: over if the file was
+    /// cut since `offset` (started over, the model's read with it); the
+    /// bytes skipped if it is far ahead of `offset`, to be told whole
+    /// once the read lands inside them.
+    fn begin(&mut self, size: u64, cuts: u64) -> Option<u64> {
         if cuts != self.cuts || size < self.offset {
             self.offset = 0;
             self.pending.clear();
             self.cuts = cuts;
             self.shared.cut(&self.id, 0, cuts);
         }
-        let mut skipped = None;
         if size - self.offset > MAX_BUFFER as u64 {
             let to = size - MAX_BUFFER as u64;
-            skipped = Some(to - (self.offset - self.pending.len() as u64));
+            let skipped = to - (self.offset - self.pending.len() as u64);
             self.offset = to;
             self.pending.clear();
+            Some(skipped)
+        } else {
+            None
         }
-        while self.offset < size {
-            let left = usize::try_from(size - self.offset).unwrap_or(READ_MAX);
-            let read = self
-                .detach
-                .read(&self.files, self.offset, left.min(READ_MAX));
-            let Ok(mut bytes) = read.await else {
-                break;
-            };
-            // A cut that came during the read moved the bytes under it:
-            // they go, and the next look starts over.
-            if bytes.is_empty() || self.cuts(last).await != Some(self.cuts) {
-                break;
-            }
-            self.offset += bytes.len() as u64;
-            if let Some(n) = skipped.take() {
-                // A skip into the middle of a character drops its tail too.
-                let lead = (bytes.iter().take(3))
-                    .take_while(|b| **b & 0xC0 == 0x80)
-                    .count();
-                bytes.drain(..lead);
-                self.skip(n + lead as u64, self.offset - bytes.len() as u64);
-            }
-            self.pending.extend_from_slice(&bytes);
-            let text = whole_chars(&mut self.pending);
-            if !text.is_empty() {
-                let end = self.offset - self.pending.len() as u64;
-                self.shared.heard(&self.id, &text, Some(end));
-            }
+    }
+
+    /// Read one chunk at `offset`: into the hub whole characters at a
+    /// time, telling a pending skip first. False when the read failed,
+    /// came back empty, or a cut came during it (the bytes moved under
+    /// it: they go, and the next look starts over).
+    async fn chunk(&mut self, size: u64, last: bool, skipped: &mut Option<u64>) -> bool {
+        let left = usize::try_from(size - self.offset).unwrap_or(READ_MAX);
+        let read = self
+            .detach
+            .read(&self.files, self.offset, left.min(READ_MAX));
+        let Ok(mut bytes) = read.await else {
+            return false;
+        };
+        if bytes.is_empty() || self.cuts(last).await != Some(self.cuts) {
+            return false;
         }
-        if let Some(n) = skipped {
-            self.skip(n, self.offset);
+        self.offset += bytes.len() as u64;
+        if let Some(n) = skipped.take() {
+            // A skip into the middle of a character drops its tail too.
+            let lead = bytes
+                .iter()
+                .take(3)
+                .take_while(|b| **b & 0xC0 == 0x80)
+                .count();
+            bytes.drain(..lead);
+            self.skip(n + lead as u64, self.offset - bytes.len() as u64);
         }
+        self.pending.extend_from_slice(&bytes);
+        let text = whole_chars(&mut self.pending);
+        if !text.is_empty() {
+            let end = self.offset - self.pending.len() as u64;
+            self.shared.heard(&self.id, &text, Some(end));
+        }
+        true
     }
 
     /// How many times the workspace has cut the file ([`settled_cuts`],

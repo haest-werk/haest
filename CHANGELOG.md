@@ -965,6 +965,11 @@ below).
 
 ### Fixes
 
+- haest-acp: a subagent's name and description, and a saved session's
+  preview in the session list, reach the editor escaped and squeezed
+  like a call's title (`shown`), where they went raw: a bidi override
+  or a run of padding in them could make what the human reads differ
+  from what is there, or push the rest of the preview out of sight.
 - haest-cli: Ctrl+C at the terminal is now the session's stop (an
   `interrupt`, as `haest attach` sends), where it stopped the agent's turn
   directly: what the human sent that no turn read comes back. It also

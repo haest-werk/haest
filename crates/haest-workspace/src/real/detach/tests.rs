@@ -21,6 +21,7 @@ fn detach() -> RealDetach {
         env: env(),
         cap: OUTPUT_CAP,
         tool_dirs: TOOL_DIRS.to_string(),
+        lock_tries: LOCK_TRIES,
     }
 }
 

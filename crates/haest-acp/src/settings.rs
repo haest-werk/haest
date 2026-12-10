@@ -22,6 +22,7 @@ use crate::{
     Setup, config,
     prompt::session_failed,
     state::{Live, State},
+    translate::shown,
 };
 
 /// Switch plan mode as `mode` says: the `/plan` command, so plan mode's
@@ -93,13 +94,41 @@ pub(crate) async fn list(
         .await
         .into_iter()
         .filter(|s| cwd.as_ref().is_none_or(|cwd| &s.cwd == cwd))
-        .map(|s| {
-            let info = SessionInfo::new(s.id, s.cwd).updated_at(iso_utc(s.modified_ms));
-            match s.preview.trim() {
-                "" => info,
-                preview => info.title(preview.to_string()),
-            }
-        })
+        .map(|s| listed(s.id, s.cwd, s.modified_ms, &s.preview))
         .collect();
     Ok(ListSessionsResponse::new(sessions))
+}
+
+/// One saved session as the client list shows it: its preview, the first
+/// line of the human's first question, as its title, shown escaped and
+/// squeezed like a call's title ([`shown`]); a blank preview titles
+/// nothing.
+pub(crate) fn listed(id: String, cwd: PathBuf, modified_ms: u64, preview: &str) -> SessionInfo {
+    let info = SessionInfo::new(id, cwd).updated_at(iso_utc(modified_ms));
+    match preview.trim() {
+        "" => info,
+        preview => info.title(shown(preview)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A preview is the human's own typed text, so it can hold what
+    /// would hide part of it: the title it becomes is shown escaped,
+    /// with the text itself kept.
+    #[test]
+    fn a_listed_preview_title_is_shown_escaped() {
+        let info = listed("id".into(), PathBuf::from("/w"), 0, "hi\u{202e}there");
+        let title = info.title.as_deref().expect("titled");
+        assert!(!title.contains('\u{202e}'), "{title:?}");
+        assert!(title.contains("hi") && title.contains("there"), "{title}");
+    }
+
+    #[test]
+    fn a_listed_blank_preview_titles_nothing() {
+        let info = listed("id".into(), PathBuf::from("/w"), 0, "  ");
+        assert!(info.title.is_none(), "{info:?}");
+    }
 }
