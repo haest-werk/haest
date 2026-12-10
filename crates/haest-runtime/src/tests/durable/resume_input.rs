@@ -185,6 +185,47 @@ async fn a_stop_after_a_resumed_turn_returned_keeps_the_input_from_running() {
     }
 }
 
+/// T55: a turn killed mid-write goes on at resume and waits again; the
+/// human's input ends that second wait as it ends any wait not over, so
+/// the resumed run reads it in the same run. Stopped as the turn ends,
+/// the input comes back unread and the
+/// second wait stays. (The due-wait twin is
+/// `woken::a_woken_turn_that_waits_again_reads_the_input`; this variant
+/// arrives by `take_unfinished`, not by a wake.)
+#[tokio::test]
+async fn a_killed_turn_that_waits_again_on_resume_reads_the_input() {
+    for stopped in [false, true] {
+        let fs = Arc::new(MemFs::new());
+        let id = killed(&fs).await;
+        let again = json!({"event": "again", "reason": "the next"});
+        let model = ScriptedProvider::new([
+            tool_answer(&[("w2", "Wait", again)]),
+            text_answer("read it"),
+        ]);
+        let hang = HangWrites::default();
+        let (mut rt, _) = built(&fs, true, model.resolver(), &hang, Resume::Id(id)).await;
+        assert!(rt.unfinished_turn().is_some(), "the killed turn goes on");
+        let stop = if stopped {
+            Stop::AsTheTurnEnds
+        } else {
+            Stop::No
+        };
+        let mut sink = stopping(rt.agent().control(), stop);
+        let end = rt.human_turn(INPUT, &mut sink).await;
+        rt.hooks().flush().await;
+        let case = format!("stopped {stopped}: {end:?}");
+        assert_eq!(reached(&model, INPUT), !stopped, "{case}");
+        assert_eq!(given_back(&rt, &end), stopped, "{case}");
+        let waits_for = rt.waiting().and_then(|w| w.event.clone());
+        if stopped {
+            assert_eq!(waits_for.as_deref(), Some("again"), "{case}");
+        } else {
+            assert_eq!(end.stop_reason, StopReason::EndTurn, "{case}");
+            assert_eq!(waits_for, None, "{case}");
+        }
+    }
+}
+
 /// What the gate's label over what it held says, in part.
 const HELD_LABEL: &str = "haest held until the human posted";
 
