@@ -14,6 +14,16 @@ below).
 
 ### Added
 
+- haest-core: a skill may name the harnesses it is for (`agents: [claude]` in
+  its frontmatter, a list or one comma-separated string). Absent means every
+  harness; haest's skill scan keeps a named skill only when the list names
+  `haest` (any case), per file before dedup, so a skill for another
+  harness in a shared skills dir is neither offered by haest nor shadows a
+  generic skill of the same name. Present but unreadable (a number, a
+  mapping, an empty list) names nobody. Other harnesses ignore the field
+  (Claude Code ignores a frontmatter field it does not recognize); the
+  strict Agent Skills validators accept only the spec's six fields, so a
+  skill carrying `agents` is for local dirs.
 - haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
   in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
@@ -655,6 +665,10 @@ below).
 
 ### Breaking changes
 
+- haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
+  `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
+  frontmatter's `agents` list, see Added); a downstream struct literal
+  naming every field must name it too, and can no longer be written at all.
 - haest-session: the person's stop (`Control::Interrupt`) now gives back
   every input of a person's (`Origin::Human`) that no turn read: one that
   waits for a turn of its own or behind a clear, rewind or new model, one
