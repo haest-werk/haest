@@ -1,5 +1,6 @@
-//! BashOutput / Bash's background switch, TaskStop on the job side, and the
-//! conversation half: a background job's exit wakes the model.
+//! Bash's background switch, TaskStop on the job side, and the conversation
+//! half: a background job's exit wakes the model with the end of what it
+//! printed (there is no read-back tool, T94 S5).
 
 use std::time::Duration;
 
@@ -12,14 +13,11 @@ use haest_core::{
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job_tools;
+use super::{HANG_MS, Rig, until};
 use crate::{
     AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, BashOptions, BashTool,
     SpawnInput, SpawnOutcome, agent_tools,
-    jobs::{
-        JobStatus, MAX_JOBS,
-        tests::{HANG_MS, Rig, until},
-    },
+    jobs::{JobStatus, MAX_JOBS},
     testkit::input,
 };
 
@@ -74,35 +72,47 @@ fn task_stop(r: &Rig) -> ToolRef {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_background_command_returns_at_once_and_its_output_is_read() {
-    let r = Rig::real();
-    let [output] = <[ToolRef; 1]>::try_from(Vec::from_iter(job_tools(r.hub.clone())))
-        .ok()
-        .unwrap();
+async fn a_background_command_returns_at_once_and_its_exit_notice_carries_its_output() {
+    let mut r = Rig::real();
     let kill = task_stop(&r);
     let started = call(
         &bash(&r),
         &r,
-        // The output (42) is not in the command, which BashOutput names.
-        json!({"command": "echo $((40 + 2)); sleep 30", "run_in_background": "true"}),
+        // The output (42) is not in the command, which the start message
+        // names only by job id.
+        json!({"command": "echo $((40 + 2))", "run_in_background": "true"}),
     )
     .await
     .unwrap();
     assert!(!started.is_error);
+    assert!(started.content.contains("TaskStop"), "{}", started.content);
+    assert!(
+        !started.content.contains("BashOutput"),
+        "{}",
+        started.content
+    );
+
+    let notice = tokio::time::timeout(Duration::from_secs(5), r.notices.recv())
+        .await
+        .expect("the exit is announced")
+        .unwrap();
+    assert!(
+        notice.contains("42"),
+        "the notice carries the output: {notice}"
+    );
+    assert!(!notice.contains("BashOutput"), "{notice}");
+
+    // TaskStop still stops a running job, by either spelling of its id.
+    let stopped = call(
+        &bash(&r),
+        &r,
+        json!({"command": "sleep 30", "run_in_background": "true"}),
+    )
+    .await
+    .unwrap();
     let id = r.hub.running()[0].id.clone();
-    assert!(started.content.contains(&id));
-
-    until(HANG_MS, || r.hub.buffer(&id).unwrap().contains("42")).await;
-    let first = call(output.as_ref(), &r, json!({"bash_id": id}))
-        .await
-        .unwrap();
-    assert!(first.content.contains("42"));
-    let again = call(output.as_ref(), &r, json!({"bash_id": id}))
-        .await
-        .unwrap();
-    assert!(!again.content.contains("42"), "only what is new");
-
-    call(kill.as_ref(), &r, json!({"task_id": id}))
+    assert!(stopped.content.contains(&id));
+    call(kill.as_ref(), &r, json!({"task_id": id.clone()}))
         .await
         .unwrap();
     assert_eq!(r.hub.get(&id).unwrap().status, JobStatus::Killed);
@@ -110,9 +120,6 @@ async fn a_background_command_returns_at_once_and_its_output_is_read() {
         .await
         .unwrap();
     assert!(!twice.is_error);
-
-    let unknown = call(output.as_ref(), &r, json!({"bash_id": "b9"})).await;
-    assert!(matches!(unknown, Err(ToolError::Input(m)) if m.contains("b9")));
     assert!(matches!(
         call(kill.as_ref(), &r, json!({})).await,
         Err(ToolError::Input(_))
@@ -157,8 +164,7 @@ async fn a_background_job_shows_in_the_running_set_and_its_exit_wakes_the_model_
         text_answer("started"),
         text_answer("noted the exit"),
     ]);
-    let mut tools: Tools = Tools::from_iter([ToolRef::new(bash(&r))]);
-    tools.extend(job_tools(r.hub.clone()));
+    let tools: Tools = Tools::from_iter([ToolRef::new(bash(&r))]);
     let shared = SharedDeps::new(
         provider.resolver(),
         r.dir.clone(),

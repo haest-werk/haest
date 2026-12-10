@@ -763,26 +763,22 @@ fn told_again(job: &Job, unread: &str, missed: usize) -> (String, bool) {
 
 /// The notice of `job`'s end, `how` it ended first, then the end of
 /// `unread`; and whether it holds all of it (`missed` bytes before it the
-/// buffer could not hold).
-fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let (id, command) = (&job.id, &job.command);
+/// buffer could not hold). There is no read-back tool (T94 S5): the tail
+/// in the notice is how the model gets a job's output.
+pub(super) fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let command = &job.command;
     let tail = match unread.len() {
-        0 => "It printed nothing you have not read.".to_string(),
-        n if n <= TAIL => format!("What it printed that you have not read:\n{unread}"),
-        n => {
-            let mut from = n - TAIL;
+        0 => "It printed nothing.".to_string(),
+        n if n <= TAIL => format!("What it printed:\n{unread}"),
+        _ => {
+            let mut from = unread.len() - TAIL;
             while !unread.is_char_boundary(from) {
                 from += 1;
             }
-            format!(
-                "The end of what it printed that you have not read:\n{}",
-                &unread[from..]
-            )
+            format!("The end of what it printed:\n{}", &unread[from..])
         }
     };
-    let notice = format!(
-        "[{how}: {command}]\n{tail}\nRead what it printed with BashOutput (bash_id \"{id}\") if it matters for the task."
-    );
+    let notice = format!("[{how}: {command}]\n{tail}");
     (notice, missed == 0 && unread.len() <= TAIL)
 }
 

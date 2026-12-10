@@ -62,9 +62,9 @@ impl BashOptions {
         self
     }
 
-    /// Background jobs on `jobs`: Bash takes `run_in_background`, and
-    /// [`builtin_tools`](crate::builtin_tools) adds BashOutput and KillShell.
-    /// Without one, neither.
+    /// Background jobs on `jobs`: Bash takes `run_in_background` (its end
+    /// is told with the end of what it printed, and TaskStop stops it).
+    /// Without one, Bash has no background switch.
     #[must_use]
     pub fn with_jobs(mut self, jobs: JobHub) -> Self {
         self.jobs = Some(jobs);

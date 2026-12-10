@@ -156,7 +156,7 @@ impl Tool for TaskStopTool {
         json!({
             "type": "object",
             "properties": {
-                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a BashOutput bash_id, a Monitor id)"},
+                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a Monitor id prints as its job id)"},
                 "shell_id": {"type": "string", "description": "Deprecated: a background job's id. task_id is preferred"}
             }
         })

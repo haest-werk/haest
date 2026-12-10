@@ -40,7 +40,6 @@
 //! | Write | creates or overwrites a file, making its directories | no | `write` | the workspace's files |
 //! | Edit | replaces an exact, unique string in a file | no | `edit` | the workspace's files |
 //! | Bash | runs a command line in the workspace's shell | no | `bash` | the workspace's shell; a [`JobHub`] for `run_in_background` |
-//! | BashOutput | a background job's output since the last look | no | `bash` | the [`JobHub`] (only with one) |
 //! | TaskStop (jobs) | stops a background job and everything it started, by `task_id` (or deprecated `shell_id`) | no | `bash` + agent tools | the [`JobHub`] beside [`agent_tools`] (T94 S4) |
 //! | Grep | ripgrep over the files | yes | `grep` | an `rg` the workspace can run |
 //! | Glob | files by glob pattern, newest first | yes | `glob` | the workspace's files |
@@ -157,7 +156,6 @@
 
 mod agents;
 mod bash;
-mod bash_jobs;
 mod builtins;
 mod canonical;
 mod files;
@@ -193,7 +191,6 @@ pub use agents::{
     subagent_note,
 };
 pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
-pub use bash_jobs::job_tools;
 pub use builtins::{
     BuiltinOptions, BuiltinTool, MissingOption, ParseBuiltinToolError, builtin_tools,
     builtin_tools_where,

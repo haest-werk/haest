@@ -260,7 +260,13 @@ impl Shared {
                     self.tell_heard(&job, rest, owner.as_deref());
                     end
                 }
-                None => exit_notice(&job),
+                None => {
+                    let (unread, missed) = {
+                        let jobs = self.lock_jobs();
+                        jobs.get(&job.id).map(|e| e.unread()).unwrap_or_default()
+                    };
+                    exit_notice(&job, &unread, missed)
+                }
             };
             let owed = owe.map(|recorder| Owed {
                 id: job.id.clone(),

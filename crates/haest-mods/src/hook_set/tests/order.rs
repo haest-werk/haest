@@ -243,7 +243,7 @@ async fn a_matcher_asks_a_hook_only_about_the_tools_it_names() {
         "Echo",
         "mcp__github__search",
         "mcp__gitlab__search",
-        "BashOutput",
+        "BashPeek",
     ];
     let tools = wrapped(mods, names.map(Probe::new));
     let mut got = Vec::new();

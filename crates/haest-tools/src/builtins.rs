@@ -8,8 +8,8 @@ use haest_core::{ToolRef, Tools, task_board::TaskBoard};
 
 use crate::{
     BashOptions, BashTool, EditTool, GlobTool, GrepTool, ReadInterceptRef, ReadTool, SkillTool,
-    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, job_tools,
-    monitor::MonitorTool, task_tools,
+    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, monitor::MonitorTool,
+    task_tools,
 };
 
 /// A built-in tool, by the word the `tools` setting picks it with: `read`,
@@ -252,14 +252,12 @@ impl BuiltinOptions {
 /// The crate docs have an example; [`builtin_tools_where`] picks some.
 pub fn builtin_tools(opts: BuiltinOptions) -> Tools {
     let monitor = opts.bash.monitor_jobs().cloned().map(MonitorTool::new);
-    let jobs = opts.bash.jobs().cloned().map(job_tools).unwrap_or_default();
     let mut tools: Tools = Tools::from_iter([
         ToolRef::new(ReadTool::intercepted_by(opts.read_intercept)),
         ToolRef::new(WriteTool::new()),
         ToolRef::new(EditTool::new()),
         ToolRef::new(BashTool::new(opts.bash)),
     ]);
-    tools.extend(jobs);
     tools.extend(monitor.map(ToolRef::new));
     tools.extend([ToolRef::new(GrepTool::new()), ToolRef::new(GlobTool::new())]);
     if let Some(net) = opts.web_fetch {

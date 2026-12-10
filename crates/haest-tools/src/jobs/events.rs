@@ -21,7 +21,7 @@ pub enum JobOutput<'a> {
 /// back.
 ///
 /// A handler must not panic. One that panics on a job's output loses the rest
-/// of that output (BashOutput never sees it), and the job is reported ended
+/// of that output (the end-of-job notice never sees it), and the job is reported ended
 /// with exit code -1 and no [`JobOutput::Done`]; one that panics on a job's
 /// end skips the events after it (the running set, [`on_exit`](Self::on_exit),
 /// the model's notice). The panic goes on, out of
@@ -29,7 +29,7 @@ pub enum JobOutput<'a> {
 /// [`on_change`](Self::on_change), else on the job's own task. What still
 /// holds: the hub's table changes before any handler runs, and no lock is held
 /// while one does, so a started job runs and is marked ended there, and
-/// BashOutput and KillShell read it as it is.
+/// a host's `take` reads it as it is.
 pub trait JobEvents: Send + Sync {
     /// Every start and stop: the full set of running jobs, never a delta.
     /// One call at a time, and never an older set after a newer one: the

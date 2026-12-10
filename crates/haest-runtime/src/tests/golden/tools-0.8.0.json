@@ -434,7 +434,7 @@
           "type": "string"
         },
         "task_id": {
-          "description": "What to stop: a subagent's name or a background job's id (a BashOutput bash_id, a Monitor id)",
+          "description": "What to stop: a subagent's name or a background job's id (a Monitor id prints as its job id)",
           "type": "string"
         }
       },

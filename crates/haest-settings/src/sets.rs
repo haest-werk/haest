@@ -30,7 +30,7 @@ haest_core::word_set! {
         write,
         /// Edit: replace a string in a file.
         edit,
-        /// Bash, and BashOutput where background jobs run.
+        /// Bash, with background jobs where a hub runs them.
         bash,
         /// Grep: search file contents (ripgrep).
         grep,
