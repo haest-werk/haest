@@ -136,6 +136,26 @@ fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     let mut app = app(40, 10);
     let (tx, mut sent) = mpsc::unbounded_channel();
     app.request(Request::SendAtOnce(tx)).unwrap();
+    // No turn runs yet: a line waits for the prompt's read, as before.
+    typed(&mut app, "early");
+    enter(&mut app);
+    assert!(sent.try_recv().is_err(), "nothing runs: not sent");
+    let mut line = read(&mut app);
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("early".into()));
+    // A turn runs (its tool call started): a line goes at once.
+    let (tx, mut handoffs) = mpsc::unbounded_channel();
+    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false);
+    renderer.set_pane(Some(PaneHandle::new(tx)));
+    let running = Outbound::Status(status_of(State::Running, "acme:model-7"));
+    renderer.frame(&wire_frame(1, running), Instant::now());
+    let start = LoopEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "Bash".into(),
+    };
+    renderer.frame(&loop_frame(2, start), Instant::now());
+    while let Ok(handoff) = handoffs.try_recv() {
+        app.receive(handoff).unwrap();
+    }
     typed(&mut app, "next");
     enter(&mut app);
     assert_eq!(sent.try_recv().unwrap(), "next");

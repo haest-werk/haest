@@ -400,7 +400,8 @@ impl<D: Driven> SessionHandle<D> {
     /// takes it. [`turn`](Self::turn) in two steps, for a host that sends before
     /// it lets go of a [`Hold`]: the input then waits for a turn of its own,
     /// after what already waited. (Sent while a turn runs, it is steered into
-    /// that turn, as any input.)
+    /// that turn, as any input, unless [`Driven::steers_input`] holds it for
+    /// a turn of its own.)
     ///
     /// # Errors
     ///

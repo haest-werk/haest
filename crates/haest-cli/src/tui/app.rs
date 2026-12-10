@@ -253,13 +253,16 @@ impl<S: Screen> App<S> {
     }
 
     /// `line`, typed while no read waits, to where lines go at once
-    /// ([`Request::SendAtOnce`]), and into the history as a line read is;
-    /// back when it is not a message (blank, or a slash command, which
-    /// runs between turns: never text for the model) or nothing takes it.
+    /// ([`Request::SendAtOnce`]) while a turn runs, and into the history
+    /// as a line read is; back when no turn runs (the prompt has not
+    /// opened, a question is asked, a quit is decided: the line waits
+    /// for the read, as before), when it is not a message (blank, or a
+    /// slash command, which runs between turns: never text for the
+    /// model) or nothing takes it.
     fn send_at_once(&mut self, line: String) -> Result<(), String> {
         let message = !line.trim().is_empty() && !line.trim_start().starts_with('/');
         match &self.at_once {
-            Some(to) if message => {
+            Some(to) if message && self.ticking() => {
                 self.composer.remember(&line);
                 to.send(line).map_err(|lost| lost.0)
             }

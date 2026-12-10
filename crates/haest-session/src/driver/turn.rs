@@ -9,7 +9,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use haest_core::AgentControl;
-use haest_wire::{Origin, Outbound, Path, State};
+use haest_wire::{Origin, Outbound, Path, Snapshot, State};
 use tokio::sync::Notify;
 
 use super::{
@@ -18,6 +18,7 @@ use super::{
     running,
     settle::{Own, Ran, Settled, settle},
     sink::TurnSink,
+    snapshot,
     steering::{Steering, steer},
     waits,
 };
@@ -128,6 +129,28 @@ impl<D: Driven> Driver<D> {
         }
     }
 
+    /// The running snapshot as it stands now, steering being rewritten
+    /// counted in: asked while the turn's own input is rewritten, before
+    /// [`run_turn`](Self::run_turn) starts saying what waits.
+    fn waiting_now(&self, steering: &Steering) -> Snapshot {
+        let control = self.driven.control();
+        let inside = self.inside.steering_now(&control, steering.len());
+        snapshot(
+            &self.status,
+            State::Running,
+            waits(&self.queue, &self.deferred, inside),
+            self.hub.last_seq(),
+        )
+    }
+
+    /// Publish [`waiting_now`](Self::waiting_now): input that arrived
+    /// while the turn's own input was rewritten is counted at once, as
+    /// [`run_turn`](Self::run_turn) counts it once the turn runs.
+    fn publish_waiting(&self, steering: &Steering) {
+        let now = self.waiting_now(steering);
+        self.hub.publish(Path::main(), Outbound::Status(now));
+    }
+
     /// The turn's own input through the rewriter, while requests are read
     /// as during the turn: None when an interrupt or a close stopped it
     /// first, or every handle is gone. Input that arrives meanwhile waits
@@ -149,9 +172,11 @@ impl<D: Driven> Driver<D> {
                         if waits_for_the_end(&cmd, &self.deferred, steering, self.stopped) =>
                     {
                         self.deferred.push_back(cmd);
+                        self.publish_waiting(steering);
                     }
                     Some(Command::Submit { input, done }) => {
                         steering.push(Some(rewriter.clone()), input, done);
+                        self.publish_waiting(steering);
                     }
                     Some(Command::Control { control: Control::Interrupt, reply }) => {
                         self.stopped = true;
@@ -164,7 +189,7 @@ impl<D: Driven> Driver<D> {
                         let _ = reply.send(Err(SessionError::TurnRuns));
                     }
                     Some(Command::Snapshot(tx)) => {
-                        let _ = tx.send(self.snapshot(State::Running));
+                        let _ = tx.send(self.waiting_now(steering));
                     }
                     Some(cmd @ Command::Close(_)) => {
                         self.closing = true;

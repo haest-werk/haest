@@ -37,45 +37,78 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// `input` entered the conversation: each line this terminal steered
-    /// that it holds is drawn as the human's turn, oldest first.
+    /// that it holds is drawn as the human's turn, oldest first, one
+    /// drawing per time the input holds it: the same line steered twice
+    /// and landing at two steps is drawn at each, not both at the first.
     pub(super) fn entered(&mut self, input: &str) {
-        let (inside, rest) = std::mem::take(&mut self.steered)
-            .into_iter()
-            .partition::<Vec<_>, _>(|line| holds(input, line));
-        self.steered = rest.into();
+        let mut segments: Vec<&str> = input.split("\n\n").collect();
+        let mut inside = Vec::new();
+        self.steered.retain(|line| match span(&segments, line) {
+            Some(held) => {
+                segments.drain(held);
+                inside.push(line.clone());
+                false
+            }
+            None => true,
+        });
         for line in inside {
             self.echo(&line);
         }
     }
 }
 
-/// Whether `input` is `line`, or holds it as one of the inputs joined into
-/// it (by a blank line, as the conversation joins steering).
-fn holds(input: &str, line: &str) -> bool {
-    const BETWEEN: &str = "\n\n";
-    input == line
-        || input
-            .strip_prefix(line)
-            .is_some_and(|r| r.starts_with(BETWEEN))
-        || input
-            .strip_suffix(line)
-            .is_some_and(|r| r.ends_with(BETWEEN))
-        || input.contains(&format!("{BETWEEN}{line}{BETWEEN}"))
+/// The `segments` of `input` (split by the blank line the conversation
+/// joins steering with) whose join is `line`, if it holds it as whole
+/// inputs: never as a piece of another's words.
+fn span(segments: &[&str], line: &str) -> Option<std::ops::Range<usize>> {
+    for start in 0..segments.len() {
+        let mut joined = String::new();
+        for (offset, segment) in segments[start..].iter().enumerate() {
+            if offset > 0 {
+                joined.push_str("\n\n");
+            }
+            joined.push_str(segment);
+            if joined == line {
+                return Some(start..start + offset + 1);
+            }
+            if joined.len() >= line.len() {
+                break;
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
-    use super::holds;
+    use std::io;
 
-    /// A line is found as a whole input among those joined, never as a
+    use super::{Renderer, span};
+
+    /// A line is found as whole inputs among those joined, never as a
     /// piece of another's words.
     #[test]
-    fn a_line_is_held_as_a_whole_input_only() {
-        assert!(holds("also this", "also this"));
-        assert!(holds("first\n\nalso this", "also this"));
-        assert!(holds("also this\n\na job ended", "also this"));
-        assert!(holds("a\n\nalso this\n\nb", "also this"));
-        assert!(!holds("say also this twice", "also this"));
-        assert!(!holds("also this, and more", "also this"));
+    fn a_line_is_held_as_whole_inputs_only() {
+        let held = |input: &str, line: &str| span(&input.split("\n\n").collect::<Vec<_>>(), line);
+        assert!(held("also this", "also this").is_some());
+        assert!(held("first\n\nalso this", "also this").is_some());
+        assert!(held("also this\n\na job ended", "also this").is_some());
+        assert!(held("a\n\nalso this\n\nb", "also this").is_some());
+        assert!(held("x\n\na\n\nb", "a\n\nb").is_some());
+        assert!(held("say also this twice", "also this").is_none());
+        assert!(held("also this, and more", "also this").is_none());
+    }
+
+    /// The same line steered twice, landing at two steps, is drawn from
+    /// the queue once per landing.
+    #[test]
+    fn a_duplicate_line_is_taken_once_per_landing() {
+        let mut renderer = Renderer::new(io::sink(), io::sink(), false, false);
+        renderer.steering("again".into());
+        renderer.steering("again".into());
+        renderer.entered("again");
+        assert_eq!(renderer.steered.len(), 1);
+        renderer.entered("again");
+        assert!(renderer.steered.is_empty());
     }
 }

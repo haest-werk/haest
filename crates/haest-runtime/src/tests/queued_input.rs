@@ -113,7 +113,14 @@ async fn second_sent_mid_turn(queued_input: QueuedInput) -> (Vec<Message>, usize
         async move { s.turn(Input::human("second")).await }
     });
     // The second reaches the driver before the model call answers.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let reached = async {
+        while session.snapshot().await.unwrap().queued == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), reached)
+        .await
+        .expect("the second input never reached the driver");
     model.go.notify_one();
     let _ = first.await.unwrap().unwrap();
     let _ = second.await.unwrap().unwrap();

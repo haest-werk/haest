@@ -99,7 +99,13 @@ async fn steering_a_persons_input_sent_mid_turn_joins_the_turn() {
     });
     eventually(|| log.lock().unwrap().len() >= 2).await;
     let second = session.send_input(Input::human("second")).unwrap();
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    // It reached the driver and waits, counted, before the call answers.
+    within(async {
+        while session.snapshot().await.unwrap().queued != 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
     go.notify_one();
 
     let _ = within(first).await.unwrap().unwrap();

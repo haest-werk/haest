@@ -9,7 +9,9 @@
 //! - [`start`]: the session driver over a [`Driven`] (a bare `Agent`, or
 //!   haest-runtime's `Runtime` with its `session` feature). It owns the
 //!   conversation on its own task and runs one turn at a time. Input that
-//!   arrives during a turn is steered into it (it lands at the next step);
+//!   arrives during a turn is steered into it (it lands at the next step),
+//!   unless the conversation holds it for a turn of its own
+//!   ([`Driven::steers_input`]);
 //!   input that arrives while the driver is busy otherwise (a change being
 //!   made, a hold) waits and runs as a turn of its own, through the turn gate
 //!   (a person's input starts its count over, another program's counts

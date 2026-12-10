@@ -71,6 +71,11 @@ async fn a_persons_slash_command_sent_mid_turn_is_never_steered_as_text() {
             let b = backend.clone();
             async move { b.turn(Input::human("/plan")).await }
         });
+        // No signal reaches the wire before the turn ends: the command
+        // waits in the backend's resolution (a host job), not the
+        // session's queue, so a snapshot never counts it. A brief wait
+        // lets the spawned task park there; arriving after the turn
+        // would prove nothing about mid-turn steering.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         model.go.notify_one();
         let _ = first.await.unwrap();

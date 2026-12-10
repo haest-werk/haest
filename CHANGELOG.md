@@ -16,7 +16,9 @@ below).
 
 - haest-settings, haest-config, haest-session, haest-runtime: the
   `queued_input` setting, what becomes of a message sent while a turn runs:
-  `steer` (the default, as before) joins it to the turn at its next step,
+  `steer` (the default, as before for every wire peer; the TUI's pane held a
+  line typed mid-turn until the turn ended, and now sends it at once, drawn
+  as the human's turn where it lands) joins it to the turn at its next step,
   `after_turn` has it wait for the turn's end and run as a turn of its own,
   in the order sent. It covers every front end alike (the TUI, `haest
   attach`, `haest ctl send`, a peer over `--stdio`): the session decides.
