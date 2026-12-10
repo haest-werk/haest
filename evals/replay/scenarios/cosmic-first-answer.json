@@ -1,0 +1,11 @@
+{
+  "name": "cosmic-first-answer",
+  "session": "~/.rclaude/haest/sessions/92bb89b9-2b25-4d6d-ba1f-59f87f939ceb.jsonl",
+  "at": 16,
+  "request": "fixtures/rclaude-cosmic.request.json",
+  "issue": "Sonnet 5.5 answers a question in text with no EndTurn (first contact, no bounce in history yet); haest bounced it",
+  "bad": [
+    "bare-end",
+    "empty"
+  ]
+}
