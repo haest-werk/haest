@@ -3,12 +3,11 @@
 //! schemas on every call, used a few at a time; the model is told the NAMES
 //! (ToolSearch's description) and loads a schema when it needs one.
 //!
-//! Two ways to make a loaded tool callable, an experiment ([`DeferMode`]):
+//! Two ways to reach a deferred tool ([`DeferMode`]):
 //!
-//! - `proxy`: one fixed CallTool(name, input) runs any deferred tool. The tool list
-//!   never changes, so the prompt cache prefix never breaks.
-//! - `grow`: a loaded tool joins the real tool list. Native calls, but every load
-//!   changes the list -- and tools sit at the FRONT of the cached prefix.
+//! - `grow`: a loaded tool joins the real tool list and is called by name.
+//!   Every load changes the list -- and tools sit at the FRONT of the cached
+//!   prefix.
 //! - `off`: every tool, every call (the old behaviour).
 //!
 //! [`ToolDeferral`] holds one agent's state. haest-tools' `DeferredTools`
@@ -25,7 +24,7 @@
 //! or a resumed conversation that called one ([`ToolDeferral::load_called`]),
 //! never meets "Unknown tool".
 //!
-//! The ToolSearch / CallTool tools themselves live in `haest-tools` (`tool_search`).
+//! The ToolSearch tool itself lives in `haest-tools` (`tool_search`).
 
 use std::{
     collections::HashSet,
@@ -43,8 +42,6 @@ crate::word_enum! {
     pub enum DeferMode ("deferred-tools mode") {
         /// Nothing defers: every tool is advertised on every call.
         Off = "off",
-        /// Deferred tools run through one fixed CallTool; the tool list never changes.
-        Proxy = "proxy",
         /// A loaded tool joins the advertised list.
         Grow = "grow",
     }

@@ -54,7 +54,7 @@
 //! | Tool | What it does | Read-only | Built by | Needs from the host |
 //! |---|---|---|---|---|
 //! | Agent, SendMessage, TaskStop | start, message and stop subagents (TaskStop also stops jobs) | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
-//! | ToolSearch (and CallTool) | loads a deferred tool's schema (calls one, in proxy mode) | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
+//! | ToolSearch | loads a deferred tool's schema; the loaded tool is called by name | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
 //! | GenerateImage | makes an image with an image model, saves and shows it | no | [`GenerateImageTool`] | an Image API key ([`GenerateImageOptions`]) |
 //! | WebSearch | one web search through Exa: each result's title, URL, date and highlights | yes | [`WebSearchTool`] | an Exa API key |
 //!

@@ -265,7 +265,7 @@ impl Settings {
             image: false,
             image_model: None,
             image_models: None,
-            deferred_tools: DeferMode::Proxy,
+            deferred_tools: DeferMode::Grow,
             workspace: WorkspaceMode::Sandbox,
             mods: false,
             project_mods: false,

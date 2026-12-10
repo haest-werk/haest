@@ -1,4 +1,4 @@
-//! ToolSearch (and, in proxy mode, CallTool): how a model reaches a deferred tool
+//! ToolSearch: how a model reaches a deferred tool
 //! ([`haest_core::deferred_tools`]). ToolSearch's description lists each deferred
 //! tool's name and first sentence, so the model knows what exists and what it is
 //! for without paying for the schemas.
@@ -7,13 +7,11 @@
 //! handed to the loop as its own source. Which tools are deferred, and when one
 //! counts as loaded, is the deferral's (haest-core).
 
-use std::collections::HashMap;
-
 use async_trait::async_trait;
 use haest_core::{
     __private::{advertised_tools, callable_tools},
     ToolRef, ToolSourceRef, Tools,
-    deferred_tools::{DEFAULT_MAX_RESULTS, DeferMode, ToolDeferral, search_tools},
+    deferred_tools::{DEFAULT_MAX_RESULTS, ToolDeferral, search_tools},
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, ToolSource, opt_count, req_str},
 };
 use serde_json::{Value, json};
@@ -62,11 +60,7 @@ impl Tool for ToolSearchTool {
         true
     }
     fn description(&self) -> String {
-        let how = if self.deferral.mode() == DeferMode::Proxy {
-            "Then call it through CallTool with {name, input}."
-        } else {
-            "After loading, call it directly by its name."
-        };
+        let how = "After loading, call it directly by its name.";
         let lines: Vec<String> = self
             .deferred
             .iter()
@@ -114,58 +108,13 @@ impl Tool for ToolSearchTool {
     }
 }
 
-#[derive(Debug)]
-struct CallToolTool {
-    by_name: HashMap<String, ToolRef>,
-}
-
-#[async_trait]
-impl Tool for CallToolTool {
-    fn name(&self) -> &str {
-        "CallTool"
-    }
-    fn kind(&self) -> &str {
-        "agent.unknown"
-    }
-    fn description(&self) -> String {
-        "Call a deferred tool by name with its input (load its schema with ToolSearch first)."
-            .into()
-    }
-    fn prompt_guide(&self) -> Option<String> {
-        Some("Use CallTool to call a deferred tool once ToolSearch has loaded its schema.".into())
-    }
-    fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "The deferred tool name"},
-                "input": {"type": "object", "description": "Its input, as its schema describes"}
-            },
-            "required": ["name", "input"]
-        })
-    }
-    async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let name = req_str(&input, "name")?;
-        let Some(tool) = self.by_name.get(name) else {
-            return Err(ToolError::Input(format!(
-                "no deferred tool \"{name}\"; ToolSearch lists them"
-            )));
-        };
-        let args = match input.get("input") {
-            Some(Value::Object(m)) => m.clone(),
-            _ => JsonMap::new(),
-        };
-        tool.execute(args, ctx).await
-    }
-}
-
 /// One agent's tools behind its own deferral: what a host hands the loop
 /// ([`AgentDeps::tools`](haest_core::AgentDeps::tools)) to defer some of its
 /// tools.
 ///
 /// Before every model call it asks the inner [`ToolSource`] for its tools and
-/// advertises the ones the deferral does not hold back, plus ToolSearch (and
-/// CallTool in proxy mode) over the ones it does. A deferred tool the model
+/// advertises the ones the deferral does not hold back, plus ToolSearch
+/// over the ones it does. A deferred tool the model
 /// calls by name still runs ([`ToolSource::callable`]). The inner source may
 /// be a fixed `Vec` or one whose tools change between calls.
 ///
@@ -179,11 +128,11 @@ impl Tool for CallToolTool {
 /// use haest_tools::{BuiltinOptions, DeferredTools, builtin_tools};
 ///
 /// let tools = builtin_tools(BuiltinOptions::new().without_web_fetch());
-/// // Proxy mode, every tool deferred but Read.
-/// let deferral = ToolDeferral::new(DeferMode::Proxy).deferring_all_except(["Read"]);
+/// // Grow mode, every tool deferred but Read.
+/// let deferral = ToolDeferral::new(DeferMode::Grow).deferring_all_except(["Read"]);
 /// let source = DeferredTools::new(tools, deferral);
 /// let advertised: Vec<String> = source.tools().iter().map(|t| t.name().to_string()).collect();
-/// assert_eq!(advertised, ["Read", "ToolSearch", "CallTool"]);
+/// assert_eq!(advertised, ["Read", "ToolSearch"]);
 /// // Called by name anyway, a deferred tool still runs.
 /// assert!(source.callable().iter().any(|t| t.name() == "Bash"));
 /// ```
@@ -230,26 +179,18 @@ impl ToolSource for DeferredTools {
     }
 }
 
-/// The deferral tools for one agent: ToolSearch, plus CallTool in proxy mode.
+/// The deferral tools for one agent: ToolSearch.
 ///
 /// The returned function takes the deferred tools and makes the deferral
 /// tools over them: ToolSearch (read-only, kind `agent.unknown`) loads the
 /// schemas a `query` names (`select:a,b`, or keywords) into the deferral;
-/// CallTool runs a deferred tool by `name` with its `input`.
+/// the loaded tool is then called directly by name.
 fn deferral_tools(deferral: ToolDeferral) -> impl Fn(&[ToolRef]) -> Tools {
     move |deferred: &[ToolRef]| {
-        let search = ToolRef::new(ToolSearchTool {
+        Tools::new().with(ToolRef::new(ToolSearchTool {
             deferral: deferral.clone(),
             deferred: deferred.iter().cloned().collect(),
-        });
-        if deferral.mode() != DeferMode::Proxy {
-            return Tools::new().with(search);
-        }
-        let by_name = deferred
-            .iter()
-            .map(|t| (t.name().to_string(), t.clone()))
-            .collect();
-        Tools::new().with(search).with(CallToolTool { by_name })
+        }))
     }
 }
 

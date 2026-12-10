@@ -67,11 +67,11 @@ impl RefusedTools {
     }
 
     /// An agent's `source` behind `deferral`, guarded twice: inside, so a
-    /// deferred tool CallTool runs (its by-name table holds the inner list)
-    /// is refused; and outside, so are ToolSearch and CallTool, which the
-    /// deferral adds, and a deferred tool called by name is refused before
-    /// the deferral loads it into the list. The one place that rule lives:
-    /// main's and every subagent's list is built here.
+    /// deferred tool the deferral holds is refused at the inner list; and
+    /// outside, so is ToolSearch, which the deferral adds, and a deferred
+    /// tool called by name is refused before the deferral loads it into
+    /// the list. The one place that rule lives: main's and every
+    /// subagent's list is built here.
     pub(crate) fn deferred(
         &self,
         source: impl Into<ToolSourceRef>,

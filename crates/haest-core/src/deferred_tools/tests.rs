@@ -74,17 +74,10 @@ fn select_takes_exact_names_in_pool_order() {
 #[test]
 fn only_grow_adds_what_was_loaded() {
     let grow = ToolDeferral::new(DeferMode::Grow);
-    let proxy = ToolDeferral::new(DeferMode::Proxy);
-    for d in [&grow, &proxy] {
-        d.load(["mcp__x__weather"]);
-    }
+    grow.load(["mcp__x__weather"]);
     assert_eq!(
         names(&advertised_tools(&grow, &all(), marker)),
         ["Read", "ToolSearch", "mcp__x__weather"]
-    );
-    assert_eq!(
-        names(&advertised_tools(&proxy, &all(), marker)),
-        ["Read", "ToolSearch"]
     );
     let off = ToolDeferral::new(DeferMode::Off);
     assert_eq!(
@@ -120,7 +113,7 @@ impl Tool for LooksUp {
 
 #[test]
 fn a_deferred_tool_keeps_what_it_does_on_resume() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let tools: Tools = Tools::from_iter([ToolRef::new(LooksUp)]);
     let callable = callable_tools(&d, &tools, marker);
     let pay = callable.iter().find(|t| t.name() == "mcp__x__pay").unwrap();
@@ -129,21 +122,21 @@ fn a_deferred_tool_keeps_what_it_does_on_resume() {
 
 #[test]
 fn nothing_deferrable_adds_no_search_tool() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let builtins: Tools = all()[..1].iter().cloned().collect();
     assert_eq!(names(&advertised_tools(&d, &builtins, marker)), ["Read"]);
 }
 
 #[test]
 fn no_mcp_tool_is_kept_loaded_unless_a_host_names_it() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let tools: Tools = Tools::from_iter([ToolRef::new(Named("mcp__host__send_message", "send"))]);
     assert_eq!(names(&advertised_tools(&d, &tools, marker)), ["ToolSearch"]);
 }
 
 #[test]
 fn a_host_names_its_own_always_loaded_tools() {
-    let d = ToolDeferral::new(DeferMode::Proxy).with_always_loaded(["__weather"]);
+    let d = ToolDeferral::new(DeferMode::Grow).with_always_loaded(["__weather"]);
     assert_eq!(
         names(&advertised_tools(&d, &all(), marker)),
         ["Read", "mcp__x__weather", "ToolSearch"]

@@ -140,11 +140,7 @@ async fn a_code_program_calls_a_read_only_mcp_tool_that_is_deferred() {
         code: true,
         ..hardcoded()
     };
-    assert_eq!(
-        code.deferred_tools,
-        DeferMode::Proxy,
-        "the default deferral"
-    );
+    assert_eq!(code.deferred_tools, DeferMode::Grow, "the default deferral");
     let rt = keyed_with(&fs, code, BuildOptions::default()).await;
     connect_stock(&rt).await;
     let advertised: Vec<String> = (rt.agent().deps().tools().tools().iter())
