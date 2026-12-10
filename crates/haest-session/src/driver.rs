@@ -9,16 +9,20 @@ mod settle;
 mod sink;
 mod steering;
 mod turn;
+mod waits;
 
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
-use haest_core::{AgentControl, TurnOutcome};
+use haest_core::TurnOutcome;
 use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use self::next::{Leftover, Next};
+use self::{
+    next::{Leftover, Next},
+    waits::{Inside, Waits, waits},
+};
 use crate::{BoxFuture, Control, Driven, DrivenStatus, History, Hub, Input, SessionError};
 
 /// How often the driver looks again while work it waits for is still out
@@ -290,7 +294,7 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let waits = waits(&self.queue, &self.deferred, self.inside.clone());
+                        let waits = waits(&self.queue, &self.deferred, &self.inside);
                         let _ = tx.send(last_said(&self.status, waits, &self.hub));
                     }
                     Some(cmd) => {
@@ -322,7 +326,7 @@ impl<D: Driven> Driver<D> {
     /// asked anew.
     fn snapshot(&mut self, state: State) -> Snapshot {
         self.inside = Inside::of(&self.driven);
-        let waits = waits(&self.queue, &self.deferred, self.inside.clone());
+        let waits = waits(&self.queue, &self.deferred, &self.inside);
         snapshot(&self.status, state, waits, self.hub.last_seq())
     }
 
@@ -391,9 +395,9 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
-    now.queued = waits.inputs + waits.inside.waiting;
+    now.queued = waits.inputs + waits.waiting;
     now.inputs = waits.inputs;
-    now.held = waits.inside.held;
+    now.held = waits.held;
     now.waiting = waits.texts;
     now.messages = *messages;
     now.context = *context;
@@ -418,111 +422,6 @@ fn last_said(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
 /// The running turn as a peer reads it, with what waits as `waits` says.
 fn running(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
     snapshot(status, State::Running, waits, hub.last_seq())
-}
-
-/// How many texts of what waits a snapshot carries.
-const SHOWN: usize = 5;
-
-/// How many chars of each a snapshot carries: a host shows one row of it.
-const SHOWN_CHARS: usize = 200;
-
-/// What waits for a turn, read at once: together everything a snapshot
-/// counts (`Snapshot::queued`), what the conversation would drop if it
-/// closed now, and the first of its texts (`Snapshot::waiting`).
-#[derive(Debug, Clone)]
-struct Waits {
-    /// The inputs sent for a turn (`Snapshot::inputs`): those queued, and
-    /// those sent while a host's job ran (they wait for its end).
-    inputs: usize,
-    /// What waits inside the conversation.
-    inside: Inside,
-    /// The first [`SHOWN`] texts of what waits, oldest first (the queue's,
-    /// then the deferred, then the steered), each cut to [`SHOWN_CHARS`].
-    texts: Vec<String>,
-}
-
-/// What waits inside the conversation, read at once: everything
-/// ([`Driven::waiting`]), of it what a gate holds for a person's next turn
-/// ([`Driven::held`], `Snapshot::held`), and the steering its control holds
-/// ([`AgentControl::queued`], counted in `waiting`, its texts in `texts`).
-#[derive(Debug, Clone)]
-struct Inside {
-    waiting: usize,
-    held: usize,
-    steered: usize,
-    /// The steering its control holds, oldest first.
-    texts: Vec<String>,
-}
-
-impl Inside {
-    fn of(driven: &impl Driven) -> Self {
-        let control = driven.control();
-        Self {
-            waiting: driven.waiting(),
-            held: driven.held(),
-            steered: control.queued(),
-            texts: steered_texts(&control),
-        }
-    }
-
-    /// While a turn has the conversation (it cannot be asked then): as
-    /// read when the turn began, but the control's steering read from
-    /// `control` now, and `rewriting` inputs more on their way into the
-    /// turn. Steering lands at the turn's next step, so this changes
-    /// during it.
-    fn steering_now(&self, control: &AgentControl, rewriting: usize) -> Self {
-        let steered = control.queued();
-        Self {
-            waiting: self.waiting.saturating_sub(self.steered) + steered + rewriting,
-            held: self.held,
-            steered,
-            texts: steered_texts(control),
-        }
-    }
-}
-
-/// The control's steered texts, cut to what a snapshot carries: more are
-/// counted in `waiting`, never listed past [`SHOWN`].
-fn steered_texts(control: &AgentControl) -> Vec<String> {
-    let mut texts = control.queued_texts();
-    texts.truncate(SHOWN);
-    texts
-}
-
-/// What waits: the inputs in `queue` and `deferred`, and `inside`.
-fn waits<D>(
-    queue: &VecDeque<(Input, Vec<Waiter>)>,
-    deferred: &VecDeque<Command<D>>,
-    inside: Inside,
-) -> Waits {
-    let sent: Vec<&Input> = deferred
-        .iter()
-        .filter_map(|cmd| match cmd {
-            Command::Submit { input, .. } => Some(input),
-            _ => None,
-        })
-        .collect();
-    let inputs = queue.len() + sent.len();
-    let mut texts: Vec<String> = Vec::new();
-    let mut push = |text: &str| {
-        if texts.len() < SHOWN {
-            texts.push(text.chars().take(SHOWN_CHARS).collect());
-        }
-    };
-    for (input, _) in queue {
-        push(&input.text);
-    }
-    for input in &sent {
-        push(&input.text);
-    }
-    for text in &inside.texts {
-        push(text);
-    }
-    Waits {
-        inputs,
-        inside,
-        texts,
-    }
 }
 
 /// Everyone waiting here is told.

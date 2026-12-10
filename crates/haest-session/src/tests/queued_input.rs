@@ -126,10 +126,12 @@ fn running_with(frame: &Frame, queued: usize) -> bool {
 }
 
 /// Input steered into a running turn waits until the turn's next step:
-/// a status says so as it arrives, and another, once it entered the
+/// a status says so as it arrives, one more once its text reaches the
+/// control (same count, listed), and another, once it entered the
 /// conversation, says nothing waits, while the turn still runs (T68: a
 /// front end shows what waits from the status alone). The turn's own
-/// prompt entering sends no status of its own.
+/// prompt entering sends no status of its own; the assertion below
+/// stops at the first counted status, the arrival's.
 #[tokio::test]
 async fn steered_input_is_counted_as_it_arrives_and_not_once_it_landed() {
     let go = Arc::new(Notify::new());
@@ -171,17 +173,6 @@ async fn steered_input_is_counted_as_it_arrives_and_not_once_it_landed() {
     session.close().await;
 }
 
-/// What a snapshot's `waiting` says, once it says `texts` (T3): polled,
-/// as the driver may take a moment to read what was sent.
-async fn until_waiting(session: &crate::SessionHandle<impl Driven>, texts: &[&str]) {
-    within(async {
-        while session.snapshot().await.unwrap().waiting != texts {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await;
-}
-
 /// Whether `frame` is a running status listing `text` as waiting.
 fn running_listing(frame: &Frame, text: &str) -> bool {
     matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state == State::Running && s.waiting.iter().any(|t| t == text))
@@ -207,8 +198,12 @@ async fn steered_input_is_listed_by_its_text_until_it_lands() {
     });
     eventually(|| log.lock().unwrap().len() >= 2).await;
     let second = session.send_input(Input::human("second")).unwrap();
-    until_waiting(&session, &["[R] second"]).await;
     until(&mut sub, |f| running_listing(f, "[R] second")).await;
+    assert_eq!(
+        session.snapshot().await.unwrap().waiting,
+        ["[R] second"],
+        "listed by its text until it lands"
+    );
     go.notify_one();
 
     let _ = within(first).await.unwrap().unwrap();
@@ -229,6 +224,7 @@ async fn deferred_input_is_listed_by_its_text_until_its_turn_runs() {
     let recorded = waiting_conversation(&go, &["first done", "second done"], false);
     let log = recorded.log.clone();
     let session = start(recorded, hub());
+    let mut sub = session.subscribe(0);
 
     let first = tokio::spawn({
         let s = session.clone();
@@ -236,7 +232,12 @@ async fn deferred_input_is_listed_by_its_text_until_its_turn_runs() {
     });
     eventually(|| log.lock().unwrap().len() >= 2).await;
     let second = session.send_input(Input::human("second")).unwrap();
-    until_waiting(&session, &["second"]).await;
+    until(&mut sub, |f| running_listing(f, "second")).await;
+    assert_eq!(
+        session.snapshot().await.unwrap().waiting,
+        ["second"],
+        "listed by its text until its turn runs"
+    );
     go.notify_one();
 
     let _ = within(first).await.unwrap().unwrap();

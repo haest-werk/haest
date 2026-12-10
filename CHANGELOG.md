@@ -17,9 +17,10 @@ below).
 - haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
   (T3). The wire's `status` frame gains `waiting` (additive, absent while
   none): the texts of the first few inputs waiting for a turn (at most 5,
-  each cut to 200 chars), the session's queue and deferred submits first,
-  then what was steered into the running turn and has not landed yet
-  (`Snapshot::waiting`); `Snapshot::queued` still counts them all.
+  each cut to 200 chars): what was steered into the running turn and
+  has not landed yet first (as rewritten), then the session's queue
+  and deferred submits (`Snapshot::waiting`); `Snapshot::queued`
+  still counts them all.
   haest-core: `AgentControl::queued_texts()` reads the steered-unlanded
   texts. The TUI's pane lists them above the activity row, one row each
   (`queued  <text>`, a `+N more queued` tail past three), instead of the

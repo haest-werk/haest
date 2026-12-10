@@ -138,7 +138,7 @@ impl<D: Driven> Driver<D> {
         snapshot(
             &self.status,
             State::Running,
-            waits(&self.queue, &self.deferred, inside),
+            waits(&self.queue, &self.deferred, &inside),
             self.hub.last_seq(),
         )
     }
@@ -238,7 +238,7 @@ impl<D: Driven> Driver<D> {
                 let inside = self.inside.steering_now(control, steering.len());
                 running(
                     &self.status,
-                    waits(&self.queue, &self.deferred, inside),
+                    waits(&self.queue, &self.deferred, &inside),
                     &self.hub,
                 )
             }};

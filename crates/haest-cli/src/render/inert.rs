@@ -120,6 +120,20 @@ pub(crate) fn file_type(fd: &impl AsFd) -> Option<std::fs::FileType> {
     file.metadata().ok().map(|m| m.file_type())
 }
 
+/// `text` as one shown line: its first non-empty line, with ` …` when
+/// more non-empty lines follow. What a host lists of a waiting text
+/// (the pane's queued rows, the line prompt's `queued:` line): one
+/// row, never the whole multi-line input.
+pub(crate) fn first_line(text: &str) -> String {
+    let mut lines = text.lines();
+    let first = lines.by_ref().find(|line| !line.is_empty()).unwrap_or("");
+    if lines.any(|line| !line.is_empty()) {
+        format!("{first} …")
+    } else {
+        first.to_owned()
+    }
+}
+
 /// `text` cut to `max` characters, its last one `…` when it is cut.
 pub(super) fn shortened(text: &str, max: usize) -> Cow<'_, str> {
     if text.chars().count() > max {

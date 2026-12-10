@@ -124,6 +124,27 @@ fn a_peers_input_arriving_mid_turn_is_announced_once_at_the_line_prompt() {
     assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
 }
 
+/// A watcher's own sent line is drawn as sent where it was typed: its
+/// waiting text is never announced back as `queued:` (only a peer's is).
+/// A multi-line peer text is announced by its first line only.
+#[test]
+fn a_watchers_own_sent_line_is_not_announced_as_queued() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
+        r.sent("r1".into(), "mine".into());
+        r.frame(
+            &wire_frame(1, running_with(&["mine", "peer's\nsecond line"])),
+            Instant::now(),
+        );
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert!(!err.contains("queued: mine"), "{err}");
+    assert!(err.contains("queued: peer's …"), "{err}");
+    assert!(!err.contains("second line"), "{err}");
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+}
+
 /// The draw that asks the open line prompt to give way (`GiveUp::ask`).
 const ASKS_TO_GIVE_WAY: &str = "\x1b[A";
 

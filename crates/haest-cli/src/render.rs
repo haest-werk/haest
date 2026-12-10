@@ -62,7 +62,7 @@ pub(crate) use event::{EndText, Ending};
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
-pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
+pub(crate) use inert::{TerminalOptions, file_type, first_line, inert, is_a_file};
 pub(crate) use lead::Lead;
 pub(crate) use plural::count;
 pub(crate) use program_status::{Asked, Exit, under_screen};

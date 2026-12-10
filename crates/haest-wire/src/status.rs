@@ -89,11 +89,12 @@ pub struct Snapshot {
     /// arrivals: a count of texts, not of arrivals. Absent while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held: usize,
-    /// The texts of the first of the `queued` inputs sent for a turn and
-    /// of what was steered into the running turn and has not landed yet,
-    /// oldest first, each cut short: what a host lists as not read by the
-    /// model yet. At most a few; `queued` counts them all, arrivals with
-    /// no text here included. Absent while none.
+    /// The first of the `queued` texts, each cut short: what was steered
+    /// into the running turn and has not landed yet first (as rewritten,
+    /// as the model will read it), then the inputs sent for a turn of
+    /// their own, oldest first within each kind. What a host lists as
+    /// not read by the model yet. At most a few; `queued` counts them
+    /// all, arrivals with no text here included. Absent while none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<String>,
     /// Messages in the history.

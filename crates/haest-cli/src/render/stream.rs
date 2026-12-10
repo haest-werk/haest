@@ -10,7 +10,7 @@ use haest::{
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
-use super::{Level, Renderer, Tone};
+use super::{Level, Renderer, Tone, first_line};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -86,11 +86,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     );
                 }
                 // At the line prompt nothing lists what waits (the pane
-                // has rows for it): a text that newly waits while a turn
-                // runs is said once, dim, as its own line. Between turns
-                // the human's own sent line is drawn as sent already.
-                if self.pane.is_none() && status.state == State::Running {
+                // has rows for it): a peer's text that newly waits while
+                // a turn (or a /compact) runs is said once, dim, as its
+                // own line. Between turns nothing is said, and a line
+                // this terminal sent itself (`own`, a watcher's prompt)
+                // is drawn as sent already, never announced as queued.
+                if self.pane.is_none() && status.state != State::Idle {
                     let mut seen = self.waiting.clone();
+                    seen.extend(self.own.iter().map(|(_, line)| line.clone()));
                     let mut fresh: Vec<&str> = Vec::new();
                     for text in &status.waiting {
                         if let Some(at) = seen.iter().position(|t| t == text) {
@@ -100,7 +103,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                         }
                     }
                     for text in fresh {
-                        self.note(Tone::Dim, &format!("queued: {text}"));
+                        self.note(Tone::Dim, &format!("queued: {}", first_line(text)));
                     }
                 }
                 self.waiting.clone_from(&status.waiting);

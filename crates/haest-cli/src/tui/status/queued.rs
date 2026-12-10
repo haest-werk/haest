@@ -5,6 +5,7 @@
 use ratatui_core::text::{Line, Span};
 
 use super::fit::{cut_end, dim};
+use crate::render::first_line;
 
 /// The most inputs listed; the rest are counted in one more row.
 const ROWS: usize = 3;
@@ -36,13 +37,7 @@ pub(super) fn rows<'a>(
         .iter()
         .map(|text| {
             // A multi-line input shows its first line, cut like a long one.
-            let first = text.lines().next().unwrap_or("");
-            let more = if first.len() < text.trim_end().len() {
-                " …"
-            } else {
-                ""
-            };
-            let row = cut_end(&format!("{QUEUED}{first}{more}"), width);
+            let row = cut_end(&format!("{QUEUED}{}", first_line(text)), width);
             Line::from(Span::styled(row, dim()))
         })
         .collect();
