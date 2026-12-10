@@ -15,6 +15,13 @@
 //! A question that reads the terminal meanwhile (an approval's, cooked
 //! too) holds it ([`Reader::stdin`]): its Ctrl+C drops what was typed to
 //! it, as the terminal did.
+//!
+//! At a prompt open with nothing kept, the first line already typed
+//! there is taken byte by byte to its Enter ([`queued_line`]) before
+//! rustyline reads: its reader drains every available byte in one read
+//! and drops what follows the first Enter, and what stays in the
+//! terminal past it is what the next read, or a Ctrl+C's take here, is
+//! owed (T76).
 
 use std::{io, io::IsTerminal, os::fd::RawFd, sync::Arc, time::Duration};
 
@@ -89,6 +96,83 @@ fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
         }
     }
     Ok(bytes)
+}
+
+/// What already waits at `fd` to be read: a whole line, once its Enter
+/// is taken, or the part typed so far when nothing more is waiting.
+/// Taken byte by byte, never past the first Enter outside a paste, so
+/// what follows it stays in the terminal. None when nothing waits, or
+/// only keys that say nothing waited (arrows, functions).
+pub(super) enum Queued {
+    /// A line, taken whole.
+    Line(String),
+    /// Typed so far, not ended: the next read opens on it.
+    Partial(String),
+}
+
+pub(super) fn queued_line(fd: RawFd) -> Option<Queued> {
+    if !modes::readable(fd, Duration::ZERO).unwrap_or(false) {
+        return None;
+    }
+    let _whole = modes::Changed::on(fd, |m| {
+        m.c_lflag &= !libc::ICANON;
+        m.c_cc[libc::VMIN] = 0;
+        m.c_cc[libc::VTIME] = 0;
+    });
+    // The next byte waiting at `fd`, without waiting for one.
+    let byte = || loop {
+        if !modes::readable(fd, Duration::ZERO).unwrap_or(false) {
+            return None;
+        }
+        match modes::read_byte(fd) {
+            Ok(Some(b)) => return Some(b),
+            Ok(None) => return None,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    let mut pasting = false;
+    let mut consumed = false;
+    'outer: while let Some(b) = byte() {
+        consumed = true;
+        match b {
+            0x1b => {
+                // A control sequence, dropped as `text` drops it, save
+                // a paste's own brackets.
+                let Some(second) = byte() else { break 'outer };
+                if second == b'[' {
+                    let mut seq: Vec<u8> = Vec::new();
+                    loop {
+                        let Some(s) = byte() else { break 'outer };
+                        let done = (0x40..=0x7e).contains(&s);
+                        seq.push(s);
+                        if done {
+                            if seq == b"200~" {
+                                pasting = true;
+                            } else if seq == b"201~" {
+                                pasting = false;
+                            }
+                            break;
+                        }
+                    }
+                } else if second == b'O' {
+                    let _ = byte();
+                }
+            }
+            b'\r' | b'\n' if !pasting => {
+                return Some(Queued::Line(String::from_utf8_lossy(&buf).into_owned()));
+            }
+            b'\r' | b'\n' => buf.push(b'\n'),
+            c if c.is_ascii_control() && c != b'\t' => {}
+            c => buf.push(c),
+        }
+    }
+    if !consumed || buf.is_empty() {
+        None
+    } else {
+        Some(Queued::Partial(String::from_utf8_lossy(&buf).into_owned()))
+    }
 }
 
 /// What `bytes` typed at a cooked terminal say, as the prompt opens on

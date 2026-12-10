@@ -56,11 +56,12 @@ uuid = { version = "1", features = ["v4"] }
 #   (Alt+digit) prompt is up;
 # - it calls `highlight_prompt` with `default` false for exactly those
 #   prompts, before the line, at every draw;
-# - with `buffer-redux`, bytes it read past a line's Enter stay in its
-#   buffer for the next read (`unbuffer`), where the plain BufReader
-#   drops them (T76: keys typed after a typed-ahead line were lost).
+# - bytes it reads past a line's Enter are dropped with its per-read
+#   BufReader (`buffer-redux` would keep them in its private buffer,
+#   where the Ctrl+C give-back cannot reach them): the prompt takes a
+#   queued line itself first (prompt/line/typed_ahead.rs, T76).
 # Check each again before moving the pin.
-rustyline = { version = "=19.0.0", features = ["buffer-redux"] }
+rustyline = "=19.0.0"
 # poll(2) on stdin, so an approval ask's read can be withdrawn (ask.rs).
 # haest-cli is Unix only (a compile_error! elsewhere, src/main.rs).
 libc = "0.2"

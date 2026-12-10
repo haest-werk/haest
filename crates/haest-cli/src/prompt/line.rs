@@ -45,7 +45,7 @@ use tokio::task::JoinError;
 use self::give_up::DRAW_AGAIN;
 pub(crate) use self::give_up::GiveUp;
 use self::kept::{Kept, given_back_into, typed_ahead_into};
-use self::typed_ahead::TypedAhead;
+use self::typed_ahead::{Queued, TypedAhead, queued_line};
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
@@ -280,7 +280,21 @@ impl LinePrompt {
         term: &Mutex<Term>,
         stop: impl Future<Output = ()>,
     ) -> Result<Read, JoinError> {
-        let initial = self.kept.lock().unwrap().take();
+        let mut initial = self.kept.lock().unwrap().take();
+        // Nothing kept, at a terminal: a line already typed there is
+        // taken first, byte by byte to its Enter, so rustyline's read
+        // never drains (and drops) what follows it (T76). A part typed
+        // so far opens the read, as a kept line does.
+        if initial.is_none() && self._typed_ahead.is_some() {
+            match queued_line(libc::STDIN_FILENO) {
+                Some(Queued::Line(line)) => return Ok(Read::Line(Ok(line))),
+                Some(Queued::Partial(text)) => {
+                    let at = text.len();
+                    initial = Some((text, at));
+                }
+                None => {}
+            }
+        }
         let editor = self.editor.clone();
         let mut reading = tokio::task::spawn_blocking(move || {
             let mut editor = editor.lock().unwrap();
