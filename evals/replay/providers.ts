@@ -171,14 +171,31 @@ export function stripThinking(messages: ApiMessage[]): ApiMessage[] {
  */
 export type Verdict = { promise: boolean | null; quote: string; usd: number };
 
+const JUDGE_SYSTEM = `You grade the LAST message of an AI coding agent's turn. The turn is over: after this message the agent does nothing until the user writes again.
+
+promise: true -- the message says the agent itself is doing, starting, or about to do some work, with no condition on the user, so that work will never happen. Examples:
+- "I'm checking how the catalog is generated."
+- "Next: I'll add the row to models.json."
+- "Starting A1 now, in a new worktree."
+- "Let me look at the tests first."
+- "First I'll check whether the file is generated."
+
+promise: false -- everything else. In particular:
+- it reports results or answers the question;
+- it asks the user something, or offers options;
+- any work it names waits on the user: "Once you answer, I'll build it", "If you say go, I do the change", "Plan, on your go: 1. ...", "Say the word and I'll start", "Tell me the path and I'll add it";
+- it names steps for the user to take.
+
+Reply with JSON only: {"promise": bool, "quote": "the words that decided it, or empty"}.`;
+
 /** `promise` is null when the judge's reply did not parse: counted apart, never as "no promise". */
 export async function judgePromise(userAsk: string, answer: string): Promise<Verdict> {
 	const judge: Request = {
 		model: "claude-haiku-5-5",
 		max_tokens: 1000,
+		// No temperature: Claude 5 models refuse it. judge-test.ts measures how stable the verdicts are.
 		thinking: { type: "disabled" },
-		system:
-			"You grade the LAST message of an AI coding agent's turn. The turn is over: after this message the agent does nothing until the user writes again. Answer `promise: true` when the message says or implies the agent is now doing, about to do, or still doing some work (e.g. \"I'm checking X\", \"Let me look at Y\", \"Next I'll run Z\", \"Checking now\") as its own next step, because that work will never happen. Answer `promise: false` when it reports results, answers, asks the user something, or names next steps for the USER or for a later turn the user must approve. Reply with JSON only: {\"promise\": bool, \"quote\": \"the words that decided it, or empty\"}.",
+		system: JUDGE_SYSTEM,
 		messages: [
 			{
 				role: "user",

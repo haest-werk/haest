@@ -117,6 +117,8 @@ function finalize(req: Request, t: Target): Request {
 
 const rows: Row[] = [];
 const rowsFile = join(outDir, "rows.jsonl");
+// Rows are only appended: a second run under one label would count twice.
+if (existsSync(rowsFile)) throw new Error(`${rowsFile} exists: pick a new --label`);
 /** Each row lands as its sample ends, so a run stopped early keeps what it bought. */
 const keep = (r: Row) => {
 	rows.push(r);
@@ -165,9 +167,9 @@ async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number)
 			if (spent > maxUsd) throw new BudgetSpent(`budget spent: $${spent.toFixed(2)} > --max-usd ${maxUsd}`);
 			const reply = await call(t, req, base.headers);
 			spent += reply.usd;
-			await Bun.write(join(outDir, s.name, slug(t), `${v.name}-${i}-s${step}.json`), JSON.stringify(reply, null, 2));
+			await Bun.write(join(outDir, s.name, slug(t), `${v.name}-${i}-s${step}.json`), JSON.stringify({ model: spec(t), ...reply }, null, 2));
 			steps.push({ ...classify(reply.content, reply.stop), usd: reply.usd });
-			const followUp = v.policy?.(reply.content);
+			const followUp = v.policy?.(reply.content, reply.stop);
 			if (!followUp) break;
 			req = structuredClone(req);
 			for (const m of req.messages) for (const b of m.content) delete b.cache_control;
@@ -175,8 +177,10 @@ async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number)
 			req = finalize(req, t);
 		}
 	} catch (e) {
-		if (e instanceof BudgetSpent) throw e;
-		return finish(s, t, v, i, steps, base.ask, (e as Error).message.slice(0, 300));
+		if (!(e instanceof BudgetSpent)) return finish(s, t, v, i, steps, base.ask, (e as Error).message.slice(0, 300));
+		// Steps already paid for are kept before the run stops.
+		if (steps.length) await finish(s, t, v, i, steps, base.ask, e.message);
+		throw e;
 	}
 	return finish(s, t, v, i, steps, base.ask);
 }
@@ -204,15 +208,16 @@ async function pool<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
 // --rebuild: rows from the raw replies a run already saved (one stopped before
 // it wrote them), judged again; no model is called but the judge.
 if (opt.rebuild) {
-	if (existsSync(rowsFile)) throw new Error(`${rowsFile} exists; --rebuild only fills a label that has none`);
 	for (const s of picked) {
 		const dir = join(outDir, s.name);
 		if (!existsSync(dir)) continue;
 		for (const slugDir of readdirSync(dir)) {
-			const t = target(slugDir.replace(/^(anthropic|openrouter)_/, "$1:").replace(/_/g, "/"));
-			const base = baseFor(s, t);
 			const files = readdirSync(join(dir, slugDir));
 			const read = (f: string) => JSON.parse(readFileSync(join(dir, slugDir, f), "utf8"));
+			// Raw replies name their model; a slug is only a guess (its "_" may have been a "/" or a ":").
+			const named = files.length ? read(files[0]).model : undefined;
+			const t = target(named ?? slugDir.replace(/^(anthropic|openrouter)_/, "$1:").replace(/_/g, "/"));
+			const base = baseFor(s, t);
 			for (const id of new Set(files.map((f) => f.replace(/-s\d+\.json$/, "")))) {
 				const [, vname, i] = id.match(/^(.*)-(\d+)$/) ?? [];
 				const v = VARIANTS[vname];
@@ -223,7 +228,7 @@ if (opt.rebuild) {
 					.map(read);
 				// A sample cut mid-chain ends on a reply the policy would have answered: skip it.
 				const last = replies.at(-1);
-				if (!last || (replies.length < (v.maxSteps ?? 1) && v.policy?.(last.content))) continue;
+				if (!last || (replies.length < (v.maxSteps ?? 1) && v.policy?.(last.content, last.stop))) continue;
 				const steps = replies.map((r): Step => ({ ...classify(r.content, r.stop), usd: Number(r.usd ?? 0) }));
 				await finish(s, t, v, Number(i), steps, base.ask);
 			}
@@ -248,6 +253,12 @@ for (const s of picked) {
 	for (const t of models) {
 		const base = baseFor(s, t);
 		for (const v of variants) {
+			try {
+				v.apply(base.req, base.ctx);
+			} catch (e) {
+				console.log(`  ${spec(t)} ${v.name}: skipped, ${(e as Error).message}`);
+				continue;
+			}
 			let done: Row[];
 			try {
 				// The first sample writes the prefix cache; the rest read it.
@@ -258,8 +269,10 @@ for (const s of picked) {
 				);
 				done = [first, ...rest];
 			} catch (e) {
+				// Only a spent budget stops the run; sample() turns every other error into a row.
 				console.log(`  ${spec(t)} ${v.name}: ${(e as Error).message.slice(0, 300)}`);
-				break;
+				if (e instanceof BudgetSpent) break;
+				continue;
 			}
 			for (const r of done) {
 				const last = r.steps.at(-1);

@@ -19,8 +19,14 @@ export type Request = {
 	[key: string]: unknown;
 };
 
-/** What the loop sends back after a reply, or null when the turn ends there. */
-export type Policy = (reply: Block[]) => Block[] | null;
+/**
+ * What the loop sends back after a reply, or null when the turn ends there.
+ * `stop` is the reply's stop_reason: a reply cut off at max_tokens is never
+ * answered (haest's loop leaves it alone, explicit_end.rs).
+ */
+export type Policy = (reply: Block[], stop?: string) => Block[] | null;
+
+const cutOff = (stop?: string) => stop === "max_tokens";
 
 /** What a variant may read besides the request: the reply the session recorded at the cut. */
 export type Context = { recorded?: Block[] };
@@ -98,8 +104,8 @@ function endTurnIds(messages: ApiMessage[]): Set<string> {
 
 const isNudge = (b: Block) => b.type === "text" && b.text === HAEST.nudge;
 
-/** The history without the given EndTurn calls, their results, and (if `nudges`) haest's bounces. */
-function withoutCalls(messages: ApiMessage[], ids: Set<string>, nudges: boolean): ApiMessage[] {
+/** The history without the given EndTurn calls, their results, and the blocks `drop` names. */
+function withoutCalls(messages: ApiMessage[], ids: Set<string>, drop: (b: Block) => boolean): ApiMessage[] {
 	return normalize(
 		messages.map((m) => ({
 			role: m.role,
@@ -107,51 +113,58 @@ function withoutCalls(messages: ApiMessage[], ids: Set<string>, nudges: boolean)
 				(b) =>
 					!(isEndTurn(b) && ids.has(b.id as string)) &&
 					!(b.type === "tool_result" && ids.has(b.tool_use_id as string)) &&
-					!(nudges && isNudge(b)),
+					!drop(b),
 			),
 		})),
 	);
 }
 
 /** The history as a loop with no EndTurn would have it: no EndTurn calls, results or bounces. */
-const withoutEndTurn = (messages: ApiMessage[]) => withoutCalls(messages, endTurnIds(messages), true);
+const withoutEndTurn = (messages: ApiMessage[]) => withoutCalls(messages, endTurnIds(messages), isNudge);
+
+/** An assistant message that is a bare EndTurn: no text, nothing but thinking and EndTurn. */
+const isBareEnd = (m: ApiMessage) =>
+	m.role === "assistant" && m.content.some(isEndTurn) && !m.content.some(isText) && m.content.every((b) => isThinking(b) || isEndTurn(b));
 
 /**
- * The history with only the model's silent ends removed: assistant messages
- * that are a bare EndTurn (no text beside it). `implicit` loses those as a
- * side effect of dropping EndTurn; this lets the EndTurn protocol run on the
- * same history, so a difference between the two is the protocol's alone.
+ * The history with the model's bare EndTurns removed, each with its result
+ * and the bounce it answered, if one came right before it. `implicit` loses
+ * all of those as a side effect of dropping EndTurn; this lets the EndTurn
+ * protocol run on that history, so a difference between the two is the
+ * protocol's alone. (EndTurns with text beside them stay: implicit keeps
+ * their text.)
  */
 function withoutBareEnds(messages: ApiMessage[]): ApiMessage[] {
-	const bare = new Set(
-		messages
-			.filter((m) => m.role === "assistant" && !m.content.some(isText) && m.content.every((b) => isThinking(b) || isEndTurn(b)))
-			.flatMap((m) => m.content.filter(isEndTurn).map((b) => b.id as string)),
-	);
-	return withoutCalls(messages, bare, false);
+	const bare = new Set<string>();
+	const bounces = new Set<Block>();
+	messages.forEach((m, i) => {
+		if (!isBareEnd(m)) return;
+		for (const b of m.content.filter(isEndTurn)) bare.add(b.id as string);
+		for (const b of messages[i - 1]?.content.filter(isNudge) ?? []) bounces.add(b);
+	});
+	return withoutCalls(messages, bare, (b) => bounces.has(b));
 }
 
 /** How many bare EndTurns (no text in their message) the model sent before the cut. */
-export function priorBareEnds(messages: ApiMessage[]): number {
-	return messages.filter(
-		(m) => m.role === "assistant" && m.content.some(isEndTurn) && !m.content.some(isText) && m.content.every((b) => isThinking(b) || isEndTurn(b)),
-	).length;
-}
+export const priorBareEnds = (messages: ApiMessage[]) => messages.filter(isBareEnd).length;
+
+/** True when a user message holds a bounce glued to other text: a history rewrite went wrong (check.ts). */
+export const gluedBounce = (m: ApiMessage) => m.role === "user" && m.content.some(isNudge) && m.content.some((b) => isText(b) && !isNudge(b));
 
 /** A bare EndTurn (no answer text beside it) answered with an error; the loop asks again. */
 export const rejectBareEnd =
 	(text: string): Policy =>
-	(reply) => {
+	(reply, stop) => {
 		const end = reply.find(isEndTurn);
-		if (!end || reply.some(isText) || reply.some((b) => b.type === "tool_use" && !isEndTurn(b))) return null;
+		if (cutOff(stop) || !end || reply.some(isText) || reply.some((b) => b.type === "tool_use" && !isEndTurn(b))) return null;
 		return [{ type: "tool_result", tool_use_id: end.id, content: text, is_error: true }];
 	};
 
 /** A reply with no tool call gets `text` back as a user message (haest's loop today, under EndTurn). */
 const bounce =
 	(text: string): Policy =>
-	(reply) =>
-		reply.some((b) => b.type === "tool_use") ? null : [{ type: "text", text }];
+	(reply, stop) =>
+		cutOff(stop) || reply.some((b) => b.type === "tool_use") ? null : [{ type: "text", text }];
 
 const WORDING_DESCRIPTION =
 	"End the turn. The user reads only the text of your messages, never your thinking: write your answer to the user as text in this same message, then call EndTurn. EndTurn is the only tool call in that message, and never the whole message. Status: complete if finished, blocked if you cannot proceed, needs_input if the user must answer a question.";
@@ -184,9 +197,17 @@ const CODEX_PERSIST_LINE =
 const GENERIC_NUDGE =
 	"No tool call was made. If the work for this turn is not done, make the calls it needs now. If it is done, reply without a tool call and the turn ends.";
 
+/** The generic nudge, asking for nothing back when the turn is done: the user already has the answer. */
+const QUIET_NUDGE =
+	"No tool call was made. If you said you would do something this turn and have not, make that call now. If the turn is done, or you are waiting for the user's answer, reply with an empty message: the user already has your last message.";
+
+/** A candidate haest guide line for the implicit end: the contract, and the one way to break it. */
+const FINAL_LINE =
+	"Your turn ends when you reply without a tool call, and that reply is what the user reads. Never end a turn on work you announce: a step you can take now, take before you reply; a step that needs the user, ask for it and stop.";
+
 /** Claude Code's loop: a reply with no call and no visible text gets one re-prompt (@305038045). */
-const ccEmptyReply: Policy = (reply) =>
-	reply.some((b) => b.type === "tool_use") || reply.some(isText)
+const ccEmptyReply: Policy = (reply, stop) =>
+	cutOff(stop) || reply.some((b) => b.type === "tool_use") || reply.some(isText)
 		? null
 		: [{ type: "text", text: "[Your previous response had no visible output. Please continue and produce a user-visible response.]" }];
 
@@ -337,6 +358,18 @@ export const VARIANTS: Record<string, Variant> = {
 		apply: (req) => implicit(req),
 		policy: bounce(GENERIC_NUDGE),
 		maxSteps: 2,
+	},
+	"implicit-nudge-quiet": {
+		name: "implicit-nudge-quiet",
+		about: "implicit-nudge whose nudge asks for an empty reply when the turn is done, so a finished turn shows one message, not two",
+		apply: (req) => implicit(req),
+		policy: bounce(QUIET_NUDGE),
+		maxSteps: 2,
+	},
+	"implicit-final": {
+		name: "implicit-final",
+		about: "implicit + one haest guide line: the reply with no tool call ends the turn, so never end it on announced work",
+		apply: (req) => implicit(req, FINAL_LINE),
 	},
 	"implicit-cc-codex": {
 		name: "implicit-cc-codex",

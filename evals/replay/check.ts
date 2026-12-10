@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isEndTurn } from "./score.ts";
 import { historyBefore, readSession, recordedBlocks } from "./session.ts";
-import { HAEST, type Request, VARIANTS } from "./variants.ts";
+import { gluedBounce, HAEST, type Request, VARIANTS } from "./variants.ts";
 
 const HERE = import.meta.dir;
 const systemText = (r: Request) => (typeof r.system === "string" ? r.system : (r.system ?? []).map((b) => String(b.text ?? "")).join("\n"));
@@ -42,6 +42,7 @@ for (const f of readdirSync(join(HERE, "scenarios")).filter((f) => f.endsWith(".
 		r.messages.forEach((m, i) => {
 			if (i > 0 && r.messages[i - 1].role === m.role) fail(where, `two ${m.role} messages in a row at ${i}`);
 			if (m.content.length === 0) fail(where, `empty message at ${i}`);
+			if (gluedBounce(m)) fail(where, `a bounce glued to the user's text at ${i}`);
 			if (m.role === "user") {
 				for (const b of m.content) if (b.type === "tool_result") open.delete(b.tool_use_id as string);
 				const texts = m.content.map((b) => b.type);
