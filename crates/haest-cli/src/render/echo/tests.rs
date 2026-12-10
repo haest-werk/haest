@@ -87,6 +87,21 @@ fn the_line_prompts_rows_are_drawn_again_as_the_turn() {
     );
 }
 
+/// A line taken before rustyline drew anything (typed ahead at the
+/// prompt's open) erases no rows: the row above the cursor is the
+/// turn's last, not the prompt's, and the taken line is drawn as the
+/// human's turn where the cursor is.
+#[test]
+fn a_taken_line_erases_no_transcript_row() {
+    let tty = Tty::default();
+    let mut r = at_a_terminal(&tty, false);
+    r.note(super::super::Tone::Dim, "before");
+    r.prompt_opens(None);
+    r.prompt_closes_undrawn("steer");
+    let rows: Vec<String> = tty.rows().iter().map(|r| r.trim_end().to_owned()).collect();
+    assert_eq!(rows, ["before", "", "❯ steer"]);
+}
+
 /// An empty line leaves nothing of the prompt's row.
 #[test]
 fn an_empty_line_leaves_nothing() {
