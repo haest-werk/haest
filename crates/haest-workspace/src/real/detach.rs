@@ -88,7 +88,7 @@ use super::{exec, process};
 /// wrapper's come from the system's own dirs, then the job's PATH (a system
 /// that keeps them elsewhere, NixOS or Guix); the command keeps the job's
 /// PATH. Where no pipe can be made, the command writes to the file itself.
-const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9 lock_tries=$10
+const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9 lock_tries=${10}
 trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
 (
   trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM

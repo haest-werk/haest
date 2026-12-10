@@ -36,6 +36,11 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
     assert!(all.ends_with("last\n"), "{all:?}");
 }
 
+/// The wrapper's cut-lock tries in `the_jobs_end_waits_for_its_cut_under_way`:
+/// 800_000 tries at 0.05 s is about 11 hours, far past any test's wait,
+/// so the wrapper there waits until the cut is let go, by event.
+const HELD_LOCK_TRIES: u32 = 800_000;
+
 /// A job of `command` with a cap of 1000 bytes, run in a dir of its own
 /// beside the FIFO gates it waits at, its watchdog held part way through
 /// each cut: the watchdog's `dd`, found first on its tools' PATH, is a
@@ -212,7 +217,7 @@ async fn a_cut_a_kill_broke_off_counts_as_not_done() {
 #[tokio::test]
 async fn the_jobs_end_waits_for_its_cut_under_way() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
-    let held = HeldCut::start(command, &["go"], 800_000).await;
+    let held = HeldCut::start(command, &["go"], HELD_LOCK_TRIES).await;
     let before = waiting_at(&held.gate("dd-before")).await;
     drop(waiting_at(&held.gate("go")).await);
     let tries = |log: &str| log.lines().filter(|l| l.ends_with("cuts.lock")).count();
@@ -228,6 +233,27 @@ async fn the_jobs_end_waits_for_its_cut_under_way() {
         (end, held.cuts().await),
         (DetachedState::Exited(0), Cuts::Settled(1))
     );
+}
+
+/// A cut holding the lock past the wrapper's tries does not hold the
+/// end: after [`LOCK_TRIES`] the wrapper writes it anyway (the documented
+/// exception), and `dd` may still run until the wrapper kills the group.
+/// Held at `dd-before` for the whole test, so the end lands by the tries
+/// running out, never by the cut finishing.
+#[tokio::test]
+async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
+    let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
+    let held = HeldCut::start(command, &["go"], LOCK_TRIES).await;
+    let before = waiting_at(&held.gate("dd-before")).await;
+    drop(waiting_at(&held.gate("go")).await);
+    let end = end_of(&held.job, Duration::from_secs(10)).await;
+    assert_eq!(
+        (end, held.cuts().await),
+        (DetachedState::Exited(0), Cuts::Settled(0)),
+        "the end was not written while the cut was still under way, \
+         its count settled as not done once the end landed"
+    );
+    drop(before);
 }
 
 /// The cut's last count byte found no room (a full disk; here the count is
