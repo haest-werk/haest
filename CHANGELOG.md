@@ -17,7 +17,8 @@ below).
 - haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
   (T3). The wire's `status` frame gains `waiting` (additive, absent while
   none): the texts of the first few inputs waiting for a turn (at most 5,
-  each cut to 200 chars): what was steered into the running turn and
+  each cut to 200 chars, a cut one ending in `…`): what was steered into
+  the running turn and
   has not landed yet first (as rewritten), then the session's queue
   and deferred submits (`Snapshot::waiting`); `Snapshot::queued`
   still counts them all.

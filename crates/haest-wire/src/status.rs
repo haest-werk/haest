@@ -89,7 +89,8 @@ pub struct Snapshot {
     /// arrivals: a count of texts, not of arrivals. Absent while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held: usize,
-    /// The first of the `queued` texts, each cut short: what was steered
+    /// The first of the `queued` texts, each cut short (a cut one ends in
+    /// `…`): what was steered
     /// into the running turn and has not landed yet first (as rewritten,
     /// as the model will read it), then the inputs sent for a turn of
     /// their own, oldest first within each kind. What a host lists as

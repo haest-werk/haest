@@ -20,7 +20,7 @@ const SHOWN_CHARS: usize = 200;
 /// (`Snapshot::inputs`), what waits inside the conversation, and the
 /// first [`SHOWN`] texts (the steered first - they are read at the
 /// turn's next step, before anything held for its end - then the
-/// queue's, then the deferred), each cut to [`SHOWN_CHARS`].
+/// queue's, then the deferred), each cut to [`SHOWN_CHARS`] ([`cut`]).
 #[derive(Debug)]
 pub(super) struct Waits {
     /// The inputs sent for a turn: those queued, and those sent while a
@@ -50,12 +50,12 @@ pub(super) struct Inside {
 
 impl Inside {
     pub(super) fn of(driven: &impl Driven) -> Self {
-        let control = driven.control();
+        let (steered, texts) = steering(&driven.control());
         Self {
             waiting: driven.waiting(),
             held: driven.held(),
-            steered: control.queued(),
-            texts: steered_texts(&control),
+            steered,
+            texts,
         }
     }
 
@@ -65,22 +65,33 @@ impl Inside {
     /// turn. Steering lands at the turn's next step, so this changes
     /// during it.
     pub(super) fn steering_now(&self, control: &AgentControl, rewriting: usize) -> Self {
-        let steered = control.queued();
+        let (steered, texts) = steering(control);
         Self {
             waiting: self.waiting.saturating_sub(self.steered) + steered + rewriting,
             held: self.held,
             steered,
-            texts: steered_texts(control),
+            texts,
         }
     }
 }
 
-/// The control's steered texts, cut to what a snapshot carries: more are
-/// counted in `waiting`, never listed past [`SHOWN`].
-fn steered_texts(control: &AgentControl) -> Vec<String> {
+/// The control's steering, read once (so the count and the texts agree,
+/// whatever is steered meanwhile): how many inputs, and their texts cut to
+/// what a snapshot carries (more are counted in `waiting`, never listed
+/// past [`SHOWN`]).
+fn steering(control: &AgentControl) -> (usize, Vec<String>) {
     let mut texts = control.queued_texts();
+    let steered = texts.len();
     texts.truncate(SHOWN);
-    texts
+    (steered, texts)
+}
+
+/// `text` cut to [`SHOWN_CHARS`] chars, its last one `…` when it was cut.
+fn cut(text: &str) -> String {
+    if text.chars().nth(SHOWN_CHARS).is_none() {
+        return text.to_owned();
+    }
+    text.chars().take(SHOWN_CHARS - 1).chain(['…']).collect()
 }
 
 /// What waits: the inputs in `queue` and `deferred`, and `inside`.
@@ -103,7 +114,7 @@ pub(super) fn waits<D>(
         .chain(queue.iter().map(|(input, _)| &input.text))
         .chain(sent.iter().map(|input| &input.text))
         .take(SHOWN)
-        .map(|text| text.chars().take(SHOWN_CHARS).collect())
+        .map(|text| cut(text))
         .collect();
     Waits {
         inputs,
@@ -159,16 +170,20 @@ mod tests {
     }
 
     /// Each listed text is cut to [`SHOWN_CHARS`] chars, on a char
-    /// boundary however many bytes a char takes.
+    /// boundary however many bytes a char takes, and says it was cut: it
+    /// ends in `…`. One that fits is listed whole.
     #[test]
     fn a_listed_text_is_cut_to_shown_chars() {
-        let long = "é".repeat(205);
+        let long = "é".repeat(SHOWN_CHARS + 5);
+        let fits = "é".repeat(SHOWN_CHARS);
         let waits = waits(
-            &queue_of(&[&long]),
+            &queue_of(&[&long, &fits]),
             &VecDeque::<Command<()>>::new(),
             &inside(0, 0, &[]),
         );
-        assert_eq!(waits.texts.len(), 1);
+        assert_eq!(waits.texts.len(), 2);
         assert_eq!(waits.texts[0].chars().count(), SHOWN_CHARS);
+        assert!(waits.texts[0].ends_with('…'), "marked as cut");
+        assert_eq!(waits.texts[1], fits, "whole");
     }
 }

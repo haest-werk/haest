@@ -136,6 +136,7 @@ async fn a_persons_steer_no_turn_read_is_given_back_at_the_stop() {
         assert_eq!(read(&r.model, "also this"), esc == Esc::Not, "{esc:?}");
         let now = within(r.session.snapshot()).await.unwrap();
         assert_eq!(now.queued, 0, "{esc:?}: nothing waits");
+        assert!(now.waiting.is_empty(), "{esc:?}: nothing listed");
         r.session.close().await;
     }
 }
