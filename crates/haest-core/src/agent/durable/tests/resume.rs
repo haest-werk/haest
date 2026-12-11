@@ -295,3 +295,42 @@ async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to
     assert_eq!(runs(&log), [run("Look", "c2", true)]);
     assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
 }
+
+/// The run's own messages say whether its turn spent the empty-reply
+/// re-prompt, not the conversation's: an earlier turn's re-prompt in the
+/// history before the run leaves the resumed turn its own (it once read
+/// the whole history).
+#[tokio::test]
+async fn an_earlier_turns_re_prompt_leaves_a_resumed_turn_its_own() {
+    use crate::agent::turn::EMPTY_REPROMPT;
+
+    let earlier = vec![
+        Message::user("earlier"),
+        Message::Assistant(text_answer("")),
+        Message::user(EMPTY_REPROMPT),
+        Message::Assistant(text_answer("earlier answer")),
+    ];
+    let key = RunKey::new("job");
+    let run = [Message::user("go"), Message::Assistant(text_answer(""))];
+    let store = shell_at(&key, earlier.len(), &run);
+    let p = ScriptedProvider::new([text_answer("the answer"), text_answer("unused")]);
+    let opts = Opts {
+        history: earlier,
+        ..Default::default()
+    };
+    let (mut agent, _) = agent_with(&p, opts);
+    agent.map_deps(|d| d.with_run_store(store.clone()));
+    let mut events = Vec::new();
+
+    let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
+
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+    let guards: Vec<_> = (events.iter())
+        .filter_map(|e| match e {
+            LoopEvent::Guard { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(guards, [EMPTY_REPROMPT]);
+    assert_eq!(p.requests().len(), 1);
+}

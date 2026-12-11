@@ -11,47 +11,10 @@ use super::*;
 use crate::{
     deps::AgentHooks,
     error::BoxError,
-    messages::{AssistantMessage, StopReason, ToolResultMessage},
-    run::{RunKey, Served, input_hash, replay_run},
+    messages::{AssistantMessage, StopReason},
+    run::{RunKey, Served, replay_run},
     testing::{text_answer, tool_answer},
 };
-
-/// A run's records up to `messages`: the `run` line, then each message, as
-/// a process that stopped before `run_end` would have written them.
-fn shell(key: &RunKey, messages: &[Message]) -> MemoryRunStore {
-    let store = MemoryRunStore::new();
-    let sink = crate::run::RunStore::sink(&store, key);
-    let records = std::iter::once(SessionRecord::Run {
-        t: 1,
-        key: key.clone(),
-        input_hash: input_hash("go"),
-        base: 0,
-    })
-    .chain(
-        messages
-            .iter()
-            .cloned()
-            .map(|message| SessionRecord::Message {
-                t: 2,
-                n: None,
-                message,
-            }),
-    );
-    for record in records {
-        sink.append(&record);
-    }
-    store
-}
-
-fn tool_result(id: &str, name: &str, content: &str, is_error: bool) -> Message {
-    Message::Tool(ToolResultMessage {
-        tool_call_id: id.into(),
-        tool_name: name.into(),
-        content: content.into(),
-        is_error,
-        media: Vec::new(),
-    })
-}
 
 /// A host that, asked about an answer, says so and never returns: the
 /// process dies inside the hook.

@@ -36,7 +36,7 @@ use crate::{
     caps::TurnCaps,
     events::LoopEvent,
     messages::{Message, ToolResultMessage},
-    run::{MemoryRunStore, RunKey},
+    run::{MemoryRunStore, RunKey, input_hash},
     session::SessionRecord,
     testing::ScriptedProvider,
     tool::{JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput, ToolRef, Tools},
@@ -196,4 +196,46 @@ fn torn(store: &MemoryRunStore, key: &RunKey, drop: usize) -> MemoryRunStore {
 
 fn no_events() -> Vec<LoopEvent> {
     Vec::new()
+}
+
+/// A run's records up to `messages`: the `run` line, then each message, as
+/// a process that stopped before `run_end` would have written them.
+fn shell(key: &RunKey, messages: &[Message]) -> MemoryRunStore {
+    shell_at(key, 0, messages)
+}
+
+/// [`shell`] of a run that began with `base` messages of history before it.
+fn shell_at(key: &RunKey, base: usize, messages: &[Message]) -> MemoryRunStore {
+    let store = MemoryRunStore::new();
+    let sink = crate::run::RunStore::sink(&store, key);
+    let records = std::iter::once(SessionRecord::Run {
+        t: 1,
+        key: key.clone(),
+        input_hash: input_hash("go"),
+        base,
+    })
+    .chain(
+        messages
+            .iter()
+            .cloned()
+            .map(|message| SessionRecord::Message {
+                t: 2,
+                n: None,
+                message,
+            }),
+    );
+    for record in records {
+        sink.append(&record);
+    }
+    store
+}
+
+fn tool_result(id: &str, name: &str, content: &str, is_error: bool) -> Message {
+    Message::Tool(ToolResultMessage {
+        tool_call_id: id.into(),
+        tool_name: name.into(),
+        content: content.into(),
+        is_error,
+        media: Vec::new(),
+    })
 }
