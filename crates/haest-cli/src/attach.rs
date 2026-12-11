@@ -76,11 +76,18 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let history = loaded.config.settings.data_dir.join("history");
     // The terminal attached is interactive: the pane if the setting says so.
     let drawing = tui::choose(loaded.config.ui, false, None, tui::terminal());
+    // Ctrl+C is haest's from here, before the prompt first opens (a
+    // read puts back the handler it found, so ours must be in place
+    // first): queued until the prompt's handler starts, it asks
+    // nothing while no turn runs later, and stops a turn that has
+    // started by then. Left to the terminal it would kill haest
+    // during the snapshot wait below, ECHO held off.
+    let ctrl_c = signal(SignalKind::interrupt()).ok();
     // Keys typed from here until the first frame is drawn wait unheard:
     // ECHO held off, line mode only (the pane is raw already, and the
     // modes it saves as the terminal's own must stay the terminal's).
     // The terminal buffers the keys; `attached` drops the hold where
-    // its first frame is drawn, before the first read.
+    // the wait for that frame ends, before the first read.
     let unheard = matches!(drawing, Drawing::Lines(_))
         .then(|| modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag &= !libc::ECHO));
     let done = match pick(&dir, id).await {
@@ -88,7 +95,7 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, &loaded.config, drawing, unheard)
+        Ok(peer) => attached(peer, &history, &loaded.config, drawing, unheard, ctrl_c)
             .await
             .map_err(|e| report(&*e)),
         Err(why) => Err(why),
@@ -148,6 +155,7 @@ async fn attached(
     config: &Config,
     drawing: Drawing,
     unheard: Option<modes::Changed>,
+    ctrl_c: Option<Signal>,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let session = match &peer.hello().body {
@@ -185,9 +193,6 @@ async fn attached(
     if let Drawing::Lines(Some(note)) = &drawing {
         term.lock().unwrap().notice(Level::Warning, note);
     }
-    // Listened for before the prompt first opens: rustyline puts back the
-    // handler it found when a read ends, undoing one installed meanwhile.
-    let ctrl_c = signal(SignalKind::interrupt())?;
     // The prompt opens before the stream is followed: the pane's start
     // holds the terminal raw while it asks the terminal about itself, and
     // a line drawn meanwhile loses its carriage returns.
@@ -217,18 +222,21 @@ async fn attached(
         requests: tx.clone(),
         detaching: detaching.clone(),
     };
-    let interrupts = tokio::spawn(pressed.on(ctrl_c));
+    let interrupts = ctrl_c.map(|ctrl_c| tokio::spawn(pressed.on(ctrl_c)));
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
     let ended_text = "The background session has ended.".to_string();
     // The keys typed since `run` began wait unheard for the first
     // frame, so a line is read below the history it was typed against,
-    // never above it. ANSWER_WAIT bounds the wait, as it bounds an
-    // unanswered snapshot: a session that never answers cannot hold
-    // the terminal, whose Ctrl+C asks nothing before the first frame
-    // says a turn runs.
-    let _ = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown)).await;
+    // never above it (line mode; the pane is raw and reads its own
+    // keys into its composer from the start). ANSWER_WAIT bounds the
+    // wait, as it bounds an unanswered snapshot: a session answering
+    // neither holds the terminal up to twice that long, and its
+    // Ctrl+C asks nothing before the first frame says a turn runs.
+    if matches!(drawing, Drawing::Lines(_)) {
+        let _ = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown)).await;
+    }
     drop(unheard);
     let said = loop {
         if *ended.borrow() {
@@ -302,7 +310,9 @@ async fn attached(
     };
     left.store(true, Ordering::Relaxed);
     // The follow ends with its requests, and the connection with it.
-    interrupts.abort();
+    if let Some(interrupts) = interrupts {
+        interrupts.abort();
+    }
     drop(tx);
     let _ = tokio::time::timeout(Duration::from_secs(1), follow).await;
     prompt.save(history);
