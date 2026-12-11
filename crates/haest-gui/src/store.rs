@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui::{AsyncApp, Context, WeakEntity};
 use haest::core::error::report;
+use haest::mods::approval_preview;
 use haest::wire::{Access, Answer, Control, Request};
 
 use crate::{
@@ -159,7 +160,8 @@ impl Store {
             }
             Event::Lost { sid, why } => {
                 if let Some(s) = self.session_mut(&sid) {
-                    s.conn = Conn::Lost(why);
+                    // A haest's reply error, drawn in the lost banner.
+                    s.conn = Conn::Lost(approval_preview(&why));
                     s.state = haest::wire::State::Idle;
                     // Nothing can answer them now; a reconnect brings back
                     // the ones the haest still waits on.

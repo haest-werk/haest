@@ -147,4 +147,5 @@ mod escapes;
 mod previews;
 mod session;
 mod stream;
+mod stream_text;
 mod timeline;

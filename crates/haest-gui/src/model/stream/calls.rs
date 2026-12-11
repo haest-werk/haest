@@ -2,6 +2,7 @@
 //! answer, which replaces them, and its tool calls' results.
 
 use haest::core::messages::{AssistantMessage, AssistantPart, StopReason, ToolCall};
+use haest::mods::__private::text::inert;
 use haest::mods::approval_preview;
 
 use super::{ItemKind, NoticeLevel, Stream, ToolCard, ToolStatus, input_preview};
@@ -12,18 +13,19 @@ impl Stream {
         let last = self.items.len().checked_sub(1);
         if let Some(ix) = last {
             let grew = match &mut self.items[ix].kind {
+                // Added to a row that is already made inert.
                 ItemKind::Answer {
                     text: t,
                     live: true,
                 } if !thinking => {
-                    t.push_str(text);
+                    t.push_str(&inert(text));
                     true
                 }
                 ItemKind::Thinking {
                     text: t,
                     live: true,
                 } if thinking => {
-                    t.push_str(text);
+                    t.push_str(&inert(text));
                     true
                 }
                 _ => false,
@@ -56,8 +58,7 @@ impl Stream {
                 .error_message
                 .clone()
                 .unwrap_or_else(|| "the model call failed".into());
-            // A provider's error body: drawn as a notice from the wire is.
-            self.notice(NoticeLevel::Error, approval_preview(&why));
+            self.notice(NoticeLevel::Error, &why);
             self.failed = Some(why);
         }
     }
@@ -134,7 +135,7 @@ impl Stream {
         };
         if let ItemKind::Tool(card) = &mut self.items[ix].kind {
             card.status = status;
-            card.result = Some(content.to_string());
+            card.result = Some(inert(content).into_owned());
             // The tool's own words, from a mod's tool too.
             card.title = title.as_deref().map(approval_preview);
             if card.input.is_none() {

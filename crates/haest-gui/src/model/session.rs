@@ -257,10 +257,9 @@ impl SessionModel {
             Outbound::Notice { level, text } => {
                 // The subagent's own row and the Agents tab say this already.
                 // Anything else may be a provider's error body or a mod's
-                // words: drawn as an ask's text is.
+                // words.
                 if !is_subagent_count(text) {
-                    self.stream_mut(agent)
-                        .notice(notice_level(*level), approval_preview(text));
+                    self.stream_mut(agent).notice(notice_level(*level), text);
                 }
             }
             // The terminal's side of an approval ask: the same ask, which

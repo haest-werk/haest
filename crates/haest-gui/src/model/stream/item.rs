@@ -1,5 +1,9 @@
 //! What the stream's rows are: an [`Item`] and what it holds.
 
+use std::borrow::Cow;
+
+use haest::mods::__private::text::inert;
+use haest::mods::approval_preview;
 use serde_json::{Map, Value};
 
 use super::TurnSummary;
@@ -43,7 +47,7 @@ pub struct ToolCard {
     pub preview: String,
     /// Where it is.
     pub status: ToolStatus,
-    /// What the model reads back.
+    /// What the model reads back, as the views draw it ([`inert`]).
     pub result: Option<String>,
     /// The tool's own title for the finished call, when it has one, as the
     /// views draw it (`approval_preview`).
@@ -121,6 +125,41 @@ pub enum ItemKind {
         /// `history` has answered.
         caught_up: bool,
     },
+}
+
+impl ItemKind {
+    /// This row's text as the views draw it: the one place every row passes
+    /// through ([`Stream::push`](super::Stream)), so a new call site cannot
+    /// forget it. The words of a person, the model and a tool are
+    /// [`inert`]: what could reorder or hide part of them (a bidi control,
+    /// a zero-width or control character) shows as its escape, and
+    /// everything else, a tab, a blank line and markdown included, stays as
+    /// written, since a file's or an answer's layout is its meaning. A line
+    /// for the human (a notice, which may be a provider's error body or a
+    /// mod's words) is [`approval_preview`], as an ask's text is.
+    ///
+    /// A text that grows in place (a delta) is made [`inert`] where it is
+    /// added to (`Stream::delta`), and a tool's result where it lands on
+    /// its card (`Stream::result`): the two places that write a text
+    /// without making a row.
+    pub(super) fn made_inert(mut self) -> Self {
+        match &mut self {
+            Self::User { text }
+            | Self::Answer { text, .. }
+            | Self::Thinking { text, .. }
+            | Self::Guard { text } => {
+                if let Cow::Owned(escaped) = inert(text) {
+                    *text = escaped;
+                }
+            }
+            Self::Notice { text, .. } => *text = approval_preview(text),
+            // Escaped where they are made, from fields the model or a mod
+            // named: a card's name, title and one-line input (`calls`), an
+            // agent's row (`Stream::agent`), a turn's error.
+            Self::Tool(_) | Self::Agent { .. } | Self::TurnEnd(_) | Self::Lost { .. } => {}
+        }
+        self
+    }
 }
 
 /// One row of the stream. `uid` names it for as long as it lives (element

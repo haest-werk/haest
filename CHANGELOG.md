@@ -1127,6 +1127,26 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-gui: the stream drew a person's line, the model's answer and
+  thinking, a tool's result, the guard's nudge and the lines the window
+  says itself (a refusal's reason a haest gave) as they came, so a bidi
+  override or a zero-width character in them could reorder or hide part of
+  what was read (T120 G2). A person's, the model's and a tool's words now
+  show each such character, and each control character but a newline and a
+  tab, as its escape (`\u{202e}`), as haest-cli draws them, and nothing else
+  changes: markdown, tabs and blank lines stay. Every notice goes through
+  `approval_preview` in `Stream::notice`, as an ask's text does, and the
+  reason a lost connection shows (a haest's reply error) goes through it
+  where it enters the model. The Agents tab's names and descriptions and
+  the timeline's tool names were already drawn so
+  (`AgentNode::shown_name`). Known cost: `inert` is haest-cli's helper, so
+  the stream shows what the CLI shows. A `\r` ends every line of CRLF tool
+  output, and a zero-width joiner or non-joiner, a zero-width space and a
+  left-to-right or right-to-left mark show as `\u{200d}`-style pieces
+  (a ZWJ emoji sequence, Persian, Thai and Hebrew text), as does an ANSI
+  code in a tool's output (`\u{1b}[31m`). That is known and may move to a
+  helper tuned for a GUI. U+3164 and the Unicode tag characters are
+  outside `inert` and stay as written.
 - haest-core, haest-workspace, haest-mcp: on macOS, killing a process
   group (`children::end_children`, a dropped command, a stdio MCP
   server's kill, a `RealWorkspace` command's timeout, a durable job's

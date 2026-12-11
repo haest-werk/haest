@@ -66,6 +66,22 @@ fn reconnecting_rebuilds_the_session_so_a_pending_ask_returns() {
     assert_eq!(approval_queue(&store.sessions).len(), 1);
 }
 
+/// Why the connection was lost is a haest's reply error: the lost banner
+/// draws it, so a bidi override in it shows as its escape.
+#[test]
+fn why_a_connection_was_lost_shows_what_could_hide_part_of_it() {
+    let mut store = store_with_an_ask();
+    store.apply(Event::Lost {
+        sid: "s1".into(),
+        why: "the stream was refused: \u{202e}gone\u{2066}\0".into(),
+    });
+    let conn = store.session("s1").unwrap().conn.clone();
+    let Conn::Lost(why) = conn else {
+        panic!("not lost: {conn:?}")
+    };
+    assert_eq!(why, r"the stream was refused: \u{202e}gone\u{2066}\u{0}");
+}
+
 fn turn_replied(
     store: &mut Store,
     sent: u64,

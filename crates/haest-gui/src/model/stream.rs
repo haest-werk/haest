@@ -47,13 +47,15 @@ impl Stream {
         Self::default()
     }
 
+    /// A row at the end. Every row comes through here, where its text is
+    /// made safe to draw ([`ItemKind::made_inert`]).
     fn push(&mut self, kind: ItemKind) {
         self.next_uid += 1;
         self.next_rev += 1;
         self.items.push(Item {
             uid: self.next_uid,
             rev: self.next_rev,
-            kind,
+            kind: kind.made_inert(),
         });
     }
 
@@ -90,7 +92,9 @@ impl Stream {
         }
     }
 
-    /// A line for the human.
+    /// A line for the human, as the views draw it: through
+    /// [`approval_preview`], so a provider's error body, a mod's words or a
+    /// peer's reason cannot hide part of it.
     pub fn notice(&mut self, level: NoticeLevel, text: impl Into<String>) {
         self.push(ItemKind::Notice {
             level,
