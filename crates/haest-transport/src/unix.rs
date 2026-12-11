@@ -38,7 +38,9 @@ use crate::{
 };
 use socket_path::{beside, socket_of};
 
-/// How long [`running_sessions`] waits for a session's `hello`.
+/// How long a dial waits for a session's `hello`, and to reach its
+/// socket: a peer that accepts and never answers, or never accepts,
+/// fails the dial within this bound.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
 
 /// How long connections get to write what they hold once the session ended.
@@ -297,8 +299,9 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
         let Ok(socket) = socket_of(&file) else {
             continue;
         };
-        match UnixStream::connect(&socket).await {
-            Err(e) => {
+        match tokio::time::timeout(HELLO_WAIT, UnixStream::connect(&socket)).await {
+            Err(_) => {}
+            Ok(Err(e)) => {
                 let dead = matches!(
                     e.kind(),
                     std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
@@ -308,7 +311,7 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
                     let _ = fs::remove_file(&file);
                 }
             }
-            Ok(stream) => {
+            Ok(Ok(stream)) => {
                 let (read, write) = stream.into_split();
                 let hello = Peer::start(NdjsonSource::new(read), NdjsonSink::new(write));
                 if let Ok(Ok(peer)) = tokio::time::timeout(HELLO_WAIT, hello).await {
@@ -325,12 +328,14 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
 /// Connect to the session in `dir` whose stream id is `id`, or starts with it
 /// when only one does. Its socket is the one beside its discovery file
 /// (`<stream id>.sock`); a discovery file that names another is not a
-/// session served here.
+/// session served here. Waits at most two seconds for the session's
+/// `hello` (and to reach its socket).
 ///
 /// # Errors
 ///
 /// [`TransportError::NoSession`] when none matches, [`TransportError::Ambiguous`]
-/// when several do, or the connection failed.
+/// when several do, [`TransportError::HelloTimeout`] when the session says
+/// no `hello` within two seconds, or the connection failed.
 pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, TransportError> {
     let all = discoveries(dir);
     let exact = all.iter().find(|(_, d)| d.sid == id);
@@ -345,9 +350,15 @@ pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, Transport
         }
     };
     let socket = socket_of(file).map_err(|e| at("find the socket of", file, e))?;
-    let stream = UnixStream::connect(&socket)
-        .await
-        .map_err(|e| at("connect to", &socket, e))?;
+    let stream = match tokio::time::timeout(HELLO_WAIT, UnixStream::connect(&socket)).await {
+        Ok(connected) => connected.map_err(|e| at("connect to", &socket, e))?,
+        Err(_) => {
+            return Err(TransportError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "connecting timed out",
+            )));
+        }
+    };
     let (read, write) = stream.into_split();
     let hello = Peer::start(NdjsonSource::new(read), NdjsonSink::new(write));
     match tokio::time::timeout(HELLO_WAIT, hello).await {
