@@ -13,10 +13,18 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
         cap: 100_000,
         ..detach()
     };
-    // 1 MB at once, then a second for the watchdog to look.
-    let command = "head -c 1000000 /dev/zero | tr '\\0' x; sleep 3; echo last";
+    // 1 MB at once; the last line once the watchdog has cut the file: its
+    // line is in it and the file is down to the cap. The line alone is not
+    // enough: it is written over the file's start before the cut, and a
+    // line printed in between goes with what is cut.
+    let out = files.output().display().to_string();
+    let command = format!(
+        "head -c 1000000 /dev/zero | tr '\\0' x; \
+         until grep -q 'was cut' '{out}' && [ \"$(wc -c < '{out}')\" -le 100000 ]; do sleep 0.1; done; \
+         echo last"
+    );
     let process = small
-        .start(command, dir.path(), &files, HOUR)
+        .start(&command, dir.path(), &files, HOUR)
         .await
         .unwrap();
     let job = Started {
@@ -24,10 +32,7 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
         files,
         _dir: dir,
     };
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     let size = small.size(&job.files).await.unwrap();
     assert!(size < 100_000, "the file was never cut back: {size} bytes");
     let all = small.read(&job.files, 0, 100_000).await.unwrap();
@@ -228,7 +233,7 @@ async fn the_jobs_end_waits_for_its_cut_under_way() {
     );
     drop(before);
     drop(waiting_at(&held.gate("dd-after")).await);
-    let end = end_of(&held.job, Duration::from_secs(10)).await;
+    let end = end_of(&held.job).await;
     assert_eq!(
         (end, held.cuts().await),
         (DetachedState::Exited(0), Cuts::Settled(1))
@@ -246,7 +251,7 @@ async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
     let held = HeldCut::start(command, &["go"], LOCK_TRIES).await;
     let before = waiting_at(&held.gate("dd-before")).await;
     drop(waiting_at(&held.gate("go")).await);
-    let end = end_of(&held.job, Duration::from_secs(10)).await;
+    let end = end_of(&held.job).await;
     assert_eq!(
         (end, held.cuts().await),
         (DetachedState::Exited(0), Cuts::Settled(0)),

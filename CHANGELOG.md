@@ -1526,10 +1526,10 @@ below).
   draws its prompt the moment a question is over. The colors are back
   first now.
 - haest-cli: Ctrl+C typed the moment one of the terminal's own questions
-  (`/theme`'s picker, an ANVIL block's field) took keys could be lost, and
-  the question waited on: its Ctrl+C listener was made only after the read
-  had started, and a listener never sees a signal sent before it. It is
-  made before the read now.
+  (`/theme`'s picker, an ANVIL block's field) showed could be lost, and
+  the question waited on: its Ctrl+C listener was made only once the
+  question was drawn, and a listener never sees a signal sent before it.
+  It is made before the question is asked now.
 - haest-core: a provider that numbers its calls per answer (`call_0` in
   every one) repeats ids. A durable run renamed a repeated one
   (`call_0-2`) only once the answer had landed, after the call's start
@@ -1562,6 +1562,17 @@ below).
   the Responses provider also took the `call_id` of the call's final item
   over the one its start named. The id is now fixed as the call starts,
   made up there when the server names none, and the answer carries it.
+- haest-cli: Ctrl+C while a turn's answer streamed could be lost, the turn
+  running on and the next Ctrl+C counting as the first: the watch made a
+  new Ctrl+C listener each time a frame came in, and one that came while
+  a frame was handled reached no listener. The watch keeps one listener
+  now, and so do print mode's wait for background work and a slash
+  command Ctrl+C gives up.
+- haest-cli: with the TUI's pane up and `term_status` on, a status report
+  (OSC 7501, OSC 9;4) could land in the middle of one of the pane's
+  frames, cutting a color sequence in two: the terminal then printed the
+  rest of it (`;48;2;92;44;53m`) as text. A report now waits for the
+  frame's end.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

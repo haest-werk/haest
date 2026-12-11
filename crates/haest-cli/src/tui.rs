@@ -53,6 +53,7 @@ use tokio::{
 pub(crate) use self::{
     app::Typed,
     handle::{Handoff, PaneHandle},
+    restore::between_frames,
     status::StatusRow,
 };
 use self::{

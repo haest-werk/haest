@@ -22,7 +22,7 @@ pub(crate) enum Answer {
 /// one byte): how far `shown` is looked through now. A question still
 /// coming stays ahead of that.
 pub(super) fn answer(
-    screen: &mut File,
+    mut screen: &File,
     shown: &[u8],
     mut from: usize,
     answers: &[(&str, Answer)],

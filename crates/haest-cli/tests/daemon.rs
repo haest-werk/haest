@@ -202,7 +202,6 @@ fn sigterm_stops_a_background_session_and_sighup_does_not() {
             .spawn()
             .unwrap(),
     );
-    std::thread::sleep(Duration::from_millis(300));
     assert!(session.signal(libc::SIGTERM), "SIGTERM not sent");
     assert!(bg.ends(), "SIGTERM did not stop it");
     assert!(dir.is_empty());

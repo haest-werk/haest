@@ -88,8 +88,13 @@ fn ctrl_c_mid_turn_never_reaches_the_mcp_server() {
 /// `sig` ends haest while its turn runs a tool, and the MCP server it
 /// started runs on once its stdin closes (MCP asks a server to end then;
 /// not every one does). The signal reaches haest alone, so haest ends the
-/// server on its way out, SIGTERM first: it is gone within the second haest
-/// gives what it puts back before a signal's end, and a margin.
+/// server on its way out: it is gone within the second haest gives what it
+/// puts back before a signal's end, and a margin. Even a server that cannot
+/// run then is, stopped here as a loaded machine can starve one: SIGTERM
+/// first, then SIGKILL a quarter second on (`end_children`, whose test
+/// checks that order). A server that never ran in that quarter second
+/// cannot say it got the SIGTERM, so this test does not ask it: under load
+/// one said nothing though haest had sent it 244 ms before the SIGKILL.
 fn ending_haest_ends_its_mcp_server(name: &str, sig: i32) {
     let home = Home::new(name);
     let model = FakeModel::new([bash("sleep 300"), Reply::Text("slept".into())]);
@@ -109,6 +114,7 @@ fn ending_haest_ends_its_mcp_server(name: &str, sig: i32) {
     );
     let mcp = Watched(server.process());
     let _sleep = tool_running(&haest, "sleep 300");
+    assert!(mcp.0.signal(libc::SIGSTOP), "the server was not stopped");
     assert!(haest.signal(sig));
     let sent = Instant::now();
     let said = || std::fs::read_to_string(&log).unwrap_or_default();
@@ -127,7 +133,6 @@ fn ending_haest_ends_its_mcp_server(name: &str, sig: i32) {
         "the MCP server outlived haest (signal {sig}):\n{}",
         said()
     );
-    assert_eq!(server.signals(), "TERM\n", "no SIGTERM before the end");
 }
 
 #[test]

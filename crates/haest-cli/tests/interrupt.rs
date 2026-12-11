@@ -18,6 +18,7 @@ use std::{
 use support::{
     FakeModel, Home, LOCAL_KEY, Reply, bash,
     reaped::{Reaped, tool_running},
+    stalled::Stalled,
     stderr,
 };
 
@@ -76,6 +77,39 @@ fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
     assert_eq!(status.code(), Some(130), "{status:?}: {seen:?}");
 }
 
+/// One Ctrl+C while the answer streams stops the turn: haest listens for it
+/// all along, not only between the frames the answer makes. A guard, not a
+/// proof: a Ctrl+C lost between two frames is a race this test was never
+/// seen to lose (15 of 15 runs passed with a listener made per frame), so
+/// it runs once and only catches a turn that ignores Ctrl+C outright.
+#[test]
+fn one_ctrl_c_stops_a_turn_while_its_answer_streams() {
+    let model = Stalled::chatty("word ", Duration::from_millis(1));
+    let home = Home::new("interrupt-streaming");
+    home.serve_at(&model.url());
+    let out = home.0.join("out.txt");
+    let mut child = Reaped(
+        home.command(&["-p", "go", "-m", "local:m"])
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(Stdio::null())
+            .stdout(File::create(&out).unwrap())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let said = || std::fs::read_to_string(&out).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while said().matches("word").count() < 20 {
+        assert!(Instant::now() < deadline, "no answer: {:?}", said());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(child.signal(libc::SIGINT), "not sent");
+    assert!(
+        child.exits(Duration::from_secs(10)),
+        "one Ctrl+C did not stop the turn"
+    );
+}
+
 /// SIGINT to a `-p` run whose stdin is not a terminal comes from a
 /// supervisor (a CI cancel, `timeout -s INT`), not a person: its durable
 /// turn is suspended, not ended, and a resume goes on with it.
@@ -99,12 +133,7 @@ fn sigint_with_no_terminal_suspends_a_durable_print_run() {
             .spawn()
             .unwrap(),
     );
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while model.requests().is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // The shell command runs now.
-    std::thread::sleep(Duration::from_millis(700));
+    let _sleep = tool_running(&child, "sleep 20");
     let pid = child.id().to_string();
     let mut interrupt = std::process::Command::new("kill");
     let sent = interrupt.args(["-INT", &pid]).status().unwrap();

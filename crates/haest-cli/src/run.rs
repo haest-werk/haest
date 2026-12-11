@@ -16,6 +16,7 @@ use haest::{
     session::{Control, Input, SessionError, SessionHandle},
     tools::{JobHub, SubagentHub},
 };
+use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::interrupts::watch_interrupts;
@@ -122,7 +123,21 @@ pub(crate) async fn unless_interrupted<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    stop_on(tokio::signal::ctrl_c(), cancel, STOP_GRACE, work).await
+    stop_on(ctrl_c(), cancel, STOP_GRACE, work).await
+}
+
+/// The next Ctrl+C, listened for from this call on, not from the first
+/// poll as `tokio::signal::ctrl_c` does: a Ctrl+C sent while the work it
+/// races takes its first steps is heard too. Err when there is no Ctrl+C
+/// to be had: no listener, or its stream ended (never a Ctrl+C).
+pub(crate) fn ctrl_c() -> impl Future<Output = std::io::Result<()>> {
+    let interrupts = signal(SignalKind::interrupt());
+    async move {
+        interrupts?
+            .recv()
+            .await
+            .ok_or_else(|| std::io::Error::other("the signal driver is gone"))
+    }
 }
 
 /// [`unless_interrupted`] with its interrupt and grace given.
@@ -165,11 +180,16 @@ pub(crate) async fn human(session: &Session, text: String) -> Result<TurnOutcome
 pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
     let settled = session.settled();
     tokio::pin!(settled);
+    // One listener for the whole wait: a Ctrl+C sent while the turn's own
+    // was handled is heard in the next round.
+    let Ok(mut interrupts) = signal(SignalKind::interrupt()) else {
+        return settled.await;
+    };
     loop {
         tokio::select! {
             _ = &mut settled => return,
-            signal = tokio::signal::ctrl_c() => {
-                if signal.is_err() {
+            signal = interrupts.recv() => {
+                if signal.is_none() {
                     return settled.await;
                 }
                 if brakes.control.running() {

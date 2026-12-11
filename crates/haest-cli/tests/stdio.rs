@@ -6,7 +6,7 @@ mod support;
 use std::{process::Child, time::Duration};
 
 use serde_json::{Value, json};
-use support::{FakeModel, Home, Parent, Reply, bash, stderr, ty};
+use support::{FakeModel, Home, Parent, Reply, bash, reaped::tool_running, stderr, ty};
 
 fn result(reply: &Value) -> &Value {
     assert_eq!(reply["ok"], true, "{reply}");
@@ -48,7 +48,8 @@ fn a_parent_drives_turns_stops_one_mid_tool_and_answers_every_ask() {
 
     parent.turn("t2", "wait a while");
     parent.until(|f| ty(f) == "assistant");
-    std::thread::sleep(Duration::from_millis(300));
+    // Stopped mid-tool: once its `sleep` runs.
+    let _sleep = tool_running(&parent.child, "sleep 30");
     parent.control("i1", "interrupt");
     let frames = parent.reply("t2");
     assert_eq!(

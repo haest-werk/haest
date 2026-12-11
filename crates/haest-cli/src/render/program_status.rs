@@ -212,9 +212,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// A report's bytes, straight to stderr: never held behind a question
-    /// or sent above the prompt, since it draws nothing.
+    /// or sent above the prompt, since it draws nothing. The TUI's pane
+    /// draws on the same terminal from its own task, a frame in several
+    /// writes: the report waits for the frame's end, so it never lands
+    /// inside one's escape sequence.
     fn put_report(&mut self, bytes: Option<String>) {
         if let Some(bytes) = bytes {
+            let _frames = crate::tui::between_frames();
             let _ = self.err.write_all(bytes.as_bytes());
             let _ = self.err.flush();
         }

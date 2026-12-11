@@ -11,12 +11,15 @@
 //! ([`Pty::answer_in_the_pane`]).
 
 use std::{
-    fs::File,
-    io::{Read, Write},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
-    ptr::null_mut,
+    ffi::{CStr, OsStr},
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    },
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
@@ -50,13 +53,80 @@ pub(crate) const SILENT_GRACE: Duration = Duration::from_millis(400 + 200);
 /// The terminal's keyboard and screen. Its other end, for a child's stdin,
 /// stdout or stderr, is what [`Pty::open`] returns with it.
 pub(crate) struct Pty {
-    keyboard: File,
+    /// The one descriptor of this end: the screen's reader holds it too.
+    keyboard: Arc<File>,
     shown: Arc<Mutex<Vec<u8>>>,
     /// How many times haest dropped what was typed ahead.
     flushed: Arc<AtomicUsize>,
     /// Tells the screen's reader to let go of its end ([`Pty::hang_up`]).
     closing: Arc<AtomicBool>,
     reader: JoinHandle<()>,
+}
+
+/// `O_CLOFORK`, from macOS's `<sys/fcntl.h>` (the libc crate lacks it): no
+/// fork copies the descriptor, and no `posix_spawn`. Elsewhere there is none.
+#[cfg(target_os = "macos")]
+const O_CLOFORK: libc::c_int = 0x0800_0000;
+#[cfg(not(target_os = "macos"))]
+const O_CLOFORK: libc::c_int = 0;
+
+/// `EREDRIVEOPEN`, from xnu's `bsd/sys/errno.h`: an open of a new
+/// pseudo-terminal raced another one's close, and the kernel's own ten
+/// tries at it ran out (`vn_open_auth`, "the tty allocation race"). It is
+/// the kernel's to retry, and leaks out under load: 20 in 113,000 opens
+/// from 16 threads. One more open gets a terminal. No other system has it.
+const EREDRIVEOPEN: i32 = -6;
+
+/// A new pseudo-terminal's two ends, each close-on-exec from the moment it
+/// is open: a child another test starts meanwhile inherits neither, and
+/// gets the terminal as its stdio only. openpty(3) cannot say so, and an
+/// `FD_CLOEXEC` set after it came too late: such a child held this
+/// terminal's keyboard open while it ran, and the terminal never hung up
+/// before it ended. The keyboard's end is close-on-fork too: std forks to
+/// start a child with a `pre_exec` (every haest under test has one), and a
+/// child forked meanwhile held that end until its exec, seconds under load,
+/// and the terminal hung up only then.
+#[expect(unsafe_code, reason = "std cannot open a pseudo-terminal's first end")]
+fn ends() -> (OwnedFd, OwnedFd) {
+    let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC | O_CLOFORK;
+    let raced = || io::Error::last_os_error().raw_os_error() == Some(EREDRIVEOPEN);
+    let mut master = -1;
+    for _ in 0..100 {
+        // SAFETY: no memory is passed.
+        master = unsafe { libc::posix_openpt(flags) };
+        if master >= 0 || !raced() {
+            break;
+        }
+    }
+    assert!(master >= 0, "posix_openpt: {}", io::Error::last_os_error());
+    // SAFETY: posix_openpt made it, and nothing else owns it.
+    let master = unsafe { OwnedFd::from_raw_fd(master) };
+    let fd = master.as_raw_fd();
+    // SAFETY: a valid descriptor; no memory is passed.
+    let granted = unsafe { libc::grantpt(fd) };
+    assert_eq!(granted, 0, "grantpt: {}", io::Error::last_os_error());
+    // SAFETY: as above.
+    let unlocked = unsafe { libc::unlockpt(fd) };
+    assert_eq!(unlocked, 0, "unlockpt: {}", io::Error::last_os_error());
+    let name = {
+        // ptsname(3) names it in a buffer of its own: one test at a time.
+        static NAMING: Mutex<()> = Mutex::new(());
+        let _one = NAMING.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: a valid descriptor; no memory is passed.
+        let name = unsafe { libc::ptsname(fd) };
+        assert!(!name.is_null(), "ptsname: {}", io::Error::last_os_error());
+        // SAFETY: a NUL-terminated string, copied before the lock is let go.
+        OsStr::from_bytes(unsafe { CStr::from_ptr(name) }.to_bytes()).to_owned()
+    };
+    // std opens it close-on-exec; O_NOCTTY: it never becomes the tests'
+    // controlling terminal.
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(&name)
+        .unwrap_or_else(|e| panic!("{name:?}: {e}"));
+    (master, slave.into())
 }
 
 impl Pty {
@@ -74,37 +144,18 @@ impl Pty {
     /// query ends with DA1's.
     #[expect(
         unsafe_code,
-        reason = "std cannot open a pseudo-terminal or put it in packet mode"
+        reason = "std cannot put a pseudo-terminal in packet mode"
     )]
     pub(crate) fn answering(answers: &[(&'static str, Answer)]) -> (Self, OwnedFd) {
         let answers = answers.to_vec();
-        let (mut master, mut slave) = (-1, -1);
-        // SAFETY: two valid out-pointers; the name, termios and size may be
-        // null (termios and size are `*const` on Linux, `*mut` on macOS).
-        let opened = unsafe {
-            libc::openpty(
-                &raw mut master,
-                &raw mut slave,
-                null_mut(),
-                null_mut(),
-                null_mut(),
-            )
-        };
-        assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
-        // SAFETY: openpty made it, and nothing else owns it.
-        let master = unsafe { OwnedFd::from_raw_fd(master) };
-        // SAFETY: as above.
-        let slave = unsafe { OwnedFd::from_raw_fd(slave) };
-        for fd in [&master, &slave] {
-            // A child gets the terminal as its stdio only, not these.
-            // SAFETY: a valid descriptor; no memory is passed.
-            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-        }
+        let (master, slave) = ends();
         let mut on: libc::c_int = 1;
         // SAFETY: a valid descriptor and a pointer to an int, as TIOCPKT takes.
         let packet = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCPKT, &raw mut on) };
-        assert_eq!(packet, 0, "TIOCPKT: {}", std::io::Error::last_os_error());
-        let mut screen = File::from(master.try_clone().unwrap());
+        assert_eq!(packet, 0, "TIOCPKT: {}", io::Error::last_os_error());
+        // Shared, never duplicated: std's duplicate is close-on-exec only.
+        let keyboard = Arc::new(File::from(master));
+        let screen = Arc::clone(&keyboard);
         let shown = Arc::new(Mutex::new(Vec::new()));
         let flushed = Arc::new(AtomicUsize::new(0));
         let closing = Arc::new(AtomicBool::new(false));
@@ -133,14 +184,14 @@ impl Pty {
                     flushes.fetch_add(std::mem::take(&mut unread), Ordering::SeqCst);
                     continue;
                 }
-                let Ok(n @ 1..) = screen.read(&mut buf) else {
+                let Ok(n @ 1..) = (&*screen).read(&mut buf) else {
                     break;
                 };
                 match libc::c_int::from(buf[0]) {
                     libc::TIOCPKT_DATA => {
                         let mut shown = sink.lock().unwrap();
                         shown.extend_from_slice(&buf[1..n]);
-                        asked = answers::answer(&mut screen, &shown, asked, &answers);
+                        asked = answers::answer(&screen, &shown, asked, &answers);
                     }
                     status if status & libc::TIOCPKT_FLUSHREAD != 0 => unread += 1,
                     _ => {}
@@ -148,7 +199,6 @@ impl Pty {
             }
             flushes.fetch_add(unread, Ordering::SeqCst);
         });
-        let keyboard = File::from(master);
         let pty = Self {
             keyboard,
             shown,
@@ -161,7 +211,7 @@ impl Pty {
 
     /// Keys typed at the terminal (`\n` is Enter).
     pub(crate) fn type_keys(&mut self, keys: &str) {
-        self.keyboard.write_all(keys.as_bytes()).unwrap();
+        (&*self.keyboard).write_all(keys.as_bytes()).unwrap();
     }
 
     /// Everything the terminal showed so far.
@@ -229,6 +279,27 @@ impl Pty {
             self.type_keys(keys);
         }
         open
+    }
+
+    /// Waits up to `timeout` until the screen shows `text` (its last time)
+    /// with the prompt after it, and the prompt has the terminal, so a key
+    /// typed from then on is the prompt's. Something must have turned
+    /// bracketed paste on: the line editor as it opens a prompt
+    /// ([`PROMPT_OPEN`]), or the TUI's pane as it comes up (its own
+    /// `ESC [?2004h`, with a query between it and its first frame), which
+    /// keeps it on while it is up. The line editor turns it off as it lets
+    /// go (`ESC [?2004l`, haest then puts it back on between prompts), so
+    /// after any such off only the editor's [`PROMPT_OPEN`] counts. A line
+    /// shown while the prompt is open is drawn above it, the prompt drawn
+    /// again below. False when it did not in time.
+    pub(crate) fn prompt_after(&self, text: &str, timeout: Duration) -> bool {
+        self.wait_for(timeout, |s| {
+            let editing = match s.rfind("\x1b[?2004l") {
+                None => s.contains("\x1b[?2004h"),
+                Some(off) => s.rfind(PROMPT_OPEN).is_some_and(|on| on > off),
+            };
+            editing && s.rfind(text).is_some_and(|at| s[at..].contains('❯'))
+        })
     }
 
     /// Waits up to `timeout` until the TUI's pane has drawn what satisfies
@@ -307,7 +378,7 @@ pub(crate) fn sized_answering(
     #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
     // SAFETY: a valid descriptor, and a winsize that outlives the call.
     let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
-    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    assert_eq!(set, 0, "{}", io::Error::last_os_error());
     (pty, end)
 }
 
@@ -356,7 +427,7 @@ pub(crate) fn modes(end: &OwnedFd) -> libc::termios {
     #[expect(unsafe_code, reason = "tcgetattr(3): the terminal's modes now")]
     // SAFETY: a valid descriptor and room for one termios.
     let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
-    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    assert_eq!(read, 0, "{}", io::Error::last_os_error());
     #[expect(unsafe_code, reason = "tcgetattr filled it")]
     // SAFETY: tcgetattr succeeded, so every field is set.
     unsafe {
