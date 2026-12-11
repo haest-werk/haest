@@ -127,57 +127,6 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
     );
 }
 
-/// A line typed while a turn runs goes to the conversation at once (T68),
-/// to join the turn at its next step: nothing waits in the pane, and the
-/// prompt's next read never gets it. A slash command typed then is no
-/// message for the model: it waits, counted, for the prompt's next read.
-#[test]
-fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
-    let mut app = app(40, 10);
-    let (tx, mut sent) = mpsc::unbounded_channel();
-    app.request(Request::SendAtOnce(tx)).unwrap();
-    // No turn runs yet: a line waits for the prompt's read, as before.
-    typed(&mut app, "early");
-    enter(&mut app);
-    assert!(sent.try_recv().is_err(), "nothing runs: not sent");
-    let mut line = read(&mut app);
-    assert_eq!(line.try_recv().unwrap(), Typed::Line("early".into()));
-    // A turn runs (its tool call started): a line goes at once.
-    let (tx, mut handoffs) = mpsc::unbounded_channel();
-    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false);
-    renderer.set_pane(Some(PaneHandle::new(tx)));
-    let running = Outbound::Status(status_of(State::Running, "acme:model-7"));
-    renderer.frame(&wire_frame(1, running), Instant::now());
-    let start = LoopEvent::ToolCallStart {
-        id: "c1".into(),
-        name: "Bash".into(),
-    };
-    renderer.frame(&loop_frame(2, start), Instant::now());
-    while let Ok(handoff) = handoffs.try_recv() {
-        app.receive(handoff).unwrap();
-    }
-    typed(&mut app, "next");
-    enter(&mut app);
-    assert_eq!(sent.try_recv().unwrap(), "next");
-    assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
-    typed(&mut app, "/compact");
-    enter(&mut app);
-    assert!(sent.try_recv().is_err(), "a command is not sent");
-    assert!(
-        pane(&app).contains("queued  /compact"),
-        "listed:\n{}",
-        pane(&app)
-    );
-    let mut line = read(&mut app);
-    assert_eq!(line.try_recv().unwrap(), Typed::Line("/compact".into()));
-    // Up shows the line sent, as one the prompt read.
-    let mut line = read(&mut app);
-    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
-    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
-    enter(&mut app);
-    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
-}
-
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
 /// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
 #[test]
@@ -333,6 +282,7 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
 }
 
 mod asking;
+mod at_once;
 mod blocks;
 mod compact;
 mod given_back;

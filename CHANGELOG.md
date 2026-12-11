@@ -977,6 +977,11 @@ below).
 
 ### Fixes
 
+- haest-cli: in the TUI's pane, a line typed during a turn after a slash
+  command typed during it (`/clear`, `/model`, `/rewind`) was sent into
+  the running turn at once, ahead of the command: the model read it in the
+  context the command then changed or wiped. It now waits behind the
+  command and runs after it, in the order typed (T96).
 - haest-acp: a subagent's name and description, and a saved session's
   preview in the session list, reach the editor escaped and squeezed
   like a call's title (`shown`), where they went raw: a bidi override

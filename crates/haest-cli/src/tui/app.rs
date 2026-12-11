@@ -54,8 +54,9 @@ pub(super) enum Request {
     /// human stopped first).
     GiveBack { sent: u64, text: String },
     /// From now on a line typed while no read waits (a turn runs) goes
-    /// here at once, unless it is a slash command (T68): the REPL sends it
-    /// to the conversation, to join the turn at its next step.
+    /// here at once, unless it is a slash command or something typed before
+    /// it waits for the read (T68): the REPL sends it to the conversation,
+    /// to join the turn at its next step.
     SendAtOnce(UnboundedSender<String>),
     /// The slash commands Tab completes.
     Commands(Vec<String>),
@@ -259,11 +260,13 @@ impl<S: Screen> App<S> {
     /// opened, a question is asked, a quit is decided: the line waits
     /// for the read, as before), when it is not a message (blank, or a
     /// slash command, which runs between turns: never text for the
-    /// model) or nothing takes it.
+    /// model), when something typed before it is kept (it runs after
+    /// that, never ahead: a line after `/clear` is not read in the
+    /// context `/clear` wipes) or nothing takes it.
     fn send_at_once(&mut self, line: String) -> Result<(), String> {
         let message = !line.trim().is_empty() && !line.trim_start().starts_with('/');
         match &self.at_once {
-            Some(to) if message && self.ticking() => {
+            Some(to) if message && self.typed.is_empty() && self.ticking() => {
                 self.composer.remember(&line);
                 to.send(line).map_err(|lost| lost.0)
             }
