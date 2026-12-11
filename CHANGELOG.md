@@ -14,6 +14,11 @@ below).
 
 ### Added
 
+- haest-transport: `TransportError::HelloTimeout`, new: a peer that
+  accepts a connection and never says hello fails a dial after
+  `HELLO_WAIT` (2 s) with it, where `connect_session` waited forever
+  (`running_sessions` already skipped such a socket). `haest attach`
+  and `haest ctl` to a wedged session now fail in 2 s, not hang.
 - haest-settings, haest-config, haest-tools, haest-runtime: a foreground
   Bash call yields into a background job after `bash_yield` (T93), a new
   `[timeouts]` setting (default 10s; `bash_yield = "off"` turns it off).

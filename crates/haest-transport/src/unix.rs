@@ -349,7 +349,11 @@ pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, Transport
         .await
         .map_err(|e| at("connect to", &socket, e))?;
     let (read, write) = stream.into_split();
-    Peer::start(NdjsonSource::new(read), NdjsonSink::new(write)).await
+    let hello = Peer::start(NdjsonSource::new(read), NdjsonSink::new(write));
+    match tokio::time::timeout(HELLO_WAIT, hello).await {
+        Ok(peer) => peer,
+        Err(_) => Err(TransportError::HelloTimeout),
+    }
 }
 
 /// Every discovery file in `dir` that reads and is the transport's own, with

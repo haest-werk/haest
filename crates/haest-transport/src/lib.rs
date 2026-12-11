@@ -188,6 +188,11 @@ pub enum TransportError {
     /// The first frame was not `hello`.
     #[error("the connection did not start with hello")]
     NotHello,
+    /// The peer accepted the connection and said nothing: no `hello`
+    /// came within the wait a dial gives it (`HELLO_WAIT` on a Unix
+    /// socket).
+    #[error("the session did not say hello")]
+    HelloTimeout,
     /// The connection ended before the reply.
     #[error("the connection ended before its reply")]
     Ended,

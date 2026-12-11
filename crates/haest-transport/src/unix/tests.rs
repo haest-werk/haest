@@ -127,6 +127,36 @@ async fn a_stale_socket_from_a_crashed_run_is_replaced() {
     assert_eq!(now["model"], "scripted:m");
 }
 
+/// A socket that accepts and never says hello: connecting fails in
+/// `HELLO_WAIT` with [`TransportError::HelloTimeout`], never hangs.
+#[tokio::test]
+async fn a_socket_that_never_says_hello_times_out() {
+    let dir = Dir::new("silent");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let socket = dir.0.join("s1.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let silent = SocketDiscovery {
+        sid: "s1".into(),
+        pid: u32::MAX,
+        started_ms: 1,
+        access: Access::Watch,
+        socket: socket.clone(),
+        detached: false,
+    };
+    std::fs::write(dir.0.join("s1.json"), serde_json::to_vec(&silent).unwrap()).unwrap();
+    // Accept, hold, say nothing.
+    std::thread::spawn(move || {
+        let _accepted = listener.accept();
+        std::thread::sleep(Duration::from_secs(30));
+    });
+    let connected =
+        tokio::time::timeout(Duration::from_secs(5), connect_session(&dir.0, "s1")).await;
+    assert!(
+        matches!(connected, Ok(Err(TransportError::HelloTimeout))),
+        "{connected:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_socket_a_running_session_serves_is_not_taken() {
     let dir = Dir::new("taken");
