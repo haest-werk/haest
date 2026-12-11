@@ -128,9 +128,13 @@ async fn input_sent_during_a_compaction_is_listed_as_it_arrives() {
 
     use crate::{Body, Frame};
 
+    // A status in `state` whose one waiting input (none for "") is `text`,
+    // counted as one input as well as listed.
     let status = |frame: &Frame, state: State, text: &str| {
+        let n = usize::from(!text.is_empty());
         matches!(&frame.body, Body::Wire(Outbound::Status(s))
-            if s.state == state && s.waiting.iter().all(|t| t == text) && s.waiting.len() == usize::from(!text.is_empty()))
+            if s.state == state && s.queued == n && s.inputs == n
+                && s.waiting.len() == n && s.waiting.iter().all(|t| t == text))
     };
     let model = answers(&["done"]);
     let hub = hub();

@@ -295,16 +295,18 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let waits = waits(&self.queue, &self.deferred, &self.inside);
-                        let _ = tx.send(last_said(&self.status, waits, &self.hub));
+                        let (queue, deferred) = (&self.queue, &self.deferred);
+                        let now = last_said(&self.status, queue, deferred, &self.inside, &self.hub);
+                        let _ = tx.send(now);
                     }
                     Some(cmd) => {
                         let close = matches!(cmd, Command::Close(_));
                         let input = matches!(cmd, Command::Submit { .. });
                         self.deferred.push_back(cmd);
                         if input {
-                            let waits = waits(&self.queue, &self.deferred, &self.inside);
-                            let now = last_said(&self.status, waits, &self.hub);
+                            let (queue, deferred) = (&self.queue, &self.deferred);
+                            let now =
+                                last_said(&self.status, queue, deferred, &self.inside, &self.hub);
                             self.hub.publish(Path::main(), Outbound::Status(now));
                         }
                         if close {
@@ -418,11 +420,19 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now
 }
 
-/// What the stream last said, for a snapshot asked while the conversation is
-/// busy between turns (a host's job, an idle tick): what that changes is
-/// published once it ends. Its state is the stream's too: `compacting`
+/// What the stream last said, with what waits now (`queue` and `deferred`,
+/// and `inside` as read when the work began), while the conversation is
+/// busy between turns (a host's job, an idle tick): what that work changes
+/// is published once it ends. Its state is the stream's too: `compacting`
 /// while a host's /compact runs ([`Hub::set_compacting`]).
-fn last_said(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
+fn last_said<D>(
+    status: &DrivenStatus,
+    queue: &VecDeque<(Input, Vec<Waiter>)>,
+    deferred: &VecDeque<Command<D>>,
+    inside: &Inside,
+    hub: &Hub,
+) -> Snapshot {
+    let waits = waits(queue, deferred, inside);
     snapshot(status, hub.last_state(), waits, hub.last_seq())
 }
 
