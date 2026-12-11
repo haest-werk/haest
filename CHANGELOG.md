@@ -28,10 +28,10 @@ below).
 - haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
   (T3). The wire's `status` frame gains `waiting` (additive, absent while
   none): the texts of the first few inputs waiting for a turn (at most 5,
-  each cut to 200 chars): what was steered into the running turn and
-  has not landed yet first (as rewritten), then the session's queue
-  and deferred submits (`Snapshot::waiting`); `Snapshot::queued`
-  still counts them all.
+  each cut to 200 chars, a cut one ending in `…`): what was steered into
+  the running turn and has not landed yet first (as rewritten), then the
+  session's queue and deferred submits (`Snapshot::waiting`);
+  `Snapshot::queued` still counts them all.
   haest-core: `AgentControl::queued_texts()` reads the steered-unlanded
   texts. The TUI's pane lists them above the activity row, one row each
   (`queued  <text>`, a `+N more queued` tail past three), instead of the
@@ -72,7 +72,7 @@ below).
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
   `mandatory`, so the row copies the OpenRouter one.
 - haest-core: a turn ends on a reply with no tool call, as Claude Code's
-  does (T92; PLAN D97). The default prompt carries Claude Code's
+  does (T92; PLAN D99). The default prompt carries Claude Code's
   final-message and end-your-turn lines; a finished reply with no visible
   text gets one re-prompt ("produce a user-visible response"), and a
   second empty reply ends the turn. No tool is called to end a turn, in
@@ -1039,6 +1039,23 @@ below).
 
 ### Fixes
 
+- haest-cli: in the TUI's pane, a line typed during a turn after a slash
+  command typed during it (`/clear`, `/model`, `/rewind`) was sent into
+  the running turn at once, ahead of the command: the model read it in the
+  context the command then changed or wiped. It now waits behind the
+  command and runs after it, in the order typed (T96). A line of only
+  spaces typed then is dropped, as an empty one is, where it was kept as
+  an empty `queued` row.
+- haest-session: input sent while a host's job ran (the human's
+  `/compact`) waited for the job's end without a `status` frame saying so,
+  so `waiting` never listed it until the job was over and the line prompt
+  never announced it. The session now publishes a status as such an input
+  arrives (T96).
+- haest-cli: the TUI's pane listed a queued text written with a CRLF line
+  break as its first line plus a literal `\r` (`queued  a\r`), and drew a
+  line the human typed there with its control characters as they were.
+  Each row now cuts to the first line first and then escapes what a
+  terminal acts on, as the line prompt does (T96).
 - haest-acp: a subagent's name and description, and a saved session's
   preview in the session list, reach the editor escaped and squeezed
   like a call's title (`shown`), where they went raw: a bidi override

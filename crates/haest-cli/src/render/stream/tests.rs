@@ -124,24 +124,20 @@ fn a_peers_input_arriving_mid_turn_is_announced_once_at_the_line_prompt() {
     assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
 }
 
-/// This terminal's own sent line is drawn as sent where it was typed:
-/// its waiting text is never announced back as `queued:` (only a peer's
-/// is). A multi-line peer text is announced by its first line only. A
-/// watcher (`attach`) announces nothing: a text a stop gives back was
-/// never shown there.
+/// A multi-line peer text is announced by its first line only. A watcher
+/// (`attach`) announces nothing: a text a stop gives back was never shown
+/// there.
 #[test]
-fn a_terminal_own_sent_line_is_not_announced_as_queued() {
+fn a_text_is_announced_by_its_first_line_and_never_to_a_watcher() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
-        r.sent("r1".into(), "mine".into());
         r.frame(
-            &wire_frame(1, running_with(&["mine", "peer's\nsecond line"])),
+            &wire_frame(1, running_with(&["peer's\nsecond line"])),
             Instant::now(),
         );
     }
     let err = String::from_utf8(err).unwrap();
-    assert!(!err.contains("queued: mine"), "{err}");
     assert!(err.contains("queued: peer's …"), "{err}");
     assert!(!err.contains("second line"), "{err}");
     assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));

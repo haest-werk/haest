@@ -5,7 +5,7 @@
 use ratatui_core::text::{Line, Span};
 
 use super::fit::{cut_end, dim};
-use crate::render::first_line;
+use crate::render::{first_line, inert};
 
 /// The most inputs listed; the rest are counted in one more row.
 const ROWS: usize = 3;
@@ -13,8 +13,8 @@ const ROWS: usize = 3;
 /// What each row starts with: the input is not sent yet.
 const QUEUED: &str = "queued  ";
 
-/// The rows for `shown` (texts the conversation said, made inert), then
-/// `unseen` more it only counted, then `typed`, `width` columns each.
+/// The rows for `shown` (texts the conversation said), then `unseen` more
+/// it only counted, then `typed`, `width` columns each.
 pub(super) fn rows<'a>(
     shown: impl Iterator<Item = &'a str>,
     unseen: usize,
@@ -36,8 +36,10 @@ pub(super) fn rows<'a>(
     let mut rows: Vec<Line<'static>> = texts[..listed]
         .iter()
         .map(|text| {
-            // A multi-line input shows its first line, cut like a long one.
-            let row = cut_end(&format!("{QUEUED}{}", first_line(text)), width);
+            // A multi-line input shows its first line, cut like a long one,
+            // then made inert: made inert before taking the first line, a
+            // CR of a CRLF break would be escaped onto the row.
+            let row = cut_end(&format!("{QUEUED}{}", inert(&first_line(text))), width);
             Line::from(Span::styled(row, dim()))
         })
         .collect();

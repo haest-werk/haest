@@ -61,6 +61,8 @@ async fn a_persons_input_behind_a_waiting_change_is_given_back() {
         let after = within(after).await;
         assert!(given_back(esc, &after), "{esc:?}: {after:?}");
         assert_eq!(read(&r.model, "after the clear"), esc == Esc::Not);
+        let now = within(r.session.snapshot()).await.unwrap();
+        assert!(now.waiting.is_empty(), "{esc:?}: nothing listed");
         r.session.close().await;
     }
 }

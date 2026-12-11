@@ -3,7 +3,7 @@
 
 use tokio_util::sync::CancellationToken;
 
-use super::{Command, Driver, Inside, last_said, waits};
+use super::{Command, Driver, Inside, last_said};
 use crate::Driven;
 
 /// Whether a request needs the conversation: an idle tick stops for it.
@@ -31,8 +31,10 @@ impl<D: Driven> Driver<D> {
                     () = &mut run => break,
                     cmd = self.rx.recv(), if !self.orphaned => match cmd {
                         Some(Command::Snapshot(tx)) => {
-                            let waits = waits(&self.queue, &self.deferred, &self.inside);
-                            let _ = tx.send(last_said(&self.status, waits, &self.hub));
+                            let (queue, deferred) = (&self.queue, &self.deferred);
+                            let now =
+                                last_said(&self.status, queue, deferred, &self.inside, &self.hub);
+                            let _ = tx.send(now);
                         }
                         Some(cmd) => {
                             if needs_the_conversation(&cmd) {
