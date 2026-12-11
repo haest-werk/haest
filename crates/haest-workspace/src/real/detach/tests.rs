@@ -68,7 +68,12 @@ const RUNS_ON: &str = "sleep 600";
 
 /// The job's state once it is not running, waited for up to [`LATE`].
 async fn end_of(job: &Started) -> DetachedState {
-    let deadline = Instant::now() + LATE;
+    end_by(job, Instant::now() + LATE).await
+}
+
+/// [`end_of`], waited for until `deadline`: tests that wait on several
+/// jobs share one, so a broken job costs one [`LATE`], not one per wait.
+async fn end_by(job: &Started, deadline: Instant) -> DetachedState {
     loop {
         let state = detach().state(&job.process, &job.files).await;
         if state != DetachedState::Running || Instant::now() > deadline {
@@ -85,7 +90,11 @@ fn alive(pid: i32) -> bool {
 
 /// Waits up to [`LATE`] for `pid` to be gone.
 async fn gone(pid: i32) -> bool {
-    let deadline = Instant::now() + LATE;
+    gone_by(pid, Instant::now() + LATE).await
+}
+
+/// [`gone`], waited for until `deadline` ([`end_by`]).
+async fn gone_by(pid: i32, deadline: Instant) -> bool {
     while Instant::now() < deadline {
         if !alive(pid) {
             return true;
@@ -365,8 +374,9 @@ async fn a_sigterm_to_the_jobs_group_leaves_its_watchdog() {
     signal_group(job.process.pid, libc::SIGTERM);
     drop(held);
     // With no watchdog, the command would run on to its `sleep`'s end.
-    let state = end_of(&job).await;
-    let runs_on = !gone(cmd).await;
+    let late = Instant::now() + LATE;
+    let state = end_by(&job, late).await;
+    let runs_on = !gone_by(cmd, late).await;
     signal_group(job.process.pid, libc::SIGKILL);
     assert_eq!(
         (runs_on, state),
@@ -516,10 +526,11 @@ async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     };
-    let printed = tokio::time::timeout(LATE, printed).await.is_ok();
+    let late = Instant::now() + LATE;
+    let printed = tokio::time::timeout_at(late.into(), printed).await.is_ok();
     drop(held);
-    let state = end_of(&job).await;
-    let runs_on = !gone(cmd).await;
+    let state = end_by(&job, late).await;
+    let runs_on = !gone_by(cmd, late).await;
     let out = d.read(&job.files, 0, 400).await.unwrap();
     signal_group(job.process.pid, libc::SIGKILL);
     assert_eq!(
@@ -569,10 +580,12 @@ async fn the_other_common_signals_to_the_jobs_group_leave_its_watchdog() {
     }
     drop(held);
     // With no watchdog, a command would run on to its `sleep`'s end.
+    // One deadline for all: a broken watchdog fails in one [`LATE`].
+    let late = Instant::now() + LATE;
     let mut ran_on = Vec::new();
     for ((job, cmd), (name, _)) in jobs.iter().zip(&cmds).zip(signals) {
-        let state = end_of(job).await;
-        if !gone(*cmd).await || state != DetachedState::Expired {
+        let state = end_by(job, late).await;
+        if !gone_by(*cmd, late).await || state != DetachedState::Expired {
             ran_on.push((name, state));
         }
         signal_group(job.process.pid, libc::SIGKILL);
