@@ -18,7 +18,8 @@ use haest_core::{
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
-use haest_tools::{Job, JobStatus, SubagentEvent};
+use haest_settings::QueuedInput;
+use haest_tools::{Job, JobHub, JobStatus, SubagentEvent};
 use haest_wire::{
     CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound, Path,
     SubagentStarted, TaskInfo, TaskState,
@@ -79,10 +80,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     /// [`Runtime::human_turn`] after its rewrite (the driver ran the
     /// [`rewriter`](Driven::rewriter)): what the gate held riding in ahead of
-    /// the text, then [`Runtime::run`].
+    /// the text, then [`Runtime::run`]. A durable turn the person stopped
+    /// before `text` ran says so ([`TurnOutcome::input_unread`]), for the
+    /// driver to give it back; what the gate held is held again, as it was.
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        let text = self.inbox.human(text);
-        Runtime::run(self, &text, sink).await
+        let input = self.inbox.human_input(text);
+        self.run_input(input, sink).await
     }
 
     /// [`Runtime::next_agent_turn`].
@@ -101,6 +104,26 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.inbox.take(&control)
     }
 
+    /// What the last turn left unread, and what waits in the inbox
+    /// ([`InboxQueue::waiting`](crate::InboxQueue::waiting)): what
+    /// [`take_unread`](Driven::take_unread) takes, a suspended durable turn
+    /// or not; and what the inbox's gate holds until the human posts
+    /// (`max_agent_turns`), which closing would drop as well (review B1).
+    fn waiting(&self) -> usize {
+        self.agent().control().queued() + self.inbox.waiting() + self.inbox.held()
+    }
+
+    /// What the inbox's gate holds until the human posts (`max_agent_turns`).
+    fn held(&self) -> usize {
+        self.inbox.held()
+    }
+
+    /// As the `queued_input` setting says: `steer` takes input sent during
+    /// a turn into it, `after_turn` has it wait for a turn of its own.
+    fn steers_input(&self) -> bool {
+        matches!(self.hooks().settings().queued_input, QueuedInput::Steer)
+    }
+
     /// The inbox's gate (the `max_agent_turns` setting).
     fn gate_agent(&mut self, text: String) -> Option<String> {
         self.inbox.agent_turn(&text)
@@ -113,12 +136,15 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     /// A subagent's answer is still due: between turns, a background one's;
-    /// or a Code program's in the background ([`Runtime::background_code`]).
+    /// or a Code program's in the background ([`Runtime::background_code`]);
+    /// or a Monitor's lines and end ([`JobHub::monitoring`]), never a plain
+    /// background job's end, which may never come (a server).
     /// None is after a durable turn this process suspended: no turn starts
     /// on an answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
         let programs = (self.background_code.as_ref()).is_some_and(|b| !b.idle());
-        !self.turn_suspended() && (!self.subagents.idle() || programs)
+        let monitors = self.jobs.as_ref().is_some_and(JobHub::monitoring);
+        !self.turn_suspended() && (!self.subagents.idle() || programs || monitors)
     }
 
     /// Main's prompt cache's next tick
@@ -304,6 +330,12 @@ impl Ui for HubUi {
         frame.context_after = Some(result.context_after).filter(|n| *n > 0);
         self.hub.publish(Path::main(), Outbound::Compacted(frame));
         self.info(&compacted_line(result));
+    }
+
+    /// The stream's status says the conversation compacts
+    /// ([`Hub::set_compacting`]).
+    fn compacting(&self, on: bool) {
+        self.hub.set_compacting(on);
     }
 
     fn subagent(&self, id: &str, event: &SubagentEvent) {

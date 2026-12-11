@@ -489,7 +489,7 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
         s.sessions.push(extra_session(
             "c03f6b5e1a88",
             Access::Watch,
-            "openai:gpt-6.1-sol",
+            "openai:gpt-6.2-sol",
             t0 + 4_000,
             vec![Outbound::ApprovalAsk(
                 ApprovalAsk::new(7, "Bash", "Kill processes by name", "pkill -f vite")
@@ -655,18 +655,16 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
         (47_800, LoopEvent::Assistant { message: done }),
         (
             47_850,
-            LoopEvent::TurnEnd {
-                stop_reason: StopReason::EndTurn,
-                usage: Usage::default()
+            LoopEvent::turn_end(
+                haest::core::TurnOutcome::new(StopReason::EndTurn),
+                Usage::default()
                     .with_input(630)
                     .with_output(324)
                     .with_cache_read(11_100)
                     .with_cache_write(300)
                     .with_cost_usd(0.0004),
-                duration_ms: 47_850,
-                error: None,
-                limit: None,
-            },
+                47_850,
+            ),
         ),
     ];
     events

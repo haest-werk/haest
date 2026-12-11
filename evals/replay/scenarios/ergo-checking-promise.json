@@ -1,0 +1,9 @@
+{
+  "name": "ergo-checking-promise",
+  "session": "~/.local/share/haest/sessions/6a4c969d-b13e-4a3e-8fde-ff3e5160ee23.jsonl",
+  "at": 41,
+  "request": "fixtures/full-profile.request.json",
+  "issue": "T78 origin: ergo-1.0 wrote \"so I am checking the open set by size and merge cost\" and ended the turn with no call (it admitted at 43 the checks had already finished)",
+  "model": "openrouter:amazon/ergo-1.0",
+  "note": "The session predates EndTurn (its turns end on text and nothing bounced them); the fixture is a later --profile full capture with EndTurn, so asis here is a counterfactual, not what was sent."
+}

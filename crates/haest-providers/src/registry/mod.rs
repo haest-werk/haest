@@ -1,6 +1,6 @@
 //! Resolve a `provider:model` spec to a live provider.
 //!
-//! Built in: `anthropic`, `openai`, `openrouter`, `paperinstruments` (keys
+//! Built in: `anthropic`, `openai`, `openrouter`, `mistral`, `paperinstruments` (keys
 //! under the standard variable names, asked of the host's [`KeySource`]). Any
 //! other name comes from `providers.json` in the haest config dir
 //! ([`CustomProviderConfig`]), or is a provider the host built itself
@@ -15,12 +15,18 @@
 //!
 //! [`KeySource`]: haest_core::KeySource
 
+mod build;
 mod built;
 mod builtin;
 mod custom;
 mod error;
+mod set;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_auth;
+#[cfg(test)]
+mod tests_base_url;
 #[cfg(test)]
 mod tests_cache_facts;
 #[cfg(test)]
@@ -28,9 +34,13 @@ mod tests_custom;
 #[cfg(test)]
 mod tests_file;
 #[cfg(test)]
+mod tests_headers;
+#[cfg(test)]
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
+#[cfg(test)]
+mod tests_shared;
 #[cfg(test)]
 mod tests_unreadable;
 
@@ -41,30 +51,35 @@ use std::{
     time::Duration,
 };
 
+#[cfg(doc)]
+use haest_core::KeySource;
 use haest_core::{
-    KeySource, KeySourceRef,
+    KeySourceRef,
     provider::{ModelError, ModelResolver, ProviderRef, ResolvedModel, parse_model_spec},
     remedy::Remedies,
 };
 
 use built::{Built, Recording};
-pub(crate) use builtin::paper_instruments_options;
-use builtin::{anthropic_options, openai_options, openrouter_options};
+pub(crate) use builtin::{mistral_options, paper_instruments_options};
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
+use error::SetBy;
 pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
 
-use haest_http::{HttpClientRef, check_endpoint_url};
+use haest_http::HttpClientRef;
 
 use crate::{
-    anthropic::{AnthropicOptions, AnthropicProvider},
-    compat::{CompatOptions, CompatProvider},
-    responses::{ResponsesOptions, ResponsesProvider},
     retry::RetryPolicy,
     routing::RoutingScopes,
-    send::HEADERS_TIMEOUT,
+    send::{HEADERS_TIMEOUT, STALL_TIMEOUT},
 };
 
-const BUILTIN: [&str; 4] = ["anthropic", "openai", "openrouter", "paperinstruments"];
+const BUILTIN: [&str; 5] = [
+    "anthropic",
+    "openai",
+    "openrouter",
+    "mistral",
+    "paperinstruments",
+];
 
 /// What every provider a [`ProviderRegistry`] builds shares: the HTTP client,
 /// the retry policy, the headers and stall timeouts, the host's remedies and
@@ -87,7 +102,7 @@ impl Default for Shared {
             http: HttpClientRef::default(),
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
-            stall_timeout: None,
+            stall_timeout: Some(STALL_TIMEOUT),
             remedies: Remedies::default(),
             routing: None,
             app_title: Some("haest".into()),
@@ -163,178 +178,6 @@ struct Setup {
 }
 
 impl ProviderRegistry {
-    /// The built-ins, their keys asked of `keys` (a closure, a `HashMap`, a
-    /// host's own [`KeySource`], or an `Arc` of one),
-    /// and no providers.json entries. Every provider it builds sends over the
-    /// default client ([`HttpClientRef::default`]: the process's shared
-    /// `ReqwestClient`, or without the `reqwest` feature none), retries as the
-    /// SDKs do, waits ten minutes for each try's status, sends no routing,
-    /// and tells OpenRouter the app is `haest` (`X-Title`) with no URL;
-    /// change a part with its `with_*` setter.
-    ///
-    /// Nothing is built, no key asked for and no client built until a spec is
-    /// resolved: a host that brings its own client never pays for the shared one.
-    ///
-    /// ```
-    /// use std::time::Duration;
-    ///
-    /// use haest_providers::{ProviderRegistry, RetryPolicy, http::HttpClientRef};
-    ///
-    /// let keys = |name: &str| (name == "OPENROUTER_API_KEY").then(|| "sk-or-...".to_string());
-    /// let registry = ProviderRegistry::new(keys)
-    ///     .with_http(HttpClientRef::default())
-    ///     .with_retry(RetryPolicy::none())
-    ///     .with_headers_timeout(Duration::from_secs(60))
-    ///     .without_app_title();
-    /// ```
-    pub fn new(keys: impl Into<KeySourceRef>) -> Self {
-        Self {
-            setup: Arc::new(Setup {
-                keys: keys.into(),
-                custom: CustomProviders::new(),
-                providers: BTreeMap::new(),
-                shared: Shared::default(),
-            }),
-            cache: Arc::default(),
-        }
-    }
-
-    /// This registry with providers.json's entries beside the built-ins (an
-    /// entry named like a built-in replaces it), in place of the entries it
-    /// had.
-    #[must_use]
-    pub fn with_custom(mut self, custom: CustomProviders) -> Self {
-        self.setup_mut().custom = custom;
-        self
-    }
-
-    /// This registry with `config` as the custom provider `name`, beside the
-    /// entries it has (in place of one of that name): a providers.json entry
-    /// written in Rust.
-    #[must_use]
-    pub fn with_custom_provider(
-        mut self,
-        name: impl Into<String>,
-        config: CustomProviderConfig,
-    ) -> Self {
-        self.setup_mut().custom.insert(name, config);
-        self
-    }
-
-    /// This registry resolving `name:<model>` to `provider`, the host's own
-    /// [`Provider`](haest_core::Provider) (or a handle to one): it wins over
-    /// a providers.json entry and a built-in of that name. The registry
-    /// builds nothing for it, so its client, retries and keys are its own.
-    ///
-    /// ```
-    /// use haest_core::testing::ScriptedProvider;
-    /// use haest_providers::ProviderRegistry;
-    ///
-    /// let registry = ProviderRegistry::new(|_: &str| None)
-    ///     .with_provider("bedrock", ScriptedProvider::new([]));
-    /// let resolved = registry.resolve("bedrock:claude-opus-5-5")?;
-    /// assert_eq!(resolved.model(), "claude-opus-5-5");
-    /// assert!(registry.names().contains(&"bedrock".to_string()));
-    /// # Ok::<(), haest_core::ModelError>(())
-    /// ```
-    #[must_use]
-    pub fn with_provider(
-        mut self,
-        name: impl Into<String>,
-        provider: impl Into<ProviderRef>,
-    ) -> Self {
-        self.setup_mut()
-            .providers
-            .insert(name.into(), provider.into());
-        self
-    }
-
-    /// This registry sending every provider's requests through `http` (the
-    /// client itself, or an `Arc` of one the host shares) instead of the
-    /// default client.
-    #[must_use]
-    pub fn with_http(mut self, http: impl Into<HttpClientRef>) -> Self {
-        self.shared_mut().http = http.into();
-        self
-    }
-
-    /// This registry's providers retrying a refused or unanswered request by
-    /// `retry`.
-    #[must_use]
-    pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
-        self.shared_mut().retry = retry;
-        self
-    }
-
-    /// This registry's providers waiting at most `wait` for each try's status
-    /// and headers before it counts as unanswered
-    /// ([`AnthropicProvider::with_headers_timeout`]).
-    #[must_use]
-    pub fn with_headers_timeout(mut self, wait: Duration) -> Self {
-        self.shared_mut().headers_timeout = wait;
-        self
-    }
-
-    /// This registry's providers ending an answer whose started stream
-    /// sends nothing for `stall` ([`AnthropicProvider::with_stall_timeout`]).
-    /// By default there is none.
-    #[must_use]
-    pub fn with_stall_timeout(mut self, stall: Duration) -> Self {
-        self.shared_mut().stall_timeout = Some(stall);
-        self
-    }
-
-    /// This registry's providers adding the host's `remedies` after a refusal
-    /// a setting caused ([`ResponsesProvider::with_remedies`]: OpenAI refusing
-    /// the reasoning summary `thinking_display` asks for). None by default.
-    #[must_use]
-    pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
-        self.shared_mut().remedies = remedies.into();
-        self
-    }
-
-    /// OpenRouter provider routing to send
-    /// ([`parse_routing`](crate::parse_routing) reads the host's JSON: haest's
-    /// `provider_routing` setting). None is sent until this is called; a host
-    /// whose gateway routes leaves it off.
-    #[must_use]
-    pub fn with_routing(mut self, routing: RoutingScopes) -> Self {
-        self.shared_mut().routing = Some(routing);
-        self
-    }
-
-    /// OpenRouter's app attribution `X-Title` (`haest` by default).
-    #[must_use]
-    pub fn with_app_title(mut self, title: impl Into<String>) -> Self {
-        self.shared_mut().app_title = Some(title.into());
-        self
-    }
-
-    /// No `X-Title` sent to OpenRouter.
-    #[must_use]
-    pub fn without_app_title(mut self) -> Self {
-        self.shared_mut().app_title = None;
-        self
-    }
-
-    /// OpenRouter's app attribution `HTTP-Referer` (none by default).
-    #[must_use]
-    pub fn with_app_url(mut self, url: impl Into<String>) -> Self {
-        self.shared_mut().app_url = Some(url.into());
-        self
-    }
-
-    /// The setup to change, and an empty cache: what was built from the old
-    /// setup is not this registry's.
-    fn setup_mut(&mut self) -> &mut Setup {
-        self.cache = Arc::default();
-        Arc::make_mut(&mut self.setup)
-    }
-
-    fn shared_mut(&mut self) -> &mut Shared {
-        &mut self.setup_mut().shared
-    }
-
     /// The provider and model id for `spec` (`openrouter:z-ai/glm-5` -> the
     /// openrouter provider, `z-ai/glm-5`), the provider built on its name's
     /// first resolve and kept.
@@ -348,16 +191,35 @@ impl ProviderRegistry {
     ///
     /// [`ModelError::BadSpec`] or [`ModelError::UnknownProvider`] for a spec
     /// it cannot place, [`ModelError::MissingKey`] when a built-in's key is
-    /// missing from the key source, and [`ModelError::Unavailable`] when the
-    /// providers.json entry cannot be used (the [`EntryProblem`] its source)
-    /// or the provider's base URL (a built-in's `*_BASE_URL`, an entry's
-    /// `baseURL`) has an `@` past its host or no host: a password with an
-    /// unescaped `/`, `?` or `#` reads to a URL parser as another host, and
-    /// so does the first part of the path of a URL with no host. That
-    /// error's source names where the URL was set (`ANTHROPIC_BASE_URL`,
-    /// `providers.json baseURL`, or the `base_url` of an entry the host
-    /// built in Rust), and its source is haest-http's
-    /// [`EndpointUrlError`](haest_http::EndpointUrlError).
+    /// missing from the key source, and [`ModelError::Unavailable`] when:
+    ///
+    /// - the providers.json entry cannot be used (the [`EntryProblem`] its
+    ///   source);
+    /// - a value whose source the host set could not be read (its
+    ///   [`why_none`](KeySource::why_none), a key command that failed): a
+    ///   built-in's key or `*_BASE_URL`, or a custom entry's `apiKeyEnv`.
+    ///   The error's source is the host's reason;
+    /// - a custom entry, read from providers.json or built by the host in
+    ///   Rust, has a header HTTP cannot carry: its `sessionHeader`'s name
+    ///   or a name in its `headers` that is empty or holds a character no
+    ///   header name has (a space, a `:`, a delimiter such as `(`, `/` or
+    ///   `=`, a control character, a letter past ASCII), or a value in its
+    ///   `headers` with a control character other than tab (a line
+    ///   break). The error's source names where it was set
+    ///   (`providers.json headers`, or the `headers` the host gave it) and
+    ///   the header, never a value;
+    /// - or the provider's base URL (a built-in's `*_BASE_URL`, an entry's
+    ///   `baseURL`) has an `@` past its host or no host: a password with an
+    ///   unescaped `/`, `?` or `#` reads to a URL parser as another host,
+    ///   and so does the first part of the path of a URL with no host. That
+    ///   error's source names where the URL was set (`ANTHROPIC_BASE_URL`,
+    ///   `providers.json baseURL`, or the `base_url` of an entry the host
+    ///   built in Rust), and its source is haest-http's
+    ///   [`EndpointUrlError`](haest_http::EndpointUrlError).
+    ///
+    /// Every provider's base URL, and a custom entry's headers, are checked
+    /// before its key is read, so no key is asked of the key source for a
+    /// provider that cannot be used.
     pub fn resolve(&self, spec: &str) -> Result<ResolvedModel, ModelError> {
         let (name, model) = parse_model_spec(spec)?;
         if let Some(p) = self.setup.providers.get(name) {
@@ -412,120 +274,6 @@ impl ProviderRegistry {
     fn built(&self) -> MutexGuard<'_, HashMap<String, Arc<Built>>> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
-
-    /// `name`'s provider, its key and base URL asked of `keys`.
-    fn build(&self, name: &str, keys: &dyn KeySource) -> Result<ProviderRef, ModelError> {
-        let o = &self.setup.shared;
-        let (http, retry, wait, stall) =
-            (o.http.clone(), o.retry, o.headers_timeout, o.stall_timeout);
-        let (options, from) = self.provider_options(name, keys)?;
-        if let Some(url) = options.base_url() {
-            check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
-                provider: name.to_string(),
-                source: Box::new(BaseUrlRefused { from, source }),
-            })?;
-        }
-        // `with` applied when `stall` is set: each dialect is its own type.
-        fn stalled<P>(p: P, stall: Option<Duration>, with: fn(P, Duration) -> P) -> P {
-            match stall {
-                Some(s) => with(p, s),
-                None => p,
-            }
-        }
-        Ok(match options {
-            Options::Anthropic(o) => ProviderRef::new(stalled(
-                AnthropicProvider::new(o, http)
-                    .with_retry(retry)
-                    .with_headers_timeout(wait),
-                stall,
-                AnthropicProvider::with_stall_timeout,
-            )),
-            Options::Compat(o) => ProviderRef::new(stalled(
-                CompatProvider::new(*o, http)
-                    .with_retry(retry)
-                    .with_headers_timeout(wait),
-                stall,
-                CompatProvider::with_stall_timeout,
-            )),
-            Options::Responses(o) => ProviderRef::new(stalled(
-                ResponsesProvider::new(o, http)
-                    .with_retry(retry)
-                    .with_headers_timeout(wait)
-                    .with_remedies(self.setup.shared.remedies.clone()),
-                stall,
-                ResponsesProvider::with_stall_timeout,
-            )),
-        })
-    }
-
-    /// `name`'s options, its providers.json entry else the built-in, and
-    /// where its base URL is set; what they need asked of `keys`.
-    fn provider_options(
-        &self,
-        name: &str,
-        keys: &dyn KeySource,
-    ) -> Result<(Options, &'static str), ModelError> {
-        let Setup { custom, shared, .. } = &*self.setup;
-        if let Some(entry) = custom.get(name) {
-            let cfg = entry.map_err(|problem| ModelError::Unavailable {
-                provider: name.to_string(),
-                source: Box::new(problem),
-            })?;
-            if let Some(why) = cfg.unreadable_key(keys) {
-                return Err(ModelError::Unavailable {
-                    provider: name.to_string(),
-                    source: why.into(),
-                });
-            }
-            let options = match cfg.dialect {
-                Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
-                Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
-            };
-            let from = if custom.is_json(name) {
-                "providers.json baseURL"
-            } else {
-                HOST_BASE_URL
-            };
-            return Ok((options, from));
-        }
-        Ok(match name {
-            "anthropic" => (
-                Options::Anthropic(anthropic_options(keys)?),
-                "ANTHROPIC_BASE_URL",
-            ),
-            "openai" => (Options::Responses(openai_options(keys)?), "OPENAI_BASE_URL"),
-            "openrouter" => (
-                Options::Compat(Box::new(openrouter_options(keys, shared)?)),
-                "OPENROUTER_BASE_URL",
-            ),
-            "paperinstruments" => (
-                Options::Compat(Box::new(paper_instruments_options(keys)?)),
-                "PAPERINSTRUMENTS_BASE_URL",
-            ),
-            _ => {
-                return Err(ModelError::UnknownProvider {
-                    provider: name.into(),
-                    known: self.names(),
-                });
-            }
-        })
-    }
-}
-
-/// Where a custom entry the host built in Rust set its base URL: it came
-/// from no providers.json.
-const HOST_BASE_URL: &str = "the base_url the host gave it";
-
-/// A provider's base URL [`check_endpoint_url`] refused, and where it was
-/// set (`ANTHROPIC_BASE_URL`, an entry's `baseURL`, the `base_url` of an
-/// entry the host built): the human then knows which one to fix.
-#[derive(Debug, thiserror::Error)]
-#[error("{from}")]
-struct BaseUrlRefused {
-    /// The variable or the providers.json key the URL came from.
-    from: &'static str,
-    /// What is wrong with it.
-    source: haest_http::EndpointUrlError,
 }
 
 /// The names it resolves, what it builds with and what it has built; never
@@ -539,24 +287,6 @@ impl fmt::Debug for ProviderRegistry {
             .field("shared", &self.setup.shared)
             .field("built", &built)
             .finish_non_exhaustive()
-    }
-}
-
-/// A provider's options, by the wire dialect it speaks, before it is built.
-enum Options {
-    Anthropic(AnthropicOptions),
-    Compat(Box<CompatOptions>),
-    Responses(ResponsesOptions),
-}
-
-impl Options {
-    /// Where its requests go, when not the dialect's own API.
-    fn base_url(&self) -> Option<&str> {
-        match self {
-            Self::Anthropic(o) => o.base_url(),
-            Self::Compat(o) => o.base_url(),
-            Self::Responses(o) => o.base_url(),
-        }
     }
 }
 

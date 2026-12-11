@@ -1,12 +1,15 @@
-//! The inside of one turn: steps, model calls, and the step boundary where
-//! steering input and the guard's nudge ride in. The tools a step runs are
-//! answered in delivery.rs; what the loop asks the host's hooks, in hooks.rs.
+//! The inside of one turn: steps and model calls, and how a turn ends on
+//! its own: a reply with no tool call. The step boundary, where steering
+//! input and the guard's nudge ride in, is in boundary.rs; the race
+//! against the turn's time cap, in in_time.rs. The tools a step runs are
+//! answered in delivery.rs; what the loop asks the host's hooks, in
+//! hooks.rs.
 
 use std::time::Instant;
 
 use tokio_util::sync::CancellationToken;
 
-use super::{PrefixSize, delivery::suspended, request::LoopRequest, tool_changes::says_something};
+use super::{PrefixSize, request::LoopRequest, tool_changes::says_something};
 use crate::{
     agent::Agent,
     caps::estimate_request_parts,
@@ -14,16 +17,23 @@ use crate::{
     error::report,
     events::{EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
-    media::user_message,
-    messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
+    messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
-    run::Journal,
-    session::{interrupted, split_pending},
+    run::{Journal, finished},
+    session::{INTERRUPTED, interrupted, pending_calls, split_pending},
     tool_exec::{CANCELLED, error_assistant},
 };
 
+mod boundary;
+mod in_time;
 mod journaled;
 mod stream;
+
+pub(super) use in_time::timed_out;
+
+/// Claude Code's one re-prompt after a reply with no visible text: the
+/// human saw nothing, so the turn is asked once more for a visible answer.
+pub(super) const EMPTY_REPROMPT: &str = "[Your previous response had no visible output. Please continue and produce a user-visible response.]";
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -31,7 +41,14 @@ const NOT_RUN: &str = "Not run: the turn ended before this tool call ran.";
 
 /// One running turn's state.
 pub(super) struct Turn<'s> {
+    /// The turn's own stop: an abort, or a host's suspend.
     pub(super) cancel: CancellationToken,
+    /// What the step's work (its model call, hooks and tools) is cancelled
+    /// with: `cancel`, or the time cap reached mid-step ([`in_time`]).
+    pub(super) cut: CancellationToken,
+    /// Cancelled when the time cap cut the step: the turn ends capped on
+    /// time, and a tool's stop is final ([`ToolContext::final_stop`](crate::ToolContext::final_stop)).
+    pub(super) out_of_time: CancellationToken,
     pub(super) usage: Usage,
     pub(super) guard: TurnGuard,
     pub(super) sink: &'s mut dyn EventSink,
@@ -43,6 +60,8 @@ pub(super) struct Turn<'s> {
     /// A call answered that the turn waits (a durable run only): it ends
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
+    /// This turn already spent its one empty-reply re-prompt.
+    pub(super) empty_reprompted: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -52,6 +71,8 @@ impl<'s> Turn<'s> {
         sink: &'s mut dyn EventSink,
     ) -> Self {
         Self {
+            cut: cancel.child_token(),
+            out_of_time: CancellationToken::new(),
             cancel,
             usage: Usage::default(),
             guard,
@@ -59,6 +80,7 @@ impl<'s> Turn<'s> {
             journal: None,
             refused_by: None,
             waiting: false,
+            empty_reprompted: false,
         }
     }
 
@@ -67,17 +89,28 @@ impl<'s> Turn<'s> {
         &self.usage
     }
 
-    /// The `TurnEnd` event, then the same ending for the caller.
-    pub(super) fn finish(&mut self, end: TurnOutcome, started: Instant) -> TurnOutcome {
-        self.sink.emit(LoopEvent::TurnEnd {
-            stop_reason: end.stop_reason,
-            usage: self.usage.clone(),
-            duration_ms: started.elapsed().as_millis() as u64,
-            error: end.error.clone(),
-            limit: end.limit,
-        });
+    /// The `TurnEnd` event, then the same ending for the caller, with the
+    /// meter the turn wound down on, when it did.
+    pub(super) fn finish(&mut self, mut end: TurnOutcome, started: Instant) -> TurnOutcome {
+        end.wound_down = self.guard.winding();
+        let took = started.elapsed().as_millis() as u64;
+        (self.sink).emit(LoopEvent::turn_end(end.clone(), self.usage.clone(), took));
         end
     }
+}
+
+/// A turn that began stopped ([`AgentControl::busy`](crate::AgentControl::busy):
+/// the person stopped its busy period first): it ends aborted before it
+/// read its input, nothing in history, and says so.
+pub(super) fn stopped_before_input(
+    cancel: CancellationToken,
+    guard: TurnGuard,
+    sink: &mut dyn EventSink,
+    started: Instant,
+) -> TurnOutcome {
+    let mut end = TurnOutcome::new(StopReason::Aborted);
+    end.input_unread = true;
+    Turn::new(cancel, guard, sink).finish(end, started)
 }
 
 /// History grows here only: every message also goes to the persistence hook,
@@ -120,64 +153,71 @@ impl Agent {
         }
     }
 
-    pub(super) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cancel).await;
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::User(user.clone()),
-        );
-        t.sink.emit(LoopEvent::User { message: user });
-    }
-
-    /// Queued steering input becomes a user message now; false when there was none.
-    pub(super) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
-        let Some(text) = self.control.take_queued() else {
-            return false;
+    /// How a turn that began ends on `end`, and whether it is over: a plain
+    /// turn always is, a durable run when it finished or the human
+    /// interrupted it ([`AgentControl::abort`](crate::AgentControl::abort)),
+    /// whatever it ended on.
+    ///
+    /// A stop that cut the turn short names its ending: an error under the
+    /// turn's own stop (the human's, or a host's
+    /// [`suspend`](crate::AgentControl::suspend)), or a call that waits
+    /// under the human's, ends [`StopReason::Aborted`] with no error, so
+    /// whoever reads the ending sees the stop; a suspended run still waits.
+    /// A turn that ended on its own (an answer, a cap, a refusal) keeps its
+    /// ending. The error dropped stays only where it was told: a model call
+    /// that went out keeps its failed answer in history and its
+    /// [`LoopEvent::Assistant`]; a call refused before it went out (a
+    /// request too big to send, a model that does not resolve) is in that
+    /// event only; a hook's error the stop overtook is told nowhere, as
+    /// when the stop cuts the hook itself.
+    ///
+    /// A turn that is over has each call it left open answered
+    /// [`INTERRUPTED`], since nothing goes on with them; a durable run that
+    /// is not (a suspend, an error, a call that waits) leaves them to the
+    /// run. Then the view is published and the `TurnEnd` emitted.
+    ///
+    /// The stop is read once, here: one that lands after (a sink's, on
+    /// `TurnEnd`) cannot make a run that leaves calls open count as over.
+    pub(super) fn end_turn(
+        &mut self,
+        mut end: TurnOutcome,
+        t: &mut Turn<'_>,
+        started: Instant,
+    ) -> (TurnOutcome, bool) {
+        // Only abort() and suspend() fire the turn's own token (a time cap
+        // cuts `t.cut`); abort() marks the stop the human's before it fires.
+        let stopped = t.cancel.is_cancelled();
+        let interrupted = self.control.interrupted();
+        let cut_short = match end.stop_reason {
+            StopReason::Error => stopped || interrupted,
+            StopReason::Waiting => interrupted,
+            _ => false,
         };
-        self.add_user(&text, t).await;
-        true
-    }
-
-    /// The guard's nudge goes to the model as input; the human sees it as a
-    /// notice, not as their own message.
-    fn inject_nudge(&mut self, text: Option<String>, t: &mut Turn<'_>) {
-        let Some(text) = text else { return };
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::user(text.clone()),
-        );
-        t.sink.emit(LoopEvent::Guard { text });
-    }
-
-    /// The turn's thresholds at a step boundary: the reminders (the guard's
-    /// nudge among them) reach the model as one input, warnings the human
-    /// (through the host's hook), and the wind-down notice the model, once a
-    /// turn.
-    fn at_boundary(&mut self, t: &mut Turn<'_>) {
-        let caps = self.turn_caps();
-        let nudge = t.guard.nudge(&t.usage, caps.as_ref());
-        self.inject_nudge(nudge, t);
-        for text in t.guard.warnings(&t.usage, caps.as_ref()) {
-            self.deps.shared().hooks().on_warning(&text);
+        if cut_short {
+            end = TurnOutcome::new(StopReason::Aborted);
         }
-        let notice = t.guard.wind_down_notice(&t.usage, caps.as_ref());
-        self.inject_nudge(notice, t);
+        let over = t.journal.is_none() || finished(end.stop_reason) || interrupted;
+        if over {
+            let open = pending_calls(&self.history);
+            self.answer_unrun(&open, INTERRUPTED, t);
+        }
+        self.publish();
+        (t.finish(end, started), over)
     }
 
-    /// A turn stops on its own only before a model call: every tool call already has its result.
+    /// A turn stops on its own before a model call, every tool call already
+    /// answered, or when its time cap cuts a step ([`in_time`]).
     pub(super) async fn steps(&mut self, t: &mut Turn<'_>) -> TurnOutcome {
         loop {
             if t.cancel.is_cancelled() {
                 return TurnOutcome::new(StopReason::Aborted);
             }
-            if let Some(over) = t.guard.stop(&t.usage, self.turn_caps().as_ref()) {
+            let caps = self.turn_caps();
+            if let Some(over) = t.guard.stop(&t.usage, caps.as_ref()) {
                 return over.into();
             }
-            if let Some(end) = self.step(t).await {
+            let raced = t.in_time(caps).race(self.step(t)).await;
+            if let Some(end) = self.after_race(raced, t) {
                 return end;
             }
         }
@@ -194,9 +234,10 @@ impl Agent {
         t.record_turn();
         if matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             return Some(TurnOutcome {
-                stop_reason: msg.stop_reason,
                 error: msg.error_message,
                 limit: t.refused_by.take(),
+                error_kind: msg.error_kind,
+                ..TurnOutcome::new(msg.stop_reason)
             });
         }
         self.answered(&msg, t).await
@@ -213,43 +254,41 @@ impl Agent {
     ) -> Option<TurnOutcome> {
         let calls: Vec<ToolCall> = answer.tool_calls().cloned().collect();
         if let Some(end) = self.ask_after_model_call(answer, t).await {
-            // A suspended durable run leaves them to its resume, as a kill does.
-            if suspended(t.journal.is_some(), &t.cancel, &self.control) {
-                return Some(end);
-            }
             let why = if t.cancel.is_cancelled() {
                 CANCELLED
             } else {
                 NOT_RUN
             };
-            self.answer_unrun(&calls, why, t);
+            self.answer_unrun_unless_left(&calls, why, t);
             return Some(end);
         }
         if calls.is_empty() {
-            return self
-                .at_turn_end(TurnOutcome::new(answer.stop_reason), t)
-                .await;
+            // A reply with no tool call ends the turn, and that reply is
+            // the answer: nothing is sent back. Steered input first keeps
+            // the turn going in its place: the model has something new to
+            // answer.
+            if self.inject_queued(t).await {
+                return None;
+            }
+            // The one exception (T92 D3): a finished reply the human
+            // cannot see (thinking only, or empty or white-space text)
+            // gets one re-prompt. A cut or refused reply is not asked
+            // again: a re-prompt would not change why it said nothing. A
+            // winding-down turn concludes as it is.
+            if !t.empty_reprompted
+                && answer.stop_reason == StopReason::EndTurn
+                && t.guard.winding().is_none()
+                && !t.cut.is_cancelled()
+                && !has_visible_text(answer)
+            {
+                t.empty_reprompted = true;
+                self.inject_nudge(Some(EMPTY_REPROMPT.to_string()), t);
+                return None;
+            }
+            let ended = TurnOutcome::new(answer.stop_reason);
+            return self.at_turn_end(ended, t).await;
         }
-        self.run_tools(&[], &calls, t).await;
-        if t.waiting {
-            return Some(TurnOutcome::new(StopReason::Waiting));
-        }
-        self.after_tools(t).await;
-        None
-    }
-
-    /// The step boundary after a model call's tool results: the turn's
-    /// thresholds ([`at_boundary`](Self::at_boundary)), then queued steering.
-    /// A resumed durable run (durable.rs) ends its replayed step here too.
-    pub(super) async fn after_tools(&mut self, t: &mut Turn<'_>) {
-        let before = t.journal.is_some().then(|| t.counts());
-        self.at_boundary(t);
-        self.inject_queued(t).await;
-        // Each result of the batch wrote the counts as it landed: a boundary
-        // that changed none (it told nobody anything) has nothing to add.
-        if before.is_some_and(|before| before != t.counts()) {
-            t.record_turn();
-        }
+        self.tools_then_boundary(&[], &calls, t).await
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {
@@ -261,7 +300,7 @@ impl Agent {
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
         };
         let LoopRequest { mut req, change } = (self.basis())
-            .request(&resolved, &self.history, t.cancel.clone())
+            .request(&resolved, &self.history, t.cut.clone())
             .await;
         // Sized before it is announced: a request too big to send never
         // went out, so no ModelStart says it did.
@@ -303,11 +342,43 @@ impl Agent {
             Message::Assistant(msg.clone()),
         );
         self.publish();
+        self.show_calls(&msg, t);
         t.sink.emit(LoopEvent::Assistant {
             message: msg.clone(),
         });
         msg
     }
+
+    /// Each call of `msg` told to the host as its tool shows it, before the
+    /// answer that holds the calls.
+    fn show_calls(&self, msg: &AssistantMessage, t: &mut Turn<'_>) {
+        let tools = self.deps.tools().callable();
+        for call in msg.tool_calls() {
+            let (kind, canonical) = tools.get(&call.name).map_or_else(
+                || (UNKNOWN_KIND.to_string(), call.input.clone()),
+                |tool| (tool.kind().to_string(), tool.canonical_input(&call.input)),
+            );
+            t.sink.emit(LoopEvent::ToolCallShown {
+                id: call.id.clone(),
+                kind,
+                canonical,
+            });
+        }
+    }
+}
+
+/// The kind of a call of a tool that is not there.
+const UNKNOWN_KIND: &str = "agent.unknown";
+
+/// Whether a reply shows the human anything: a text part with more than
+/// white space in it. Thinking is not the human's to read. (Not
+/// `tool_changes::says_something`: that counts signed thinking, for the
+/// tool-change placement gate.)
+fn has_visible_text(answer: &AssistantMessage) -> bool {
+    answer
+        .content
+        .iter()
+        .any(|p| matches!(p, AssistantPart::Text { text } if !text.trim().is_empty()))
 }
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,

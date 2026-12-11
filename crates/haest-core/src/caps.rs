@@ -31,7 +31,11 @@ pub(crate) use estimate::{
 ///
 /// A turn that reaches a cap stops before its next model call with
 /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens) and says which cap
-/// in its error; at half a cap the model is nudged first.
+/// in its error; at half a cap the model is nudged first. `max_turn_time`
+/// does not wait for the next call: the model call or the tools running
+/// when it is reached are cancelled there (a tool has five seconds to give
+/// its own result, else it is answered as cut off), and a turn with it needs
+/// tokio's timer.
 /// `max_request_tokens` works per call instead: a call over it is never sent,
 /// and the turn ends with [`StopReason::Error`](crate::StopReason::Error).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,7 +49,7 @@ pub struct TurnCaps {
     /// Stop the turn after this many model calls.
     pub max_turn_steps: u32,
     /// Stop the turn once it has run this long (wall clock, on the host's
-    /// [`SharedDeps::clock`](crate::SharedDeps::clock)).
+    /// [`SharedDeps::clock`](crate::SharedDeps::clock)), mid-step too.
     pub max_turn_time: Duration,
     /// Stop the turn once one tool call (same input, same result) has repeated this often.
     pub max_repeats: u32,
@@ -142,11 +146,15 @@ pub struct SubagentCaps {
     pub steps: u32,
     /// One subagent's wall clock.
     pub time: Duration,
-    /// The model may give a subagent tighter caps (the Agent tool's `budget`):
-    /// each one only tightens `usd` and `time`, the spend is held on the
-    /// conversation's ledger while it runs, the time must fit what is left of
-    /// the caller's turn. The `subagent_budgets` setting; off by default.
-    pub budgets: bool,
+    /// Whether the model may give a subagent a budget of its own (the Agent
+    /// tool's `budget`, and SendMessage's when it resumes one), and how far:
+    /// the `subagent_budgets` setting; off by default.
+    pub budgets: SubagentBudgets,
+    /// How many times one subagent that stopped at a cap may be resumed: a
+    /// message to it starts a new turn on its history, under a fresh round
+    /// of `usd`, `steps` and `time`. The `subagent_resumes` setting; 0 (the
+    /// default) = never, and such a subagent leaves as any other does.
+    pub resumes: u32,
 }
 
 impl Default for SubagentCaps {
@@ -157,19 +165,57 @@ impl Default for SubagentCaps {
             usd: 1.0,
             steps: 50,
             time: Duration::from_secs(15 * 60),
-            budgets: false,
+            budgets: SubagentBudgets::Off,
+            resumes: 0,
         }
     }
 }
 
+crate::word_enum! {
+    /// Whether the model may give a subagent a budget `{usd, minutes}` of its
+    /// own, and how far ([`SubagentCaps::budgets`], the `subagent_budgets`
+    /// setting). Whatever it asks, the spend is held on the conversation's
+    /// ledger while the subagent runs and must fit what is left of
+    /// `max_conversation_usd`, and the time must fit what is left of the
+    /// caller's turn; a budget that does not fit is refused with what is
+    /// left. The model never changes [`SubagentCaps::steps`].
+    ///
+    /// ```
+    /// use haest_core::caps::SubagentBudgets;
+    ///
+    /// assert_eq!(SubagentBudgets::default(), SubagentBudgets::Off);
+    /// assert_eq!("main".parse(), Ok(SubagentBudgets::Main));
+    /// assert_eq!(SubagentBudgets::WORDS, ["off", "capped", "main"]);
+    /// ```
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[non_exhaustive]
+    pub enum SubagentBudgets ("subagent budgets") {
+        /// No `budget` parameter: the Agent tool's parameters are Claude
+        /// Code's.
+        #[default]
+        Off = "off",
+        /// Each value only tightens [`SubagentCaps::usd`] and
+        /// [`SubagentCaps::time`]; an absent one is the cap.
+        Capped = "capped",
+        /// The conversation's own agent may ask for more than those caps,
+        /// for a subagent it starts or resumes; an absent value is the cap.
+        /// A subagent's own calls stay [`Capped`](Self::Capped).
+        Main = "main",
+    }
+}
+
 /// Why this request must not be sent, or None: `estimate` is over
-/// [`TurnCaps::max_request_tokens`] and that cap is on.
+/// [`TurnCaps::max_request_tokens`] and that cap is on. Its refused call
+/// ends the turn [`StopReason::Error`](crate::StopReason::Error), so this
+/// is what failed, which a front end says failed (`model call failed: `),
+/// and it gives no way past the cap: that is the host's remedy, added
+/// after it.
 pub(crate) fn request_too_big(estimate: u64, caps: &TurnCaps) -> Option<String> {
     if caps.max_request_tokens == 0 || estimate <= caps.max_request_tokens {
         return None;
     }
     Some(format!(
-        "Model call refused: the request is ~{estimate} tokens, the cap is {}. Compact or clear the conversation, then continue.",
+        "the request is ~{estimate} tokens and the cap is {}, so it was not sent.",
         caps.max_request_tokens
     ))
 }

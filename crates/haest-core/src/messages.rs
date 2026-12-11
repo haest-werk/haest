@@ -132,6 +132,44 @@ impl crate::words::Unknown for StopReason {
 }
 
 crate::word_enum! {
+    /// What sort of failure a model call had ([`AssistantMessage::error_kind`]),
+    /// as a program branches on it where `error_message` is for a person. A
+    /// provider sets it from what the API said (its own error type, else the
+    /// status); a failure it cannot name leaves it None.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum ErrorKind ("error kind") {
+        /// The account, or the key, has no credit left (402, `insufficient_quota`).
+        /// Retrying does not help; the human adds credit or raises the key's limit.
+        PaymentRequired = "payment_required",
+        /// A rate limit (429): wait and retry.
+        RateLimited = "rate_limited",
+        /// The provider is overloaded or down (503, 529): wait and retry.
+        Overloaded = "overloaded",
+        /// The request does not fit the model's context window.
+        ContextLength = "context_length",
+        /// The key is missing, wrong or revoked (401).
+        Unauthorized = "unauthorized",
+        /// The key may not do this (403).
+        Forbidden = "forbidden",
+        /// A content filter or the model's policy declined it.
+        ContentPolicy = "content_policy",
+        /// The provider did not answer in time (408, 504).
+        Timeout = "timeout",
+        /// The request is malformed (400): sent again unchanged, it fails again.
+        InvalidRequest = "invalid_request",
+        /// A kind this haest does not know: one a newer haest wrote.
+        Other = "other",
+    }
+}
+
+/// A kind a newer haest added, in a session file or an event, reads as
+/// [`ErrorKind::Other`].
+impl crate::words::Unknown for ErrorKind {
+    const UNKNOWN: Self = ErrorKind::Other;
+}
+
+crate::word_enum! {
     /// What sort of media a [`MediaPart`] is. The words are OpenRouter's
     /// modality names (`file` = a PDF), one for one with a catalog row's
     /// [`InputModality`](crate::catalog::InputModality). [`MediaKind::as_str`]
@@ -226,6 +264,14 @@ pub struct AssistantMessage {
     /// Why the call failed, when `stop_reason` is [`StopReason::Error`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    /// What sort of failure it was, when the provider could tell: set with
+    /// `error_message`, never without it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::words::lenient_opt"
+    )]
+    pub error_kind: Option<ErrorKind>,
     /// Opaque provider state that must round-trip on the next request to the
     /// SAME provider (e.g. OpenRouter `reasoning_details`). Dropped for any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -246,6 +292,7 @@ impl AssistantMessage {
             usage: Usage::default(),
             stop_reason: StopReason::EndTurn,
             error_message: None,
+            error_kind: None,
             provider_data: None,
             web_search: None,
         }

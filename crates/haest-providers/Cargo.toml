@@ -38,6 +38,8 @@ async-stream = "0.3"
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }
+# test-util: the stall timeout's minutes on paused time (stall_tests.rs).
+tokio = { workspace = true, features = ["test-util"] }
 
 [package.metadata.docs.rs]
 all-features = true

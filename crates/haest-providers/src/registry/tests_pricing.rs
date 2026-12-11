@@ -43,7 +43,7 @@ async fn direct_anthropic_and_openai_answers_are_priced_from_the_catalog() {
     let k = keys(&[("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")]);
     let reg = over(ProviderRegistry::new(k), &t);
     let catalog = Catalog::builtin();
-    for spec in ["anthropic:claude-opus-5-5", "openai:gpt-6.1-sol"] {
+    for spec in ["anthropic:claude-opus-5-5", "openai:gpt-6.2-sol"] {
         let input = catalog.pricing(spec).unwrap().input;
         assert_eq!(
             cost(&reg, spec).await,

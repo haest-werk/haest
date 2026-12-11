@@ -300,6 +300,7 @@ pub trait Tool: Send + Sync {
         Ok(self.on_resume().into())
     }
     /// Canonical input shape for a host's transcript. Defaults to the raw input.
+    /// The loop tells it with the tool's kind: [`LoopEvent::ToolCallShown`](crate::LoopEvent::ToolCallShown).
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         input.clone()
     }

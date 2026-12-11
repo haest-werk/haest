@@ -6,7 +6,13 @@
 //! start (`tool_result.ts - durationMs`) to its answer. Until a call ends it
 //! runs to "now", which the view supplies.
 
-use haest::core::{LoopEvent, messages::Usage};
+use haest::core::{
+    LoopEvent,
+    messages::{StopReason, Usage},
+    remedy::Limit,
+};
+
+use super::stream::stop_words;
 
 /// A model call.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +65,8 @@ pub struct Turn {
     pub usage: Option<Usage>,
     /// Why it stopped, once it did.
     pub stop_reason: Option<String>,
+    /// The cap that stopped it, when one did.
+    pub limit: Option<Limit>,
     /// Frames of it were lost: its bars are incomplete.
     pub partial: bool,
     batches: usize,
@@ -73,6 +81,18 @@ impl Turn {
     /// When it ended, or `now` while it runs.
     pub fn end_or(&self, now: u64) -> u64 {
         self.end_ts.unwrap_or(now).max(self.start_ts)
+    }
+
+    /// How it ended, when that was not the model finishing: the cap that
+    /// stopped it or the stop reason, as the stream's turn end says it;
+    /// `running` while it runs. None for a turn the model finished.
+    pub fn ending(&self) -> Option<String> {
+        if self.end_ts.is_none() {
+            return Some("running".into());
+        }
+        let reason = self.stop_reason.as_deref();
+        let reason = reason.filter(|r| *r != StopReason::EndTurn.as_str())?;
+        Some(stop_words(reason, self.limit))
     }
 }
 
@@ -131,6 +151,7 @@ impl Timeline {
                 tools: Vec::new(),
                 usage: None,
                 stop_reason: None,
+                limit: None,
                 partial: false,
                 batches: 0,
             });
@@ -231,12 +252,16 @@ impl Timeline {
                 }
             }
             LoopEvent::TurnEnd {
-                stop_reason, usage, ..
+                stop_reason,
+                usage,
+                limit,
+                ..
             } => {
                 let turn = self.running(ts);
                 turn.end_ts = Some(ts);
                 turn.usage = Some(usage.clone());
                 turn.stop_reason = Some(stop_reason.as_str().to_string());
+                turn.limit = *limit;
                 // Whatever still ran ends with it (an aborted turn).
                 for call in &mut turn.calls {
                     call.end_ts.get_or_insert(ts);

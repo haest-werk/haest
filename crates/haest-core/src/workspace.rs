@@ -22,7 +22,7 @@ use crate::fs::{FsRef, ShutFs};
 
 mod detach;
 
-pub use detach::{Detach, DetachRef, DetachedProcess, DetachedState, JobFiles};
+pub use detach::{Cuts, Detach, DetachRef, DetachedProcess, DetachedState, JobFiles};
 
 crate::word_enum! {
     /// What kind of world a [`Workspace`] is (the `workspace` setting's words).

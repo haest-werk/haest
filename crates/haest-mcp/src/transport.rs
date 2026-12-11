@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, io, path::Path, sync::OnceLock};
 
 use haest_core::ChildEnv;
 use haest_http::{
+    __private::shown_header_name,
     build_reqwest, check_endpoint_url,
     reqwest::{
         self,
@@ -57,7 +58,9 @@ pub(crate) fn stdio(
     })
 }
 
-/// Header names and values as HTTP takes them, or the one that cannot be sent.
+/// Header names and values as HTTP takes them, or the one that cannot be
+/// sent: a refused name up to its first character a name cannot hold
+/// ([`shown_header_name`]).
 pub(crate) fn header_map(
     headers: &BTreeMap<String, String>,
 ) -> Result<std::collections::HashMap<HeaderName, HeaderValue>, McpStartError> {
@@ -65,12 +68,12 @@ pub(crate) fn header_map(
         .iter()
         .map(|(k, v)| {
             let name = HeaderName::try_from(k.as_str()).map_err(|e| McpStartError::HeaderName {
-                name: k.clone(),
+                name: shown_header_name(k),
                 source: e.into(),
             })?;
             let value =
                 HeaderValue::try_from(v.as_str()).map_err(|e| McpStartError::HeaderValue {
-                    name: k.clone(),
+                    name: shown_header_name(k),
                     source: e.into(),
                 })?;
             Ok((name, value))
@@ -124,9 +127,47 @@ mod tests {
         let bad = BTreeMap::from([("X-Bad".to_string(), "line\nbreak".to_string())]);
         let e = header_map(&bad).unwrap_err();
         assert!(matches!(e, McpStartError::HeaderValue { name, .. } if name == "X-Bad"));
+        // A name HTTP takes shows at most its first 64 characters.
+        let long = "x".repeat(100);
+        let bad = BTreeMap::from([(long, "line\nbreak".to_string())]);
+        let e = header_map(&bad).unwrap_err();
+        let cut = format!("{}…", "x".repeat(64));
+        assert!(
+            matches!(&e, McpStartError::HeaderValue { name, .. } if *name == cut),
+            "{e:?}"
+        );
         let bad = BTreeMap::from([("X Bad".to_string(), "v".to_string())]);
         let e = header_map(&bad).unwrap_err();
-        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X Bad"));
+        assert_eq!(e.to_string(), "header \"X…\" has a name HTTP cannot carry");
+        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X…"));
+    }
+
+    /// A whole pasted header line as a name, whatever ends its name: the
+    /// error names the header, never what follows it, a secret; and a
+    /// control character in a name (an ANSI escape) never reaches the
+    /// terminal.
+    #[test]
+    fn a_header_line_as_a_name_shows_no_value() {
+        for (line, name) in [
+            ("Authorization: Bearer sk-SECRET", "Authorization…"),
+            ("Authorization Bearer sk-SECRET", "Authorization…"),
+            ("Authorization\tBearer sk-SECRET", "Authorization…"),
+            ("X-Api-Key=sk-SECRET", "X-Api-Key…"),
+            ("\u{1b}[2JX-Key", "…"),
+        ] {
+            let headers = BTreeMap::from([(line.to_string(), "v".to_string())]);
+            let e = header_map(&headers).unwrap_err();
+            let shown = format!("{e:?}\n{e}");
+            assert!(
+                !shown.contains("SECRET") && !shown.contains("Bearer"),
+                "{shown}"
+            );
+            assert!(!shown.contains('\u{1b}'), "{shown:?}");
+            assert!(
+                matches!(&e, McpStartError::HeaderName { name: n, .. } if n == name),
+                "{e:?}"
+            );
+        }
     }
 
     #[tokio::test]

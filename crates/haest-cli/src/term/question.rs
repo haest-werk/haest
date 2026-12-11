@@ -1,6 +1,8 @@
 //! The terminal's own questions: one asked into the stream, drawn as the
 //! last thing on the screen, and the line the human types to it.
 
+use std::sync::Mutex;
+
 use haest::{
     session::Body,
     wire::{AskKind, Envelope, Outbound, Path, Question, WIRE_V, now_ms},
@@ -10,7 +12,7 @@ use tokio::{
     sync::oneshot,
 };
 
-use super::TermUi;
+use super::{Term, TermUi};
 use crate::{ask, render::Asked};
 
 impl TermUi {
@@ -54,7 +56,7 @@ impl TermUi {
         term.answering(frame, tell, asked, hidden);
         drop(term);
         Answering {
-            ui: self,
+            term: &self.term,
             drawn,
             hidden,
             enter: false,
@@ -80,7 +82,7 @@ impl TermUi {
         hidden: bool,
         settle: impl FnOnce(Option<&str>),
     ) -> Option<String> {
-        let _terminal = self.stdin.lock().await;
+        let _terminal = self.reader.stdin().lock().await;
         // The terminal's status says a question waits, never which.
         let asking = Asked {
             kind: AskKind::Question,
@@ -106,9 +108,11 @@ impl TermUi {
     }
 }
 
-/// Brackets the read of a question's answer ([`TermUi::ask`]).
+/// Brackets the read of a question's answer ([`TermUi::ask`],
+/// [`Answering::at_once`]).
 pub(crate) struct Answering<'a> {
-    ui: &'a TermUi,
+    /// The terminal it is asked on.
+    term: &'a Mutex<Term>,
     /// Told once the terminal has drawn the question.
     drawn: oneshot::Receiver<()>,
     /// What is typed to it never shows.
@@ -117,7 +121,35 @@ pub(crate) struct Answering<'a> {
     enter: bool,
 }
 
-impl Answering<'_> {
+impl<'a> Answering<'a> {
+    /// Asks `question` (an `asked` one) on `term` now, as the terminal's
+    /// own question, where the stream the terminal shows does not carry
+    /// it: `haest attach` asks an approval the session put in its stream
+    /// as `ask`, and the question's frame takes that frame's place (its
+    /// number, its time). Read as [`TermUi::ask`]'s is.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn at_once(
+        term: &'a Mutex<Term>,
+        ask: &haest::session::Frame,
+        question: &str,
+        asked: Asked,
+    ) -> Self {
+        let (tell, drawn) = oneshot::channel();
+        let body = Body::Wire(Outbound::Ask(Question::new(question, asked.kind)));
+        let frame = Envelope {
+            msg: None,
+            body,
+            ..ask.clone()
+        };
+        term.lock().unwrap().answering_now(frame, tell, asked);
+        Answering {
+            term,
+            drawn,
+            hidden: false,
+            enter: false,
+        }
+    }
+
     /// Waits until the terminal has drawn the question: only what is typed
     /// from then on answers it. False when it never will be (the stream the
     /// terminal shows has ended).
@@ -130,7 +162,7 @@ impl Answering<'_> {
     /// terminal (`ask.rs`); never shown as it is typed when the question
     /// is hidden. None as [`Self::answered`] takes it.
     pub(crate) async fn read(&self) -> Option<String> {
-        let pane = self.ui.term.lock().unwrap().pane_reply();
+        let pane = self.term.lock().unwrap().pane_reply();
         match pane {
             Some(reply) => reply.await.ok().flatten(),
             None if self.hidden => ask::read_hidden().await,
@@ -148,7 +180,7 @@ impl Answering<'_> {
 
 impl Drop for Answering<'_> {
     fn drop(&mut self) {
-        if let Ok(mut term) = self.ui.term.lock() {
+        if let Ok(mut term) = self.term.lock() {
             term.answered(self.enter);
         }
     }

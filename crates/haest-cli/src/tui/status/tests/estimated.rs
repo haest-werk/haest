@@ -2,6 +2,7 @@
 //! of it is haest's estimate of a call cut before its provider counted it.
 
 use super::*;
+use crate::render::cost_line;
 
 /// A model call of the running turn that cost `usd` (None: the model has
 /// no price), `estimated` or not.
@@ -24,13 +25,7 @@ fn start(seq: u64) -> Frame {
 
 /// A turn that spent `usage` ends.
 fn end(seq: u64, usage: Usage) -> Frame {
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage,
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     loop_frame(seq, end)
 }
 

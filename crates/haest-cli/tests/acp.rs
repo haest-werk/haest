@@ -3,6 +3,8 @@
 
 #[path = "acp/call_ids.rs"]
 mod call_ids;
+#[path = "acp/caps.rs"]
+mod caps;
 #[path = "acp/permission.rs"]
 mod permission;
 #[path = "acp/sessions.rs"]

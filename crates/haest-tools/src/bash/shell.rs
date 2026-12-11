@@ -4,10 +4,12 @@
 use std::time::{Duration, Instant};
 
 use haest_core::{
-    tool::{TRUNCATE_CHARS, ToolContext, ToolError, ToolOutput, truncate_middle},
+    tool::{JsonMap, TRUNCATE_CHARS, ToolContext, ToolError, ToolOutput, opt_str, truncate_middle},
     workspace::ExecOptions,
 };
 use serde_json::{Value, json};
+
+use crate::jobs::{Job, JobHub, NewJob};
 
 /// Run the command now and wait for it.
 pub(super) async fn run_now(
@@ -94,4 +96,138 @@ pub(super) fn shell_schema() -> Value {
         },
         "required": ["stdout", "stderr", "exitCode", "timedOut", "truncated"]
     })
+}
+
+/// The yield (T93): start the command through the hub and wait up to
+/// `yield_for` (or the call's `timeout`, when tighter). Ended inside the
+/// window: its output inline, shaped like [`run_now`]'s. Still running
+/// past the yield: the job runs on in the background and the call
+/// returns its start message. Past the call's own timeout: killed, as a
+/// foreground call was. Cancelled: killed and reported interrupted.
+/// The job's streams arrive merged (the hub keeps one buffer), so the
+/// result's `stderr` is empty and `stdout` holds both.
+pub(super) async fn run_yielding(
+    jobs: &JobHub,
+    command: &str,
+    input: &JsonMap,
+    timeout: Duration,
+    yield_for: Duration,
+    ctx: &ToolContext,
+) -> Result<ToolOutput, ToolError> {
+    let started_at = Instant::now();
+    // Muted: finishing inside the window must not also leave an exit
+    // notice behind the inline result (unmuted below when it yields).
+    let mut job = NewJob::new(command).with_muted(true);
+    if let Some(description) = opt_str(input, "description")? {
+        job = job.with_description(description);
+    }
+    let job = jobs.launch(job, ctx).await?;
+    let id = job.id.clone();
+    let deadline = started_at + timeout.min(yield_for);
+    if let Some(done) = jobs.wait(&id, deadline, ctx.cancel()).await {
+        jobs.settle_muted_inline(&id);
+        return Ok(from_job(
+            jobs,
+            Some(&done),
+            false,
+            false,
+            timeout,
+            started_at,
+        ));
+    }
+    if ctx.cancel().is_cancelled() {
+        jobs.kill(&id);
+        let done = settle(jobs, &id).await;
+        return Ok(from_job(
+            jobs,
+            done.as_ref(),
+            false,
+            true,
+            timeout,
+            started_at,
+        ));
+    }
+    if timeout <= yield_for {
+        jobs.kill(&id);
+        let done = settle(jobs, &id).await;
+        return Ok(from_job(
+            jobs,
+            done.as_ref(),
+            true,
+            false,
+            timeout,
+            started_at,
+        ));
+    }
+    // Still running past the yield: it lives on as a background job.
+    jobs.unmute(&id);
+    Ok(ToolOutput::text(super::started(
+        &id,
+        super::told_while(ctx),
+    )))
+}
+
+/// After a kill, the job as it ends (briefly): its exit code for the
+/// result, if it settles inside the grace.
+async fn settle(jobs: &JobHub, id: &str) -> Option<Job> {
+    let never = tokio_util::sync::CancellationToken::new();
+    jobs.wait(id, Instant::now() + Duration::from_secs(2), &never)
+        .await
+        .or_else(|| jobs.get(id))
+}
+
+/// One yielded job's inline result, shaped as [`run_now`]'s: combined
+/// output, exit note, the same data a program reads (streams merged).
+fn from_job(
+    jobs: &JobHub,
+    job: Option<&Job>,
+    timed_out: bool,
+    interrupted: bool,
+    timeout: Duration,
+    started: Instant,
+) -> ToolOutput {
+    let (fresh, missed) = match job.and_then(|j| jobs.take(&j.id)) {
+        Some(t) => (t.fresh, t.missed),
+        None => (String::new(), 0),
+    };
+    let (text, cut) = truncate_middle(&fresh, TRUNCATE_CHARS);
+    let truncated = cut || missed > 0;
+    let exit_code = job.and_then(|j| j.exit_code).unwrap_or(-1);
+    let note = if timed_out {
+        format!("\n[killed after {}ms timeout]", timeout.as_millis())
+    } else if interrupted {
+        "\n[interrupted]".to_string()
+    } else {
+        String::new()
+    };
+    let exit = if exit_code != 0 {
+        format!("\n[exit code {exit_code}]")
+    } else {
+        String::new()
+    };
+    let body = if text.is_empty() {
+        "(no output)"
+    } else {
+        &text
+    };
+    ToolOutput {
+        content: format!("{body}{note}{exit}"),
+        is_error: exit_code != 0 || timed_out,
+        result: Some(json!({
+            "kind": "shell",
+            "stdout": text,
+            "stderr": "",
+            "exitCode": exit_code,
+            "truncated": truncated,
+            "durationMs": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })),
+        structured: Some(json!({
+            "stdout": text,
+            "stderr": "",
+            "exitCode": exit_code,
+            "timedOut": timed_out,
+            "truncated": truncated,
+        })),
+        ..Default::default()
+    }
 }

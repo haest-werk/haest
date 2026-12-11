@@ -1,28 +1,23 @@
 //! Running ONE subagent's turn: what it is told (its note), what it may do (its
-//! hooks: the conversation's, with its own caps and nothing persisted), and
-//! what comes back (its last answer, or why there is none).
+//! hooks: the conversation's, with its own caps and nothing persisted,
+//! child.rs), and what comes back (its last answer, or why there is none,
+//! ending.rs).
 
 use std::{panic::AssertUnwindSafe, time::Duration};
 
-use async_trait::async_trait;
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message,
-    Agent, AgentHooks, AgentHooksRef, AssistantMessage, BoxError, LoopEvent, StopReason,
-    SystemPrompt, TurnOutcome,
-    caps::{TurnCaps, TurnCapsSource, TurnCapsSourceRef},
-    compaction::CompactionResult,
-    messages::{MediaPart, Message},
-    provider::Effort,
-    run::RunKey,
-    tool::{InnerCallEvent, ToolServices, ToolServicesRef, ToolSourceRef},
+    __private::panic_message, Agent, LoopEvent, StopReason, TurnOutcome, run::RunKey,
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    AgentRef, Ending, MemberCaps, MemberStart, SpawnInput, Spend, SubagentEvent, SubagentParent,
-    SubagentParentRef,
-};
+use super::{AgentRef, Ending, MemberStart, SpawnInput, Spend, SubagentEvent, SubagentParent};
+
+mod child;
+mod ending;
+
+pub(super) use child::{ChildCaps, ChildHooks, ChildPrompt, ChildServices};
+use ending::{aborted, answer, cancelled, ending, stopped_for_good};
 
 /// One agent's run, as its driver needs it.
 pub(super) struct Run {
@@ -40,6 +35,37 @@ pub(super) struct Run {
     pub key: Option<RunKey>,
     /// The JSON Schema its answer is held to ([`SpawnInput::schema`]).
     pub schema: Option<serde_json::Value>,
+    /// Its kind ([`SpawnInput::subagent_type`]), for a reopen.
+    pub subagent_type: Option<String>,
+    /// How many times it was reopened (T46); None when it ran before a
+    /// restart, which is never kept to be reopened.
+    pub reopened: Option<u32>,
+}
+
+impl Run {
+    /// The run of `m`, just seated, for `parent`: no durable run, no typed
+    /// answer, stopped only by its own stop.
+    pub(super) fn new(
+        m: &super::members::Member,
+        parent: String,
+        description: String,
+        subagent_type: Option<String>,
+        reopened: Option<u32>,
+    ) -> Self {
+        Self {
+            me: m.me.clone(),
+            id: m.id.clone(),
+            parent,
+            description,
+            stop: m.stop.clone(),
+            suspend: m.suspend.clone(),
+            for_good: None,
+            key: None,
+            schema: None,
+            subagent_type,
+            reopened,
+        }
+    }
 }
 
 /// How one subagent's turn ended.
@@ -72,6 +98,12 @@ pub fn subagent_note(member: &MemberStart) -> String {
         caps,
         ..
     } = member;
+    let said = caps_said(caps.usd, caps.steps, caps.time);
+    let caps = if said.is_empty() {
+        String::new()
+    } else {
+        format!("Your caps: {}. ", said.join(", "))
+    };
     format!(
         "# You are a subagent
 
@@ -79,208 +111,34 @@ You are agent \"{name}\", started by \"{parent}\" for: {description}
 
 Do the task, then end your turn with your COMPLETE answer: your final message is returned to \"{parent}\" verbatim, and nobody else reads your transcript. Nobody will answer questions -- if something is ambiguous, take the sensible reading and say which one you took.
 
-Your caps: ${}, {} model calls, {}. Messages from other agents arrive as user messages starting with [Message from agent ...]; reach a running agent (or \"main\", the conversation's own agent) with SendMessage.",
-        caps.usd,
-        caps.steps,
-        wall_clock(caps.time)
+{caps}Messages from other agents arrive as user messages wrapped in <agent-message from=\"...\">; reach a running agent (or \"main\", the conversation's own agent) with SendMessage."
     )
 }
 
+/// Each cap that is on, as the model reads it: dollars, model calls, wall
+/// clock. A cap of 0 is no cap ([`MemberCaps::new`](super::MemberCaps::new)),
+/// and is left out.
+pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
+    let mut said = Vec::new();
+    if usd > 0.0 {
+        said.push(format!("${usd}"));
+    }
+    if steps > 0 {
+        said.push(format!("{steps} model calls"));
+    }
+    if !time.is_zero() {
+        said.push(wall_clock(time));
+    }
+    said
+}
+
 /// A wall clock as the model reads it: whole minutes, else seconds.
-pub(super) fn wall_clock(time: Duration) -> String {
+pub(crate) fn wall_clock(time: Duration) -> String {
     match time.as_secs() {
+        60 => "1 minute".to_string(),
         s if s % 60 == 0 => format!("{} minutes", s / 60),
+        1 => "1 second".to_string(),
         s => format!("{s} seconds"),
-    }
-}
-
-/// The parent's system prompt for this agent's model and tools, then its note.
-pub(super) struct ChildPrompt {
-    pub parent: SubagentParentRef,
-    pub model_spec: String,
-    pub tools: ToolSourceRef,
-    pub note: String,
-}
-
-#[async_trait]
-impl SystemPrompt for ChildPrompt {
-    async fn system_prompt(&self) -> String {
-        let base = self
-            .parent
-            .system_prompt(&self.model_spec, &self.tools.tools())
-            .await;
-        format!("{base}\n\n{}", self.note)
-    }
-}
-
-/// The conversation's hooks for a subagent: what the human must hear still
-/// reaches them, but its messages are not the conversation's (nothing
-/// persisted, no compaction).
-pub(super) struct ChildHooks {
-    pub hooks: AgentHooksRef,
-}
-
-/// The conversation's services for a subagent's tools: the calls they make
-/// go to its own card.
-pub(super) struct ChildServices {
-    pub services: ToolServicesRef,
-    pub parent: SubagentParentRef,
-    pub id: String,
-}
-
-/// The conversation's turn caps, with a subagent's own spend, steps and time.
-pub(super) struct ChildCaps {
-    pub caps: TurnCapsSourceRef,
-    pub subagent: MemberCaps,
-}
-
-#[warn(clippy::missing_trait_methods)]
-impl TurnCapsSource for ChildCaps {
-    fn turn_caps(&self, spec: &str) -> Option<TurnCaps> {
-        let base = self.caps.turn_caps(spec).unwrap_or_default();
-        Some(TurnCaps {
-            max_turn_usd: self.subagent.usd,
-            max_turn_steps: self.subagent.steps,
-            max_turn_time: self.subagent.time,
-            subagent: true,
-            ..base
-        })
-    }
-}
-
-#[async_trait]
-#[warn(clippy::missing_trait_methods)]
-impl ToolServices for ChildServices {
-    async fn publish(&self, data: Vec<u8>, media_type: &str) -> Option<String> {
-        self.services.publish(data, media_type).await
-    }
-    fn on_inner_call(&self, ev: InnerCallEvent) {
-        self.parent
-            .on_subagent(&self.id, SubagentEvent::InnerCall(ev));
-    }
-    fn debug(&self, message: &str) {
-        self.services.debug(message);
-    }
-}
-
-#[async_trait]
-#[warn(clippy::missing_trait_methods)]
-impl AgentHooks for ChildHooks {
-    /// Not the conversation's message: nothing is persisted.
-    fn on_message(&self, _msg: &Message) {}
-    /// Not the conversation's history: nothing is persisted.
-    fn on_compaction(&self, _result: &CompactionResult) {}
-    /// Not the conversation's history: the conversation's hook (compaction)
-    /// is not run on it.
-    async fn before_model_call(
-        &self,
-        _agent: &mut Agent,
-        _cancel: &CancellationToken,
-    ) -> Result<(), BoxError> {
-        Ok(())
-    }
-    /// Not the conversation's answer: what the conversation's hook does with
-    /// one (refuse it, steer, switch models) was meant for its own agent.
-    async fn after_model_call(
-        &self,
-        _agent: &mut Agent,
-        _answer: &AssistantMessage,
-        _cancel: &CancellationToken,
-    ) -> Result<(), BoxError> {
-        Ok(())
-    }
-    /// Not the conversation's turn: a check that keeps the conversation's
-    /// turn going would hold every subagent's to it too.
-    async fn before_turn_end(
-        &self,
-        _agent: &mut Agent,
-        _outcome: &TurnOutcome,
-        _cancel: &CancellationToken,
-    ) -> Result<Option<String>, BoxError> {
-        Ok(None)
-    }
-    /// Nothing persisted, so nothing to flush before its tools' effects.
-    async fn before_effects(&self) {}
-    async fn attach_media(
-        &self,
-        text: &str,
-        cancel: &CancellationToken,
-    ) -> (Vec<MediaPart>, Vec<String>) {
-        self.hooks.attach_media(text, cancel).await
-    }
-    fn on_media_withheld(&self, parts: &[MediaPart], model: &str) {
-        self.hooks.on_media_withheld(parts, model);
-    }
-    fn on_effort_fitted(&self, model: &str, used: Effort) {
-        self.hooks.on_effort_fitted(model, used);
-    }
-    fn on_warning(&self, text: &str) {
-        self.hooks.on_warning(text);
-    }
-}
-
-/// How the turn ended, from its `TurnEnd` (None: it sent none) and what
-/// aborted it from outside (`aborted`).
-fn ending(end: Option<&(StopReason, Option<String>)>, aborted: Option<Ending>) -> Ending {
-    let Some((stop, error)) = end else {
-        return aborted.unwrap_or_else(|| Ending::Failed(StopReason::Error.as_str().into()));
-    };
-    if *stop == StopReason::EndTurn && error.is_none() {
-        return Ending::Answered;
-    }
-    if let Some(aborted) = aborted {
-        return aborted;
-    }
-    let why = error.clone().unwrap_or_else(|| stop.as_str().into());
-    match stop {
-        StopReason::MaxTokens => Ending::Capped(why),
-        _ => Ending::Failed(why),
-    }
-}
-
-/// The answer as the caller reads it: the last text, and why the turn
-/// stopped early when it did.
-fn answer(text: &str, end: Option<&(StopReason, Option<String>)>, ok: bool) -> String {
-    let text = if text.is_empty() { "(no answer)" } else { text };
-    if ok {
-        return text.to_string();
-    }
-    let why = match end {
-        Some((_, Some(error))) => error.as_str(),
-        Some((stop, None)) => stop.as_str(),
-        None => StopReason::Error.as_str(),
-    };
-    format!("{text}\n\n[the agent stopped early: {why}]")
-}
-
-async fn cancelled(t: Option<&CancellationToken>) {
-    match t {
-        Some(t) => t.cancelled().await,
-        None => std::future::pending().await,
-    }
-}
-
-/// Its caller's stop is final: nothing goes on with its call.
-fn stopped_for_good(run: &Run) -> bool {
-    (run.for_good.as_ref()).is_some_and(CancellationToken::is_cancelled)
-}
-
-/// What stopped a member from outside, if anything did. A suspend outside
-/// a durable run (`durable`) is a stop: there is no run to go on with, and
-/// so is a caller's stop that is final (`run.for_good`).
-fn aborted(run: &Run, caller: Option<&CancellationToken>, durable: bool) -> Option<Ending> {
-    if run.stop.is_cancelled() || stopped_for_good(run) {
-        Some(Ending::Stopped)
-    } else if run.suspend.is_cancelled() {
-        Some(if durable {
-            Ending::Suspended
-        } else {
-            Ending::Stopped
-        })
-    } else if caller.is_some_and(CancellationToken::is_cancelled) {
-        Some(Ending::CallerCancelled)
-    } else {
-        None
     }
 }
 
@@ -309,9 +167,9 @@ pub(super) async fn drive(
     let key = run.key.as_ref();
     let durable = key.is_some();
     if let Some(ending) = aborted(run, caller, durable) {
-        let never = (StopReason::Aborted, None);
+        let never = TurnOutcome::new(StopReason::Aborted);
         return RunOutcome {
-            text: answer("", Some(&never), false),
+            text: answer("", &never, &ending),
             ending,
             spend: Spend::default(),
         };
@@ -325,7 +183,6 @@ pub(super) async fn drive(
         }
     };
     let mut text = String::new();
-    let mut end = None;
     let mut spend = Spend::default();
     let result = {
         let mut sink = |ev: LoopEvent| {
@@ -338,27 +195,21 @@ pub(super) async fn drive(
                         text = said;
                     }
                 }
-                LoopEvent::TurnEnd {
-                    stop_reason,
-                    usage,
-                    error,
-                    ..
-                } => {
-                    end = Some((*stop_reason, error.clone()));
-                    spend.usage = usage.clone();
-                }
+                LoopEvent::TurnEnd { usage, .. } => spend.usage = usage.clone(),
                 _ => {}
             }
             parent.on_subagent(&run.id, SubagentEvent::Loop(ev));
         };
+        // How the turn ended, and a durable run's own outcome: a stored
+        // result emits nothing, and a resumed run's counts what it spent
+        // before the stop.
         let turn = async {
-            match key {
-                Some(key) => Some(agent.run_durable(key, prompt, &mut sink).await),
-                None => {
-                    // Its end came as the TurnEnd event.
-                    let _ = agent.run(prompt, &mut sink).await;
-                    None
-                }
+            let Some(key) = key else {
+                return (agent.run(prompt, &mut sink).await, None);
+            };
+            match agent.run_durable(key, prompt, &mut sink).await {
+                Ok(out) => (out.to_turn_outcome(), Some(out)),
+                Err(e) => (TurnOutcome::error(StopReason::Error, e.to_string()), None),
             }
         };
         let turn = AssertUnwindSafe(turn).catch_unwind();
@@ -375,7 +226,7 @@ pub(super) async fn drive(
     // StopAgent aborts the loop directly too, so the run may end before
     // either token is seen above: ask the tokens, not the branch.
     let aborted = aborted(run, caller, durable);
-    let ran = match result {
+    let (end, durable_out) = match result {
         Ok(ran) => ran,
         Err(p) => {
             let why = panic_message(p.as_ref()).unwrap_or("a panic").to_string();
@@ -386,22 +237,15 @@ pub(super) async fn drive(
             };
         }
     };
-    match ran {
-        // A stored result emits nothing, and a resumed run's end counts what
-        // it spent before the stop: the run's own outcome says how it went.
-        Some(Ok(out)) => {
-            end = Some((out.stop_reason, out.error.clone()));
-            spend.usage = out.usage.clone();
-            if text.is_empty() {
-                text = out.text.trim().to_string();
-            }
+    if let Some(out) = durable_out {
+        spend.usage = out.usage;
+        if text.is_empty() {
+            text = out.text.trim().to_string();
         }
-        Some(Err(e)) => end = Some((StopReason::Error, Some(e.to_string()))),
-        None => {}
     }
-    let ending = ending(end.as_ref(), aborted);
+    let ending = ending(&end, aborted);
     RunOutcome {
-        text: answer(&text, end.as_ref(), ending == Ending::Answered),
+        text: answer(&text, &end, &ending),
         ending,
         spend,
     }

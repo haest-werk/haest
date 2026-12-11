@@ -1,15 +1,17 @@
-//! What is wrong with a providers.json entry, and why providers.json cannot be read.
+//! What is wrong with a providers.json entry, why providers.json cannot be
+//! read, and a provider's setting refused at resolve.
 
 use std::{fmt, path::PathBuf};
 
-use haest_core::words::UnknownWord;
+use haest_core::{ModelError, words::UnknownWord};
+use haest_http::check_endpoint_url;
 
 use super::custom::ENTRY_KEYS;
 
 /// What is wrong with one providers.json entry
 /// ([`CustomProviderConfig::from_json`](super::CustomProviderConfig::from_json)).
 /// Resolving a spec of that provider fails with
-/// [`ModelError::Unavailable`](haest_core::ModelError::Unavailable), this as
+/// [`ModelError::Unavailable`], this as
 /// its source; every other entry still resolves. Its message says it is
 /// about providers.json, where haest reads entries. A host that reads an
 /// entry from a file of its own (through `Deserialize` or `from_json`) names
@@ -115,6 +117,65 @@ impl fmt::Display for UnknownKey {
             None => Ok(()),
         }
     }
+}
+
+/// Where a provider's setting was set, as the error refusing it says, so
+/// the human knows which one to fix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SetBy {
+    /// A variable the host's key source answers (`ANTHROPIC_BASE_URL`).
+    Var(&'static str),
+    /// A providers.json key (`baseURL`).
+    File(&'static str),
+    /// A field of an entry the host built in Rust (`base_url`), which is in
+    /// no providers.json.
+    Host(&'static str),
+}
+
+impl SetBy {
+    /// A custom entry's setting: providers.json's `key` when the entry was
+    /// read from JSON, else the `field` the host set in Rust.
+    pub(super) fn entry(json: bool, key: &'static str, field: &'static str) -> Self {
+        if json {
+            Self::File(key)
+        } else {
+            Self::Host(field)
+        }
+    }
+}
+
+impl fmt::Display for SetBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Var(name) => f.write_str(name),
+            Self::File(key) => write!(f, "providers.json {key}"),
+            Self::Host(field) => write!(f, "the {field} the host gave it"),
+        }
+    }
+}
+
+/// A provider's setting refused when the provider is resolved, so no
+/// request goes out with it: a base URL haest-http's `check_endpoint_url`
+/// refuses, or a header HTTP cannot carry (named up to its first
+/// character a name cannot hold, never its value). Its text is where it
+/// was set; what is wrong is its source.
+#[derive(Debug, thiserror::Error)]
+#[error("{from}")]
+pub(super) struct Refused<E> {
+    /// Where the setting was set.
+    pub(super) from: SetBy,
+    /// What is wrong with it.
+    pub(super) source: E,
+}
+
+/// `url`, `provider`'s base URL set `from`, if haest-http's
+/// `check_endpoint_url` takes it; else `provider` is unavailable, the
+/// error naming where it was set.
+pub(super) fn check_base_url(provider: &str, url: &str, from: SetBy) -> Result<(), ModelError> {
+    check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
+        provider: provider.into(),
+        source: Refused { from, source }.into(),
+    })
 }
 
 /// Why `<config dir>/providers.json` could not be read

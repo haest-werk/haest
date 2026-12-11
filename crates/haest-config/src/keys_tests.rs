@@ -63,6 +63,22 @@ fn a_command_prints_the_key_when_the_variable_is_unset() {
     );
 }
 
+/// A Claude.ai subscription token is a key like any other: haest's own
+/// name wins over the plain one.
+#[test]
+fn a_claude_ai_token_uses_the_same_lookup_and_command_form() {
+    let both = env(&[
+        ("HAEST_CLAUDE_CODE_OAUTH_TOKEN", "mine"),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "shared"),
+    ]);
+    assert_eq!(both.key("CLAUDE_CODE_OAUTH_TOKEN").as_deref(), Some("mine"));
+    let command = env(&[("CLAUDE_CODE_OAUTH_TOKEN_COMMAND", "printf ' from-cmd\\n'")]);
+    assert_eq!(
+        command.key("CLAUDE_CODE_OAUTH_TOKEN").as_deref(),
+        Some("from-cmd")
+    );
+}
+
 /// Four places, asked in order; the first one that is set answers.
 #[test]
 fn haest_value_then_haest_command_then_plain_value_then_plain_command() {

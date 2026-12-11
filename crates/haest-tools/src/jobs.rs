@@ -9,15 +9,18 @@
 //! ends. Whether a conversation offers jobs at all is the host's call
 //! (haest-runtime offers none in the sandbox).
 //!
-//! Output is kept in a rolling buffer the model reads with BashOutput ("what is
-//! new since I last looked"); it also streams to [`JobEvents::on_output`] for
-//! the transcript. Every start and stop hands the full set of running jobs to
+//! Output is kept in a rolling buffer: the end-of-job notice carries its
+//! unread end to the model (there is no read-back tool, T94 S5), and it
+//! streams to [`JobEvents::on_output`] for the transcript. A host may read
+//! the buffer itself with [`JobHub::take`]. Every start and stop hands the full set of running jobs to
 //! [`JobEvents::on_change`] -- a snapshot, never a delta, and never an older
 //! one after a newer one.
 //!
 //! A job that EXITS on its own tells the model through the host's
-//! [`Inbox`](crate::Inbox), as a turn the human did not start. A job the model
-//! killed says nothing (it knows), nor does one killed at shutdown.
+//! [`Inbox`](crate::Inbox), as a turn the human did not start. A job a
+//! subagent started tells that subagent instead, while it runs, when the hub
+//! is routed to the subagents ([`JobHub::set_subagents`]). A job the model killed
+//! says nothing (it knows), nor does one killed at shutdown.
 //!
 //! EXPERIMENTAL: in a durable run, with durable files set
 //! ([`JobHub::set_durable`]), a job is started detached instead: its output
@@ -31,8 +34,11 @@ mod durable;
 mod entry;
 mod events;
 mod job;
+mod monitor;
 mod new_job;
+mod start;
 mod task;
+mod tell;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -40,7 +46,9 @@ pub(crate) use durable::JobRecord;
 pub use durable::{Adopted, DurableJobs, JOB_LEASE};
 pub use events::{JobEvents, JobEventsRef, JobOutput, NoJobEvents};
 pub use job::{Job, JobState, JobStatus};
+pub(crate) use monitor::MAX_MONITOR_LINES;
 pub use new_job::NewJob;
+pub use start::JobError;
 
 use std::{
     fmt,
@@ -48,35 +56,27 @@ use std::{
 };
 
 use haest_core::{newest::Newest, tool::ToolContext};
-use tokio_util::sync::CancellationToken;
 
 use crate::inbox::InboxRef;
-use task::{Shared, run};
+use task::Shared;
+
+/// What a job's starter is told of when it hears of the job: for a
+/// subagent, only while its turn runs ([`JobHub::set_subagents`]); main always.
+pub(crate) fn told_while(ctx: &ToolContext) -> &'static str {
+    match ctx.subagent() {
+        Some(_) => ", while your turn runs (after your final answer, main is told instead)",
+        None => "",
+    }
+}
 
 /// Rolling output kept per job, in bytes; older output is dropped from the front.
 pub(crate) const MAX_BUFFER: usize = 1_000_000;
 /// Jobs one hub runs at once; [`JobHub::start`] refuses one more.
 pub const MAX_JOBS: usize = 8;
-/// Finished jobs kept for BashOutput; older ones (and their up-to-1MB output) are forgotten.
+/// Finished jobs kept; older ones (and their up-to-1MB output) are forgotten.
 pub const MAX_FINISHED: usize = 16;
 
-/// Why [`JobHub::start`] started nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum JobError {
-    /// As many jobs run as one hub allows ([`MAX_JOBS`]): the model stops one
-    /// first.
-    #[error("{max} background jobs are already running; KillShell one first")]
-    TooMany {
-        /// How many may run at once.
-        max: usize,
-    },
-    /// Called outside a tokio runtime: a job runs on a task of its own.
-    #[error("background jobs need a tokio runtime")]
-    NoRuntime,
-}
-
-/// What BashOutput hands out ([`JobHub::take`]).
+/// What [`JobHub::take`] hands out.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Taken {
@@ -85,6 +85,8 @@ pub struct Taken {
     /// Output new since the last take.
     pub fresh: String,
     /// Bytes that fell off the front of the buffer before they were taken.
+    /// Bytes a cut of a durable run's job file dropped are not counted: the
+    /// line the cut writes at the file's start tells of them.
     pub missed: usize,
 }
 
@@ -153,6 +155,7 @@ impl JobHub {
             durable: Mutex::new(None),
             owed: Mutex::default(),
             live: Arc::new(()),
+            agents: Mutex::new(None),
         }))))
     }
 
@@ -162,6 +165,17 @@ impl JobHub {
         self.shared().set_events(events.into());
     }
 
+    /// A job a subagent of `agents` starts tells that subagent of its end
+    /// while it runs (its next step reads it), and the inbox once it ended.
+    /// Without it every notice goes to the inbox.
+    ///
+    /// The hub is held weakly: its own tools hold this job hub, and a
+    /// strong hold back would keep both alive, and the jobs running, for
+    /// good.
+    pub fn set_subagents(&self, agents: &crate::SubagentHub) {
+        *self.shared().agents() = Some(agents.downgrade());
+    }
+
     fn shared(&self) -> &Arc<Shared> {
         &self.0.0
     }
@@ -169,6 +183,14 @@ impl JobHub {
     /// The jobs still running, in start order.
     pub fn running(&self) -> Vec<Job> {
         self.shared().running()
+    }
+
+    /// Whether a Monitor still runs: its lines and its end are messages
+    /// still to come. A host that waits for what is due (print mode) waits
+    /// for it; each one ends by its timeout at the latest.
+    pub fn monitoring(&self) -> bool {
+        let jobs = self.shared().lock_jobs();
+        jobs.monitoring()
     }
 
     /// The job `id` as it stands, running or ended; None when it is unknown
@@ -182,44 +204,6 @@ impl JobHub {
     pub fn buffer(&self, id: &str) -> Option<String> {
         let jobs = self.shared().lock_jobs();
         jobs.get(id).map(|e| e.output.clone())
-    }
-
-    /// Start `job`'s command in the context's `cwd`, through its workspace
-    /// ([`Workspace::shell_streaming`](haest_core::Workspace::shell_streaming));
-    /// it runs until it exits or is killed, with no timeout.
-    ///
-    /// # Errors
-    ///
-    /// [`JobError::TooMany`] when [`MAX_JOBS`] already run,
-    /// [`JobError::NoRuntime`] when there is no tokio runtime to run the job on.
-    pub fn start(&self, job: NewJob, ctx: &ToolContext) -> Result<Job, JobError> {
-        let (command, description) = job.into_parts();
-        let rt =
-            tokio::runtime::Handle::try_current().map_err(|_no_runtime| JobError::NoRuntime)?;
-        let shared = self.shared();
-        let stop = CancellationToken::new();
-        let job = {
-            let mut jobs = shared.lock_jobs();
-            if jobs.running().len() >= MAX_JOBS {
-                return Err(JobError::TooMany { max: MAX_JOBS });
-            }
-            let job = jobs.add(command, description, stop.clone());
-            shared.running.put(jobs.running());
-            job
-        };
-        rt.spawn(run(
-            shared.clone(),
-            ctx.workspace().clone(),
-            job.clone(),
-            ctx.cwd().to_path_buf(),
-            stop,
-        ));
-        // After the spawn, so a job in the table runs to its end whatever
-        // `on_change` does. Its set was put above, before its end's: a job
-        // that ends first is folded into the newer set (`JobEvents::on_exit`
-        // says so).
-        shared.report_running();
-        Ok(job)
     }
 
     /// New output since the last call, and the job as it stands; None for an
@@ -238,14 +222,18 @@ impl JobHub {
                 leftover = if ended { d.leftover.take() } else { None };
                 if !ended || leftover.is_some() {
                     d.read_to = d.file_end;
-                    read = Some((d.recorder.clone(), d.file_end));
+                    let record = JobRecord::Read {
+                        upto: d.file_end,
+                        cuts: d.cuts,
+                    };
+                    read = Some((d.recorder.clone(), record));
                 }
             }
             (taken, read, leftover, ended)
         };
         // Noted, not waited for: a read lost to a kill is read again.
-        if let Some((recorder, upto)) = read {
-            let _ = recorder.note(&JobRecord::Read { upto });
+        if let Some((recorder, record)) = read {
+            let _ = recorder.note(&record);
         }
         if let Some(leftover) = leftover {
             leftover.remove();
@@ -254,6 +242,71 @@ impl JobHub {
             self.shared().told(id);
         }
         Some(taken)
+    }
+
+    /// Wait until job `id` ends, `until` passes, or `cancel` fires:
+    /// Some(job) when it ended (exit code set), None when still running
+    /// at the deadline or cancelled -- and when the hub has forgotten
+    /// the job. Polls the table; a yield wait (T93) is the caller: its
+    /// deadlines are seconds, the poll is 5 ms.
+    pub(crate) async fn wait(
+        &self,
+        id: &str,
+        until: std::time::Instant,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Option<Job> {
+        loop {
+            match self.get(id) {
+                Some(job) if job.exit_code.is_some() => return Some(job),
+                Some(_) => {}
+                None => return None,
+            }
+            if cancel.is_cancelled() || std::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Unmute job `id` (T93 yield): later news is told as usual, and a
+    /// notice held while muted is told now. Called by the yielding
+    /// foreground call when the job outlived it. False when unknown.
+    pub(crate) fn unmute(&self, id: &str) -> bool {
+        let shared = self.shared();
+        let held = {
+            let mut jobs = shared.lock_jobs();
+            let Some(e) = jobs.get_mut(id) else {
+                return false;
+            };
+            e.muted = false;
+            e.pending
+                .take()
+                .map(|(notice, owed)| (notice, owed, e.owner.clone()))
+        };
+        if let Some((notice, owed, owner)) = held {
+            shared.tell(owner.as_deref(), notice, owed);
+        }
+        true
+    }
+
+    /// Settle muted job `id` inline (T93 yield): its end is being returned
+    /// by the foreground call, so a held exit notice is dropped and its
+    /// durable owing noted told, and `finish` drops the notice if it has
+    /// not landed yet. The table lock decides, exactly once.
+    pub(crate) fn settle_muted_inline(&self, id: &str) {
+        let shared = self.shared();
+        let held = {
+            let mut jobs = shared.lock_jobs();
+            let Some(e) = jobs.get_mut(id) else {
+                return;
+            };
+            e.settled_inline = true;
+            e.muted = false;
+            e.pending.take()
+        };
+        if let Some((_, Some(o))) = held {
+            let _ = o.recorder.note(&JobRecord::Told);
+        }
     }
 
     /// Stop job `id`: it is marked killed and its run is cancelled, which the

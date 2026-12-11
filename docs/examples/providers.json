@@ -10,6 +10,7 @@
     "type": "anthropic",
     "baseURL": "https://llm-gateway.example.com",
     "apiKeyEnv": "GATEWAY_API_KEY",
-    "headers": { "X-Team": "platform" }
+    "headers": { "X-Team": "platform" },
+    "sessionHeader": "x-session-id"
   }
 }

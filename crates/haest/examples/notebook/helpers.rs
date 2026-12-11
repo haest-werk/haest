@@ -157,7 +157,7 @@ fn notebook_note(m: &MemberStart) -> String {
         ""
     };
     format!(
-        "# You are a sub-agent\n\nYou are agent \"{}\", started by \"{}\" for: {}\n\nDo the task, then end your turn with your COMPLETE answer: your final message is returned to \"{}\" verbatim, and nobody else reads your transcript. Nobody will answer questions: if something is ambiguous, take the sensible reading and say which one you took.\n\nYour caps: ${}, {} model calls, {} seconds. Messages from other agents (or from the person) arrive as user messages starting with [Message from ...]; reach a running agent (or \"main\", the agent that talks with the person) with SendMessage.{reads}",
+        "# You are a sub-agent\n\nYou are agent \"{}\", started by \"{}\" for: {}\n\nDo the task, then end your turn with your COMPLETE answer: your final message is returned to \"{}\" verbatim, and nobody else reads your transcript. Nobody will answer questions: if something is ambiguous, take the sensible reading and say which one you took.\n\nYour caps: ${}, {} model calls, {} seconds. Messages from other agents (or from the person) arrive as user messages: an agent's wrapped in <agent-message from=\"...\">, the person's starting with [Message from ...]; reach a running agent (or \"main\", the agent that talks with the person) with SendMessage.{reads}",
         m.name,
         m.parent,
         m.input.description,

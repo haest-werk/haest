@@ -48,6 +48,16 @@ impl<U: Ui + 'static> std::fmt::Debug for SlashBackend<U> {
     }
 }
 
+/// What [`SlashBackend::resolved`] decided for an input.
+enum Resolved {
+    /// Send this input to the conversation as a turn.
+    Send(Input),
+    /// A slash command handled it and finished normally.
+    Done,
+    /// An interrupt stopped the slash command before it finished.
+    Stopped,
+}
+
 impl<U: Ui + 'static> SlashBackend<U> {
     /// `session`, its commands' words said on `ui` (the conversation's own),
     /// and `no_exit` told for `/exit`.
@@ -62,17 +72,20 @@ impl<U: Ui + 'static> SlashBackend<U> {
 
     /// `input` as the conversation takes it: a person's slash command runs
     /// first, and what it sends on (a skill's body, a mod's prompt, a line
-    /// no command knows) is the input then. None: the command was all of
-    /// it. Anyone else's line is the input as it came.
-    async fn resolved(&self, input: Input) -> Result<Option<Input>, SessionError> {
+    /// no command knows) is the input then. Anyone else's line is the input
+    /// as it came.
+    async fn resolved(&self, input: Input) -> Result<Resolved, SessionError> {
         let person = matches!(input.origin, Origin::Human);
         if !person || !input.text.trim_start().starts_with('/') {
-            return Ok(Some(input));
+            return Ok(Resolved::Send(input));
         }
         let stop = self.stop();
         if let Some(("btw", question)) = split_command(&input.text) {
-            self.btw(question, &stop).await;
-            return Ok(None);
+            return Ok(if self.btw(question, &stop).await {
+                Resolved::Stopped
+            } else {
+                Resolved::Done
+            });
         }
         let Input { text, origin, .. } = input;
         let heed = stop.clone();
@@ -80,40 +93,56 @@ impl<U: Ui + 'static> SlashBackend<U> {
             .session
             .with(move |rt| Box::pin(async move { rt.slash(&text, &heed).await }));
         let outcome = tokio::select! {
-            outcome = command => outcome?,
+            biased;
             () = stop.cancelled() => {
                 self.ui.warn(STOPPED);
-                return Ok(None);
+                return Ok(Resolved::Stopped);
             }
+            outcome = command => outcome?,
         };
+        if stop.is_cancelled() {
+            self.ui.warn(STOPPED);
+            return Ok(Resolved::Stopped);
+        }
         Ok(match outcome {
-            Slash::Send(text) => Some(Input::new(text, origin)),
+            Slash::Send(text) => Resolved::Send(Input::new(text, origin)),
             Slash::Exit => {
                 self.ui.info(self.no_exit);
-                None
+                Resolved::Done
             }
             // Done, or an outcome newer than this crate: the command had its say.
-            _ => None,
+            _ => Resolved::Done,
         })
     }
 
     /// A person's `/btw`, answered beside the session at once, a running
     /// turn's included, and said on the UI: not a command the runtime runs
     /// between turns, which would wait for the turn to end. `stop` (an
-    /// interrupt) gives it up, its model call with it.
-    async fn btw(&self, question: &str, stop: &CancellationToken) {
+    /// interrupt) gives it up, its model call with it; returns `true` when
+    /// stopped.
+    async fn btw(&self, question: &str, stop: &CancellationToken) -> bool {
         if question.is_empty() {
-            return self.ui.error(BTW_USAGE);
+            self.ui.error(BTW_USAGE);
+            return false;
         }
         let answered = tokio::select! {
+            biased;
+            () = stop.cancelled() => {
+                self.ui.warn(STOPPED);
+                return true;
+            }
             answered = self.session.side_question(question, &[]) => answered,
-            () = stop.cancelled() => return self.ui.warn(STOPPED),
         };
+        if stop.is_cancelled() {
+            self.ui.warn(STOPPED);
+            return true;
+        }
         match answered {
             Ok(answer) => self.ui.info(&answer.response),
             Err(SessionError::SideQuestion(why)) => self.ui.error(&no_side_answer(&why)),
             Err(e) => self.ui.error(&no_side_answer(&e)),
         }
+        false
     }
 
     /// What stops a slash command starting now: the next interrupt.
@@ -137,17 +166,18 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
 
     async fn submit(&self, input: Input) -> Result<(), SessionError> {
         match self.resolved(input).await? {
-            Some(input) => Backend::submit(&self.session, input).await,
-            None => Ok(()),
+            Resolved::Send(input) => Backend::submit(&self.session, input).await,
+            Resolved::Done | Resolved::Stopped => Ok(()),
         }
     }
 
     /// A slash command that sends nothing on ran no turn: it answers as a
-    /// turn that ended.
+    /// turn that ended, or aborted when an interrupt stopped it.
     async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError> {
         match self.resolved(input).await? {
-            Some(input) => Backend::turn(&self.session, input).await,
-            None => Ok(TurnOutcome::new(StopReason::EndTurn)),
+            Resolved::Send(input) => Backend::turn(&self.session, input).await,
+            Resolved::Done => Ok(TurnOutcome::new(StopReason::EndTurn)),
+            Resolved::Stopped => Ok(TurnOutcome::new(StopReason::Aborted)),
         }
     }
 

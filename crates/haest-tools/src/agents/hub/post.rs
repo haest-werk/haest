@@ -1,10 +1,96 @@
-//! The hub's post office: whose card a message to main goes on, and a
-//! background answer on its way back.
+//! The hub's post office: a message to main or to a subagent (one kept
+//! after a cap reopened by it, reopen.rs), whose card a message to main
+//! goes on, and a background answer on its way back.
 
-use super::SubagentHub;
-use crate::agents::{MAIN_AGENT, Sender, members::Status};
+use super::{Open, SubagentHub, reopen::Taken};
+use crate::agents::{
+    AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
+    members::{Reseated, Status},
+    run::Run,
+};
 
 impl SubagentHub {
+    /// `text` for the running subagent of id `id`, read at its next step:
+    /// a notice of something it started (its background job ended). Given
+    /// back when no subagent of that id runs, for the caller to take
+    /// elsewhere.
+    pub(crate) fn tell_running(&self, id: &str, text: String) -> Result<(), String> {
+        let mut members = self.lock_members();
+        match members
+            .live_mut()
+            .find(|m| m.id == id && m.status == Status::Running)
+        {
+            Some(m) => {
+                m.steer(text);
+                Ok(())
+            }
+            None => Err(text),
+        }
+    }
+
+    /// [`AgentDirectory::deliver`](crate::AgentDirectory::deliver), as
+    /// hub.rs says it: to main, to a running subagent, or a reopen.
+    pub(super) fn post(&self, message: AgentMessage) -> Result<String, AgentError> {
+        let AgentMessage { from, to, text, .. } = &message;
+        let body = from.frame(text);
+        if to == MAIN_AGENT {
+            self.0.parent.submit(body);
+            let id = self.id_of(from);
+            self.0
+                .parent
+                .on_subagent(&id, SubagentEvent::Message(message));
+            return Ok("Delivered to main.".into());
+        }
+        // A reopen holds its budget on the conversation's ledger, asked of
+        // the parent before the table is locked: no host code runs under it.
+        let ledger = (self.0.caps.resumes > 0)
+            .then(|| self.0.parent.deps().ledger().cloned())
+            .flatten();
+        let mut members = self.lock_members();
+        if let Some(m) = members.get_mut(to).filter(|m| m.status == Status::Running) {
+            m.steer(body);
+            let (id, said) = (
+                m.id.clone(),
+                format!("Delivered to \"{to}\"; it reads it at its next step."),
+            );
+            drop(members);
+            self.0
+                .parent
+                .on_subagent(&id, SubagentEvent::Message(message));
+            return Ok(said);
+        }
+        // The person writes for main; any other agent is a peer.
+        let from_main = !matches!(from, Sender::Agent(name) if name != MAIN_AGENT);
+        let given = self.reopen_budget(message.budget);
+        let hold = || match &given {
+            Some(b) => budget::hold(ledger.as_ref(), b),
+            None => Ok(None),
+        };
+        let open = Open::begin(&self.0.work);
+        let (caps, run_id) = (&self.0.caps, &self.0.run_id);
+        let Some(Reseated { member, kept, held }) =
+            members.take_kept(to, caps, run_id, from_main, hold)?
+        else {
+            let (name, running) = (to.to_string(), members.reachable());
+            return Err(if members.known(to) {
+                AgentError::Finished { name, running }
+            } else {
+                AgentError::UnknownAgent { name, running }
+            });
+        };
+        let (description, kind) = (kept.description.clone(), kept.subagent_type.clone());
+        let reopened = Some(kept.reopened + 1);
+        let run = Run::new(member, MAIN_AGENT.into(), description, kind, reopened);
+        drop(members);
+        let taken = Taken {
+            run,
+            kept,
+            held,
+            budget: given,
+        };
+        Ok(self.reopen(message, taken, open))
+    }
+
     /// Whose card a message to main goes on: its sender's, or main's.
     pub(super) fn id_of(&self, sender: &Sender) -> String {
         let Sender::Agent(name) = sender else {

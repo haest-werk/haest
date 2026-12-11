@@ -5,7 +5,7 @@
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
-    process::Output,
+    process::{Output, Stdio},
     time::{Duration, Instant},
 };
 
@@ -13,9 +13,12 @@ use serde_json::{Value, json};
 
 use super::{
     ControlDir, Home, LOCAL_KEY,
-    reaped::{Found, kill_tree},
+    reaped::{Found, Reaped, kill_tree},
     stderr, ty,
 };
+
+/// How long `haest --bg` may take to start the session and return.
+const STARTS: Duration = Duration::from_secs(30);
 
 /// A background session, stopped (SIGKILL, the tools it runs too) when
 /// dropped if it still runs; what that cannot reach is in `reaped.rs`. Its
@@ -35,16 +38,33 @@ impl Background {
     /// `local:m` and the real workspace: the started session, and what
     /// `--bg` printed.
     pub(crate) fn start(home: &Home, dir: &ControlDir, args: &[&str]) -> (Self, Output) {
+        Self::start_in(home, dir, "real", args)
+    }
+
+    /// [`Background::start`] in the workspace `workspace` (`--workspace`).
+    /// `--bg` gets [`STARTS`] to print the id and return.
+    pub(crate) fn start_in(
+        home: &Home,
+        dir: &ControlDir,
+        workspace: &str,
+        args: &[&str],
+    ) -> (Self, Output) {
         let flag = dir.flag();
         let base = [
             "--bg",
             "-m",
             "local:m",
             "--workspace",
-            "real",
+            workspace,
             flag.as_str(),
         ];
-        let out = home.haest(&[&base[..], args].concat(), &[LOCAL_KEY]);
+        let mut cmd = home.command(&[&base[..], args].concat());
+        cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut bg = Reaped(cmd.spawn().unwrap());
+        assert!(bg.exits(STARTS), "--bg still runs after {STARTS:?}");
+        let out = bg.wait_with_output().unwrap();
         assert!(out.status.success(), "--bg failed: {}", stderr(&out));
         let printed = String::from_utf8_lossy(&out.stdout).trim().to_string();
         assert_eq!(printed.len(), 8, "--bg prints the short id: {printed:?}");
@@ -66,6 +86,12 @@ impl Background {
     /// The short id, as `--bg` prints it.
     pub(crate) fn id(&self) -> &str {
         &self.sid[..8]
+    }
+
+    /// Its process's pid, as its discovery file said; None when it had
+    /// ended already as it was found.
+    pub(crate) fn pid(&self) -> Option<i32> {
+        self.process.as_ref().map(|found| found.pid)
     }
 
     /// Whether its process still runs.

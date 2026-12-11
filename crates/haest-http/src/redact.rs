@@ -3,7 +3,9 @@
 //! `x-api-key`, a proxy's own), so a request, a provider's options or a
 //! tracker logged with `{:?}` must show neither.
 
-use std::{borrow::Cow, fmt};
+use std::{borrow::Cow, collections::BTreeMap, fmt};
+
+use crate::header::shown_header_name;
 
 /// What a credential shows as in Debug output.
 pub const REDACTED: &str = "<redacted>";
@@ -143,14 +145,35 @@ impl fmt::Debug for UrlDebug<'_> {
     }
 }
 
-/// Headers as Debug output shows them: each name, never its value.
+/// Headers as Debug output shows them: each name as
+/// [`shown_header_name`] shows it (a pasted header line only up to its
+/// name), never its value.
 pub struct HeaderNames<'a>(pub &'a [(String, String)]);
 
 impl fmt::Debug for HeaderNames<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names = self.0.iter().map(|(name, _)| (name, REDACTED));
-        f.debug_list().entries(names).finish()
+        debug_names(f, self.0.iter().map(|(name, _)| name.as_str()))
     }
+}
+
+/// A map of headers as Debug output shows it, as [`HeaderNames`] shows a
+/// list of them.
+pub struct HeaderMapNames<'a>(pub &'a BTreeMap<String, String>);
+
+impl fmt::Debug for HeaderMapNames<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        debug_names(f, self.0.keys().map(String::as_str))
+    }
+}
+
+/// `names` as [`HeaderNames`] shows them: each beside [`REDACTED`] for its
+/// value.
+fn debug_names<'a>(
+    f: &mut fmt::Formatter<'_>,
+    names: impl Iterator<Item = &'a str>,
+) -> fmt::Result {
+    let names = names.map(|name| (shown_header_name(name), REDACTED));
+    f.debug_list().entries(names).finish()
 }
 
 #[cfg(test)]

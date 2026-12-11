@@ -17,13 +17,15 @@ pub(crate) fn settings() -> Settings {
     Settings::bare("/w", "/h")
 }
 
-/// Keeps what the runtime warned about, what it told the human, and each
-/// compaction it reported: (manual, context before).
+/// Keeps what the runtime warned about, what it told the human, each
+/// compaction it reported (manual, context before), and each time it said
+/// a compaction runs (true) or ended (false).
 #[derive(Default)]
 pub(crate) struct Recorded(
     Mutex<Vec<String>>,
     Mutex<Vec<String>>,
     Mutex<Vec<(bool, u64)>>,
+    Mutex<Vec<bool>>,
 );
 
 impl Recorded {
@@ -37,6 +39,10 @@ impl Recorded {
 
     pub(crate) fn infos(&self) -> Vec<String> {
         self.1.lock().unwrap().clone()
+    }
+
+    pub(crate) fn compacting(&self) -> Vec<bool> {
+        self.3.lock().unwrap().clone()
     }
 }
 
@@ -53,13 +59,31 @@ impl Ui for Recorded {
     fn compacted(&self, result: &CompactionResult, manual: bool) {
         self.2.lock().unwrap().push((manual, result.context_before));
     }
+    fn compacting(&self, on: bool) {
+        self.3.lock().unwrap().push(on);
+    }
 }
 
 /// A host on these settings; its session file is in memory. Needs a tokio runtime.
 pub(crate) fn hooks(settings: Settings) -> (RuntimeHooks, Arc<Recorded>) {
+    hooks_on(settings, MemFs::new())
+}
+
+/// [`hooks`] whose world's files (the history file's) are `fs`.
+pub(crate) fn hooks_on(
+    settings: Settings,
+    fs: impl Into<haest_core::fs::FsRef>,
+) -> (RuntimeHooks, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let store = JsonlSessionFile::new(MemFs::new(), Path::new("/d"), "t").unwrap();
-    let hooks = RuntimeHooks::new(settings, ui.clone(), store, CatalogFacts::default());
+    let hooks = RuntimeHooks::new(
+        settings,
+        ui.clone(),
+        haest_core::remedy::Remedies::default(),
+        store,
+        CatalogFacts::default(),
+        fs.into(),
+    );
     (hooks, ui)
 }
 

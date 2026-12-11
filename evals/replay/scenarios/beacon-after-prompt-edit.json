@@ -1,0 +1,7 @@
+{
+  "name": "beacon-after-prompt-edit",
+  "session": "~/.rclaude/haest/sessions/cf3fa838-143c-43a8-8ceb-c424f70b88ef.jsonl",
+  "at": 106,
+  "request": "fixtures/rclaude-cosmic.request.json",
+  "issue": "told to wire the prompt lines; edited prompt.rs, counted words, then a bare EndTurn: no report of what changed"
+}

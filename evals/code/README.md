@@ -43,6 +43,20 @@ bun evals/code/report.ts a b                         # compare labels
 bun test ./evals/code/                               # the scorer's own tests
 ```
 
+`--arm` picks what haest hands the model: `code` (the default: the file
+tools, Bash and Code, as above), `claude` (haest's default profile, as a user
+runs it) or `freehand` (the built-in profile of that name: Bash alone, a
+short prompt with no workflow, a history file the model may edit and a meter
+after each step, after arXiv 2612.02442). The two profile arms
+get each prompt without its ask for Code; `freehand` skips the `mcp` task,
+since it starts no MCP server. Compare arms on one binary, one label each:
+
+```bash
+bun evals/code/run.ts --bin target/haest-a --label haiku-freehand --arm freehand --models anthropic/claude-haiku-5.5
+bun evals/code/run.ts --bin target/haest-a --label haiku-claude --arm claude --models anthropic/claude-haiku-5.5
+bun evals/code/report.ts haiku-claude haiku-freehand
+```
+
 Options: `--models a,b` (OpenRouter ids; default: five models across vendors,
 listed in `run.ts`), `--tasks todo,log` (default: all), `--reps` (default 2),
 `--concurrency` (default 16), `--deadline-min` (default 10; runs not started

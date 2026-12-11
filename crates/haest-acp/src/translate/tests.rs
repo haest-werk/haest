@@ -34,7 +34,13 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
         ("text.search", ToolKind::Search),
         ("shell.exec", ToolKind::Execute),
         ("web.fetch", ToolKind::Fetch),
+        ("web.search", ToolKind::Search),
         ("task.spawn", ToolKind::Think),
+        ("todo.create", ToolKind::Think),
+        ("todo.update", ToolKind::Think),
+        ("shell.monitor", ToolKind::Execute),
+        ("shell.output", ToolKind::Execute),
+        ("task.stop", ToolKind::Execute),
         ("mcp.call", ToolKind::Other),
     ];
     for (kind, acp) in kinds {
@@ -50,6 +56,9 @@ fn a_title_says_what_the_call_does_and_falls_back_to_the_tools_name() {
     assert_eq!(title("Read", "file.read", &read), "Read src/lib.rs");
     assert_eq!(title("Bash", "shell.exec", &input(json!({}))), "Bash");
     assert_eq!(title("mcp__x__y", "mcp.call", &bash), "mcp__x__y");
+    let search = input(json!({"query": "rust 1.95 release"}));
+    let searched = title("WebSearch", "web.search", &search);
+    assert!(searched.contains("rust 1.95 release"), "{searched}");
 }
 
 /// A call's title is what the human reads of it, in the permission dialog
@@ -227,4 +236,16 @@ fn an_interrupted_turn_is_cancelled_the_steps_cap_is_max_turn_requests_and_an_er
         Some(AcpStop::MaxTurnRequests)
     );
     assert_eq!(stop_reason(StopReason::Error, None), None);
+}
+
+/// A failed turn's error carries the sort of its failure when the loop
+/// named one, so a client can tell a spent key from an error worth a retry.
+#[test]
+fn a_failed_turn_says_the_sort_of_its_failure() {
+    let mut spent = TurnOutcome::error(StopReason::Error, "no credit");
+    spent.error_kind = Some(haest_core::messages::ErrorKind::PaymentRequired);
+    let error = turn_failed(spent);
+    assert_eq!(error.data, Some(json!({"errorKind": "payment_required"})));
+    let unnamed = turn_failed(TurnOutcome::error(StopReason::Error, "boom"));
+    assert_eq!(unnamed.data, None);
 }

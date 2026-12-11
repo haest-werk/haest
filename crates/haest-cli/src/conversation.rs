@@ -8,7 +8,7 @@ mod stream;
 use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
-    config::{ControlSocket, Loaded},
+    config::{ControlSocket, Loaded, WakeOnArrival},
     runtime::Sandbox,
     session::{Hold, start},
 };
@@ -41,6 +41,9 @@ struct How {
     input: Option<String>,
     /// The REPL draws the TUI's pane.
     pane: bool,
+    /// What arrives while the pane's prompt reads starts its turn by
+    /// itself (`wake_on_arrival = auto`, PLAN D93).
+    wake_on_arrival: bool,
 }
 
 /// The conversation's run: what the flags ask is checked, then it is built,
@@ -101,6 +104,7 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
         daemon,
         input,
         pane,
+        wake_on_arrival: loaded.config.wake_on_arrival == WakeOnArrival::Auto,
     };
     serve(cli, loaded, stream, how).await
 }
@@ -148,7 +152,9 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     let peers = peers_answer(control, broker.as_ref());
     let prompter = stream.prompter(how.stdio || how.daemon.is_some(), args.json, peers);
     let durable = loaded.config.settings.durable;
-    let inputs = haest::runtime_inputs(loaded);
+    // A parent over stdio types no slash command.
+    let remedies = crate::remedy::remedies(!how.stdio, loaded.resolved.clone());
+    let inputs = haest::runtime_inputs(loaded).with_remedies(remedies);
     let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, cli.build_options());
     let mut rt = match built.await {
         Ok(rt) => rt,
@@ -167,7 +173,7 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     // In the background no Ctrl+C comes: SIGINT and SIGTERM stop it (serve).
     let interrupts = how.daemon.is_none().then(|| {
         let stream = hub.subscribe(hub.last_seq());
-        run::watch_interrupts(brakes.clone(), stream, ui.term.clone())
+        run::watch_interrupts(brakes.clone(), session.clone(), stream, ui.clone())
     });
     // The background session opens its own socket, whatever the setting.
     let _control = match how.daemon {
@@ -188,7 +194,15 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
             let code = print_mode(&session, on, input, ui, sandbox.as_ref(), watch).await;
             (code, None)
         }
-        None => match repl::repl(&session, ui, args.prompt_text(), sandbox.clone(), how.pane).await
+        None => match repl::repl(
+            &session,
+            ui,
+            args.prompt_text(),
+            sandbox.clone(),
+            how.pane,
+            how.wake_on_arrival,
+        )
+        .await
         {
             Ok(hold) => (ExitCode::SUCCESS, Some(hold)),
             Err(e) => (fail(1, e), None),

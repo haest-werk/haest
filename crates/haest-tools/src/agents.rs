@@ -3,10 +3,12 @@
 //! plug point.
 
 mod budget;
+mod error;
 mod events;
 mod hub;
 mod member;
 mod members;
+mod options;
 mod parent;
 mod run;
 mod schema;
@@ -14,20 +16,22 @@ mod schema;
 mod tests;
 mod tools;
 
-use std::time::Duration;
-
 use async_trait::async_trait;
-use haest_core::{caps::SubagentCaps, tool::ToolContext, wind_down::WindingDown};
+use haest_core::{caps::SubagentCaps, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
 
 pub use budget::SubagentBudget;
+pub use error::AgentError;
 pub use events::{AgentMessage, Sender, SubagentEvent};
+pub(crate) use hub::WeakHub;
 pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
+pub use options::{AgentToolOptions, SubagentTypes};
 pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
+pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;
-pub use tools::{AGENT_TOOLS, agent_tools};
+pub use tools::{AGENT_TOOLS, agent_tools, task_stop_tool};
 
 /// The conversation's own agent.
 pub const MAIN_AGENT: &str = "main";
@@ -94,10 +98,13 @@ pub struct SpawnInput {
     /// None when the host has none. The default [`SubagentHub`] builds the
     /// subagent from that kind's tools ([`SubagentParent::subagent_tools`]).
     pub subagent_type: Option<String>,
-    /// The call's `budget`, each value already clamped to the caps; None when
-    /// budgets are off ([`AgentToolOptions::with_budget_caps`]). The default hub
-    /// runs the subagent under it and holds its USD on the conversation's
-    /// ledger while it runs; a host's own directory applies it as it sees fit.
+    /// The call's `budget`, each value already within the caps (or above
+    /// them, for main under
+    /// [`SubagentBudgets::Main`](haest_core::caps::SubagentBudgets::Main));
+    /// None when budgets are off ([`AgentToolOptions::with_budget_caps`]).
+    /// The default hub runs the subagent under it and holds its USD on the
+    /// conversation's ledger while it runs; a host's own directory applies
+    /// it as it sees fit.
     pub budget: Option<SubagentBudget>,
     /// A JSON Schema for the answer (the Agent tool's `schema`, which only a
     /// Code program passes): the subagent is told to end with one JSON value
@@ -176,244 +183,6 @@ impl SpawnInput {
     }
 }
 
-/// A host's kinds of subagent, under the common `subagent_type` key: what
-/// the model may pick, and what it reads about each. The default hub has the
-/// ones its parent gives ([`SubagentParent::agent_tool_options`]); none unless
-/// it gives some.
-///
-/// The default kind is always one of the kinds, so building them cannot fail.
-///
-/// ```
-/// use haest_tools::SubagentTypes;
-///
-/// let kinds = SubagentTypes::new("explore")
-///     .with_kinds(["explore", "general"])
-///     .with_description("explore only reads");
-/// assert_eq!(kinds.default_kind(), "explore");
-/// assert_eq!(kinds.names(), ["explore", "general"]);
-/// // A default left out of the kinds is one of them, first.
-/// assert_eq!(SubagentTypes::new("general").with_kinds(["explore"]).names(), ["general", "explore"]);
-/// ```
-#[derive(Debug, Clone, PartialEq)]
-pub struct SubagentTypes {
-    names: Vec<String>,
-    default: String,
-    description: String,
-}
-
-impl SubagentTypes {
-    /// One kind, `default`: what an Agent call that names none gets. Add the
-    /// others with [`with_kinds`](Self::with_kinds).
-    pub fn new(default: impl Into<String>) -> Self {
-        let default = default.into();
-        Self {
-            names: vec![default.clone()],
-            default,
-            description: String::new(),
-        }
-    }
-
-    /// The same, the model offered `kinds` (the parameter's `enum`), in this
-    /// order; the default kind first when it is not among them.
-    #[must_use]
-    pub fn with_kinds(mut self, kinds: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        let mut names: Vec<String> = Vec::new();
-        for kind in kinds.into_iter().map(Into::into) {
-            if !names.contains(&kind) {
-                names.push(kind);
-            }
-        }
-        if !names.contains(&self.default) {
-            names.insert(0, self.default.clone());
-        }
-        self.names = names;
-        self
-    }
-
-    /// The same, with the parameter's description: what each kind may do.
-    #[must_use]
-    pub fn with_description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// The kinds the model may name. An Agent call that names another is an
-    /// input error.
-    pub fn names(&self) -> &[String] {
-        &self.names
-    }
-
-    /// What an Agent call that names no kind gets; one of [`names`](Self::names).
-    pub fn default_kind(&self) -> &str {
-        &self.default
-    }
-
-    /// The parameter's description: what each kind may do.
-    pub fn description(&self) -> &str {
-        &self.description
-    }
-}
-
-/// PLUG POINT: what a host changes about the agent tools ([`agent_tools`]).
-///
-/// The default: the Agent tool, haest's own `model` text, no kinds, no
-/// budgets. The `with_*` setters change each.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AgentToolOptions {
-    /// The Agent tool is there.
-    can_spawn: bool,
-    /// Adds the `subagent_type` parameter.
-    types: Option<SubagentTypes>,
-    /// None = haest's own.
-    model_description: Option<String>,
-    /// None = no `budget` parameter.
-    budget_caps: Option<SubagentBudget>,
-    /// None = a program's Agent line names no number.
-    max_concurrent: Option<usize>,
-    /// How many times a typed answer that does not match is asked again.
-    schema_retries: usize,
-}
-
-impl Default for AgentToolOptions {
-    fn default() -> Self {
-        Self {
-            can_spawn: true,
-            types: None,
-            model_description: None,
-            budget_caps: None,
-            max_concurrent: None,
-            schema_retries: SCHEMA_RETRIES,
-        }
-    }
-}
-
-impl AgentToolOptions {
-    /// Whether the caller may still start subagents: the Agent tool is there.
-    /// False at the depth cap (SendMessage and StopAgent stay). True by
-    /// default; [`SubagentHub::tools_for`] sets it from its caps.
-    #[must_use]
-    pub fn with_can_spawn(mut self, can_spawn: bool) -> Self {
-        self.can_spawn = can_spawn;
-        self
-    }
-
-    /// The host's kinds of subagent: adds the `subagent_type` parameter.
-    #[must_use]
-    pub fn with_types(mut self, types: SubagentTypes) -> Self {
-        self.types = Some(types);
-        self
-    }
-
-    /// The `model` parameter's description, e.g. the models this host
-    /// offers, in place of haest's own ("provider:model to run it on ...").
-    #[must_use]
-    pub fn with_model_description(mut self, description: impl Into<String>) -> Self {
-        self.model_description = Some(description.into());
-        self
-    }
-
-    /// The Agent tool takes a `budget {usd, minutes}`, each value clamped to
-    /// `caps` (it only tightens; an absent one is the cap), and the time must
-    /// fit what is left of the caller's turn. Without it there is no such
-    /// parameter (Claude Code's schema). [`SubagentHub::tools_for`] sets it
-    /// from its caps when [`SubagentCaps::budgets`] is on, and clears it when
-    /// off.
-    #[must_use]
-    pub fn with_budget_caps(mut self, caps: SubagentBudget) -> Self {
-        self.budget_caps = Some(caps);
-        self
-    }
-
-    /// How many subagents run at once at most, across the whole tree: a
-    /// Code program's Agent line says it, so a fan-out knows its batch.
-    /// The model's own Agent reads as before. Without it the line names no
-    /// number; [`SubagentHub::tools_for`] sets it from
-    /// [`SubagentCaps::max_concurrent`].
-    #[must_use]
-    pub fn with_max_concurrent(mut self, max: usize) -> Self {
-        self.max_concurrent = Some(max);
-        self
-    }
-
-    /// How many times a typed answer (a program's Agent `schema`) that does
-    /// not match is told why and asked again, in the same turn: each try is
-    /// one more model call. [`SCHEMA_RETRIES`] (2) by default; the
-    /// [`SubagentHub`] reads it from its parent's
-    /// [`agent_tool_options`](SubagentParent::agent_tool_options).
-    #[must_use]
-    pub fn with_schema_retries(mut self, retries: usize) -> Self {
-        self.schema_retries = retries;
-        self
-    }
-}
-
-/// An agent tool's refusal, for the model to correct: it goes back as an
-/// input error.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[non_exhaustive]
-pub enum AgentError {
-    /// The caller already runs as deep as agents may nest.
-    #[error("agents may nest {max_depth} deep")]
-    TooDeep {
-        /// How deep agents may nest ([`SubagentCaps::max_depth`]).
-        max_depth: u32,
-    },
-    /// As many subagents run as may at once. One StopAgent stopped counts
-    /// until its turn ends, so the text names both.
-    #[error(
-        "{running} subagents are running or stopping, at most {max} at once; wait for one to end, or StopAgent one still running"
-    )]
-    TooMany {
-        /// How many run now, those stopping included.
-        running: usize,
-        /// How many may ([`SubagentCaps::max_concurrent`]).
-        max: usize,
-    },
-    /// No agent of this conversation goes by the name.
-    #[error("no agent \"{name}\"; running: {}", running.join(", "))]
-    UnknownAgent {
-        /// The name, as given.
-        name: String,
-        /// Who a message can reach now: main, then the running subagents.
-        running: Vec<String>,
-    },
-    /// The agent has finished: nothing reaches it any more.
-    #[error("agent \"{name}\" has finished; running: {}", running.join(", "))]
-    Finished {
-        /// Its name.
-        name: String,
-        /// Who a message can reach now: main, then the running subagents.
-        running: Vec<String>,
-    },
-    /// A host's own refusal, its text for the model.
-    #[error("{0}")]
-    Refused(String),
-    /// The subagent's spend does not fit what is left of the conversation's
-    /// budget, counting what running subagents hold ([`SubagentBudget`]).
-    #[error("{}", budget::over_budget(*asked, *available))]
-    OverBudget {
-        /// The USD it would hold; 0 = it has no spend cap.
-        asked: f64,
-        /// What is left: the cap, less what was spent and what is held.
-        available: f64,
-    },
-    /// The subagent's wall clock does not fit what is left of its caller's turn.
-    #[error("{}", budget::over_time(*asked, *left, setting))]
-    OverTime {
-        /// Its wall clock; zero = it has no time cap.
-        asked: Duration,
-        /// What is left of the caller's turn.
-        left: Duration,
-        /// The setting that caps the caller's turn.
-        setting: &'static str,
-    },
-    /// The caller's turn is winding down: spend crossed its share of a cap
-    /// ([`haest_core::wind_down`]), so no new subagent starts. The text states
-    /// what was spent of which cap, then the host's remedy.
-    #[error("{}", .0.refusal("no new subagents"))]
-    WindingDown(WindingDown),
-}
-
 /// What a spawn hands back to the caller's turn.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -435,6 +204,13 @@ pub struct SpawnOutcome {
     /// answer was checked and did not match, and is how the member ended
     /// (stopped, failed) when it never answered.
     pub value: Option<serde_json::Value>,
+    /// How the agent's turn ended. The Agent call comes back to its parent
+    /// as an error result when it was cut off or failed
+    /// ([`Ending::stopped_early`]: a cap, a wind-down, a failure, a crash), so the
+    /// parent's loop and a host see that it did not finish; a stop the
+    /// parent asked for is a result like any other. [`Ending::Answered`] by
+    /// default.
+    pub ending: Ending,
 }
 
 impl SpawnOutcome {
@@ -445,7 +221,15 @@ impl SpawnOutcome {
             cost_usd,
             resumable: false,
             value: None,
+            ending: Ending::Answered,
         }
+    }
+
+    /// The same, the agent's turn having ended as `ending`.
+    #[must_use]
+    pub fn with_ending(mut self, ending: Ending) -> Self {
+        self.ending = ending;
+        self
     }
 
     /// The same, the answer being `value` (the call's schema matched).
@@ -466,7 +250,7 @@ impl SpawnOutcome {
 /// | Tool | Kind | What it does |
 /// |---|---|---|
 /// | Agent | `task.spawn` | runs a subagent on a brief and returns its final answer (or, with `run_in_background`, returns at once; the answer arrives as a message) |
-/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step |
+/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step; with resumes on, main's to a subagent that stopped at a cap, a new turn of it |
 /// | StopAgent | `agent.unknown` | stops a running subagent |
 ///
 /// # Examples
@@ -551,15 +335,19 @@ pub trait AgentDirectory: Send + Sync {
     }
     /// SendMessage: hand `message` to the agent it is for, and say what to
     /// tell its sender ([`Sender::Agent`], the agent that called the tool).
-    /// The SendMessage tool refuses a message to its own sender itself.
+    /// The SendMessage tool refuses a message to its own sender itself. With
+    /// [`AgentToolOptions::with_reopen`], the message carries the call's
+    /// [`budget`](AgentMessage::budget), for a subagent it resumes.
     ///
     /// # Errors
     ///
     /// Why the agent it is for cannot take the message, which the sender
     /// reads: the [`SubagentHub`]'s are [`AgentError::UnknownAgent`] and
-    /// [`AgentError::Finished`].
+    /// [`AgentError::Finished`], and for a resume
+    /// [`AgentError::ResumesUsedUp`], [`AgentError::Refused`] (a sender
+    /// other than main) or what refuses a spawn (a cap, the budget).
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError>;
-    /// StopAgent: stop the agent `name`; false when it is not running.
+    /// TaskStop, agent side: stop the agent `name`; false when it is not running.
     fn stop(&self, name: &str) -> bool;
 }
 

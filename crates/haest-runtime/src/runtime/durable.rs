@@ -82,6 +82,13 @@ impl<U> Runtime<U> {
         false
     }
 
+    /// Whether the conversation's last turn is not over: a resume goes on
+    /// with it (`Durable::turn_open`).
+    #[cfg(all(test, feature = "durable"))]
+    pub(crate) fn turn_open(&self) -> bool {
+        (self.durable.as_ref()).is_some_and(crate::durable::Durable::turn_open)
+    }
+
     /// The next time something comes for a turn the human did not start: an
     /// arrival in the inbox, or (feature `durable`) the alarm of a turn that
     /// waits. Cancel-safe; never, once nothing can come, nor while a

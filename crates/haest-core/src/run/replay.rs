@@ -83,14 +83,20 @@ impl ReplayedRun {
                 t,
                 state,
             }),
-            // Who the session is, its model, ledger and tasks: the host's, not the run's.
+            // Who the session is, its model, ledger, tasks and refused tools:
+            // the host's, not the run's.
             // A rewind is the conversation's, applied before a run is read.
+            // A history edit holds the conversation's whole history, not
+            // the run's messages: a session file's reader takes it
+            // (`replay_session_run`).
             SessionRecord::Header { .. }
             | SessionRecord::Config { .. }
             | SessionRecord::Ledger { .. }
             | SessionRecord::Tasks { .. }
+            | SessionRecord::RefusedTools { .. }
             | SessionRecord::Run { .. }
-            | SessionRecord::Rewind { .. } => {}
+            | SessionRecord::Rewind { .. }
+            | SessionRecord::History { .. } => {}
         }
     }
 

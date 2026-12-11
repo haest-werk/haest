@@ -8,7 +8,7 @@ use haest_core::catalog::{ModelPricing, Reasoning};
 use super::CompatFlavor;
 use crate::{
     routing::RoutingScopes,
-    send::{HeaderNames, REDACTED, UrlDebug},
+    send::{HeaderNames, REDACTED, UrlDebug, shown_header_name},
 };
 
 /// How a [`CompatProvider`](super::CompatProvider) reaches its server and what it sends.
@@ -16,7 +16,8 @@ use crate::{
 /// [`CompatOptions::new`] takes the two every provider needs and leaves the
 /// rest plain ([`CompatFlavor::Generic`], no extras); set the others with the
 /// `with_*` setters. Its Debug output shows neither the key, nor a header's
-/// value, nor a `user:password@` in the base URL.
+/// value (nor a pasted header line past its name), nor a `user:password@`
+/// in the base URL.
 ///
 /// ```
 /// use haest_providers::{CompatFlavor, CompatOptions};
@@ -70,7 +71,7 @@ impl CompatOptions {
         self.base_url.as_deref()
     }
 
-    /// These options with OpenRouter's extras, or the plain body.
+    /// These options with OpenRouter's extras, Mistral's narrower body, or the plain body.
     #[must_use]
     pub fn with_flavor(mut self, flavor: CompatFlavor) -> Self {
         self.flavor = flavor;
@@ -106,7 +107,12 @@ impl CompatOptions {
     /// one conversation on one upstream (OpenCode's needs
     /// `x-opencode-session`). A request with no routing key sends no such
     /// header, and one goes on last: it replaces a static header of the same
-    /// name ([`with_header`](Self::with_header)).
+    /// name ([`with_header`](Self::with_header)). Through haest's own
+    /// client, a `name` HTTP cannot carry, or a routing key with a control
+    /// character other than tab (a line break), fails each request that
+    /// sends the header with
+    /// [`HttpError::Request`](haest_http::HttpError::Request), which names
+    /// the header and never shows the key.
     #[must_use]
     pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
         self.session_header = Some(name.into());
@@ -152,7 +158,10 @@ impl fmt::Debug for CompatOptions {
             .field("api_key", &REDACTED)
             .field("base_url", &self.base_url.as_deref().map(UrlDebug))
             .field("headers", &HeaderNames(&self.headers))
-            .field("session_header", &self.session_header)
+            .field(
+                "session_header",
+                &self.session_header.as_deref().map(shown_header_name),
+            )
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("routing", &self.routing)

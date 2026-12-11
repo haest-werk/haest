@@ -2,6 +2,7 @@
 //! and its run, in the foreground or the background; durable when its call
 //! is ([`Journal`]).
 
+use haest_core::Agent;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -9,8 +10,8 @@ use super::{
     durable::{AgentRecord, Journal, MemberRecord, budget_of, started_text},
 };
 use crate::agents::{
-    AgentError, AgentRef, Ending, MemberEnd, MemberStart, SpawnInput, SpawnOutcome, Spend, budget,
-    run::Run, schema,
+    AgentError, AgentRef, Ending, Member, MemberEnd, MemberStart, SpawnInput, SpawnOutcome, Spend,
+    budget, run::Run, schema,
 };
 
 impl SubagentHub {
@@ -41,11 +42,12 @@ impl SubagentHub {
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
-        // A budget only tightens, whoever built the input; its USD is held
-        // first, released when the member ends (or never starts). One that
-        // goes on after a stop is never refused for it: it fitted when it
-        // started.
-        let budget = (input.budget).map(|b| budget::clamp(b, &self.budget_caps()));
+        // A budget is fitted here, whoever built the input: within the
+        // per-agent caps, or above them only for main under
+        // `subagent_budgets = main`. Its USD is held first, released when
+        // the member ends (or never starts). One that goes on after a stop
+        // is never refused for it: it fitted when it started.
+        let budget = (input.budget).map(|b| self.fit_budget(b, from.depth == 0));
         let deps = self.0.parent.deps();
         let held = match (&budget, &resumed) {
             (Some(b), None) => budget::hold(deps.ledger(), b)?,
@@ -63,20 +65,18 @@ impl SubagentHub {
                 }
                 None => members.reserve(from, &input, &self.0.caps, &self.0.run_id)?,
             };
+            let (description, kind) = (input.description.clone(), input.subagent_type.clone());
+            // One that ran before a restart is never kept to be reopened.
+            let reopened = resumed.is_none().then_some(0);
             Run {
-                me: m.me.clone(),
-                id: m.id.clone(),
-                parent: from.name.clone(),
-                description: input.description.clone(),
-                stop: m.stop.clone(),
-                suspend: m.suspend.clone(),
                 for_good: journal.as_ref().and_then(|j| j.for_good.clone()),
-                key: None,
                 schema: input.schema.clone(),
+                ..Run::new(m, from.name.clone(), description, kind, reopened)
             }
         };
-        // Given back however this spawn or the member's run stops.
-        let seat = Seat::reserved(self, &run.me.name);
+        // Given back however this spawn or the member's run stops, its USD
+        // free again before its answer is read.
+        let seat = Seat::reserved(self, &run.me.name, held);
         // The parent is asked with the table unlocked: it may call the hub back.
         let (main_spec, effort) = self.0.parent.default_model();
         let start = MemberStart {
@@ -91,7 +91,10 @@ impl SubagentHub {
         // A refusal, a panic in the host's start or this future dropped while
         // it runs: the seat is forgotten, the name free again.
         let member = self.0.parent.start_member(&start, cancel).await?;
-        let agent = self.build(&run, &start, effort, &member);
+        // A panic in the host's callbacks while its agent is built is the
+        // caller's, as before; the host's run hears its end first.
+        let built = self.build_or_end(&run, &start, effort, member, Vec::new());
+        let (agent, member) = built.await.unwrap_or_else(|p| std::panic::resume_unwind(p));
         // Durable only where the member's run can be kept.
         let journal = journal.filter(|_| agent.deps().shared().run_store().is_some());
         let key = journal.as_ref().map(|j| j.key_for(&run.me.name));
@@ -119,7 +122,7 @@ impl SubagentHub {
                     haest_core::error::report(&e)
                 );
                 let end = MemberEnd {
-                    ending: Ending::Failed(why.clone()),
+                    ending: Ending::failed(why.clone(), None),
                     answer: String::new(),
                     spend: Spend::default(),
                 };
@@ -155,7 +158,6 @@ impl SubagentHub {
                 let _open = open;
                 let member_run = hub.run_member(seat, run, agent, member, prompt, Some(caller));
                 let (out, suspended) = member_run.await;
-                drop(held);
                 match (suspended, &journal) {
                     // Suspended, its call goes on with it after a restart.
                     (Some(unread), Some(j)) => hub.keep_unread(j, unread).await,
@@ -175,32 +177,55 @@ impl SubagentHub {
                 // when the member ran on the caller's task.
                 Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
                 // The runtime is shutting down.
+                // Not a stop the parent asked for: nothing answered, so it reads
+                // as a failure (an error result), not as a result like any other.
                 Err(_) => Ok(SpawnOutcome::new(
                     "(no answer)\n\n[the agent stopped early: its runtime shut down]",
                     0.0,
-                )),
+                )
+                .with_ending(Ending::failed("its runtime shut down", None))),
             };
         }
         let text = started_text(&name, agent.model_spec());
         tokio::spawn(async move {
             // Dropped last: the hub is idle only once the answer is handed back.
             let _open = open;
-            let parent = run.parent.clone();
-            let member_run = hub.run_member(seat, run, agent, member, prompt, None);
-            let (out, suspended) = member_run.await;
-            // Its USD is free again before its answer is read.
-            drop(held);
-            // Suspended, it goes on after a restart: its answer comes then.
-            if let Some(unread) = suspended {
-                if let Some(j) = &journal {
-                    hub.keep_unread(j, unread).await;
-                }
-                return;
-            }
-            // Noted handed once its starter takes it in (`taken_in`).
-            let text = format!("[Agent \"{name}\" finished]\n\n{}", out.text);
-            hub.hand_back(&name, &parent, text);
+            hub.background(seat, run, agent, member, prompt, journal)
+                .await;
         });
         Ok(SpawnOutcome::new(text, 0.0))
+    }
+
+    /// A background member's run (a spawn's, or a resume's), then its
+    /// answer handed back to its starter, saying first what it did, so a
+    /// parent reads that it did not finish before it reads why. Suspended,
+    /// it goes on after a restart (`journal`): its answer comes then.
+    pub(super) async fn background(
+        &self,
+        seat: Seat,
+        run: Run,
+        agent: Agent,
+        member: Member,
+        prompt: String,
+        journal: Option<Journal>,
+    ) {
+        let (name, parent) = (run.me.name.clone(), run.parent.clone());
+        let (out, suspended) = self
+            .run_member(seat, run, agent, member, prompt, None)
+            .await;
+        if let Some(unread) = suspended {
+            if let Some(j) = &journal {
+                self.keep_unread(j, unread).await;
+            }
+            return;
+        }
+        // Noted handed once its starter takes it in (`taken_in`).
+        let verb = if !matches!(out.ending, Ending::Answered) {
+            "stopped early"
+        } else {
+            "finished"
+        };
+        let text = format!("[Agent \"{name}\" {verb}]\n\n{}", out.text);
+        self.hand_back(&name, &parent, text);
     }
 }

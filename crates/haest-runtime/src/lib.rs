@@ -127,21 +127,42 @@
 //! model, so this is only compiled here.
 //!
 //! ```no_run
-//! use haest_core::LoopEvent;
+//! use haest_core::{LoopEvent, StopReason, TurnOutcome};
 //! use haest_runtime::{Runtime, Ui};
 //!
 //! /// A turn the human started, then every turn waiting in the inbox; a turn
-//! /// that ended in an error or on a cap says why.
-//! async fn human<U: Ui>(rt: &mut Runtime<U>, text: &str) {
+//! /// that ended in an error or on a cap says why. A text no turn read comes
+//! /// back (`input_unread`): the human's, to put back on the input line; a
+//! /// waiting turn's, run once more unless the human stopped it.
+//! async fn human<U: Ui>(rt: &mut Runtime<U>, text: &str) -> Option<String> {
 //!     let mut show = |event: LoopEvent| println!("{event:?}");
-//!     if let Some(why) = rt.human_turn(text, &mut show).await.error {
-//!         eprintln!("the turn stopped: {why}");
+//!     let end = rt.human_turn(text, &mut show).await;
+//!     say_why(&end);
+//!     if end.input_unread {
+//!         return Some(text.to_string());
 //!     }
 //!     // None: nothing waits, or the gate holds it until the human writes again.
 //!     while let Some(text) = rt.next_agent_turn() {
-//!         if let Some(why) = rt.run(&text, &mut show).await.error {
-//!             eprintln!("the turn stopped: {why}");
+//!         let mut end = rt.run(&text, &mut show).await;
+//!         if end.input_unread && !rt.agent().control().interrupted() {
+//!             end = rt.run(&text, &mut show).await;
 //!         }
+//!         say_why(&end);
+//!         if end.input_unread {
+//!             eprintln!("not run: {text}");
+//!             break;
+//!         }
+//!     }
+//!     None
+//! }
+//!
+//! /// A failure is what failed; a cap's stop text says itself that the turn
+//! /// stopped, so it is shown as it is.
+//! fn say_why(end: &TurnOutcome) {
+//!     match (&end.error, end.stop_reason) {
+//!         (Some(why), StopReason::Error) => eprintln!("the turn failed: {why}"),
+//!         (Some(_), StopReason::Aborted) | (None, _) => {}
+//!         (Some(why), _) => eprintln!("{why}"),
 //!     }
 //! }
 //!
@@ -163,6 +184,7 @@ mod commands;
 #[cfg(feature = "durable")]
 mod durable;
 mod error;
+mod fetch_model;
 mod hooks;
 mod image;
 mod inbox;
@@ -170,9 +192,11 @@ mod inputs;
 #[cfg(feature = "session")]
 mod inventory;
 mod job_events;
+mod main_input;
 mod mods;
 mod parent;
 mod prompt;
+mod refused;
 mod runtime;
 mod sandbox;
 #[cfg(feature = "session")]
@@ -188,12 +212,13 @@ mod testkit;
 mod tests;
 mod tools;
 mod ui;
+mod web_search;
 mod world;
 
 pub use build::build;
 #[cfg(feature = "durable")]
 pub use error::WakeError;
-pub use error::{BuildError, SessionFileError};
+pub use error::{BuildError, SessionFileError, UnknownTool};
 pub use hooks::RuntimeHooks;
 pub use inbox::InboxQueue;
 pub use inputs::{BuildOptions, OnResume, Prefer, Resume, RuntimeInputs};

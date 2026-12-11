@@ -174,6 +174,9 @@ impl Tool for GenerateImageTool {
             o.model
         )
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use GenerateImage only when the user asks for an image to be made or changed.".into())
+    }
     fn parameters(&self) -> Value {
         let mut p = json!({
             "type": "object",

@@ -15,7 +15,7 @@ use anvil_md::Stamp;
 use haest::{
     runtime::Ui,
     session::{Body, SessionError, Subscription},
-    wire::Outbound,
+    wire::{Outbound, Snapshot},
 };
 
 use super::{
@@ -59,7 +59,7 @@ pub(crate) enum Then {
 }
 
 /// Asks the blocks `questions` says are due in the conversation's last
-/// answer, unless another program's input waits or arrives meanwhile.
+/// answer, unless another program's input waits or comes in meanwhile.
 ///
 /// # Errors
 ///
@@ -88,20 +88,20 @@ pub(crate) async fn ask(
     if blocks.is_empty() {
         return Ok(Then::Prompt);
     }
-    // Input waiting already moved the conversation on.
-    if now.queued == 0 {
-        tokio::select! {
-            stamps = answers(ui, &blocks) => {
-                let Some(stamps) = stamps else {
-                    return Ok(Then::Prompt);
-                };
-                stamps.iter().for_each(|s| questions.answered(s.block()));
-                let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
-                return Ok(Then::Stamps(xml.join("\n")));
-            }
-            sent = moved_on(stream) => if !sent {
+    tokio::select! {
+        // Input waiting already moved the conversation on: nothing is
+        // asked (the questions are polled only after that is looked at).
+        biased;
+        sent = moved_on(&now, stream) => if !sent {
+            return Ok(Then::Prompt);
+        },
+        stamps = answers(ui, &blocks) => {
+            let Some(stamps) = stamps else {
                 return Ok(Then::Prompt);
-            },
+            };
+            stamps.iter().for_each(|s| questions.answered(s.block()));
+            let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
+            return Ok(Then::Stamps(xml.join("\n")));
         }
     }
     ui.info(
@@ -143,15 +143,79 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
     Some(stamps)
 }
 
-/// Resolves once another program's input waits for a turn (true), or the
-/// conversation's stream ends (false).
-async fn moved_on(mut stream: Subscription) -> bool {
+/// Resolves once another program's input waits for a turn (true): in the
+/// snapshot `now` the questions began with, at once, or in a status the
+/// `stream` says after it; false once the stream ends. Read from
+/// `Snapshot::inputs`, which the session counts in the same read as
+/// `queued`: an arrival (a job's or a subagent's end, one the gate holds for
+/// the human's next message) is in `queued` alone, and waits for the prompt
+/// (PLAN D93). Under the terminal's hold no line of its own human is sent,
+/// so input is another program's. The stream is followed from before `now`
+/// was taken, so input sent between the hold and the snapshot is in one of
+/// the two.
+async fn moved_on(now: &Snapshot, mut stream: Subscription) -> bool {
+    if now.inputs > 0 {
+        return true;
+    }
     while let Some(frame) = stream.recv().await {
-        if let Body::Wire(Outbound::Status(now)) = &frame.body
-            && now.queued > 0
+        if let Body::Wire(Outbound::Status(then)) = &frame.body
+            && then.inputs > 0
         {
             return true;
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use haest::{
+        session::Hub,
+        wire::{Path, State},
+    };
+
+    use super::*;
+    use crate::render::tests::status_of;
+
+    /// A status that says `queued` wait, `inputs` of them sent for a turn.
+    fn waits(queued: usize, inputs: usize) -> Snapshot {
+        let mut status = status_of(State::Idle, "m");
+        status.queued = queued;
+        status.inputs = inputs;
+        status
+    }
+
+    /// Whether the questions begun at snapshot `now` move on, the stream
+    /// after it saying `then` and ending.
+    async fn moves_on(now: Snapshot, then: &[Snapshot]) -> bool {
+        let hub = Hub::new("s");
+        let stream = hub.subscribe(u64::MAX);
+        for status in then {
+            hub.publish(Path::main(), Outbound::Status(status.clone()));
+        }
+        hub.close();
+        moved_on(&now, stream).await
+    }
+
+    /// Another program's input that waits as the questions begin (sent
+    /// between the hold and the snapshot) moves them on at once; an
+    /// arrival the gate holds for the human's next message, which the
+    /// answers then are, does not, however often a status says it again.
+    #[tokio::test]
+    async fn input_waiting_as_they_begin_moves_them_on_a_held_arrival_does_not() {
+        assert!(moves_on(waits(1, 1), &[]).await, "input sent before");
+        let held = waits(1, 0);
+        assert!(!moves_on(held.clone(), &[held]).await, "a held arrival");
+    }
+
+    /// While they are asked, another program's input moves them on; an
+    /// arrival (a job's end, counted in `queued` by the next status) waits
+    /// for the prompt, as D93 has it.
+    #[tokio::test]
+    async fn input_sent_while_they_are_asked_moves_them_on_an_arrival_does_not() {
+        let idle = waits(0, 0);
+        assert!(!moves_on(idle.clone(), &[waits(1, 0)]).await, "an arrival");
+        let sent = [waits(1, 0), waits(2, 1)];
+        assert!(moves_on(idle, &sent).await, "input sent");
+    }
 }

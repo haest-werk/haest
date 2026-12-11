@@ -103,8 +103,8 @@ async fn an_approval_is_answered_in_the_pane() {
     let mut asked = Asked::new();
     let answer = asked.ask();
     asked.until(|app| app.asking.is_some()).await;
-    typed(&mut asked.app, "y");
-    key(&mut asked.app, KeyCode::Enter, KeyModifiers::NONE);
+    typed_to_it(&mut asked.app, "y");
+    key_to_it(&mut asked.app, KeyCode::Enter, KeyModifiers::NONE);
     // The pane goes on taking what comes: the prompter's wait, its end.
     asked.until(|app| app.asking.is_none()).await;
     assert_eq!(within(answer).await, ApprovalAnswer::Allow);

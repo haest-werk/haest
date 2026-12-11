@@ -37,8 +37,9 @@ const GREP_TIMEOUT: Duration = Duration::from_secs(60);
 /// would otherwise fill the answer with one line.
 const GREP_MAX_LINE_CHARS: usize = 500;
 
-const BOOL_FLAGS: [(&str, &[&str]); 2] = [
-    ("case_insensitive", &["-i"]),
+const BOOL_FLAGS: [(&str, &[&str]); 3] = [
+    ("-i", &["-i"]),
+    ("-o", &["-o"]),
     ("multiline", &["-U", "--multiline-dotall"]),
 ];
 const VALUE_FLAGS: [(&str, &str); 2] = [("glob", "--glob"), ("type", "--type")];
@@ -50,10 +51,19 @@ fn mode(input: &JsonMap) -> Result<Mode, ToolError> {
     })
 }
 
-/// The lines of context this call asks for: content mode only.
-fn context_lines(input: &JsonMap, mode: Mode) -> Result<u64, ToolError> {
-    let n = opt_count(input, "context")?.unwrap_or(0);
-    Ok(if mode == Mode::Content { n } else { 0 })
+/// The context window this call asks for, (before, after): content mode
+/// only. `context` sets both; `-C` overrides it, `-B`/`-A` override their
+/// own direction (Claude Code's Grep shape, T94 S7).
+fn context_window(input: &JsonMap, mode: Mode) -> Result<(u64, u64), ToolError> {
+    if mode != Mode::Content {
+        return Ok((0, 0));
+    }
+    let both = opt_count(input, "-C")?
+        .or(opt_count(input, "context")?)
+        .unwrap_or(0);
+    let before = opt_count(input, "-B")?.unwrap_or(both);
+    let after = opt_count(input, "-A")?.unwrap_or(both);
+    Ok((before, after))
 }
 
 /// The rg flags this call asks for (everything but the pattern and the target).
@@ -70,9 +80,18 @@ fn rg_args(input: &JsonMap) -> Result<Vec<String>, ToolError> {
             args.extend([flag.to_string(), v.to_string()]);
         }
     }
-    let context = context_lines(input, mode)?;
-    if context != 0 {
-        args.extend(["-C".to_string(), context.to_string()]);
+    let (before, after) = context_window(input, mode)?;
+    if before != 0 {
+        args.extend(["-B".to_string(), before.to_string()]);
+    }
+    if after != 0 {
+        args.extend(["-A".to_string(), after.to_string()]);
+    }
+    if mode != Mode::Content {
+        // `-o` (only matching) is a content-mode flag here: in the other
+        // modes rg's counts/listings would stop meaning what the answer
+        // says. It is accepted and ignored there.
+        args.retain(|a| a != "-o");
     }
     Ok(args)
 }
@@ -99,8 +118,10 @@ fn target_arg(target: &str) -> String {
 ///
 /// Input: `pattern` (a regex), and optional `path`, `glob`, `type`,
 /// `output_mode` (`files_with_matches`, the default; `content` with line
-/// numbers; `count`), `case_insensitive`, `context` (lines, content mode),
-/// `multiline` and `head_limit` (lines of output). Lines over 500 characters
+/// numbers; `count`), `-i` (case-insensitive), `context` and `-A`/`-B`/`-C`
+/// (lines of context, content mode), `-n` (line numbers), `-o` (only the
+/// matching part, content mode), `multiline` and `head_limit` (lines of
+/// output). Lines over 500 characters
 /// are cut, and the whole answer is kept to haest-core's [`TRUNCATE_CHARS`].
 /// Files rg could not
 /// read are named in a closing note; a search with no match says so.
@@ -158,10 +179,15 @@ impl Tool for GrepTool {
                 "glob": {"type": "string", "description": "Only search files matching this glob"},
                 "type": {"type": "string", "description": "ripgrep file type, e.g. ts, py, rust"},
                 "output_mode": {"type": "string", "enum": ["content", "files_with_matches", "count"]},
-                "case_insensitive": {"type": "boolean"},
-                "context": {"type": "number", "description": "Lines of context around matches (content mode)"},
+                "-i": {"type": "boolean", "description": "Case-insensitive search"},
+                "-n": {"type": "boolean", "description": "Show line numbers (content mode always does)"},
+                "-o": {"type": "boolean", "description": "Print only the matched part (content mode)"},
+                "-A": {"type": "integer", "description": "Lines of context after each match (content mode)"},
+                "-B": {"type": "integer", "description": "Lines of context before each match (content mode)"},
+                "-C": {"type": "integer", "description": "Lines of context around each match (content mode)"},
+                "context": {"type": "integer", "description": "Lines of context around matches (content mode); -C/-A/-B override it"},
                 "multiline": {"type": "boolean", "description": "Let patterns span lines"},
-                "head_limit": {"type": "number", "description": "Return only the first N lines of output"}
+                "head_limit": {"type": "integer", "description": "Return only the first N lines of output"}
             },
             "required": ["pattern"]
         })
@@ -173,8 +199,13 @@ impl Tool for GrepTool {
                 ("pattern", "pattern"),
                 ("path", "path"),
                 ("glob", "glob"),
-                ("caseInsensitive", "case_insensitive"),
+                ("caseInsensitive", "-i"),
+                ("contextAfter", "-A"),
+                ("contextBefore", "-B"),
+                ("lineNumbers", "-n"),
+                ("onlyMatching", "-o"),
                 ("contextLines", "context"),
+                ("contextLines", "-C"),
                 ("outputMode", "output_mode"),
                 ("headLimit", "head_limit"),
             ],
@@ -184,6 +215,11 @@ impl Tool for GrepTool {
         Some(structured::schema())
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if input.contains_key("case_insensitive") {
+            return Err(ToolError::Input(
+                "case_insensitive is retired: use \"-i\" (boolean) instead".into(),
+            ));
+        }
         let pattern = req_str(&input, "pattern")?;
         // Passed as given: rg resolves a relative target against cwd and then prints
         // cwd-relative paths, which is what the model should see.
@@ -194,7 +230,7 @@ impl Tool for GrepTool {
             mode,
             target: &target,
             cwd: ctx.cwd(),
-            context: context_lines(&input, mode)? != 0,
+            context: context_window(&input, mode)? != (0, 0),
         };
         let mut argv = vec!["rg".to_string()];
         argv.extend(rg_args(&input)?);

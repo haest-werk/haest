@@ -17,15 +17,19 @@ type RawEntries = &'static [(&'static str, &'static str)];
 /// host that drives haest with this profile sees no change. The spinner,
 /// markdown and the terminal status are on by default, so they are not
 /// here: a profile wins over the user's own file, and would turn one back
-/// on. NOT parity: haest does not read Claude Code's agents, commands,
-/// hooks, permissions, user or plugin MCP servers, `@` imports, rules,
-/// memory or output styles.
+/// on. Nor is a model, an effort or the theme (`model`, `subagent_model`,
+/// `effort`, `theme`): cost and taste stay the user's (PLAN.md D89). NOT
+/// parity: haest does not read Claude Code's agents, commands, hooks,
+/// permissions, user or plugin MCP servers, `@` imports, rules, memory or
+/// output styles.
 const CLAUDE: RawEntries = &[
     ("context", "agents,claude"),
     ("skills", "all"),
     ("skill_catalog", "true"),
     ("tools", "all"),
     ("agents", "true"),
+    ("tool_guidance", "true"),
+    ("monitor", "true"),
     ("web_search", "native"),
     ("mcp", "true"),
     ("workspace", "real"),
@@ -51,6 +55,50 @@ const FULL: RawEntries = &[
     ("thinking_display", "summarized"),
 ];
 
+/// `freehand`: one shell and a short prompt that sets no workflow, after
+/// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
+/// cost with only a shell than inside their own vendors' harnesses (and
+/// lower-tier models scored lower). Every way to another tool shut, whatever
+/// the user's file says (a profile wins over it): built-in tools, Monitor,
+/// Code, agents, web search, image generation, the project's MCP servers,
+/// mods; and no instruction files, skills, ANVIL or tool guidance. The real disk and shell, as
+/// under `claude`. The paper's history the model edits (`history_file`) and
+/// its meter of tokens, cost and time after each step (`meter`). The user's
+/// own choices still apply, since no profile sets them or they say what the
+/// model may do: `mcp_config`'s servers, approvals, hooks,
+/// `append_system_prompt`.
+const FREEHAND: RawEntries = &[
+    ("tools", "bash"),
+    ("monitor", "false"),
+    ("tool_guidance", "false"),
+    ("code", "false"),
+    ("agents", "false"),
+    ("web_search", "off"),
+    ("image", "false"),
+    ("mcp", "false"),
+    ("mods", "false"),
+    ("project_mods", "false"),
+    ("context", "none"),
+    ("skills", "none"),
+    ("anvil", "none"),
+    ("workspace", "real"),
+    ("history_file", "true"),
+    ("meter", "true"),
+    ("system_prompt", FREEHAND_IDENTITY),
+];
+
+/// The `freehand` profile's identity: the task is the model's, and so is the
+/// way to it.
+const FREEHAND_IDENTITY: &str = concat!(
+    "You work on the user's task in a computer you reach through one tool, Bash: ",
+    "it runs a shell command and returns what it printed. There is no required workflow. ",
+    "You decide how to explore, what to read, when to write code, when to test and when ",
+    "the task is done. Use any program the machine has, write scripts when they save you ",
+    "steps, and run several commands in one call when that is quicker. Every call costs ",
+    "tokens and time, so spend them where they help. When the task is done, end your turn ",
+    "with the answer the user asked for.",
+);
+
 /// A profile haest ships.
 pub(crate) struct Builtin {
     pub(crate) name: &'static str,
@@ -74,6 +122,10 @@ pub(crate) const BUILTIN: &[Builtin] = &[
     Builtin {
         name: "full",
         parts: &[CLAUDE, FULL],
+    },
+    Builtin {
+        name: "freehand",
+        parts: &[FREEHAND],
     },
 ];
 

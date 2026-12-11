@@ -2,7 +2,8 @@
 //! resume (resume.rs), the history and torn logs (edges.rs), the flush
 //! before effects (effects.rs), the hooks around an answer (hooks.rs), a
 //! tool's own records (records.rs), a call that waits (waits.rs), a
-//! provider that repeats call ids (ids.rs).
+//! provider that repeats call ids (ids.rs), how a stop ends a run
+//! (stops.rs), steering at an explicit end (steering.rs).
 //! Shared fakes here.
 
 mod edges;
@@ -13,6 +14,8 @@ mod inner;
 mod records;
 mod resume;
 mod shortcut;
+mod steering;
+mod stops;
 mod thresholds;
 mod waits;
 

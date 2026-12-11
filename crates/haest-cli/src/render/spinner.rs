@@ -1,6 +1,7 @@
-//! The spinner: one line on stderr at a terminal while a turn works, saying
-//! what it does ([`TurnStatus`](super::status::TurnStatus)), for how long,
-//! and how to stop it ([`stop_key`]). The renderer draws it on each
+//! The spinner: one line on stderr at a terminal while a turn works or the
+//! human's /compact runs, saying what runs
+//! ([`TurnStatus`](super::status::TurnStatus)), for how long, and how to
+//! stop it ([`stop_key`]). The renderer draws it on each
 //! [`tick`](Renderer::tick) and clears it before anything else is written,
 //! so it is only ever the last line, and never left behind.
 
@@ -168,7 +169,8 @@ fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
 /// `line` with `key` ([`stop_key`]) after it where the two fit in `width`
 /// columns; else `line`, whose own end matters more. Only a conversation's
 /// own terminal draws a spinner (`haest attach` and `haest ctl events` draw
-/// none), and there Ctrl+C stops the turn.
+/// none), and there Ctrl+C stops what it shows: the turn, or the /compact
+/// typed there.
 fn with_key(line: String, key: &str, width: usize) -> String {
     let joined = format!("{line} · {key}");
     if joined.width() <= width {

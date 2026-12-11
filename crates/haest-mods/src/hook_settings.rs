@@ -13,7 +13,10 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::redacted_url;
+use haest_http::{
+    __private::{HeaderNames, check_headers, shown_header_name},
+    redacted_url,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -103,8 +106,8 @@ const KEYS: &[&str] = &[
 /// `model.after` (Claude Code has no such event), a `matcher` on an event
 /// that is not about a tool (or one that is a regular expression, which
 /// Claude Code's matchers are and haest's are not), `headers` on a command.
-/// Its Debug output shows each header by its name only and a URL without
-/// its credentials.
+/// Its Debug output shows each header by its name only (a pasted header
+/// line only up to its name) and a URL without its credentials.
 /// [docs/hooks.md](https://github.com/haest-werk/haest/blob/main/docs/hooks.md)
 /// has every key, and every event's input and answers as JSON.
 ///
@@ -209,7 +212,8 @@ impl HookSettings {
     /// empty command, a URL that is not `http://` or `https://`, the
     /// `claude` dialect on an event Claude Code lacks, a matcher on an
     /// event that is not about a tool or one that is not haest's pattern, a
-    /// zero timeout, headers on a command, a header name that is not one.
+    /// zero timeout, headers on a command, a header HTTP cannot carry (its
+    /// name, or a control character but tab in its value).
     pub fn with_entry(mut self, event: ModEvent, entry: HookEntry) -> Result<Self, HookEntryError> {
         entry
             .check(event)
@@ -540,13 +544,12 @@ impl HookEntry {
         if !self.headers.is_empty() && matches!(self.target, Target::Command(_)) {
             return Err("`headers` are for a `url` hook only".into());
         }
-        for (name, _) in &self.headers {
-            let token = |c: char| c.is_ascii_graphic() && c != ':';
-            if name.is_empty() || !name.chars().all(token) {
-                return Err(format!("`{name}` is not a header name"));
-            }
-        }
-        Ok(())
+        // A `${NAME}` in a value is filled in later (`filled`), so only a
+        // value written with a control character in it is refused here. A
+        // filled-in one is refused when the hook sends through haest's own
+        // client (haest-http's `ReqwestClient`), naming the header; a host's
+        // own client refuses it as that client does.
+        check_headers(&self.headers).map_err(|refused| refused.to_string())
     }
 }
 
@@ -594,7 +597,7 @@ fn read_headers(headers: &Value) -> Result<Vec<(String, String)>, String> {
     let mut read = Vec::new();
     for (name, value) in headers {
         let Value::String(value) = value else {
-            return Err(format!("header `{name}` must be text"));
+            return Err(format!("header {:?} must be text", shown_header_name(name)));
         };
         read.push((name.clone(), value.clone()));
     }
@@ -677,12 +680,11 @@ impl fmt::Debug for HookEntry {
             Target::Command(command) => s.field("command", command),
             Target::Url(url) => s.field("url", &redacted_url(url)),
         };
-        let headers: Vec<&str> = self.header_names().collect();
         s.field("dialect", &self.dialect)
             .field("matcher", &self.matcher)
             .field("timeout", &self.timeout)
             .field("on_error", &self.on_error)
-            .field("headers", &headers)
+            .field("headers", &HeaderNames(&self.headers))
             .finish()
     }
 }

@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeMap};
 
-use crate::units::{de_duration, de_some_duration, duration_text};
+use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, duration_text};
 
 /// The `[timeouts]` setting: how long haest waits before it gives up. Every
 /// value is text with its unit (`"500ms"`, `"30s"`, `"10m"`, `"1.5h"`); a
 /// number alone is refused. Each default is generous, and each is the
 /// one haest used before the setting existed but `javascript.code`, which
-/// was a minute.
+/// was a minute, and `model_stall`, which had no limit.
 ///
 /// ```toml
 /// [timeouts]
@@ -19,11 +19,13 @@ use crate::units::{de_duration, de_some_duration, duration_text};
 /// ask           = "10m"   # a human's Allow/Deny prompt; unanswered, it is a Deny
 /// bash          = "2m"    # a Bash call that names no timeout
 /// bash_max      = "10m"   # the most a Bash call may ask for; the sandbox shell's ceiling too
+/// bash_yield    = "10s"   # a Bash call still running then yields into a background job; "off" never yields
 /// model_headers = "10m"   # one try of a model call, until the provider starts answering
-/// model_stall   = "2m"    # a started answer that sends nothing this long ends; unset = off
+/// model_stall   = "5m"    # a started answer that sends nothing this long ends; "off" waits
 /// mcp_connect   = "15s"   # an MCP server's start, and again its tool list
 /// mcp_call      = "10m"   # one call to an MCP server's tool
 /// web_fetch     = "30s"   # one WebFetch call, redirects and body included
+/// web_search    = "30s"   # one WebSearch call (web_search = "exa" with an Exa key)
 ///
 /// [timeouts.javascript]
 /// code      = "10m"    # a Code tool run, the tools it calls included
@@ -66,6 +68,13 @@ pub struct TimeoutSettings {
     /// Default ten minutes.
     #[serde(deserialize_with = "de_duration")]
     pub bash_max: Duration,
+    /// How long a foreground Bash call runs before it yields into a
+    /// background job (T93): the call returns its start message and the
+    /// command keeps running, its end told to the model. Only where
+    /// background jobs run, and never for a program's calls. Default ten
+    /// seconds; None (`"off"`): never yields, foreground as always.
+    #[serde(deserialize_with = "de_duration_or_off")]
+    pub bash_yield: Option<Duration>,
     /// How long one try of a model call waits for the provider to start
     /// answering (its status and headers); past it the try fails and is
     /// retried as a dropped connection is. A stream that has started is
@@ -73,9 +82,11 @@ pub struct TimeoutSettings {
     #[serde(deserialize_with = "de_duration")]
     pub model_headers: Duration,
     /// How long a model's answer, once it has started streaming, may send
-    /// nothing; past it the answer ends as an error, never retried. None
-    /// (the default): a silent stream waits for the turn's cap or a cancel.
-    #[serde(deserialize_with = "de_some_duration")]
+    /// nothing; past it the answer ends as an error, never retried. A
+    /// provider's keep-alive (Anthropic's `ping`, OpenRouter's comment
+    /// lines) is not nothing. Default five minutes; None (`"off"`): a silent
+    /// stream waits for the turn's time cap or a cancel.
+    #[serde(deserialize_with = "de_duration_or_off")]
     pub model_stall: Option<Duration>,
     /// How long an MCP server has to start and answer `initialize`, and
     /// again to list its tools; past it the server did not start. A server
@@ -91,6 +102,12 @@ pub struct TimeoutSettings {
     /// included. Default 30 seconds.
     #[serde(deserialize_with = "de_duration")]
     pub web_fetch: Duration,
+    /// How long one WebSearch call may take, Exa's answer included: the
+    /// tool `web_search = "exa"` runs on haest's side when the host has an
+    /// Exa key. OpenRouter's server search is the model call's, timed with
+    /// it. Default 30 seconds.
+    #[serde(deserialize_with = "de_duration")]
+    pub web_search: Duration,
     /// haest's JavaScript: the Code tool, the sandbox `js` command, mod
     /// files.
     pub javascript: JsTimeouts,
@@ -103,11 +120,13 @@ impl Default for TimeoutSettings {
             ask: Duration::from_secs(10 * 60),
             bash: Duration::from_secs(2 * 60),
             bash_max: Duration::from_secs(10 * 60),
+            bash_yield: Some(Duration::from_secs(10)),
             model_headers: Duration::from_secs(10 * 60),
-            model_stall: None,
+            model_stall: Some(Duration::from_secs(5 * 60)),
             mcp_connect: Duration::from_secs(15),
             mcp_call: Duration::from_secs(10 * 60),
             web_fetch: Duration::from_secs(30),
+            web_search: Duration::from_secs(30),
             javascript: JsTimeouts::default(),
         }
     }
@@ -215,15 +234,21 @@ impl Serialize for TimeoutSettings {
                 ("ask", t(self.ask), t(d.ask)),
                 ("bash", t(self.bash), t(d.bash)),
                 ("bash_max", t(self.bash_max), t(d.bash_max)),
+                (
+                    "bash_yield",
+                    duration_or_off_text(self.bash_yield),
+                    duration_or_off_text(d.bash_yield),
+                ),
                 ("model_headers", t(self.model_headers), t(d.model_headers)),
                 (
                     "model_stall",
-                    self.model_stall.map(t).unwrap_or_default(),
-                    String::new(),
+                    duration_or_off_text(self.model_stall),
+                    duration_or_off_text(d.model_stall),
                 ),
                 ("mcp_connect", t(self.mcp_connect), t(d.mcp_connect)),
                 ("mcp_call", t(self.mcp_call), t(d.mcp_call)),
                 ("web_fetch", t(self.web_fetch), t(d.web_fetch)),
+                ("web_search", t(self.web_search), t(d.web_search)),
             ],
             Some(("javascript", &self.javascript, &d.javascript)),
         )
@@ -255,76 +280,4 @@ impl Serialize for JsTimeouts {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn timeouts(text: &str) -> Result<TimeoutSettings, String> {
-        toml::from_str(text).map_err(|e| e.message().to_string())
-    }
-
-    #[test]
-    fn an_empty_table_is_every_default_and_writes_nothing() {
-        assert_eq!(timeouts("").unwrap(), TimeoutSettings::default());
-        let written = toml::to_string(&TimeoutSettings::default()).unwrap();
-        assert_eq!(written.trim(), "");
-    }
-
-    #[test]
-    fn a_table_sets_only_what_it_names_and_writes_back_only_that() {
-        let t = timeouts("hook = \"30s\"\n[javascript]\ncode = \"1.5h\"").unwrap();
-        assert_eq!(t.hook, Duration::from_secs(30));
-        assert_eq!(t.javascript.code, Duration::from_secs(5_400));
-        assert_eq!(t.ask, TimeoutSettings::default().ask);
-        assert_eq!(t.javascript.mod_slice, JsTimeouts::default().mod_slice);
-        let written = toml::to_string(&t).unwrap();
-        assert_eq!(timeouts(&written).unwrap(), t, "{written}");
-        assert!(
-            !written.contains("ask") && written.contains("\"90m\""),
-            "{written}"
-        );
-        let t = timeouts(
-            "bash = \"5m\"\nbash_max = \"1h\"\nmodel_headers = \"90s\"\nmcp_call = \"30m\"\nmcp_connect = \"2m\"\nweb_fetch = \"45s\"",
-        )
-        .unwrap();
-        let mins = |m: u64| Duration::from_secs(m * 60);
-        assert_eq!(
-            (t.bash, t.bash_max, t.model_headers, t.mcp_call),
-            (mins(5), mins(60), Duration::from_secs(90), mins(30))
-        );
-        assert_eq!(
-            (t.mcp_connect, t.web_fetch),
-            (mins(2), Duration::from_secs(45))
-        );
-        // Off unless set; set, it round-trips, and a bare number is refused.
-        assert_eq!(t.model_stall, None);
-        let stall = timeouts("model_stall = \"90s\"").unwrap();
-        assert_eq!(stall.model_stall, Some(Duration::from_secs(90)));
-        let written = toml::to_string(&stall).unwrap();
-        assert_eq!(written.trim(), "model_stall = \"90s\"");
-        assert_eq!(timeouts(&written).unwrap(), stall);
-        assert!(timeouts("model_stall = 90").is_err());
-        assert_eq!(timeouts(&toml::to_string(&t).unwrap()).unwrap(), t);
-    }
-
-    #[test]
-    fn a_background_programs_deadline_is_its_own() {
-        assert_eq!(
-            JsTimeouts::default().code_background,
-            Duration::from_secs(30 * 60)
-        );
-        let t = timeouts("[javascript]\ncode_background = \"2h\"").unwrap();
-        assert_eq!(t.javascript.code_background, Duration::from_secs(7_200));
-        assert_eq!(t.javascript.code, JsTimeouts::default().code);
-        let written = toml::to_string(&t).unwrap();
-        assert!(written.contains("code_background = \"2h\""), "{written}");
-        assert_eq!(timeouts(&written).unwrap(), t);
-    }
-
-    #[test]
-    fn a_typo_or_a_bare_number_is_refused() {
-        let why = timeouts("hok = \"30s\"").unwrap_err();
-        assert!(why.contains("hok"), "{why}");
-        let why = timeouts("[javascript]\ncode = 600").unwrap_err();
-        assert!(why.contains("600 has no unit"), "{why}");
-    }
-}
+mod tests;

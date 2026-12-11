@@ -75,13 +75,11 @@ fn durable_records_keep_the_typescript_shape() {
     let end = SessionRecord::RunEnd {
         t: 3,
         key: RunKey::new("job"),
-        end: RunEnd {
-            stop_reason: StopReason::EndTurn,
-            error: None,
-            text: "hi".into(),
-            usage: Usage::default(),
-            limit: None,
-        },
+        end: RunEnd::new(
+            crate::TurnOutcome::new(StopReason::EndTurn),
+            "hi".into(),
+            Usage::default(),
+        ),
     };
     let v = serde_json::to_value(&end).unwrap();
     assert_eq!(

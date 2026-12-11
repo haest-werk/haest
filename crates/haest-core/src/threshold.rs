@@ -86,6 +86,7 @@ mod sites;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod wire;
 
 use std::fmt;
 
@@ -93,6 +94,7 @@ pub use sites::{LedgerSite, NUDGE_SHARE, TurnSite, WARN_SHARE};
 pub(crate) use sites::{WAY_OUT, minutes};
 pub(crate) use watch::Parts;
 pub use watch::{NotServed, Site, Thresholds, Watch};
+pub(crate) use wire::{meter_from_word, meter_word};
 
 use crate::remedy::{Limit, Remedies};
 
@@ -238,7 +240,16 @@ crate::word_enum! {
         WindDown = "wind down",
         /// Compact the conversation (the host's, before a model call).
         Compact = "compact",
-        /// End the turn before its next model call.
+        /// End the turn before its next model call:
+        /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens) with the
+        /// reading's [`limit`](Reading::limit), or
+        /// [`StopReason::Error`](crate::StopReason::Error) when it has none
+        /// (the context's tokens, any meter of a turn with no
+        /// [`TurnCaps`](crate::caps::TurnCaps)). A durable run that ends `Error`
+        /// stays open: resumed in a fresh agent, the stop fires again before
+        /// any call; resumed in the agent it stopped, a stop that does not
+        /// re-arm ([`Rearm::Never`], or [`Rearm::BelowMark`] still past its
+        /// mark) has fired already, so the run goes on to its own end.
         Stop = "stop",
     }
 }

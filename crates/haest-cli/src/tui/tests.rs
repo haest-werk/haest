@@ -14,7 +14,7 @@ use haest::{
 use ratatui_core::backend::TestBackend;
 
 use super::{
-    app::tests::{app, key, transcript, typed},
+    app::tests::{app, key_to_it, transcript, typed, typed_to_it},
     *,
 };
 use crate::{

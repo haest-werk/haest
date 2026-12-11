@@ -60,8 +60,11 @@
 //! command and a tool:
 //!
 //! ```
+//! # #[cfg(feature = "js")]
 //! # use haest_mods::{ApprovalDecision, ApprovalRequest, ModUi};
+//! # #[cfg(feature = "js")]
 //! # struct Terminal;
+//! # #[cfg(feature = "js")]
 //! # #[async_trait::async_trait]
 //! # impl ModUi for Terminal {
 //! #     async fn ask(&self, _: ApprovalRequest, _: &tokio_util::sync::CancellationToken) -> ApprovalDecision { ApprovalDecision::Deny }
@@ -117,14 +120,19 @@
 //! ran: `turn.end` keeps it going with a message.
 //!
 //! ```
+//! # #[cfg(feature = "js")]
 //! # use haest_mods::{ApprovalDecision, ApprovalRequest, ModUi};
+//! # #[cfg(feature = "js")]
 //! # struct Terminal;
+//! # #[cfg(feature = "js")]
 //! # #[async_trait::async_trait]
 //! # impl ModUi for Terminal {
 //! #     async fn ask(&self, _: ApprovalRequest, _: &tokio_util::sync::CancellationToken) -> ApprovalDecision { ApprovalDecision::Deny }
 //! #     fn info(&self, _: &str) {}
 //! # }
+//! # #[cfg(feature = "js")]
 //! # struct Named(&'static str);
+//! # #[cfg(feature = "js")]
 //! # #[async_trait::async_trait]
 //! # impl haest_core::Tool for Named {
 //! #     fn name(&self) -> &str { self.0 }

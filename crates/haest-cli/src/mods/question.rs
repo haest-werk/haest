@@ -30,8 +30,7 @@ pub(super) fn waits(req: &ApprovalRequest) -> Asked {
 
 /// What [`question`] asks, without the answers it takes: the command (when
 /// the call has one beside its description), then `Allow <tool>? <what>`.
-/// `haest attach` asks it too, answered on the prompt's next line.
-pub(crate) fn asked(req: &ApprovalRequest) -> String {
+fn asked(req: &ApprovalRequest) -> String {
     let asked = format!(
         "Allow {}? {}",
         shown(&req.tool_name),

@@ -186,6 +186,25 @@ async fn a_profile_table_holds_for_a_name_toml_must_escape() {
     );
 }
 
+/// A conversation's remedies know where each setting got its value:
+/// `thinking_display` from a profile is changed under that profile's
+/// table, where a remedy that knows no source names none.
+#[tokio::test]
+async fn the_remedies_know_the_profile_that_set_a_setting() {
+    let file = "/h/.config/haest/config.toml";
+    let text = "profile = \"review\"\n[profiles.review]\nthinking_display = \"summarized\"";
+    let fs = MemFs::from_files([(file, text.as_bytes())]);
+    let loader = Loader::new(Settings::bare("/w", "/h"))
+        .user_file()
+        .profile();
+    let loaded = loader.load(&fs).await.unwrap();
+    let text = remedies(true, loaded.resolved).get(Limit::ThinkingSummary);
+    let text = text.unwrap();
+    assert!(text.contains("[profiles.review]"), "{text}");
+    let bare = remedy(Limit::ThinkingSummary, true, &Source::Default).unwrap();
+    assert!(!bare.contains("[profiles."), "{bare}");
+}
+
 #[test]
 fn the_budget_remedy_raises_the_cap_in_force() {
     let cap = Limit::Conversation(ConversationCap::Usd(5.0));

@@ -5,9 +5,9 @@
 //! line (the serde shape is stable, and a Rust program reads such a line back
 //! with `serde_json::from_str::<LoopEvent>`). A word a newer haest adds never
 //! loses the event: a stop reason this one does not know reads as `error`, a
-//! `turn_end`'s limit set by a setting it does not know as none, and a media
-//! part or an answer's part of a kind it does not know is left out. One turn
-//! emits:
+//! `turn_end`'s limit set by a setting it does not know as none (and a meter
+//! it wound down on, likewise), and a media part or an answer's part of a
+//! kind it does not know is left out. One turn emits:
 //!
 //! 1. [`LoopEvent::User`] for the turn's input;
 //! 2. per model call: [`LoopEvent::ModelStart`], the stream's
@@ -44,10 +44,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    messages::{AssistantMessage, StopReason, ToolCall, ToolResultMessage, Usage, UserMessage},
+    messages::{
+        AssistantMessage, ErrorKind, StopReason, ToolCall, ToolResultMessage, Usage, UserMessage,
+    },
     remedy::Limit,
-    tool::ToolOutput,
+    threshold::Meter,
+    tool::{JsonMap, ToolOutput},
 };
+
+mod outcome;
+
+pub use outcome::TurnOutcome;
 
 /// One thing that happened in a turn. Serialized with a snake_case `type` tag
 /// and camelCase fields (`{"type":"turn_end","stopReason":"end_turn",...}`).
@@ -90,6 +97,19 @@ pub enum LoopEvent {
         /// The tool's name.
         name: String,
     },
+    /// How a host shows one tool call: the kind and canonical input its
+    /// tool states ([`Tool::kind`](crate::Tool::kind), [`Tool::canonical_input`](crate::Tool::canonical_input)).
+    /// Told once per call of an answer, right before that [`LoopEvent::Assistant`],
+    /// when the call's whole input is known. A call of no tool is shown as
+    /// `agent.unknown` with its input as given.
+    ToolCallShown {
+        /// The call's id ([`ToolCall::id`]).
+        id: String,
+        /// The tool's kind, in the host's vocabulary.
+        kind: String,
+        /// The input in the shape a host renders from.
+        canonical: JsonMap,
+    },
     /// The model's complete answer (also a refused call that never went out).
     Assistant {
         /// The answer, as history keeps it. A refused call's answer is NOT
@@ -114,6 +134,9 @@ pub enum LoopEvent {
         text: String,
     },
     /// The turn is over. Always the last event of a turn, exactly once.
+    /// Made with [`LoopEvent::turn_end`]; [`LoopEvent::to_turn_outcome`]
+    /// reads its ending back.
+    #[non_exhaustive]
     TurnEnd {
         /// How the turn ended.
         #[serde(deserialize_with = "crate::words::lenient")]
@@ -123,7 +146,11 @@ pub enum LoopEvent {
         usage: Usage,
         /// Wall-clock time of the turn.
         duration_ms: u64,
-        /// Why the turn stopped, for an error or a cap.
+        /// Why the turn stopped, for an error or a cap
+        /// ([`TurnOutcome::error`]): for [`StopReason::Error`] the cause
+        /// alone, what failed or why the host stopped the turn; for any stop
+        /// but `Error`, a sentence that says the turn stopped and why (`Turn
+        /// stopped: ...`), shown as it is.
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
         /// The cap that stopped it, when one did ([`TurnOutcome::limit`]):
@@ -135,49 +162,24 @@ pub enum LoopEvent {
             deserialize_with = "crate::remedy::limit_or_none"
         )]
         limit: Option<Limit>,
+        /// What sort of failure ended it, when a failed model call did
+        /// ([`TurnOutcome::error_kind`]): `"errorKind": "rate_limited"`.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::words::lenient_opt"
+        )]
+        error_kind: Option<ErrorKind>,
+        /// The meter the turn wound down on, when it was told to
+        /// ([`TurnOutcome::wound_down`]): `"woundDown": "turn_usd"`.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::threshold::meter_word",
+            deserialize_with = "crate::threshold::meter_from_word"
+        )]
+        wound_down: Option<Meter>,
     },
-}
-
-/// How a turn ended: the [`LoopEvent::TurnEnd`] event without its tallies.
-/// [`Agent::run`](crate::Agent::run) returns it.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-#[must_use = "a turn can end in an error"]
-pub struct TurnOutcome {
-    /// Why it ended. [`StopReason::MaxTokens`] here means the model's own
-    /// output limit cut its last answer (`limit` None), or a turn cap or the
-    /// conversation budget stopped the turn (`limit` says which).
-    pub stop_reason: StopReason,
-    /// What went wrong, or which cap was hit; None for a turn that ended normally.
-    pub error: Option<String>,
-    /// The cap that stopped it, when one did: a turn cap, the conversation's
-    /// budget, a request too big to send, a threshold that stops. A host
-    /// matches it (`Some(Limit::Conversation(_))`) instead of reading `error`.
-    pub limit: Option<Limit>,
-}
-
-impl TurnOutcome {
-    /// An ending with no error text.
-    pub fn new(stop_reason: StopReason) -> Self {
-        Self {
-            stop_reason,
-            error: None,
-            limit: None,
-        }
-    }
-    /// An ending that says why.
-    pub fn error(stop_reason: StopReason, error: impl Into<String>) -> Self {
-        Self {
-            stop_reason,
-            error: Some(error.into()),
-            limit: None,
-        }
-    }
-    /// The same ending, stopped by `limit`.
-    pub fn with_limit(mut self, limit: Limit) -> Self {
-        self.limit = Some(limit);
-        self
-    }
 }
 
 /// Where a turn's events go.

@@ -534,7 +534,7 @@ fn render_item(
         }
         ItemKind::TurnEnd(end) => {
             let mut parts = vec![
-                end.stop_reason.replace('_', " "),
+                end.how(),
                 fmt_ms(end.duration_ms),
                 format!(
                     "{} in · {} out",
@@ -561,6 +561,9 @@ fn render_item(
                 )
                 .when_some(end.error.clone(), |el, e| {
                     el.child(div().text_xs().text_color(t.danger).child(e))
+                })
+                .when_some(end.hint, |el, hint| {
+                    el.child(div().text_xs().text_color(t.muted_foreground).child(hint))
                 })
                 .into_any_element()
         }

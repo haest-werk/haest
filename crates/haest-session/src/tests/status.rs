@@ -71,3 +71,112 @@ async fn the_status_says_when_the_conversations_spend_holds_an_estimate() {
     assert_eq!(session.snapshot().await.unwrap().usd, Some(1.25));
     session.close().await;
 }
+
+/// The human's /compact runs as a host's job, and its UI says so on the
+/// hub: the stream carries a status of its own while it runs (the last one
+/// again, its state `compacting`), a peer that asks meanwhile reads the
+/// same, and the status after it says what the conversation was before.
+#[tokio::test]
+async fn a_compaction_has_a_status_of_its_own_until_it_ends() {
+    use haest_wire::{Outbound, State};
+
+    use crate::Body;
+
+    let model = ScriptedProvider::new([]);
+    let hub = hub();
+    let mut stream = hub.subscribe(0);
+    let session = start(agent(&model, Tools::new()), hub.clone());
+    let (ui, peer) = (hub.clone(), session.clone());
+    let asked = session
+        .with(move |_| {
+            Box::pin(async move {
+                ui.set_compacting(true);
+                let asked = peer.snapshot().await.map(|s| s.state);
+                ui.set_compacting(false);
+                asked
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        asked.ok(),
+        Some(State::Compacting),
+        "a peer asking meanwhile"
+    );
+    let mut states = Vec::new();
+    while states.len() < 3 {
+        let frame = stream.recv().await.unwrap();
+        if let Body::Wire(Outbound::Status(s)) = &frame.body {
+            assert_eq!(s.last_seq + 1, frame.seq, "each says the seq before it");
+            states.push(s.state);
+        }
+    }
+    assert_eq!(states, [State::Idle, State::Compacting, State::Idle]);
+    session.close().await;
+}
+
+/// Input sent while a host's job runs (the human's /compact) waits for the
+/// job's end, and the stream says so as it arrives (T96 F2): a status, still
+/// `compacting`, that lists it by its text, so a front end that announces
+/// what waits (line mode) hears of it then, not once the job is over.
+#[tokio::test]
+async fn input_sent_during_a_compaction_is_listed_as_it_arrives() {
+    use std::sync::Arc;
+
+    use haest_wire::{Outbound, State};
+    use tokio::sync::Notify;
+
+    use crate::{Body, Frame};
+
+    // A status in `state` whose one waiting input (none for "") is `text`,
+    // counted as one input as well as listed.
+    let status = |frame: &Frame, state: State, text: &str| {
+        let n = usize::from(!text.is_empty());
+        matches!(&frame.body, Body::Wire(Outbound::Status(s))
+            if s.state == state && s.queued == n && s.inputs == n
+                && s.waiting.len() == n && s.waiting.iter().all(|t| t == text))
+    };
+    let model = answers(&["done"]);
+    let hub = hub();
+    let mut stream = hub.subscribe(0);
+    let session = start(agent(&model, Tools::new()), hub.clone());
+    let release = Arc::new(Notify::new());
+    let job = tokio::spawn({
+        let (ui, release, session) = (hub.clone(), release.clone(), session.clone());
+        async move {
+            session
+                .with(move |_| {
+                    Box::pin(async move {
+                        ui.set_compacting(true);
+                        release.notified().await;
+                        ui.set_compacting(false);
+                    })
+                })
+                .await
+        }
+    });
+    until(&mut stream, |f| status(f, State::Compacting, "")).await;
+    let later = session.send_input(Input::human("later")).unwrap();
+    until(&mut stream, |f| status(f, State::Compacting, "later")).await;
+    release.notify_one();
+    within(job).await.unwrap().unwrap();
+    assert_eq!(within(later).await.unwrap().error, None, "ran after it");
+    session.close().await;
+}
+
+/// A compaction is said only between turns: a turn's status stays its own,
+/// since saying `running` again would move where the ring keeps the turn
+/// from, and nothing a turn runs says it compacts.
+#[test]
+fn a_compaction_is_said_only_from_idle() {
+    use haest_wire::{Outbound, Path, Snapshot, State};
+
+    let hub = hub();
+    let mut running = Snapshot::default();
+    running.state = State::Running;
+    hub.publish(Path::main(), Outbound::Status(running));
+    let seq = hub.last_seq();
+    hub.set_compacting(true);
+    hub.set_compacting(false);
+    assert_eq!(hub.last_seq(), seq, "nothing said during a turn");
+}

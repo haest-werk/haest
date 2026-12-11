@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// How long a question that is not a turn may take.
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
 /// `cmd`, as `config` says: the control sockets in its control dir, haest's
 /// data (the background sessions' logs) in its data dir, and the markdown

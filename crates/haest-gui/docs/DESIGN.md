@@ -29,13 +29,13 @@ the rest.
 | Element | Why it is there |
 |---|---|
 | Sidebar: "Sessions" heading | names the list |
-| Session row | one haest with a control socket on this machine. Shows its model (what it is), the short stream id (which one, mono), its access (`watch`/`command`: what haest-gui may do with it), a state dot (running/idle/ended: is it working) and, when attached, an attached mark. Click: attach and show it |
+| Session row | one haest with a control socket on this machine. Shows its model (what it is), the short stream id (which one, mono), its access (`watch`/`command`: what haest-gui may do with it), a state dot (running/compacting/idle/ended: is it working) and, when attached, an attached mark. Click: attach and show it |
 | Row detach button (attached rows only) | stop following it; its asks leave the approval queue. The row's text truncates before it |
 | Title bar, trailing edge: waiting button | opens the Waiting panel (Cmd+Shift+A); says what waits across every attached haest, approvals and a terminal's questions counted apart ("2 approvals · 1 question"), or "Nothing waiting". Warning-coloured with the shield only while an approval waits; a question that warns of nothing (an ANVIL block's) is counted plain, with the question glyph, and raises no alarm. In the title bar because it belongs to the app, not to one session |
 | Header: session title | which haest this is: model, a state dot and word; under it the short id, access, cost (once there is any) and message count |
 | Header tabs: Stream, Timeline, Agents | the three ways to read one session |
 | Header: model select, effort select (command only) | change the model or effort from the next turn on (the tooltip says so) |
-| Header: Interrupt (command only) | stop the running turn; disabled when idle, with a tooltip saying why |
+| Header: Interrupt (command only) | stop the running turn; disabled while none runs (idle, or a /compact runs), with a tooltip saying why |
 
 Narrow window (under 760 px): the sidebar is hidden and a sessions button in the
 header opens the same list in a sheet. The header's selects shrink before the

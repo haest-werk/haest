@@ -10,6 +10,7 @@
 //! | `header` | once, first line: the ids, the cwd, when it was created |
 //! | `message` | one [`Message`] appended to history |
 //! | `compaction` | history was summarised: keep the last `kept` messages, less their tool changes, prefix the summary |
+//! | `history` | history was replaced whole (the model edited it): these `messages` are the history from here on |
 //! | `config` | model / effort changed |
 //! | `ledger` | the conversation's spend so far (absolute; the last one wins -- [`crate::ledger`]) |
 //! | `tasks` | the whole task list (absolute; the last one wins -- [`crate::task_board`]) |
@@ -67,6 +68,7 @@
 
 mod file;
 mod numbers;
+pub(crate) mod repair;
 mod replay;
 mod rewind;
 #[cfg(test)]
@@ -80,10 +82,10 @@ use serde_json::Value;
 
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
 pub use numbers::MessageNumbers;
-pub(crate) use replay::{
-    INTERRUPTED, Line, answer_interrupted, compact, interrupted, line_of, parse_line,
-    split_pending, summarized,
+pub(crate) use repair::{
+    INTERRUPTED, answer_interrupted, interrupted, pending_calls, split_pending,
 };
+pub(crate) use replay::{Line, compact, line_of, parse_line, summarized};
 pub use replay::{ReplayedSession, replay};
 pub(crate) use rewind::live_lines;
 pub use rewind::{Cut, RewindError, rewind_point};
@@ -161,6 +163,22 @@ pub enum SessionRecord {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         held_open: bool,
     },
+    /// History was replaced whole: replay starts over from these messages,
+    /// the ones written after it appended as usual (haest-runtime writes one
+    /// when the model edited its history file). A rewind to a message
+    /// written before it drops it, as it drops a compaction. A haest older
+    /// than this record skips it and resumes without the edit.
+    History {
+        /// When it was written, in ms since the epoch.
+        #[serde(deserialize_with = "millis")]
+        t: u64,
+        /// The whole history from here on, oldest first. Each media part's
+        /// data is a placeholder (`<media 0123456789abcdef, 1234 bytes, kept
+        /// by haest>`: the 64-bit FNV-1a of the base64, and the decoded
+        /// size) naming the media of a `message` record before it, which
+        /// replay puts back; one that names none makes the record corrupt.
+        messages: Vec<Message>,
+    },
     /// The model or the effort changed.
     Config {
         /// When it was written, in ms since the epoch.
@@ -194,6 +212,18 @@ pub enum SessionRecord {
         t: u64,
         /// Every task, in list order.
         tasks: Vec<Task>,
+    },
+    /// The tools the human refused for the conversation (`/disable-tool`):
+    /// still offered, every call answered as refused. The whole set,
+    /// written when it changes, and into the new file a `/clear` starts
+    /// while one is refused; the last one wins. A haest older than this
+    /// record skips it.
+    RefusedTools {
+        /// When it was written, in ms since the epoch.
+        #[serde(deserialize_with = "millis")]
+        t: u64,
+        /// The refused tools' names.
+        tools: Vec<String>,
     },
     /// A durable run started ([`crate::run`]). A later `run` record in the
     /// same log starts the run over.
@@ -232,7 +262,8 @@ pub enum SessionRecord {
     /// The conversation was cut back to the message numbered `to` (its
     /// place among the file's `message` records, 1 first): replay drops the
     /// messages written before this record whose number is past `to`, and
-    /// the compactions written after message `to` ([`rewind_point`]). A
+    /// the compactions and history edits written after message `to`
+    /// ([`rewind_point`]). A
     /// haest older than this record skips it and resumes uncut.
     Rewind {
         /// When it was written, in ms since the epoch.
@@ -258,13 +289,15 @@ pub enum SessionRecord {
 }
 
 /// The record kinds haest knows; any other `type` belongs to whoever wrote it.
-const KINDS: [&str; 11] = [
+const KINDS: [&str; 13] = [
     "header",
     "message",
     "compaction",
+    "history",
     "config",
     "ledger",
     "tasks",
+    "refused_tools",
     "run",
     "turn",
     "run_end",

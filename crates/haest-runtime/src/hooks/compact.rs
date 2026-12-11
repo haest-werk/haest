@@ -16,11 +16,13 @@ use tokio_util::sync::CancellationToken;
 use super::RuntimeHooks;
 
 /// Who asks for a compaction ([`RuntimeHooks::compact_now`]): it decides
-/// whether a conversation with nothing to cut yet is told so.
+/// whether the human is told it started, and whether a conversation with
+/// nothing to cut yet is told so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compact {
     /// The human's /compact ([`Runtime::compact`](crate::Runtime::compact)):
-    /// the human hears "Nothing to compact yet."
+    /// the human hears "Compacting the conversation..." as it starts, and
+    /// "Nothing to compact yet." when there is nothing to cut.
     Manual,
     /// The loop's own check before a model call: nothing to cut stays silent.
     Auto,
@@ -59,8 +61,9 @@ impl RuntimeHooks {
     /// call's cost goes on the conversation's spend as it comes back (core's
     /// `compact` books it), summary or not.
     ///
-    /// `by` says who asked: nothing to cut is said only to the human's
-    /// [`Compact::Manual`]. `cancel` stops the summary call.
+    /// `by` says who asked: only the human's [`Compact::Manual`] hears that it
+    /// started, and that there was nothing to cut. `cancel` stops the summary
+    /// call.
     ///
     /// # Errors
     ///
@@ -75,9 +78,15 @@ impl RuntimeHooks {
     ) -> Result<(), CompactionError> {
         let cfg = self.compaction_for(agent.model_spec());
         let manual = by == Compact::Manual;
-        self.0.manual_compaction.store(manual, Ordering::Relaxed);
+        // The summary call can take a minute. No turn runs meanwhile, so
+        // nothing else would show the human that /compact took: a line for
+        // every reader, and the UI's own sign that it runs (a spinner).
+        let humans = manual.then(|| {
+            self.info("Compacting the conversation...");
+            HumansCompaction::new(self)
+        });
         let done = compact(agent, cancel, &cfg).await;
-        self.0.manual_compaction.store(false, Ordering::Relaxed);
+        drop(humans);
         match done {
             Ok(None) if manual => self.info("Nothing to compact yet."),
             Ok(None | Some(_)) => {}
@@ -104,6 +113,28 @@ impl RuntimeHooks {
         });
         let manual = self.0.manual_compaction.load(Ordering::Relaxed);
         self.0.ui.compacted(res, manual);
+    }
+}
+
+/// The human's /compact, while it runs: the compaction it makes is theirs
+/// ([`saved`](RuntimeHooks::saved)), and the UI is told it runs
+/// ([`Ui::compacting`](crate::Ui::compacting)). Both end once this drops,
+/// dropped where it waits too (a host that gave up on it), so no host shows
+/// it for good and no compaction after it is taken for the human's.
+struct HumansCompaction<'a>(&'a RuntimeHooks);
+
+impl<'a> HumansCompaction<'a> {
+    fn new(hooks: &'a RuntimeHooks) -> Self {
+        hooks.0.manual_compaction.store(true, Ordering::Relaxed);
+        hooks.0.ui.compacting(true);
+        Self(hooks)
+    }
+}
+
+impl Drop for HumansCompaction<'_> {
+    fn drop(&mut self) {
+        self.0.0.manual_compaction.store(false, Ordering::Relaxed);
+        self.0.0.ui.compacting(false);
     }
 }
 

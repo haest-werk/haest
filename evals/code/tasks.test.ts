@@ -3,7 +3,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generate } from "./fixture";
-import { parseAnswer, TASKS } from "./tasks";
+import { CODE_ASK, parseAnswer, promptFor, TASKS } from "./tasks";
+
+test("an arm with no Code tool gets every prompt without the ask for Code, and nothing else changed", () => {
+	for (const t of TASKS) {
+		expect(t.prompt.split(CODE_ASK).length).toBe(2);
+		const bare = promptFor(t, false);
+		expect(bare).not.toContain("Code tool");
+		expect(bare).toContain("ANSWER: <json>");
+		expect(promptFor(t, true)).toBe(t.prompt);
+	}
+});
 
 const dir = mkdtempSync(join(tmpdir(), "haest-eval-test-"));
 const t = generate(dir, 7);

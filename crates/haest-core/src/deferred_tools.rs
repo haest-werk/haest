@@ -3,12 +3,11 @@
 //! schemas on every call, used a few at a time; the model is told the NAMES
 //! (ToolSearch's description) and loads a schema when it needs one.
 //!
-//! Two ways to make a loaded tool callable, an experiment ([`DeferMode`]):
+//! Two ways to reach a deferred tool ([`DeferMode`]):
 //!
-//! - `proxy`: one fixed CallTool(name, input) runs any deferred tool. The tool list
-//!   never changes, so the prompt cache prefix never breaks.
-//! - `grow`: a loaded tool joins the real tool list. Native calls, but every load
-//!   changes the list -- and tools sit at the FRONT of the cached prefix.
+//! - `grow`: a loaded tool joins the real tool list and is called by name.
+//!   Every load changes the list -- and tools sit at the FRONT of the cached
+//!   prefix.
 //! - `off`: every tool, every call (the old behaviour).
 //!
 //! [`ToolDeferral`] holds one agent's state. haest-tools' `DeferredTools`
@@ -25,7 +24,7 @@
 //! or a resumed conversation that called one ([`ToolDeferral::load_called`]),
 //! never meets "Unknown tool".
 //!
-//! The ToolSearch / CallTool tools themselves live in `haest-tools` (`tool_search`).
+//! The ToolSearch tool itself lives in `haest-tools` (`tool_search`).
 
 use std::{
     collections::HashSet,
@@ -43,28 +42,29 @@ crate::word_enum! {
     pub enum DeferMode ("deferred-tools mode") {
         /// Nothing defers: every tool is advertised on every call.
         Off = "off",
-        /// Deferred tools run through one fixed CallTool; the tool list never changes.
-        Proxy = "proxy",
         /// A loaded tool joins the advertised list.
         Grow = "grow",
     }
 }
 
-const MAX_MATCHES: usize = 5;
+/// Keyword results when a call names no `max_results` (Claude Code's default).
+pub const DEFAULT_MAX_RESULTS: usize = 5;
 
-/// Exact `select:a,b`, else keyword match over name + description, best first (at most 5).
+/// Exact `select:a,b`, else keyword match over name + description, best
+/// first (at most `max_results`).
 ///
 /// `select:` returns the named tools in `pool` order, unknown names skipped.
 /// A keyword query scores each tool per word: 3 for a hit in the name, 1 for
 /// a hit anywhere in name or description, case-insensitive; ties keep `pool`
 /// order and tools that score nothing are left out.
-pub fn search_tools(pool: &[ToolRef], query: &str) -> Tools {
+pub fn search_tools(pool: &[ToolRef], query: &str, max_results: usize) -> Tools {
     let q = query.trim();
     if let Some(list) = q.strip_prefix("select:") {
         let wanted: HashSet<&str> = list.split(',').map(str::trim).collect();
         return pool
             .iter()
             .filter(|t| wanted.contains(t.name()))
+            .take(max_results)
             .cloned()
             .collect();
     }
@@ -87,7 +87,7 @@ pub fn search_tools(pool: &[ToolRef], query: &str) -> Tools {
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     scored
         .into_iter()
-        .take(MAX_MATCHES)
+        .take(max_results)
         .map(|(_, t)| t.clone())
         .collect()
 }

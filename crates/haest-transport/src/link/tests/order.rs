@@ -24,7 +24,11 @@ async fn a_clear_sent_before_a_turn_never_clears_that_turn() {
 }
 
 /// An `interrupt` written right after a `turn` stops that turn: it never
-/// reaches the session first, between turns, where it does nothing.
+/// reaches the session first, between turns, where it does nothing. How
+/// the stop is heard depends on the race at the turn's start (T57): read,
+/// the turn ends `aborted`; stopped before it read its input, the input
+/// is given back and the reply is the `unread` error. Either way the
+/// turn does not run on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interrupt_sent_right_after_a_turn_stops_that_turn() {
     for run in 0..20 {
@@ -41,10 +45,9 @@ async fn an_interrupt_sent_right_after_a_turn_stops_that_turn() {
         let frames = tokio::time::timeout(Duration::from_secs(5), peer.reply("t")).await;
         let frames = frames.unwrap_or_else(|_| panic!("run {run}: the turn ran on"));
         let reply = frames.last().unwrap();
-        assert_eq!(
-            reply["result"]["stopReason"], "aborted",
-            "run {run}: {reply}"
-        );
+        let stopped = reply["result"]["stopReason"] == "aborted"
+            || (!reply["ok"].as_bool().unwrap_or(false) && reply["code"] == "unread");
+        assert!(stopped, "run {run}: {reply}");
         s.close().await;
     }
 }

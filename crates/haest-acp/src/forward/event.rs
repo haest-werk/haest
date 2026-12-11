@@ -76,14 +76,19 @@ impl Forwarder {
                 ..
             } => self.result(session, call, message, output),
             LoopEvent::Guard { text } if main => self.tell.notice(Level::Warning, text),
-            // A cap or the budget stopped the turn: the human hears why. A
-            // turn that failed says so in the prompt's answer instead.
+            // A cap or the budget stopped the turn: the human hears why, and
+            // for a turn cap that a message goes on. A turn that failed says
+            // so in the prompt's answer instead.
             LoopEvent::TurnEnd {
                 stop_reason,
                 error: Some(error),
+                limit,
                 ..
             } if main && !matches!(stop_reason, StopReason::Error | StopReason::Aborted) => {
-                self.tell.notice(Level::Warning, error);
+                match limit.and_then(|l| l.next_turn_hint()) {
+                    Some(hint) => self.tell.notice(Level::Warning, &format!("{error} {hint}")),
+                    None => self.tell.notice(Level::Warning, error),
+                }
             }
             // The user's own message (the client shows what it sent), a
             // subagent's guard and turn end, an event newer than this crate.

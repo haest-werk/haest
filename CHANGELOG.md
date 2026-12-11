@@ -14,13 +14,356 @@ below).
 
 ### Added
 
+- haest-settings, haest-config, haest-tools, haest-runtime: a foreground
+  Bash call yields into a background job after `bash_yield` (T93), a new
+  `[timeouts]` setting (default 10s; `bash_yield = "off"` turns it off).
+  A command still running at the yield comes back at once with its
+  background start message and runs on as a job: its exit is announced
+  when it ends. A command finishing inside the window returns inline
+  exactly as before, with no exit notice behind it. Program-initiated
+  calls (`--strict-tool` batches) never yield. `haest-settings`:
+  the `bash_yield` key of `TimeoutSettings`. `haest-tools`:
+  `BASH_YIELD` and `BashOptions::with_yield`.
+
+- haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
+  (T3). The wire's `status` frame gains `waiting` (additive, absent while
+  none): the texts of the first few inputs waiting for a turn (at most 5,
+  each cut to 200 chars, a cut one ending in `…`): what was steered into
+  the running turn and has not landed yet first (as rewritten), then the
+  session's queue and deferred submits (`Snapshot::waiting`);
+  `Snapshot::queued` still counts them all.
+  haest-core: `AgentControl::queued_texts()` reads the steered-unlanded
+  texts. The TUI's pane lists them above the activity row, one row each
+  (`queued  <text>`, a `+N more queued` tail past three), instead of the
+  activity row's `N waiting` count; at the line prompt a peer's mid-turn
+  input is one dim `queued: <text>` line when it arrives.
+- haest-settings, haest-config, haest-session, haest-runtime: the
+  `queued_input` setting, what becomes of a message sent while a turn runs:
+  `steer` (the default, as before for every wire peer; the TUI's pane held a
+  line typed mid-turn until the turn ended, and now sends it at once, drawn
+  as the human's turn where it lands) joins it to the turn at its next step,
+  `after_turn` has it wait for the turn's end and run as a turn of its own,
+  in the order sent. It covers every front end alike (the TUI, `haest
+  attach`, `haest ctl send`, a peer over `--stdio`): the session decides.
+  A slash command sent during a turn is never steered as text; it runs as a
+  command once the turn ends. haest-settings: `QueuedInput` and
+  `Settings::queued_input`. haest-session: `Driven::steers_input` (default
+  `true`), asked as each turn begins; haest-runtime's `Runtime` answers it
+  from the setting. The `claude` and `full` profiles need no change:
+  `steer` is the default.
+- haest-core: a skill may name the harnesses it is for (`agents: [claude]` in
+  its frontmatter, a list or one comma-separated string). Absent means every
+  harness; haest's skill scan keeps a named skill only when the list names
+  `haest` (any case), per file before dedup, so a skill for another
+  harness in a shared skills dir is neither offered by haest nor shadows a
+  generic skill of the same name. Present but unreadable (a number, a
+  mapping, an empty list) names nobody. Other harnesses ignore the field
+  (Claude Code ignores a frontmatter field it does not recognize); the
+  strict Agent Skills validators accept only the spec's six fields, so a
+  skill carrying `agents` is for local dirs.
+- haest-tools: `WebFetchModel` (and `WebFetchModelRef`), the plug a
+  WebFetch prompt runs on, wired with `WebFetchTool::with_model` or
+  `BuiltinOptions::with_web_fetch_model`; `AgentToolOptions::with_jobs`
+  gives TaskStop its job hub. The runtime wires its
+  subagent-or-conversation model for WebFetch and charges it to the
+  conversation's ledger.
+- haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
+  in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
+  Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
+  `mandatory`, so the row copies the OpenRouter one.
+- haest-core: a turn ends on a reply with no tool call, as Claude Code's
+  does (T92; PLAN D99). The default prompt carries Claude Code's
+  final-message and end-your-turn lines; a finished reply with no visible
+  text gets one re-prompt ("produce a user-visible response"), and a
+  second empty reply ends the turn. No tool is called to end a turn, in
+  any run kind (`-p` included), and sub-agents end the same way (T95).
+- haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
+  the `tool_call_shown` frame. A host draws a call from it: the tool's own
+  `Tool::kind` and `Tool::canonical_input`, told once per call right before the
+  `assistant` frame that holds the call (a call of no tool is `agent.unknown`
+  with its input as given). Before it nothing sent them, so a host re-derived
+  both from the tool's name. Additive on `v: 1`; a reader that skips unknown
+  frame types is unaffected.
+- haest-tools: the `Agent` tool states a canonical input (`agent`, `prompt`,
+  `description`, `name`, `model`, `runInBackground`).
+- haest-providers: the catalog's `OpenCode Go` group, 17 `opencode-go:<model>`
+  rows for the frontier and flash models it already offers over OpenRouter
+  that OpenCode Go serves, with Go's own window, inputs and effort levels and
+  no price (Go books `0` inside the subscription). A `providers.json` entry
+  named `opencode-go` gets its window from them instead of the 200K fallback
+  (`OPENCODE-PARITY.md`).
+- haest-core, haest-settings, haest-config and haest-runtime: a per-response
+  output token cap, `max_output_tokens` (`HAEST_MAX_OUTPUT_TOKENS`,
+  `--max-output-tokens`, `CapSettings::max_output_tokens`,
+  `SharedDeps::with_max_output_tokens` / `AgentDeps::with_max_output_tokens`).
+  Unset or `0` keeps the provider's default (32,000 on Anthropic's Messages
+  API, omitted elsewhere); a positive value is sent as `max_tokens` on
+  Anthropic and Chat Completions / OpenRouter and `max_output_tokens` on
+  OpenAI Responses, across normal turns, subagents, side questions and
+  compaction summaries, while internal cache pre-warms keep their own cap
+  (`0` on Anthropic, `1` on OpenRouter). Reasoning models count thinking and
+  reasoning tokens toward this cap alongside visible output.
+- haest-tools, haest-mods, haest-settings, haest-config and haest-runtime:
+  a Monitor tool and the `monitor` setting (`Settings::monitor`,
+  `BashOptions::with_monitor`), off by default and on in the `claude` and
+  `full` profiles. With background jobs (the real workspace and Bash),
+  Monitor runs a command in the background and tells the agent that
+  started it each line it prints as it comes (lines printed together as
+  one message), then how it ended and how many lines it told. It is
+  killed after its `timeout` (5 minutes unless the call asks for up to
+  30) and says it expired; one that prints more than 120 lines in any
+  minute is stopped and says why. It is a job: KillShell stops it, with
+  nothing more said (what it printed as it died included), and
+  BashOutput reads all it printed. Its description teaches when one
+  message needs no Monitor (one foreground Bash call that waits), never
+  to start one to wait for a subagent, to go on working or end the turn
+  once it runs (never to sleep or poll for it), line-buffered filters,
+  and matching every way the watched thing can end. A subagent's Monitor
+  tells that subagent while it runs, and the subagent is told so. Its
+  command asks before it runs as a Bash command does: `SHELL_TOOLS`, the
+  tools the approval mod judges, is now `["Bash", "Monitor"]`. A hook
+  that matches the tool name `Bash` does not see it. A `-p` (or
+  `--json`) run waits for a Monitor until its end is told, as it waits
+  for a background subagent, so its lines reach the model; it still
+  does not wait for a plain background job, which may never end.
+  `JobHub::monitoring()` says whether one runs, a host's handler that
+  panics as it ends notwithstanding. The `freehand` profile
+  turns it off, and `tool_guidance` too.
+- haest-tools: `JobHub::set_subagents(&SubagentHub)`: a job a subagent
+  starts tells that subagent of its end while it runs, and the inbox once
+  it ended; Bash's answer to a subagent that starts one says so. The
+  subagent hub is held weakly.
+- haest-settings, haest-config, haest-runtime and haest-tools: a
+  `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
+  in the `claude` and `full` profiles. On, the Agent tool's description
+  teaches delegating: that it is how a subagent runs on any
+  `provider:model`, never another agent program started through Bash
+  (outside the conversation's caps and approvals, where SendMessage and
+  StopAgent cannot reach it); when to start one and when to do the work
+  yourself; how to brief one; to give subagents that edit files sets that
+  do not overlap; that background subagents run side by side while
+  foreground calls in one reply run one after another, and a foreground
+  call is for a single answer the next step needs, and several at once
+  are each started with run_in_background; not to poll, sleep on, redo
+  or guess a background subagent's answer, and, in a subagent's own Agent
+  tool, that such an answer reaches it only while its turn runs, so it
+  starts one in the background only beside work of its own; and what
+  stops each subagent (each cap that is on, a bigger budget where one can
+  raise them, and how many resumes). Bash with background jobs teaches
+  waiting: one call that exits once the condition holds, within the call's
+  timeout, never a series of calls that sleep and then check. Off, both
+  read as in 0.8.0, and a Code program's Agent line reads as in 0.8.0
+  either way. A host sets the same with `AgentToolOptions::with_guidance`
+  (from its `SubagentParent::agent_tool_options`) and
+  `BashOptions::with_guidance`.
+
+- haest-providers: the built-in `anthropic` provider takes a Claude.ai
+  subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
+  setup-token`) and sends it as `Authorization: Bearer` with Claude Code's
+  OAuth betas (`claude-code-20250219`, `oauth-2025-04-20`) and client
+  headers (`user-agent: claude-cli/2.1.327 (external, cli)`, `x-app: cli`,
+  `anthropic-dangerous-direct-browser-access: true`, and the session's
+  `x-claude-code-session-id`). `ANTHROPIC_AUTH_TOKEN`, a gateway's bearer
+  token, wins when set and gets only the bearer header; then the OAuth
+  token; then `ANTHROPIC_API_KEY`, unchanged. Each token name also accepts
+  haest's `HAEST_` prefix and its `_COMMAND` form. A source that is set but
+  cannot be read fails the provider rather than falling through to a later
+  credential. The OAuth path is for a personal Claude.ai login: it relies on
+  Claude Code's client identity, which Anthropic can change.
+- haest-config: a built-in `freehand` profile (`--profile freehand`), after
+  the Freehand paper (arXiv 2612.02442): Bash on the real disk is the only
+  tool, with no Code, agents, web search, image generation, project MCP
+  servers, mods, skills, instruction files or ANVIL, and a short identity that
+  sets no workflow, with the paper's history the model edits and its meter
+  of tokens, cost and time (`history_file` and `meter`, below). Your
+  approvals, hooks and `mcp_config` servers still apply. `evals/code`
+  compares it with `--arm freehand`.
+- haest-settings, haest-config and haest-runtime: two settings after the
+  Freehand paper, both off by default and on in the `freehand` profile.
+  `history_file` (`Settings::history_file`): before every model call of the
+  conversation's own agent, once the mods' `model.before` ran, haest writes
+  its history to `<data_dir>/spill/<session id>/history.json` as
+  `{"messages": [...]}`, each message in the session file's form and each
+  image or document as a short placeholder that names it, and the system
+  prompt names the file. When the model changed it (with its shell), the
+  next call sends the model's version, the placeholders it kept filled back
+  in, then the messages added since haest wrote it (the answer that ran the
+  edit and its tool results); the session file records the new history,
+  and the model and the human are told it was loaded. An edit that is not
+  that JSON, names media haest does not hold, leaves a tool call without
+  its result or a result without its call, or is over 8 MiB, is not taken:
+  the history stays and both are told why, once. A media part must stay a
+  placeholder of media haest holds: bytes the model writes in are refused.
+  haest never reads or writes the file through a link: a symbolic link or a
+  second hard link in its place is refused, and the next write (a new file
+  renamed over the path) replaces it; the first write removes the new files
+  a process killed mid-write left beside it. When the API rejects a call
+  with an edit as malformed (a 400), the turn ends, and the history from
+  before the edit comes back as it ends, with what was added since and a
+  note telling the model why, recorded in the session file before a `-p`
+  run exits, as Freehand reverts it (Freehand retries within the turn;
+  haest's loop ends the turn on a failed call). A /clear or a rewind makes
+  what the file held no edit of the new history. The compaction check waits
+  a step after an edit, since the last answer measured the history before
+  it. `meter` (`Settings::meter`): after each step that ran tools, a user
+  message with the step, the context size (and window), the tokens and
+  cost so far (to four decimals under $1) and the time elapsed since the
+  session's first record, which also carries what haest says of an edit.
+  On a resume the steps, tokens and time are the session's, as the cost
+  is. A subagent gets neither.
+- haest-core: `Fs::read_plain(path, max)`, a read of a file only when the
+  path names it itself (no symbolic link followed) and no other name links
+  to it, for a file a host reads where a program it runs may write. The
+  default refuses what `read_link` reads as a link; haest-workspace's
+  `RealFs` opens with `O_NOFOLLOW` and checks the file it opened.
+- haest-core: `Agent::push_message`, one message added at the end of
+  history by a host, without `on_message` and without letting go of calls
+  held open, as `replace_history` does.
+- haest-core: `ReplayedSession::answer_count` and `answer_usage`, how many
+  answers a session file holds and the tokens they used, the ones a
+  compaction, a history edit or a rewind dropped too, and
+  `ReplayedSession::started_ms`, the `t` of the file's first record that
+  has one (Breaking changes, below).
+- haest-core: `SessionRecord::History { t, messages }`, the session file's
+  `history` record: the history was replaced whole, and replay starts over
+  from its messages. Each media part's data in it is a placeholder (`<media
+  <16 hex digits: the 64-bit FNV-1a of the base64>, <decoded size> bytes,
+  kept by haest>`) naming the media of a `message` record before it, so the
+  bytes are in the file once; replay puts them back, and counts a record
+  that names media none holds in `corrupt_lines` and leaves it out. A
+  rewind to a message before it drops it, as it drops a compaction
+  (Breaking changes, below).
+- haest-runtime: `/disable-tool <name>` and `/enable-tool <name>` (D92), and
+  `Runtime::set_tool_refused` and `Runtime::refused_tools` under them. A
+  refused tool stays in the list the model is offered (so the provider's
+  prompt cache holds) and every call of it, main's, a subagent's or a Code
+  program's, is answered as refused before any mod or approval is asked.
+  Any tool the conversation has may be refused, a deferred one and
+  ToolSearch and CallTool included. This is not haest-mods'
+  `Mod::disabled_tools`, which hides a tool from the list. `/disable-tool`
+  alone lists the refused ones. The set is the conversation's: a `/clear`
+  keeps it and the session file saves it, so a resume does too. A name the
+  conversation has no tool of is the new `UnknownTool` error, which lists
+  the real ones (its message the first 20, and the tool spelled in another
+  case: `bash`, `Bash`). `ask` is no tool here: asking is ANVIL, turned off
+  with the `anvil` setting.
+- haest-core: `SessionRecord::RefusedTools`, a `refused_tools` line in the
+  session file (`{"type":"refused_tools","t":...,"tools":[...]}`, the whole
+  set, the last one wins), and `ReplayedSession::refused_tools`. An older
+  haest skips the line; a file without it refuses nothing.
+- haest-providers: the catalog lists Amazon's Ergo 1.0 over OpenRouter
+  (`openrouter:amazon/ergo-1.0`): text in, reasoning always on (Amazon
+  Bedrock answers a request that turns it off with a 400). Its window and
+  effort levels are what OpenRouter serves. No price: OpenRouter reports
+  each call's cost.
+  To prefer Bedrock for it, set `provider_routing` in your own config, e.g.
+  `{"overrides": [{"match": "amazon/ergo-*", "favorites": ["amazon-bedrock"]}]}`;
+  that is a preference, since a favorite is tried first and the others stay
+  as fallbacks.
+- haest-providers: the catalog lists each lab's current models (2026-12-08).
+  New over OpenRouter: GPT-6.2 Astra, Astra Pro, Sol and Sol Pro; Gemini 4
+  Carbon, Neon and Hydrogen; Muse Ember; Inkling 2 Small; DeepSeek V4.1
+  Flash 1017; GLM-5.4; Qwen4 Max and Qwen4 35B A3B; MiniMax M4 and M3.1
+  Flash; Step 5; Tencent Hy4. New direct row: `openai:gpt-6.2-sol`, at GPT-6.1
+  Sol's prices, which OpenAI says 6.2 keeps (`openai:gpt-6.1-sol` stays, so a
+  run pinned to it is still priced). No longer listed, each replaced by a
+  newer row above: GPT-6 Astra, GPT-6.1 Sol and Sol Pro over OpenRouter,
+  Gemini 4 Argon, Gemini 3.8 Flash, Muse Spark 1.3, DeepSeek V4.1 Flash (0910)
+  and V4 Flash 0731, GLM-5.3 and 5.3 Prime, Qwen3.8 Max and Max Prime, MiniMax
+  M3, and Step 5 (preview), which OpenRouter no longer serves. A spec that is
+  no longer listed still runs, as any spec outside the catalog does: haest
+  then assumes a 200K window unless the `context_window` setting says
+  otherwise, and has no row saying whether its reasoning can be turned off.
+- haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
+  `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
+  `content_policy`, `timeout`, `invalid_request`, `other`) beside
+  `error_message` for a call that failed, so a host branches on a kind where a
+  person reads the words. The session file and `--json` carry it as
+  `errorKind`, left out when there is none; a kind a newer haest wrote reads
+  as `other`. haest-providers sets it from what the API said (OpenRouter's
+  `error.metadata.error_type`, else `error.code`, else the generic
+  `error.type`, else the status; Anthropic's "prompt is too long" is
+  `context_length`), also for an error chunk in the middle of a stream.
+  haest-cli says what to do about a failed call of a known kind, in a dim
+  line under it: a spent key limit (402) says there is no credit to spend.
+- haest-core: `TurnOutcome::error_kind` and `LoopEvent::TurnEnd`'s
+  `error_kind`, the `ErrorKind` of the failed model call that ended a turn.
+  `RunEnd` and `RunOutcome` carry it too, and `RunEnd` now keeps `limit` in its `run_end` record, so a stored
+  durable result says which cap stopped it. New `LoopEvent::turn_end(end,
+  usage, duration_ms)` makes a `TurnEnd`, `LoopEvent::to_turn_outcome()`
+  reads its ending back, and `RunOutcome::to_turn_outcome()` gives a durable
+  run's ending as `Agent::run` would. On the wire `errorKind` (and a
+  `run_end` record's `limit`) is optional and left out when there is none; a
+  line an older haest wrote still reads, and a kind a newer one wrote reads
+  as `other`.
+- haest-core: `TurnOutcome::wound_down`, the `Meter` a turn was told to wind
+  down on (`haest_core::wind_down`), on every meter, whether or not a
+  setting caps it (a host's own threshold on the context's size, say). A
+  turn that answers after its wind-down notice ends `EndTurn` with no error
+  and no `limit` (no cap stopped it), and `wound_down` says it concluded
+  because it was told to. `LoopEvent::TurnEnd`, `RunEnd` and `RunOutcome`
+  carry it too; on the wire it is `"woundDown": "turn_usd"` (one word per
+  meter), left out when there is none, and a meter a newer haest added reads
+  as a wind-down on the context's size (a subagent that wound down never
+  reads as one that answered after a downgrade; the meter it names is a
+  stand-in).
+- haest-tools: `Ending::stopped_early()`, whether a subagent stopped before
+  it finished (a cap, a wind-down, a failure, a crash), and the
+  `Ending::capped(why, limit)` and `Ending::failed(why, kind)` constructors.
+- haest-acp: a prompt whose turn failed answers with an error whose `data`
+  names the failure's sort, `{"errorKind": "payment_required"}`, when the
+  failed model call named one, so a client can tell a spent key from an
+  error worth a retry.
+- haest-gui: a turn's end line in a stream says "stopped early, wound down
+  (the turn's USD)" for a turn that answered after it was told to wind
+  down (a subagent whose Agent card is an error read "end turn"), and names
+  the sort of a failure ("error (rate limited)").
+- haest-core: `Limit::stop_label`, how a front end names a turn a limit
+  stopped on the line that says how the turn ended: the cap, by its
+  setting (`capped (max_turn_steps)`). A turn cap or the budget ends a
+  turn `max_tokens`, as the model's own output limit does, and a request
+  too big ends it `error`, as a failed model call does: the stop reason
+  alone cannot name the cap. None for the limits that stop no turn:
+  `SandboxEdits`, `ThinkingSummary` and `AgentTurns` (the gate holds the
+  next turn instead).
+- haest-providers: a built-in `mistral` provider: Mistral's own Chat
+  Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
+  `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
+  entry in providers.json still wins, and one whose `baseURL` is under
+  `mistral.ai` gets the same request. No model is in the catalog yet, so a
+  run books no cost and sends no reasoning effort. New `CompatFlavor::Mistral`
+  leaves out `stream_options`, which Mistral's request schema does not list
+  (it allows no field it does not list), and sends an image as an image and
+  a PDF, audio or video as a note, as Mistral's `file`, `input_audio` and
+  video chunks are not the OpenAI shapes. Written from Mistral's OpenAPI
+  spec; not yet run against the live API.
+- haest-providers: every Chat Completions provider reads a streamed `content`
+  that is an array of chunks, as Mistral's reasoning models send: `text`
+  chunks are the answer, `thinking` chunks the reasoning (before, the answer
+  of such a stream was dropped).
 - haest-providers: a `providers.json` entry may name `sessionHeader`, the
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets
   `x-opencode-session` without naming it. OpenCode's gateway refuses a
-  request without one (`MissingSessionID`). `CompatOptions`,
-  `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`.
-  This adds a key to `providers.json`.
+  request without one (`MissingSessionID`). A `sessionHeader` that HTTP
+  cannot carry as a header name (`""`, `"x session"`, `"x:y"`) fails the
+  provider's resolve, the error naming the provider, `sessionHeader` and
+  the name only up to its first character a header name cannot hold, and
+  at most 64 characters of it, a `…` marking the cut (a pasted header
+  line shows as its name); no
+  request goes out with it. `CompatOptions`, `AnthropicOptions` and
+  `ResponsesOptions` gain `with_session_header`; a routing key HTTP
+  cannot carry (one with a line break) fails that request through
+  haest's own client, naming the header, never the key. Debug output
+  shows the name as it shows a header's (below).
+  `CustomProviderConfig` gains the field `session_header` (Breaking
+  changes, below). This adds a key to `providers.json`.
+- haest-providers: `CustomProviderConfig` gains a setter for every key
+  but `type` and `baseURL`, which its constructors set (`openai(url)`,
+  `anthropic(url)`; `dialect` is set in place on `default()`):
+  `with_api_key`, `with_api_key_env`, `with_header`,
+  `with_session_header`, `with_reasoning_effort`, `with_pricing` and
+  `with_cache` (Breaking changes, below).
 - haest-mods: `approval_text`, an approval ask's text (its tool name,
   description or preview) as a front end draws it for the human to
   decide on. Every control character but a newline, every bidi control,
@@ -77,9 +420,520 @@ below).
 - haest-cli: when only a built-in profile set the thinking text, the
   refused summary's advice names `[profiles.<name>]` in any config file
   (a file's own table still: the file whose table sets it).
+- haest-cli: `haest attach` opens on the conversation as the session holds
+  it (after a compaction, the turns it kept; its summary is not drawn),
+  each turn once and its tool calls drawn as the one-process REPL draws
+  them. It asks the session for `snapshot` and `history` first: what the
+  stream's ring still holds is drawn from the ring, and the turns it no
+  longer holds from `history`, so a long conversation no longer opens on a
+  notice that earlier events are not shown. Turns drawn from `history`
+  show what it keeps: no "Worked for" line, a tool's result as its text
+  (Read still says what it read, `Read lines 9-10 of 12` for a part, as
+  it did live; an edit has no diff) and no duration. An approval ask
+  still open is asked here wherever the ring holds it, a subagent's
+  between turns included. The "Attached to" line now comes under the
+  conversation and says how the session stands: model, effort, spend,
+  context, whether a turn runs (Ctrl+C stops it) and how many wait. The
+  session answers `history` only while nothing else holds it, so
+  attached while a turn runs it draws what the ring holds at once, an
+  approval the turn waits on included (`y` answers it here), and while a
+  command typed at another terminal or the session's own work between
+  turns holds it, it waits 3 s for `history` and then does the same.
+  Either way the turns the ring no longer holds are said not to be
+  shown, with why, and `haest attach` again once the session is free
+  shows them.
+- haest-wire: `State::Compacting` (`"compacting"` on the wire): the
+  human's /compact runs its summary call. An older haest reads the word as
+  `running` (busy), as `State`'s doc promised.
+- haest-runtime: `Ui::compacting(on)`, said when a manual /compact starts
+  and when it ends, however it ends (also when the host drops it where it
+  waits). Ignored by default; the loop's own compaction does not say it.
+- haest-session: `Hub::set_compacting(on)`: the conversation's last status
+  frame goes out again with the state `compacting`, then `idle` once it
+  ends. Only an idle conversation compacts: during a turn it says nothing.
+  A snapshot asked meanwhile says `compacting` too.
+- haest-cli: `/compact` shows a progress line while its summary call runs:
+  the spinner's `compacting` phase with the elapsed time and the stop key
+  in the line mode, and the same with no stop key on the TUI's activity
+  row (one row for the TUI and `haest attach`). The "Compacting the
+  conversation..." line stays, so a pipe, `--stdio` and a dumb terminal
+  print what they printed before. Ctrl+C during it stops it as before, in
+  the line mode and the TUI alike. `haest attach` shows it on its
+  "Attached to" line and the TUI's activity row, with no stop key: Ctrl+C
+  there stops a turn alone, as haest-gui's Interrupt does. Attached while
+  a /compact runs, or as one starts, `haest attach` no longer says a turn
+  runs: it draws what the ring holds at once and says the session is busy.
+- haest-gui: a session whose /compact runs says `compacting` and is busy,
+  where it said `idle`: the composer says a message sent now waits for it,
+  and input queued meanwhile is no longer said to wait at its prompt.
+  Interrupt stays a turn's alone. `ui::Activity` is what a live session
+  does, as its status says; a state word only a newer haest sends reads
+  as `running` on the wire, as it did before.
+- haest-core, haest-config, haest-settings and haest-tools: a subagent that
+  stopped at a cap can be resumed (`subagent_resumes`,
+  `SubagentCaps::resumes`, 0 by default: off). While it is above 0, a
+  subagent that stopped at a cap or wound down keeps its history, and its
+  result says main can resume it and how many resumes are left. Main's
+  SendMessage to it (or the person's message, which is for main) starts a
+  new turn on that history in the background, under a fresh round of
+  `subagent_usd`, `subagent_steps` and `subagent_minutes`, and its answer
+  arrives at main as a background subagent's does. Only main resumes one:
+  another subagent's message to it is refused, telling it to ask main, and
+  so is a peer's over the session's controls that names itself main (it
+  reads as from `peer`). A
+  resume capped again is an error result, as any capped subagent is. With
+  `subagent_budgets` on, main's SendMessage takes a `budget {usd,
+  minutes}` for the resume under the Agent tool's rules: it only tightens
+  the caps, and one that does not fit is refused with what is left, its
+  spend held on `max_conversation_usd` while it runs. A resume with none
+  left is refused with why (`AgentError::ResumesUsedUp`, new); one that
+  answered, failed, crashed or was stopped leaves as before. A host's
+  `start_member` for a resume comes only after the last run's
+  `MemberRun::end` returned. At most eight are kept at once, the oldest
+  let go first, and `/clear` lets them all go, a subagent still running
+  then too (`SubagentHub::clear_kept`, new). In this process only: after a restart
+  a capped subagent is refused like any finished one
+  (docs/limitations.md). haest-tools: `AgentMessage::budget` and
+  `with_budget`, and `AgentToolOptions::with_reopen`, for a host's own
+  tools.
+- haest-core and haest-config: `subagent_budgets = "main"`
+  (`SubagentBudgets::Main`, `--subagent-budgets main`): the conversation's
+  own agent may give a subagent it starts or resumes a budget above
+  `subagent_usd` and `subagent_minutes`, bound only by what is left of
+  `max_conversation_usd` and of its turn; a subagent's own Agent calls stay
+  `capped`. A capped result names the bigger budget only then.
+  haest-tools: `AgentToolOptions::with_budget_above_caps`.
+- haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` (asked for as
+  a provider key is, `HAEST_EXA_API_KEY` and the `_COMMAND` forms
+  included) runs the search on haest's side: the model gets a WebSearch tool,
+  haest calls Exa's search API with that key, and no
+  `openrouter:web_search` server tool is sent. It works on every provider,
+  where the server tool reaches only `openrouter:` models, and on
+  OpenRouter the request no longer carries the server tool that holds a
+  model's reasoning back (docs/limitations.md). Exa bills the key's
+  account; the cost it reports goes on the conversation's spend and its
+  caps. Each search asks for 5 results and shows no more. The cap of 15
+  results across one model call stays the server tool's alone: WebSearch
+  has none, and each call of it is one search. Without the key, `exa` is
+  OpenRouter's server tool as before, and every other engine (`auto`
+  included) is unchanged. A key that is set but cannot be read (its
+  `_COMMAND` fails) leaves the conversation with no web search and a
+  warning saying why; OpenRouter's Exa never stands in. One search may
+  take `timeouts.web_search` (default `"30s"`, new). haest-tools:
+  `WebSearchTool` (`new`, `with_base_url`, `with_max_results`,
+  `with_timeout`, `with_http`) and `WEB_SEARCH_TIMEOUT`, kind
+  `web.search`, read-only, for a host's own list. haest-settings:
+  `TimeoutSettings::web_search`. haest-acp draws it as a search titled
+  with its query.
+- haest-session: a `Driven` counts what came for a turn nobody asked for
+  and waits in its new `waiting()` (default: its control's unread
+  steering; haest-runtime's `Runtime` adds what waits in its inbox), and
+  every snapshot and status counts it in `queued`, beside the inputs the
+  session queues itself: `queued` is everything that waits for a turn,
+  what a host that closed the session now would drop. A front end shows
+  more waiting than before while a job's or a subagent's end waits under a
+  hold, or while the gate on turns nobody asked for (`max_agent_turns`)
+  holds one.
+- haest-wire: `Snapshot::inputs` (`inputs` in a `status` frame and a
+  `snapshot` reply, absent while 0): of `queued`, the inputs sent for a
+  turn of their own that has not started, the rest being what arrived for
+  a turn nobody asked for and input no longer queued for its own turn
+  (steered into a turn that ended before reading it, or held by the
+  `max_agent_turns` gate). haest-cli's prompt reads it to tell another program's input
+  from an arrival while it holds the session: only input leaves an
+  answer's ANVIL questions or says "Input from another program waits"; an
+  arrival waits for the prompt and says itself what it is.
+- haest-wire: `Snapshot::held` (`held` in a `status` frame and a
+  `snapshot` reply, absent while 0): of `queued`, what a gate holds for a
+  person's next message (`max_agent_turns`), which runs only with that
+  message, never on its own; a count of held turns' texts, one of which
+  can carry several arrivals. haest-session: `Driven::held()` reports it
+  (default 0; haest-runtime's `Runtime` gives what its inbox's gate
+  holds). haest-cli's quit warning reads it from the snapshot and offers
+  Enter only for the rest.
+- haest-core: `AgentControl::queued()`, how many inputs are steered in and
+  not yet read.
+- haest-tools: `AgentTurnGate::held()`, how many turns' texts the gate
+  holds until the human posts: what closing the conversation would drop.
+- haest-transport (wire, additive): a `turn` request's reply carries
+  `limit` beside `stopReason` and `error` when a cap stopped the turn, in
+  the `turn_end` event's shape (`{"setting": "max_turn_steps", "value":
+  40}`), and leaves it out otherwise. A peer that reads only the reply can
+  now tell a cap from the model's own output limit, which end a turn with
+  the same stop reason. A reader of the older reply is unaffected.
+- haest-core: `Detach::cuts` and its answer `Cuts` (`#[non_exhaustive]`):
+  `Cuts::Settled(n)`, how many times a workspace has cut a detached job's
+  output file back past its cap, or `Cuts::UnderWay` while a cut moves the
+  file's bytes. The default is `Settled(0)`, for a workspace that never
+  cuts the file. haest-workspace: `RealWorkspace`'s watchdog counts its
+  cuts in a `cuts` file in the job's dir, and cuts only while it holds a
+  `cuts.lock` dir there; a job's end takes that lock before its exit file
+  is written, so no cut is under way once the end is.
+- haest-core: `AgentControl::interrupted()` is public: whether the running
+  turn, or the last one that began, was the human's stop (`abort`), not a
+  suspend. It holds until the next turn begins outside a busy period, and
+  through a busy period until it ends (opening the next period clears
+  it), so a host can tell a turn the human stopped as it ended, which
+  keeps its own ending (its answer, a cap), from one nobody stopped.
+  `abort()` between turns now marks such a stop too, where it did nothing.
+- haest-core: `testing::error_answer`, a model call that failed with the
+  provider's words, for a host's tests.
+- haest-core: steering has receipts. `AgentControl::steer` returns a
+  `SteerId`, unique in the process; `AgentControl::withdraw(id)` takes that
+  input back and returns its text while no turn read it (None once a turn
+  read it or a host took it), and `AgentControl::is_queued(id)` asks
+  without taking it. Two inputs with the same text are told apart.
+  Steering a step took to land and dropped before it landed (the time cap,
+  or the person's stop while its media loaded) goes back as the inputs it
+  was, each under its own receipt.
+- haest-core: `AgentControl::busy()` opens a busy period (a `Busy` guard):
+  the turns a host runs as one piece of work for the human (a resumed
+  turn, then the input they typed). A stop anywhere in it, between its
+  turns included, makes every turn that begins after it begin stopped, and
+  `interrupted()` holds until the period ends. A fresh turn that begins
+  stopped ends `Aborted` before it read its input, nothing in history; a
+  stored durable run that never ended begins stopped as the human's
+  stopped turn: its open calls are answered as interrupted and its end is
+  recorded, so a resume no longer goes on with it. haest-session opens one
+  for each of its turns, haest-runtime for each `Runtime::run` and
+  `Runtime::human_turn` (its `prompt.submit` rewrite included: a stop
+  while a hook has the text ends a durable turn that waits or that a
+  resumed session stopped part way in). A fresh `Agent::run_durable` that
+  begins stopped journals nothing: the store holds no run under its key,
+  and the new `RunOutcome::input_unread` says its input is the caller's
+  again (`Served::Fresh`).
+- haest-tools: `AgentTurnGate::take_for_human` takes what the gate held
+  and ends the count of turns in a row as `human` does, returned as a
+  `Held` (`ahead_of_human`, `after_human`: the labeled texts a host puts
+  before or after the human's text); `AgentTurnGate::give_back` holds it
+  again as it was, the count with it, for a human's message no turn read.
+- haest-core: `TurnOutcome::input_unread`: the turn ended before it read
+  the input it was given (begun stopped in a busy period, or a host's turn
+  that went on with an earlier one first and ended there), which is the
+  caller's again. The `TurnEnd` event does not carry it.
+- haest-wire: the refusal code `unread` (`UNREAD`): a person's `turn` that
+  no turn read, given back: the person stopped first (`interrupt`), or a
+  second try also ended before reading it (a wait whose end could not be
+  written). Sent again, it runs. haest-session: `SessionError::Unread`
+  (the person stopped first) and `SessionError::Unreadable` (the second
+  try) are that refusal, both `code()` `unread`; the wire tells them
+  apart only by the reason. See Breaking changes for when a session gives
+  input back. haest-transport: `Peer::call` says such a refusal as
+  `TransportError::Unread`, beside `RetryLater`.
+- haest-cli: the stop hands back what the human typed and no turn read,
+  unrun (T57). In the TUI, Ctrl+C in a turn puts the lines typed meanwhile
+  into the composer, where they ran after the stop, a line given to the
+  prompt just before a turn that started by itself took its place
+  included. At the line prompt, the lines typed while a turn runs come
+  back at the next read, where the terminal threw them away with the
+  Ctrl+C: the terminal keeps them through the signal (`NOFLSH`), haest
+  takes them before anything stops, so the prompt the stop opens again
+  never races for them, and a failure to read them is said (an approval
+  asked meanwhile still drops them, and docs/limitations.md lists where
+  else they are lost). The second Ctrl+C that quits puts the terminal's
+  modes back first. A line the conversation gives back unread comes back
+  there too, and so does a line entered while what waited ran first, when
+  the human stops that turn. `haest attach` puts back a line it sent
+  that comes back unread, even when another terminal sent the same words
+  first. Each comes back in front of what was typed since, a blank line
+  between, the cursor where the human types, in the order the texts were
+  sent however many replies bring them back; nothing is sent. In the TUI
+  it goes in front of the draft, not of an older line Up shows; an older
+  line the human edited is kept, after what they had typed before Up
+  (docs/limitations.md says what the line editor does instead). A line
+  Ctrl+C catches on its way from the prompt (the line editor's or the
+  TUI's) to the conversation comes back the same way, as typed, when it
+  was to go out as a turn: text, or a skill's or mod's prompt (a mod's
+  handler may have run to make it). A command stopped while it runs
+  says "Stopped the command." and its line is dropped. Answers to
+  an answer's ANVIL questions that the stop gave back are said to be
+  unsent.
+- haest-gui: a text the window sent that comes back unread goes back into
+  its composer as haest-cli puts it back (`Store::take_given_back`), and
+  `LinkError::Unread` is that reply. `LinkError::NotSent`: a request
+  that never reached the haest; a turn answered so goes back into the
+  composer too, and an approval answer leaves its ask open. Its source,
+  `Unsent`, says why: the connection did not open (`Connect`), it took no
+  `hello` in time (`NoHello`), the request waited behind one whose
+  connection failed (`Behind`), or its write failed (`Write`).
+- haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
+  and hands back what was typed meanwhile.
+- haest-transport: `reply_result`, what a `reply` says of its request as
+  `Peer::call` returns it, for a peer with several requests in flight on
+  one connection (`Peer::send`, `Peer::recv`).
+- haest-wire: `GivenBack`, where a front end puts the texts it sent that
+  came back `unread`: in front of the draft, in the order sent, across
+  separate replies, as a byte offset and the text to insert there;
+  `GivenBack::BETWEEN` is the blank line it puts between them.
+  haest-acp answers a prompt the cancel gave back unread with
+  `cancelled` (`session/cancel` or `$/cancel_request`, of it or of the
+  prompt it was steered into), where it failed with an internal error;
+  one given back with no cancel (`Unreadable`) is still an internal error.
+- haest-settings, haest-config, haest-runtime, haest-cli: the
+  `subagent_model` setting (`Settings::subagent_model_spec`,
+  `HAEST_SUBAGENT_MODEL`, `--subagent-model`), the model a subagent runs on
+  when its Agent call names none, so a subagent's reading and searching go
+  to a cheaper model while main keeps its own. Unset, in bare haest and in
+  every built-in profile, a subagent runs on the conversation's model, as
+  before. A call that names a model still gets it, and the Agent tool's
+  `model` parameter names the default when one is set. With `agents` on, a
+  build whose `subagent_model` names a provider haest does not know, or one
+  it holds no key for, fails with the new
+  `BuildError::SubagentModel { spec, source }` before anything starts, and
+  the CLI says to set its key or pick another with `--subagent-model`. No
+  built-in profile sets it: a model is the user's to pick (PLAN D89).
 
 ### Breaking changes
 
+- haest-tools, haest-core, haest-settings: tool shapes now match Claude
+  Code's (T94), breaking the old ones. `StopAgent` and `KillShell` are
+  gone: one `TaskStop {task_id}` stops a subagent or a background job
+  (`shell_id` still answers as the deprecated spelling of a job's id).
+  `BashOutput` is gone: a job's end notice carries the end of what it
+  printed, and a still-running job's output is not peeked (Monitor
+  streams). Monitor's timeout is `timeout_ms` now (integer milliseconds;
+  Bash's `timeout` is untouched). Grep's `case_insensitive` is `-i` now,
+  with `-A`/`-B`/`-C` context counts, `-n` and `-o` (content mode) added.
+  WebFetch takes a required `prompt` and an optional `offset`: a model
+  wired with `WebFetchTool::with_model` reads the page from `offset`
+  characters on and answers the prompt -- the page itself no longer
+  comes back for text, and without a model a text page is refused (media
+  still attaches). TaskCreate requires `description` too and accepts
+  `metadata`; ToolSearch requires `max_results`; Read's `offset`/`limit`
+  are integers and it accepts (and refuses, honestly) `pages`.
+- haest-tools: `job_tools` is deleted with BashOutput (the job hub is
+  reached through Bash, Monitor and TaskStop now); `BuiltinTool::of`
+  answers `None` for `BashOutput` and `KillShell`; the tool kinds
+  `shell.output` and `shell.kill` are gone and `agent.stop` is
+  `task.stop` (hosts and ACP key on kinds). Grep's canonical input keys
+  are stable camelCase over the new flags (`caseInsensitive`,
+  `contextBefore`, `contextAfter`, `lineNumbers`, `onlyMatching`;
+  `-C` folds into `contextLines`), so a host drawing calls from
+  `canonical` sees new keys there too. Deviations from Claude Code,
+  recorded: ToolSearch's `select:` list is capped at `max_results`
+  (default 5); Grep keeps haest's `context` beside `-C`;
+  `-n: false` cannot turn content-mode line numbers off; WebFetch's
+  prompt runs on the host's chosen model (the runtime's subagent model,
+  else the conversation's), not a dedicated small one.
+- haest-core: `deferred_tools::search_tools` takes a `max_results`
+  argument now, and `DEFAULT_MAX_RESULTS` (5) is new. haest-tools:
+  `WEB_FETCH_PROMPT_CHARS` is new; `agent_tools` no longer includes
+  TaskStop (a `SubagentHub` adds it over itself and its parent's jobs;
+  `task_stop_tool` builds it anywhere else).
+
+- haest-core: `DeferMode::Proxy` and the `CallTool` tool are deleted:
+  deferred tools are `grow` (loaded, then called directly by name) or
+  `off`, and the default is `grow` now. A config naming
+  `deferred_tools = "proxy"` is refused as an unknown word; set `grow`
+  or `off`.
+- haest-core: `NewTask` and `Task` (task_board) gain a `metadata` field
+  (`Option<Value>`, a JSON object or none): downstream struct literals
+  naming every field must name it.
+
+- haest-settings: `Settings` gains `queued_input` (`QueuedInput::Steer` in
+  `Settings::bare`): a struct literal without `..` names it.
+- haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
+  `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
+  frontmatter's `agents` list, see Added); a downstream struct literal
+  naming every field must name it too, and can no longer be written at all.
+- haest-session: the person's stop (`Control::Interrupt`) now gives back
+  every input of a person's (`Origin::Human`) that no turn read: one that
+  waits for a turn of its own or behind a clear, rewind or new model, one
+  still going through the rewriter, one steered into the running turn and
+  still queued on its control when it ends, and the turn's own input when
+  the stop came in its rewrite or the conversation never read it
+  (`TurnOutcome::input_unread`). Each one's caller reads
+  `SessionError::Unread` (code `unread` on the wire) and none of it runs,
+  where it ran next as a turn of its own, or (stopped in the rewriter)
+  ended `Aborted`. The session keeps no copy: the sender puts its own back
+  where it was typed. A stop between turns gives back what waits too.
+  Input a person sends after the stop waits for a turn of its own, never
+  steered into the stopping turn. Another program's input and arrivals
+  steered in keep their path: they run next, and what a turn left unread
+  with a person's in it runs as the person's turn on their text alone, the
+  rest left queued for it, so a stop there gives back only theirs. A peer
+  that does not know `unread` shows a refusal and runs nothing. The
+  session reads every request already sent before it starts the next
+  turn, in the order sent, so a stop sent right after an input gives that
+  input back instead of stopping the turn it would have started, and
+  input sent after the stop runs. A turn that says its own input went
+  unread with no stop (a durable turn that went on first and ended before
+  it read it: its resume failed) runs that input next, a person's as
+  theirs, where its callers heard that turn's end and the input was lost.
+  It runs again once only: left unread a second time, the person's comes
+  back `Unreadable` and another program's callers hear that turn's end. A stop
+  in that second run is the person's like any other: another program's
+  input is steered again and runs.
+- haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
+  where it returned `()`: a call used as a `()` expression (a `match` arm)
+  needs braces.
+- haest-runtime, for a host that drives the runtime itself: with durable
+  turns on, an input a stop kept from running (`Runtime::run`,
+  `Runtime::human_turn`) comes back unread: the ending says
+  `input_unread`, and the input is the caller's again, where it was
+  dropped. So is an input steered into a turn that waited and that ended
+  before it read it without a stop (its resume failed, a hook ended it,
+  the time cap), where it stayed queued and ran later as a turn the human
+  did not start. What the gate held for the human's turn is held again as
+  it was, the count of turns in a row with it: it rides in with the
+  human's next turn. A turn whose wait was over that waits again as it
+  goes on has the input end that wait, as a wait not over does, where the
+  input came back unread. A wait whose end cannot be written to the
+  session file (the disk is full), or that the file does not show read
+  back, is not ended: the turn still waits, says what for, and ends
+  `Error` with the input unread, its error starting "The input did not
+  run:" as the human is told, where it went on, answered its Wait call
+  "waiting" again and never read the input. haest-session gives the
+  human's input back to its sender.
+- haest-transport: a turn's reply refused `unread` is now
+  `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
+  caller that matched `Refused` for every refusal also matches `Unread`.
+- haest-gui: `Tag::Turn` carries the text sent and its place in the order
+  sent (`Tag::Turn { sent, text }`), for the reply that gives it back
+  (Added, haest-cli).
+- haest-gui: a request that never reached its haest is answered
+  `LinkError::NotSent` on `Event::Reply` (Added), where a connection that
+  did not open answered `Transport` or `NoAnswer` and a failed write
+  answered `Transport`: a caller that matched those for a request never
+  sent matches `NotSent`.
+- haest-settings: `Settings` gains `subagent_model_spec` (`None` in
+  `Settings::bare`): a struct literal without `..` names it.
+- haest-config, haest-settings: the built-in `claude` and `full` profiles
+  now turn on `explicit_end_turn` (Added, above): a text-only answer no
+  longer ends the turn until the protocol nudge has bounced twice, and a
+  sole `EndTurn` is the clean end. `freehand` and bare haest stay implicit.
+  `Settings` gains `explicit_end_turn` (`false` in `Settings::bare`): a
+  struct literal without `..` names it. haest-core: `TurnOutcome` gains
+  `end_status: Option<EndTurnStatus>` and `ended_without_end_turn: bool`,
+  `LoopEvent::TurnEnd` gains the same two fields, and `RunEnd`/`RunOutcome`
+  carry them durably; `EndTurnStatus` is a new `#[non_exhaustive]` enum
+  (`complete`, `blocked`, `needs_input`), so an exhaustive match needs a
+  wildcard. Patterns that name every `TurnEnd` field add `..`. The wire
+  fields are optional and absent when unset, so old frames and session
+  records read unchanged.
+- haest-tools: the kinds some built-in tools state (`Tool::kind`, on the wire
+  in `tool_call_shown` and in haest-acp's tool calls) are now their own:
+  `TaskCreate` / `TaskUpdate` / `TaskGet` / `TaskList` are `todo.create` /
+  `todo.update` / `todo.get` / `todo.list` (were `todo.write`, a whole todo
+  list), `BashOutput` is `shell.output`, `KillShell` is `shell.kill`, `Monitor`
+  is `shell.monitor` (these three were `shell.exec`), `SendMessage` is
+  `agent.message` and `StopAgent` is `agent.stop` (were `agent.unknown`).
+  `BashOutput` and `KillShell` state a canonical input of `{id}`. haest-acp
+  draws the new shell and todo kinds as it drew their old ones. To adapt: a
+  host that matched `todo.write` for the task tools, or `shell.exec` for the
+  job tools, matches the new kinds.
+- haest-settings: `CapSettings` gains `max_output_tokens: Option<u32>`
+  (Added, above). To adapt: a struct literal that names every field adds
+  `max_output_tokens: None`, or ends with `..CapSettings::default()`.
+- haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
+  environment (or answered by a host's `KeySource`) now searches through
+  Exa on that key, billed to its Exa account, where it was OpenRouter's
+  server tool, billed by OpenRouter (Added, above). With no Exa key it is
+  as before. To keep OpenRouter's Exa, leave all four of the key's places
+  out of haest's environment: `HAEST_EXA_API_KEY`,
+  `HAEST_EXA_API_KEY_COMMAND`, `EXA_API_KEY` and `EXA_API_KEY_COMMAND`. An
+  empty value does not opt out: it counts as unset, so `HAEST_EXA_API_KEY=`
+  does not hide an `EXA_API_KEY` set beside it.
+- haest-settings: `TimeoutSettings` gains `web_search` (Added, above). To
+  adapt: a struct literal that names every field adds it (`web_search:
+  Duration::from_secs(30)` for the default), or ends with
+  `..TimeoutSettings::default()`.
+- haest-core: `SubagentCaps::budgets` is a `SubagentBudgets` (`Off`,
+  `Capped`, `Main`), where it was a `bool`: `true` is `Capped`, `false` is
+  `Off`. `SubagentCaps` gains `resumes: u32`; a struct literal that lists
+  every field adds it (`..SubagentCaps::default()` needs nothing).
+  haest-config: `subagent_budgets` takes `off`, `capped` or `main`. `true`,
+  `false` and the other switch words (`1`, `0`, `on`, `yes`, `no`) are
+  refused, naming the setting, and so is `--subagent-budgets` with no word:
+  write `capped` for `true`, `off` for `false`.
+- haest-tools: `AgentMessage` no longer implements `Eq` (its new `budget`
+  holds an `f64`; `PartialEq` stays). `AgentError` gains `ResumesUsedUp`
+  (it is `#[non_exhaustive]`).
+- haest-providers: an answer whose stream, once started, sends nothing for
+  five minutes now ends as an error by default (`STALL_TIMEOUT`, new), where
+  it waited for the turn's cap. The clock starts at the response's headers.
+  Any byte holds it off, so Anthropic's `ping` events and OpenRouter's
+  comment lines keep a slow answer going. `with_stall_timeout` on
+  `AnthropicProvider`, `CompatProvider`, `ResponsesProvider` and
+  `ProviderRegistry` takes an `Option<Duration>`, `None` turning it off.
+  haest-settings: `[timeouts] model_stall` defaults to `"5m"`
+  (`TimeoutSettings::default`), and `"off"` turns it off.
+- haest-core: a turn's time cap (`TurnCaps::max_turn_time`: haest's
+  `max_turn_minutes` for the main agent, `subagent_minutes` for a subagent)
+  now cuts the step running when it is reached: its model call, a host hook
+  or its tools. Before, the cap was read only between steps, so a step ran
+  to its end. That holds for the main agent's own turn too: at
+  `max_turn_minutes` the step in flight is cut there, where it used to
+  finish first. The cut call's spend is booked, a tool sees its
+  `ToolContext::cancel` (and `final_stop`, now set on every call the loop
+  makes) and has five seconds to give its own result; a call still without
+  one is answered as cut off. A durable run resumed past its cap runs no
+  call again. A turn with a time cap needs tokio's timer (`enable_time`,
+  which `#[tokio::main]` turns on).
+- haest-settings' `Settings` gains the fields `history_file` and `meter`
+  (`false` in `Settings::bare`): a struct literal without `..` names them.
+- haest-settings' `Settings` gains the fields `tool_guidance` and
+  `monitor` (`false` in `Settings::bare`): a struct literal without `..`
+  names them.
+- haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
+  more of a session in a minor release: a host outside haest-core builds one
+  from `ReplayedSession::default()` and sets its fields, never with a struct
+  literal. It gains the fields `answer_count`, `answer_usage`,
+  `started_ms` and `refused_tools`.
+- The session file has a new record kind, `history` (haest-core's
+  `SessionRecord::History`), written when the model edited its history
+  file. A haest older than this one skips it and resumes such a session
+  without the edit: the messages as they were before it, the later ones
+  after them.
+- The session file has a new record kind, `refused_tools` (haest-core's
+  `SessionRecord::RefusedTools`), written when the set of refused tools
+  changes (`/disable-tool`, `/enable-tool`, haest-runtime's
+  `Runtime::set_tool_refused`), and at a `/clear` while one is refused. A
+  haest older than this one skips it and resumes such a session with every
+  tool callable.
+- haest-cli: a turn haest did not start for you (a background subagent's
+  end of any kind, a job's exit, a background Code program's end, another
+  program's message, a durable wait's end) now starts by itself while the
+  prompt waits, instead of waiting for Enter, at the line prompt and in the
+  TUI's pane alike. The prompt gives way to the turn and opens again after
+  it on what you typed: the pane keeps its composer open (Enter queues your
+  line), the line prompt's row goes and the turn is drawn as any turn.
+  Ctrl+C stops it. An approval a background subagent asks while the prompt
+  waits is asked at once, no longer after "press Enter at the prompt". Such
+  a turn spends as any turn, and `max_agent_turns` still bounds how many
+  run in a row. A quit asked for with one Ctrl+D is still decided first:
+  what arrives meanwhile waits. The new setting `wake_on_arrival = auto |
+  off` (haest-config `Config::wake_on_arrival`, a `WakeOnArrival`;
+  `HAEST_WAKE_ON_ARRIVAL`, `--wake-on-arrival`), default `auto`, turns it
+  back off. Where the line prompt cannot print above itself (stdin or
+  stdout not a terminal, `TERM` `dumb`, `cons25` or `emacs`; `NO_COLOR`
+  makes no difference) it still waits for Enter. During a history search
+  (Ctrl+R) it gives way once the search ends; an approval that finds the
+  prompt in one (it looks every half second) says so, and is asked once
+  Enter ends the line instead. A prompt that is only slow to give way (a
+  loaded machine) is waited for (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach`
+  and a background session are not changed.
+- haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
+  that builds one with a struct literal adds `error_kind: None`; every other
+  host builds it with `AssistantMessage::start`.
+- haest-core: the `LoopEvent::TurnEnd` variant is now `#[non_exhaustive]`
+  and has new fields, `error_kind` and `wound_down`. Build one with
+  `LoopEvent::turn_end` instead of a struct expression; a match on it needs
+  `..`. `RunEnd` is now `#[non_exhaustive]` and has the same new fields; a
+  host reads it and no longer builds one. `TurnOutcome` has them too (it
+  was already `#[non_exhaustive]`).
+- The session file's `run_end` record gains `limit` (the cap that stopped
+  the run, which it used to drop), `errorKind` and `woundDown`, and the
+  `turn_end` event gains `errorKind` and `woundDown`. Each is left out when
+  there is none, so a run or a turn that had none writes the line it always
+  did. An older haest ignores them: it reads a stored subagent run that
+  wound down as one that answered.
+- haest-tools: `Ending::Capped(String)` is now `Ending::Capped { why, limit }`
+  (`limit` the `Limit` it stopped on, when the loop named one) and
+  `Ending::Failed(String)` is now `Ending::Failed { why, kind }` (`kind` the
+  failed call's `ErrorKind`, when there was one). Both variants are
+  `#[non_exhaustive]`: match them as `Ending::Capped { why, .. }`, build
+  them with `Ending::capped` and `Ending::failed`.
 - haest-wire: `Outbound::Ask { text, approval }` is now
   `Outbound::Ask(Question)`, over the new `#[non_exhaustive]` struct
   `Question`, as `Outbound::Status` holds a `Snapshot`. Make one with
@@ -122,6 +976,8 @@ below).
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.
+- haest-gui: `model::stream::TurnSummary` gains the fields `error_kind` and
+  `wound_down`, and is `#[non_exhaustive]` now, as `model::Ask` is.
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
   file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.
@@ -161,9 +1017,486 @@ below).
   sent back, in a plain run too, an id it never issued (`call_0-2`), and
   session files, events and hooks hold it. The JSON shape is unchanged;
   what `messages` promises of the id changed.
+- haest-providers' `CustomProviderConfig` gains the field
+  `session_header` (under Added) and is now `#[non_exhaustive]`, so a
+  struct literal of it no longer compiles outside haest-providers, one
+  ending in `..Default::default()` or `..CustomProviderConfig::openai(url)`
+  included, and a pattern needs `..`. Start from
+  `CustomProviderConfig::openai(url)`, `anthropic(url)` or `default()` and
+  chain the new setters (Added):
+  `CustomProviderConfig::anthropic(url).with_api_key_env("GATEWAY_API_KEY")`
+  for `CustomProviderConfig { api_key_env: Some("GATEWAY_API_KEY".into()),
+  ..CustomProviderConfig::anthropic(url) }`. A field can still be read, and
+  set in place on a `mut` value (`dialect`, which has no setter). A key
+  added later no longer breaks anything.
+- haest-runtime: `Ui::remedy` is gone. A host hands in its way past each
+  limit with the conversation's inputs, `RuntimeInputs::with_remedies`
+  (new, read back with `remedies`): it comes from the host's settings and
+  front end, which the inputs carry, and haest-acp builds its sessions'
+  `Ui` itself, so a host of haest-acp had no way to hand any (Fixes,
+  below). Move the method's body into a closure:
+  `inputs.with_remedies(|limit: Limit| ...)`.
 
 ### Fixes
 
+- haest-cli: in the TUI's pane, a line typed during a turn after a slash
+  command typed during it (`/clear`, `/model`, `/rewind`) was sent into
+  the running turn at once, ahead of the command: the model read it in the
+  context the command then changed or wiped. It now waits behind the
+  command and runs after it, in the order typed (T96). A line of only
+  spaces typed then is dropped, as an empty one is, where it was kept as
+  an empty `queued` row.
+- haest-session: input sent while a host's job ran (the human's
+  `/compact`) waited for the job's end without a `status` frame saying so,
+  so `waiting` never listed it until the job was over and the line prompt
+  never announced it. The session now publishes a status as such an input
+  arrives (T96).
+- haest-cli: the TUI's pane listed a queued text written with a CRLF line
+  break as its first line plus a literal `\r` (`queued  a\r`), and drew a
+  line the human typed there with its control characters as they were.
+  Each row now cuts to the first line first and then escapes what a
+  terminal acts on, as the line prompt does (T96).
+- haest-acp: a subagent's name and description, and a saved session's
+  preview in the session list, reach the editor escaped and squeezed
+  like a call's title (`shown`), where they went raw: a bidi override
+  or a run of padding in them could make what the human reads differ
+  from what is there, or push the rest of the preview out of sight.
+- haest-cli: Ctrl+C at the terminal is now the session's stop (an
+  `interrupt`, as `haest attach` sends), where it stopped the agent's turn
+  directly: what the human sent that no turn read comes back. It also
+  stops a turn whose input a `prompt.submit` hook still has, where it did
+  nothing until the hook answered and the line then ran, and between the
+  session's turns it gives back what waits, where it did nothing. Print
+  mode exits 130 for such a stop.
+- haest-core: steering queued by the time the person stopped a turn
+  (`AgentControl::abort`) landed as a user message the model never answered,
+  so the stop's give-back never saw it: at the boundary after the stopped
+  tool batch (also when the stop came while that input's media loaded), and
+  at an answer that would end the turn. The same held for a turn that
+  reached its time cap at such an answer. It now stays queued on the control
+  (`AgentControl::queued`, `take_queued`), each input under its receipt, for
+  the caller to hand back. A host's `suspend` still lands it where the
+  stopped step reaches a boundary, so a durable run's resume has it in the
+  records.
+- haest-durable: `DurableSession` numbers the next turn one after the
+  highest key its session file names, where it counted the file's runs: a
+  key taken and never written (a durable turn whose store could not be
+  read as it began) made a later process's key name a run the file
+  already held.
+- haest-session: another program's input that its turn never read, with
+  no stop, runs next as it is, where it went through the gate a second
+  time (counted twice, its nudge twice). A turn whose input a close (or
+  every handle gone) kept in the rewriter answers its caller `Closed`,
+  where it said the turn ended `Aborted`.
+- haest-gui: what the window asks of a haest goes on one connection in
+  the order asked, where each request had its own: a stop no longer
+  passes the turn sent before it. Detaching closes that connection. When
+  the connection does not open (the socket is gone, or the haest says no
+  `hello` in 10 s), the request and every one asked meanwhile are answered
+  at once `LinkError::NotSent`, and a turn's text goes back into the
+  composer with a note saying why, where the turn was refused, its text
+  lost, and a haest that never said `hello` left its request unanswered.
+  So does a turn whose write fails (the haest exited: EPIPE), where it
+  was answered as the socket failing; and an approval answer that never
+  reached the haest leaves its ask open to answer again, where the ask
+  left the queue though the haest still waited on it.
+- haest-tools: an agent's message to another agent (SendMessage) reaches its
+  reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
+  `</agent-message>`, where it was a `[Message from agent "scout"]` line above
+  the text. A host that draws Claude Code's transcript draws it as a message
+  card with no work of its own (claudewerk drew a raw header in the human's
+  bubble). The sender's name is escaped, and a tag that opens or closes the wrapper
+  inside the text is broken, so a message cannot end its wrapper or open one
+  signed by someone else. The person's message keeps its `[Message from X, the person you work
+  for]` line. A subagent's prompt names the wrapper. What the model reads
+  changed; no type or signature did.
+
+- haest-acp and haest-runtime: `session/cancel` (and request cancellation)
+  now stops a running `/compact` or any other slash command instead of
+  waiting until it finishes, ending the prompt as `cancelled`. `haest-acp`
+  now routes prompts and interrupts through `haest_runtime::SlashBackend`,
+  whose `turn` reports `StopReason::Aborted` when a slash command is
+  interrupted.
+- haest-tools and haest-runtime: a subagent's background Bash job told
+  main when it ended, while the subagent, told "You will be told when it
+  exits", heard nothing (T83). `JobHub::set_subagents` routes a job's end to
+  the subagent that started it while that subagent runs (its next step
+  reads it), and to main once it has ended; haest-runtime routes its hub
+  to its subagents.
+- haest-tools: the subagent note told a subagent "Your caps: $0, 0 model
+  calls, 0 minutes" for caps that are off (0 is no cap). It names only the
+  caps that are on, and none when all are off.
+- haest-tools: the system prompt's "Tool discipline" section named only
+  Read, Write, Edit, Bash, Grep and Glob, and Bash's line said "for anything
+  else", so a model asked for subagents on another model started `haest -p`
+  processes through Bash and polled them with foreground sleeps instead of
+  calling Agent (T81). Every tool haest-tools offers now has its line
+  (`Tool::prompt_guide`): BashOutput, KillShell, the four task tools, Agent,
+  SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill,
+  GenerateImage and Monitor. Bash's says what it is for, and Agent's says
+  never to start another agent program through Bash. A test keeps every
+  tool of the crate saying when to use it. haest-runtime puts the new
+  built-in lines and Bash's new one in the system prompt only with
+  `tool_guidance` on: off, the built-ins' guide is 0.8.0's, and a host's
+  or a mod's tool keeps its own line either way.
+- haest-tools: a subagent's time cap read "1 minutes" in the Agent
+  tool's budget text and the subagent note; it reads "1 minute" (and
+  "1 second").
+- haest-workspace: a detached job of `RealWorkspace` (a durable run's
+  background Bash) that printed while its output file was cut back past
+  64 MB could land that output ahead of the
+  `[haest: ... was cut]` line, so the model read it as printed after the
+  cut. The cut now writes the line over the file's start, then cuts the
+  file down to it: output printed during the cut lands after the line or
+  goes with the rest.
+- haest-core: a host's threshold that stops (`Action::Stop`) on a reading
+  with no limit (`Meter::ContextTokens`, or any meter of a turn with no
+  `TurnCaps`) ended the turn `StopReason::MaxTokens` with `limit` None,
+  which `TurnOutcome` says is the model's own output limit cutting its last
+  answer, so a front end said "max tokens" above the stop's text. Such a
+  stop is the host's, and now ends as the host's other stops do (an `Err`
+  from `AgentHooks::before_model_call`, a mod's stop): `StopReason::Error`,
+  with the threshold's text alone as the error (no "Turn stopped:" before
+  it, so the `haest` command says "turn failed: <its text>"). A stop with a
+  limit still ends `MaxTokens` with it and "Turn stopped: ...". `turn_end`
+  and `run_end` say `"error"` for it, a durable run it stops stays open to
+  resume as after any error, haest-acp answers the prompt with the error,
+  and a subagent it stops ends failed, not capped. No setting or mod file
+  makes such a threshold: only a host's own Rust code.
+- haest-core: a resumed durable run (`Agent::run_durable`,
+  `Agent::resume_durable`) read the context as 0 tokens until its next
+  answer landed: its guard took the reading before the run's messages were
+  back in the history. Every threshold on `Meter::ContextTokens` (a stop, a
+  reminder, a warning, a wind-down) missed its mark there. A host's
+  context stop, which leaves the run open, let each resume make a paid
+  model call before it stopped again, and a host resuming unfinished runs
+  on every message (haest-runtime does) paid that each time. The resume now
+  reads the context the run's last answer sent.
+- haest-tools: a durable run's background job whose output file was cut
+  back past its 64 MB cap was read on from the model's old offset whenever
+  the file was no shorter than that offset when haest looked: on a resume
+  after the model had read less than the cut's line (about 90 bytes), or
+  after the job printed past the old offset again, and in the watch when
+  the job refilled the file between two looks. The model got the cut's
+  line from its middle and the new output from the wrong offset,
+  BashOutput's count of missed bytes was off, and the line at the start of
+  an ended job's kept file counted what went from the old offset. Each
+  reader now compares the workspace's count of cuts (`Detach::cuts`) with
+  the one its offset is of, and reads a cut file from its start; none reads
+  the file while a cut is under way. The session file's job `read` record
+  gains `cuts`: an older haest ignores it, and a record without it reads
+  as 0.
+- haest-tools: a durable run's background job that printed its last
+  output and ended while a resume read its file lost that output: the
+  resume took the job as ended with what it had read, and the model never
+  got the rest. The resume now asks how the job stands before it reads.
+- haest-core: a turn a turn cap stopped (`max_turn_steps`,
+  `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
+  ended its stop text with "Post a message to continue; the turn caps reset
+  each turn.", words for a person. A subagent's stop is its parent's
+  result, so a capped subagent invited its parent to message it, which
+  nothing let it do. The stop text now says only what stopped the turn
+  (and the host's remedy). The words are `Limit::next_turn_hint` now (new):
+  the `haest` command's renderer, haest-acp's notice and haest-gui's turn
+  end show them under a turn of main's a turn cap stopped, read off the
+  `TurnEnd` event's `limit`, as a host with its own UI can. Main's only: a
+  subagent's turn can stop at `max_repeats` or `max_turn_tokens` too, and
+  the person's next message goes to main.
+- haest-gui: a turn a cap stopped did not name the cap. One a turn cap,
+  the conversation's budget or a subagent's cap stopped read "Turn ended:
+  max tokens" in a stream and "max tokens" on its timeline track, while
+  the stop text under it named the cap: it ends with the `max_tokens` stop
+  reason, as a turn the model's own output limit cut does. One a request
+  too big stopped read "Turn ended: error". Both now name the cap in
+  haest-core's words (`Limit::stop_label`, new), "capped
+  (max_turn_steps)"; the track cuts it to its label column, the whole on
+  hover. A threshold that stops names its meter's cap where the meter has
+  one; a stop with no cap behind it carries no limit and still reads max
+  tokens, as a turn the model's output limit cut does.
+  `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
+  and `model::Turn` the method `ending` (its track's ending, `running`
+  while it runs).
+- haest-cli: `haest ctl send` said "The turn ended (max_tokens): Turn
+  stopped: ..." for a turn a cap stopped: its own words around haest's
+  stop text, and a stop reason the model's own output limit ends a turn
+  with too. It now shows the stop text as it is, then, for a turn cap,
+  "Post a message to continue; the turn caps reset each turn.", by the
+  rule the `haest` command's renderer follows (one rule, both use it). A
+  failed turn still reads "The turn ended (...): ...", and names the cap
+  that stopped it, "capped (max_request_tokens)" for a request too big,
+  from the reply's new `limit` (Added, above); against an older haest it
+  names the stop reason as before. An interrupted turn's text is no longer
+  shown, as the renderer shows none.
+- haest-core: a cap's stop text counted one in the plural: "it made 1
+  model calls, the cap is 1." with `max_turn_steps = 1`, in every front
+  end. It now reads "1 model call", and the repeat and token caps' texts
+  likewise say "1 time", "1 repeat" and "1 token".
+- haest-gui: a failed model call's message read twice, in the call's
+  notice and again in red under the turn end it caused. The notice says
+  it, where the call failed, as the `haest` command does; the turn end
+  shows an error only when no notice said it (a cap's stop text, a
+  failure whose call this window never saw). `model::stream::TurnSummary`'s
+  `error` leaves out what the call's notice said.
+- haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
+  40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
+  before haest's stop text, which says that already. The stop text of a
+  cap, the budget or a threshold that stops is now shown as it is, as
+  haest-acp and haest-gui show it. A failed turn still reads "turn failed:
+  ...". An interrupted turn says only "interrupted", even when a provider
+  left text on its end, as haest-acp shows none.
+- haest-core: a request over `max_request_tokens` read, in the `haest`
+  command, "model call failed: Model call refused: the request is ~137
+  tokens, the cap is 10. Compact or clear the conversation, then
+  continue. /compact or /clear makes it smaller. ...": two words for the
+  failure and the way past twice. Its refused call ends the turn as
+  failed, so haest-core's text is now what failed, "the request is ~137
+  tokens and the cap is 10, so it was not sent.", which a front end says
+  failed, and the way past is the host's remedy alone, as for every other
+  cap.
+- haest-acp: an editor's session never said the way past a cap, where the
+  terminal does: a request over `max_request_tokens` failed the prompt
+  with what failed alone, and a turn cap, the budget or the turns the inbox
+  holds said what happened alone. `haest acp` now hands each session the
+  `haest` command's remedies (`RuntimeInputs::with_remedies`), slash
+  commands included, which the client offers: "/compact or /clear makes it
+  smaller. The max_request_tokens setting (HAEST_MAX_REQUEST_TOKENS) sets
+  the cap."
+- haest-tools: a spawn whose host callbacks panicked while its agent was
+  built (after `SubagentParent::start_member` started the host's run) never
+  gave that run its `MemberRun::end`: the panic went to the caller as
+  before, but the host's run stayed open for good. It now hears its end as
+  `Ending::Crashed` first.
+- haest-cli: a question at the terminal (an approval, an ANVIL question,
+  `/theme`'s pick) took the keys typed the instant it showed, so a `y` and
+  Enter on their way to the prompt it came up over could answer it. It now
+  takes keys only from 0.4 s after it shows, at the line prompt and in the
+  TUI's pane alike; what came sooner answers nothing (PLAN D79).
+- haest-cli, security: at `haest attach`, the next `y`, `a` or `n` line
+  typed at the prompt answered an approval the session asked, whenever it
+  was typed: a `yes` typed before the approval came up, Enter pressed once
+  it showed, allowed the call, and so did a `y` a history search (Ctrl+R)
+  found while the approval was never drawn (rustyline prints nothing above
+  a search). An approval at `haest attach` is now asked as one process
+  asks it: the prompt gives way to it, keeping what was typed there, its
+  question is drawn, and only a line typed to it from 0.4 s after it
+  showed answers it (what was typed sooner is dropped). Every line the
+  prompt takes is input, a `y` too; Ctrl+C at the question stops the turn
+  (T47, PLAN D93).
+- haest-cli: at `haest attach`, every Ctrl+C during a turn only asked it to
+  stop again, so a tool that ignored the stop held the terminal. As in one
+  process, the first now says "Stopping the turn... (Ctrl+C again to
+  detach)", and a second before that turn ends detaches, at the prompt or
+  at an approval's question; the background session runs on. One process
+  quits there.
+- haest-gui: a session with only arrivals waiting (a background job's end
+  under a hold, what the `max_agent_turns` gate holds for a person's next
+  message) said under the composer "Its input waits: a haest at its own
+  prompt runs it when someone presses Enter there.", which no Enter does.
+  That line now goes by the input sent for a turn alone (the status's
+  `inputs`).
+- haest-runtime: a /compact the host gave up on where it waited (the
+  terminal's Ctrl+C after its grace) left the next compaction marked the
+  human's, so a mod's compaction after it reached `Ui::compacted` with
+  `manual` true. A /compact marks only the compaction it makes, however it
+  ends.
+- haest-core and haest-tools: a subagent whose model went silent mid-answer,
+  whose tool never returned, or whose approval nobody answered held its
+  parent past its `subagent_minutes`: the cap was read only between steps,
+  so a stalled step ran on (a silent stream and a hung tool for good, an
+  unanswered ask for its ten minutes). Its time cap now cuts the step, and
+  the parent gets its result, capped on time, within seconds of the cap.
+- haest-core: a durable run that a host suspended mid-batch with steering
+  queued answered the calls the suspend kept from starting as interrupted
+  when it resumed: the steering landed after them, and a resume redoes only
+  calls that nothing follows. Nothing lands after a batch that left calls
+  with no result now, so the resume runs them as it does after a kill, and
+  the steering waits in the queue. A resume suspended inside the
+  `after_model_call` it asks again likewise leaves the answer's calls to the
+  next resume, where it answered them as interrupted.
+- haest-core: a turn stopped while its time cap cut the step, or stopped by
+  the human after a host suspended it, could land steering or the guard's
+  nudge after a tool call with no result, or end with that call still open,
+  so a /compact before the next turn was refused. Which calls stay open was
+  read from the turn's stops at several moments, and a stop from another
+  thread could land between two of those reads. The history now says which
+  calls a step left open: nothing lands after one, and the turn answers each
+  as interrupted before it ends, unless a suspended durable run leaves it to
+  its resume or the turn waits on it. A durable run reads its stop once, as
+  it ends, and that one read decides both whether its open calls are
+  answered and whether the run is recorded as ended. Before, a stop that
+  landed after the first read (a sink's `abort()` on `TurnEnd` after a
+  suspend) recorded the run as ended with a call never run, so a second
+  start returned the stored result.
+- haest-core: the human's stop (`AgentControl::abort`) ended a durable run
+  only when its turn ended aborted. One that landed as the turn ended on an
+  error left the run to a second start, which ran its open calls again,
+  and one that landed as a call said it waits left the run waiting. The
+  human's stop now ends the run whatever its turn ended on, as
+  `run_durable` says, and each call left open is answered as interrupted.
+- haest-core: a turn stopped as its model call failed ended
+  `StopReason::Error`, so every reader took the stop for a failure. After
+  the human's stop (`AgentControl::abort`), `-p` waited for the background
+  work after the Ctrl+C and exited 1, not 130, the terminal's status said
+  the turn failed, and haest-acp answered the prompt with an error, not
+  the `cancelled` ACP requires after `session/cancel`. A supervisor's
+  SIGINT (`AgentControl::suspend`: `-p` with no terminal on stdin) did the
+  same to a plain turn, and left a durable run read as failed, not
+  suspended, so a background answer could start a turn on top of it.
+  So did ACP's `session/close`, which suspends the turn: the prompt it cut
+  short answered `INTERNAL_ERROR`, not the `cancelled` ACP asks for, since
+  a close acts as `session/cancel`. Now a
+  turn the stop cut short ends `Aborted` with no error: one that ended on
+  an error, under either stop, and one whose call waits, under the human's
+  (a suspended run still waits). A suspended durable run stays open, and a
+  turn that ended on its own (an answer, a cap, a refusal) keeps its
+  ending. The dropped error stays only where it was told: a model call
+  that went out keeps its failed answer in history and its `Assistant`
+  event, a call refused before it went out (a request too big to send, a
+  model that does not resolve) is in that event only, and a hook's error
+  the stop overtook is told nowhere, as when the stop cuts the hook
+  itself.
+- haest-runtime: with durable turns on, the human's stop of a turn that
+  went on first (one a resumed session stopped part way in, or one whose
+  wait was over) still let the input the human had typed run after it when
+  the stop came as that turn ended on its own answer: the human had to stop
+  a second time. The stop was read from the turn's ending, which says so
+  only when it is `Aborted`; it is now read from
+  `AgentControl::interrupted()`, and the input does not run.
+- haest-runtime: with durable turns on, a stop that came after that turn
+  returned, while its end was read from the session file, stopped nothing:
+  the input ran after it. `abort()` between turns now marks the stop
+  (Added, above), so the input does not run.
+- haest-runtime: with durable turns on, the input a stop kept from running
+  was dropped, and with it what the gate had held for it. The input comes
+  back unread (`TurnOutcome::input_unread`): a session gives it back to its
+  sender (`unread`, Breaking changes); what the gate held is held again as
+  it was, the count of turns in a row with it, and rides in with the
+  human's next turn.
+- haest-runtime: with durable turns on, a stop that came while the end of
+  a turn's wait was written (the human typed before its event came) was
+  lost: the turn went on and read the input. The stop now holds for the
+  whole `Runtime::run` (`AgentControl::busy`): the turn that goes on
+  begins stopped, and the input comes back unread.
+- haest-runtime: a durable turn stopped part way whose end could not be
+  read back from the session file counted as ended, so what a resume
+  would go on with (its jobs, its subagents) was ended too. It is now kept
+  for a resume, and a warning says why.
+- haest-core: steering a turn had landed was queued again when the host's
+  event sink panicked on its `User` event, so it landed twice. It counts as
+  landed once it is in history.
+- haest-cli: one Ctrl+D (or `/exit`) at the prompt quit at once while
+  another program's input (`haest ctl send`, a peer) waited in the session,
+  and dropped it unsaid: the quit warning counted only what waited in the
+  inbox. It now counts everything that waits for a turn, as the session's
+  snapshot does for every front end (`queued`), so that quit is held back
+  once with "N message(s) for haest have not run yet", as for a background
+  job's end. What the `max_agent_turns` gate holds for your next message
+  counts too, which one Ctrl+D dropped unwarned: the warning says it runs
+  with your next message, not on Enter, and gives no count of it (one held
+  message can carry several arrivals). `haest attach` is unchanged: Ctrl+D
+  there detaches, and the background session runs what waits.
+- haest-cli: `haest attach` said "Input from another program waits: haest
+  runs it when you press Enter." when another program's input was queued
+  in the session, though the background session runs it by itself. It no
+  longer says so.
+- haest-cli: Ctrl+C during a turn could end haest instead of stopping the
+  turn, when its first prompt opened before haest listened for SIGINT: the
+  line editor put back the handler it had found when that read ended,
+  undoing the one installed meanwhile. haest now listens before the first
+  prompt opens.
+- haest-cli: a Read whose offset was past the end of the file said `Read
+  lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
+  3`.
+- haest-cli: `haest attach` with `ui = "tui"` drew the turns that ran before
+  it attached in a staircase, each row starting where the one above ended.
+  It drew them while the pane started, and the pane's start holds the
+  terminal raw while it asks the terminal about its keyboard, so a line feed
+  did not return the carriage. The pane now opens before anything of the
+  session is drawn.
+- haest-cli: saving the line history (the line prompt's and the TUI
+  composer's) no longer changes the process's umask. rustyline's
+  `FileHistory::save` set it to 0177 for a moment, so a directory another
+  thread made in that moment came out 0600 and nothing could be written in
+  it. haest now writes the file itself, in rustyline's format, as 0600. The
+  file is one for every haest, and several haests at once now merge their
+  lines into it instead of writing over each other: each save reads the
+  file under its lock, adds the lines this haest added since it last saved,
+  keeps the newest 100, and a haest that added nothing leaves the file as
+  it is. Before, a haest that quit wrote back the history it had loaded at
+  its start, and the lines another haest had saved meanwhile were lost.
+- haest-cli: in the TUI's composer, Ctrl+W after a space of more than one
+  byte (a no-break space, which Option+Space types on a Mac, or an
+  ideographic space) crashed haest, and Alt+B, Ctrl+Left and Alt+Left left
+  the caret inside that space, so the next key crashed it. A tab was
+  measured as one column but drawn as none, so the caret and the text after
+  it were drawn apart; it now goes to the next tab stop (every eight
+  columns), as at the line prompt. In a history entry holding a CR and a
+  newline, Ctrl+E, End and Down stopped between the two.
+- haest-cli: the TUI's composer moved and deleted a code point at a time, not
+  a character as the terminal draws it (a grapheme cluster). Backspace after
+  🇸🇪 left a lone 🇸 and after 👍🏽 left 👍; Left, Right, Delete, Ctrl+B,
+  Ctrl+F and Ctrl+D stopped inside such a character, so in a path pasted from
+  macOS's Finder (`é` as `e` and an accent) a letter typed after Left went
+  between the two and took the accent. Up and Down kept the column in code
+  points, landing elsewhere on a line of CJK or emoji, and a character at a
+  row's end could be split across two rows (a flag's halves, an emoji and its
+  skin tone). All of them now go by grapheme cluster, as the line prompt
+  does, and Up and Down keep the column as drawn.
+- haest-tools: a subagent that wound down and then answered came back to its
+  parent as a normal result, so the parent read a capped member as one that
+  finished. It is now `Ending::Capped`, an error result whose text ends
+  "[the agent stopped early: it wound down (the turn's USD)]", naming the
+  meter, on every meter (a host's own wind-down on the context's size
+  too), also when its call is answered again from a durable run's record.
+  A member that wrote a good summary after the notice still reaches its
+  parent as an error result, because its work may be unfinished; the
+  summary is in the result's text. This is deliberate, and it changes two
+  more things: in a Code program, `tools.Agent` for such a member now
+  rejects (with that text) instead of resolving, and a typed member (a
+  `schema`) that wound down gives no value even when its answer matches the
+  schema, only the text. A failed member's note also names the failure's
+  kind (`rate_limited`, `payment_required`, ...), so the parent can tell a
+  spent key from a retryable error.
+- haest-runtime: `/compact` said nothing until the summary was written, which
+  takes tens of seconds on a long conversation, and no turn runs meanwhile, so
+  the terminal looked hung. It says "Compacting the conversation..." first
+  (the human's `/compact` only; the loop's own compaction before a call stays
+  quiet). A conversation with nothing to cut hears that line, then "Nothing to
+  compact yet."
+- haest-tools: an Agent call whose subagent was cut off by a cap, failed on a
+  model call or crashed came back to its parent as a normal result, with the
+  note "[the agent stopped early: ...]" in its text. It is an error result
+  now (`is_error`), so the parent's loop, hooks and a host see that the
+  subagent did not finish; a stop the parent asked for (StopAgent) stays a
+  normal result. A background subagent's answer opens with `[Agent "x"
+  stopped early]` where it opened with `finished` (any ending but an answer).
+  `SpawnOutcome` gains `ending` (`SpawnOutcome::with_ending`, an
+  `Ending::Answered` by default); a host's own `AgentDirectory` sets it the
+  same way. A foreground call with a `schema` was an error result already.
+  A Code program that calls Agent gets the error where it got text: the
+  call throws, as it did for a subagent that never answered a `schema`.
+- haest-providers: a 402 that carries a `Retry-After` is retried, as a 429
+  is. OpenRouter answers 402 that way while its in-flight spending budget is
+  full, which settles by itself; no SDK retries it. A 402 without a
+  `Retry-After` (the balance or the key's limit is spent) is still final.
+- haest-providers: Chat Completions providers leave an assistant message of
+  thinking alone (a turn cut off mid-thought) out of the request instead of
+  sending it with no content and no tool calls, which servers refuse, and a
+  stream whose finish reason is `error` (Mistral's) ends the turn as an error
+  instead of a finished answer.
+- haest-cli: lines pasted while a turn runs (line mode) no longer start a
+  turn each. The line editor turns bracketed paste off when a prompt
+  closes, so the terminal sent such a paste bare, and each newline was an
+  Enter; haest now turns it back on at that close, so the next prompt takes
+  the paste as one entry. It is off while a question reads a line at the
+  terminal (an approval, an ANVIL question, a hidden answer: a pasted `y`
+  is yes, a pasted secret holds no escapes), and off again as the shell
+  finds it when the prompt is dropped, on SIGTERM, SIGHUP, SIGQUIT and on
+  the second Ctrl+C. A terminal that never brackets a paste, and a paste made
+  during the turn that starts from the command line (the prompt has not
+  opened yet), still send bare lines. Ctrl+Z during a turn leaves it on in
+  the shell that gets the terminal back until that shell sets it itself
+  (zsh and bash 5.1 and later do; dash and bash 3.2 do not).
 - haest-cli: Ctrl+D or Ctrl+C at `/theme`'s picker in the TUI's pane could
   draw the prompt once in the theme just left before going back: the
   picker closed its question before it set the colors back, and the pane
@@ -354,6 +1687,64 @@ below).
   cannot answer (asked at a terminal alone, or on a watch socket), and
   Enter or Delete then did nothing, with no word why. The keys, and a
   click, now select only an approval haest-gui can answer.
+- haest-providers: a `providers.json` entry's `headers` could name a
+  header HTTP cannot carry (`""`, `"x team"`, `"x(a)"`), and every request
+  of that provider then failed with the HTTP client's own error, which
+  named neither the entry nor the key. Such a name now fails the
+  provider's resolve, as a `baseURL` that cannot be used does, the error
+  naming the provider, `headers` and the header, the name only up to its
+  first character a header name cannot hold, and at most 64 characters of
+  it, a `…` marking the cut (a pasted header line shows as its name). So
+  does one in the `headers` of
+  a `CustomProviderConfig` a host builds in Rust.
+- haest-providers, haest-mods: a header value with a control character
+  other than tab (a line break, a NUL, DEL), in a `providers.json`
+  entry's `headers`, a `CustomProviderConfig`'s, or a `url` hook's, was
+  taken, and every request with it then failed with the HTTP client's own
+  error, which named neither the header nor where it was set. Such a
+  value now fails the provider's resolve, the error naming the provider,
+  `headers` and the header, never the value; a hook's is refused when its
+  entry is read.
+- haest-http: `ReqwestClient` and the `http` feature's conversion into
+  `http::Request` handed a header HTTP cannot carry on to reqwest or
+  `http`, whose error named no header: a name or value set with an
+  options type's `with_header`, or a `url` hook's value filled in from
+  `${NAME}`. Each now refuses such a request before anything is sent,
+  with `HttpError::Request`, whose source names the header up to its
+  first character a name cannot hold, at most 64 characters, and never
+  shows its value.
+- haest-mods: a `url` hook's header named with a character no HTTP header
+  name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
+  `[[hooks."<event>"]]` entry gets, and every call of the hook then
+  failed, as the HTTP client refuses such a name. It is now refused when
+  the entry is read, as a name with a space or a `:` was.
+- haest-mcp, haest-mods: the error refusing a header's name showed the
+  name whole, so a header line pasted in as a name
+  (`"Authorization: Bearer sk-..."`, or the same with a space, a tab or
+  an `=` for the `:`, in an MCP server's `headers` or a `url` hook's) put
+  its secret in the message, and haest-mcp's put a control character in
+  it raw. The name now shows only up to its first character a header
+  name cannot hold, and at most 64 characters of it, a `…` marking the
+  cut (`"x(a)"` as `"x…"`):
+  `McpStartError::HeaderName` holds it so, and the hook's refusals say it
+  so, the one for a header whose value is not text (`header "x…" must be
+  text`) included. haest-mcp's reads as the others do, `header "x…" has a
+  name HTTP cannot carry`, no longer `is not a valid name`.
+- haest-http, haest-providers, haest-mods, haest-bridges, haest-mcp: Debug
+  output, which never shows a header's value, showed its name whole, so
+  a header line pasted in as a name put its secret in a `{:?}` log line:
+  a `Request`'s, an options type's (`CompatOptions`, `AnthropicOptions`,
+  `ResponsesOptions`), a `CustomProviderConfig`'s, a `HookEntry`'s, an
+  `HttpHook`'s and an MCP `HttpTransport`'s. Each name now shows as a
+  refused one does.
+- haest-providers: a provider whose base URL cannot be used (an `@` past
+  its host, or no host) was refused only after its key was read, so the
+  host's key source was asked for the key first: haest-config's `Keys`
+  ran `ANTHROPIC_API_KEY_COMMAND` for a refused `ANTHROPIC_BASE_URL`,
+  and an entry's key command for a refused `baseURL`, for a provider that
+  then failed. Every provider's base URL is now checked before its key is
+  read: a built-in's `*_BASE_URL` as it is read, a `providers.json`
+  entry's `baseURL` (or a `CustomProviderConfig`'s) with its headers.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

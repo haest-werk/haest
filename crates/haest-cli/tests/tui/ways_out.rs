@@ -73,6 +73,54 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     left_as_it_was(&end, &pty);
 }
 
+/// A line typed in the pane while a turn runs, and one half typed, then
+/// Ctrl+C or Esc: the turn stops, and the composer opens on both, the line
+/// first, unrun (T57; the line went at once, and the conversation gave it
+/// back unread, T68). Without the stop, the line joins the running turn at
+/// its next step (T68): the model's next call reads it, in the same turn.
+#[test]
+fn ctrl_c_mid_turn_puts_the_lines_typed_back_in_the_composer_unrun() {
+    for (n, key) in [Some("\x03"), Some("\x1b"), None].into_iter().enumerate() {
+        let stop = key.is_some();
+        let home = Home::new(&format!("tui-typed-back-{n}"));
+        let model = FakeModel::new([
+            bash("until [ -e go ]; do sleep 0.05; done"),
+            Reply::Text("the typed line ran".into()),
+        ]);
+        home.serve(&model);
+        let (mut pty, end) = sized(80, 24);
+        let child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
+        answer_the_panes_questions(&mut pty);
+        pty.type_keys("wait for go\r");
+        let _tool = tool_running(&child, "until");
+        pty.type_keys("typed ahead\r");
+        pty.type_keys("half");
+        if let Some(key) = key {
+            pty.type_keys(key);
+        } else {
+            std::fs::File::create(home.0.join("w/go")).unwrap();
+        }
+        let done = |s: &str| {
+            if stop {
+                let rows = shown(s);
+                rows.contains("interrupted")
+                    && rows.contains("❯ typed ahead")
+                    && rows.contains("half")
+            } else {
+                s.contains("the typed line ran")
+            }
+        };
+        let seen = pty.wait_for(Duration::from_secs(30), done);
+        assert!(seen, "stop {key:?}:\n{}", shown(&pty.screen()));
+        let asked = model.requests();
+        let ran = asked.iter().any(|r| r.to_string().contains("typed ahead"));
+        assert_eq!(ran, !stop, "stop {key:?}: {asked:?}");
+        if !stop {
+            assert_eq!(asked.len(), 2, "one turn, two steps: {asked:?}");
+        }
+    }
+}
+
 /// Where haest is when its terminal goes away.
 enum At {
     /// The screen shows this.

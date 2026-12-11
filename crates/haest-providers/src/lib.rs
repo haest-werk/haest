@@ -11,7 +11,7 @@
 //! | Wire dialect | Provider | Used by |
 //! |---|---|---|
 //! | Anthropic Messages | [`AnthropicProvider`] | `anthropic`, a `"type": "anthropic"` entry of providers.json |
-//! | OpenAI Chat Completions | [`CompatProvider`] | `openrouter`, `paperinstruments`, a `"type": "openai"` entry: any OpenAI-compatible server |
+//! | OpenAI Chat Completions | [`CompatProvider`] | `openrouter`, `mistral`, `paperinstruments`, a `"type": "openai"` entry: any OpenAI-compatible server |
 //! | OpenAI Responses | [`ResponsesProvider`] | `openai` |
 //!
 //! # Where it fits
@@ -52,6 +52,7 @@
 //! | `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
 //! | `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
 //! | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` |
+//! | `mistral` | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
 //! | `paperinstruments` | `PAPERINSTRUMENTS_API_KEY` | `PAPERINSTRUMENTS_BASE_URL` |
 //!
 //! This crate never reads the process environment: the host answers those
@@ -162,15 +163,17 @@
 //!     "type": "anthropic",
 //!     "baseURL": "https://llm-gateway.example.com",
 //!     "apiKeyEnv": "GATEWAY_API_KEY",
-//!     "headers": { "X-Team": "platform" }
+//!     "headers": { "X-Team": "platform" },
+//!     "sessionHeader": "x-session-id"
 //!   }
 //! }
 //! ```
 //!
 //! With that file, `local:qwen3-coder` and `gateway:claude-opus-5-5` resolve
-//! like the built-ins. An entry is checked when its provider is first
-//! resolved, so a bad entry fails only its own specs. An entry named like a
-//! built-in (`openrouter`) replaces it.
+//! like the built-ins; the gateway gets each conversation's session id in
+//! `x-session-id`, so it can keep a conversation on one upstream. An entry
+//! is checked when its provider is first resolved, so a bad entry fails only
+//! its own specs. An entry named like a built-in (`openrouter`) replaces it.
 //!
 //! # Failure, retries and cancellation
 //!
@@ -244,6 +247,8 @@ mod media_tests;
 #[cfg(test)]
 mod side_question_tests;
 #[cfg(test)]
+mod stall_tests;
+#[cfg(test)]
 mod tool_changes_tests;
 
 pub use anthropic::{AnthropicOptions, AnthropicProvider};
@@ -260,7 +265,7 @@ pub use routing::{
     ProjectRouting, ProviderRouting, RoutingOverride, RoutingPriority, RoutingRule, RoutingScopes,
     parse_routing,
 };
-pub use send::HEADERS_TIMEOUT;
+pub use send::{HEADERS_TIMEOUT, STALL_TIMEOUT};
 
 /// A tool result's text as every dialect sends it: never empty.
 pub(crate) fn result_text(msg: &haest_core::messages::ToolResultMessage) -> &str {

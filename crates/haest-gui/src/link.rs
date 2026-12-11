@@ -6,10 +6,16 @@
 //! through two channels: [`Cmd`]s in, [`Event`]s out.
 //!
 //! Each attached haest gets one following connection (`events {after,
-//! follow}`). Every request (a turn, a control verb, an approval answer, a
-//! `history` after a gap) gets a connection of its own, as `haest ctl` does:
+//! follow}`), and one more for what the window asks of it (a turn, a
+//! control verb, an approval answer: [`Cmd::Send`]), each request written
+//! in the order asked without waiting for the reply before it (`commands`):
 //! a turn's reply comes only when the turn ends, and an interrupt must not
-//! wait behind it.
+//! wait behind it, nor pass it (the haest serves a connection's requests
+//! in the order they come, each taken before the next is read). A
+//! `history` after a gap asks on a connection of its own.
+
+mod commands;
+mod error;
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
@@ -18,15 +24,25 @@ use haest::session::{Body, Frame};
 use haest::transport::{TransportError, connect_session, running_sessions};
 use haest::wire::{Access, Answer, Outbound, Request};
 use serde_json::Value;
-use thiserror::Error;
 use tokio::{sync::mpsc, task::JoinHandle};
 
+use self::commands::{Asks, commands};
+pub use self::error::{LinkError, Unsent};
 use crate::model::AskId;
 
 /// How often the control dir is looked at again.
 const DISCOVER_EVERY: Duration = Duration::from_millis(1500);
-/// How long a request that is not a turn may take.
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+/// How long a request that is not a turn may take, and how long any
+/// request waits for its haest's connection to open. Shorter under test,
+/// where a haest that never answers is the point. Not paused time
+/// (`start_paused`): these tests talk to real Unix sockets, and paused time
+/// jumps to the next timer whenever the runtime waits on that IO, so a
+/// fake haest's `hello` would lose to the deadline it is tested against.
+const ANSWER_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    Duration::from_secs(10)
+};
 
 /// A haest found in the control dir, as its discovery file and `hello` say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +64,15 @@ pub struct Found {
 /// What a request was, so its reply lands in the right place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
-    /// Input: a turn, or a part of the running one.
-    Turn,
+    /// Input: a turn, or a part of the running one. Its text, for the
+    /// composer to get back when the person's stop leaves it unread.
+    Turn {
+        /// Its place in the order this window sent turns: what given-back
+        /// texts are put back in.
+        sent: u64,
+        /// The text sent.
+        text: String,
+    },
     /// Stop the running turn.
     Interrupt,
     /// Switch to this model.
@@ -58,51 +81,6 @@ pub enum Tag {
     SetEffort(Option<String>),
     /// Answer this approval ask so.
     Answer(AskId, Answer),
-}
-
-/// Why a request to a haest got no reply. Show it with
-/// [`report`]: a cause is its source.
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum LinkError {
-    /// The haest said no, in its own words.
-    #[error("{why}")]
-    Refused {
-        /// What the haest said.
-        why: String,
-    },
-    /// The socket could not be reached, or failed mid-request.
-    #[error("the haest's socket failed")]
-    Transport {
-        /// What failed.
-        #[source]
-        source: TransportError,
-    },
-    /// A request that is not a turn got no answer in time.
-    #[error("no answer in {secs} s")]
-    NoAnswer {
-        /// How long it waited.
-        secs: u64,
-    },
-    /// `history`'s answer has no `seq`.
-    #[error("history has no seq")]
-    HistoryWithoutSeq,
-    /// `history`'s messages are not a list.
-    #[error("history's messages do not read")]
-    HistoryMessages {
-        /// Why they do not read.
-        #[source]
-        source: serde_json::Error,
-    },
-}
-
-impl From<TransportError> for LinkError {
-    fn from(e: TransportError) -> Self {
-        match e {
-            TransportError::Refused(why) => Self::Refused { why },
-            source => Self::Transport { source },
-        }
-    }
 }
 
 /// What the link tells the UI.
@@ -222,6 +200,11 @@ async fn run(
 ) {
     let discovering = tokio::spawn(discover(dir.clone(), events.clone()));
     let mut follows: HashMap<String, JoinHandle<()>> = HashMap::new();
+    // One per haest the window asked something of, until it detaches: the
+    // store sends only for a haest it shows and drops one only by
+    // detaching, so an entry lives as long as the window shows its haest.
+    // A haest that ended leaves an idle task here, its connection closed.
+    let mut asking: HashMap<String, (Asks, JoinHandle<()>)> = HashMap::new();
     while let Some(cmd) = cmds.recv().await {
         match cmd {
             Cmd::Attach { sid, after } => {
@@ -235,14 +218,27 @@ async fn run(
                 if let Some(task) = follows.remove(&sid) {
                     task.abort();
                 }
+                // Its requests' connection closes with its task: what it
+                // still waits for has nowhere to land once the window let go.
+                if let Some((_, task)) = asking.remove(&sid) {
+                    task.abort();
+                }
             }
             Cmd::Send { sid, request, tag } => {
-                tokio::spawn(ask(dir.clone(), sid, request, tag, events.clone()));
+                let (asks, _) = asking.entry(sid.clone()).or_insert_with(|| {
+                    let (asks, asked) = mpsc::unbounded_channel();
+                    let task = commands(dir.clone(), sid.clone(), asked, events.clone());
+                    (asks, tokio::spawn(task))
+                });
+                // Its task always runs while the link does: it ends only
+                // once this sender is gone.
+                let _ = asks.send((request, tag));
             }
         }
     }
     discovering.abort();
     follows.values().for_each(JoinHandle::abort);
+    asking.values().for_each(|(_, task)| task.abort());
 }
 
 /// The control dir, looked at again and again; a change is an event.
@@ -399,32 +395,6 @@ fn no_answer() -> LinkError {
     }
 }
 
-/// One request on a connection of its own, and its reply.
-async fn ask(
-    dir: Arc<PathBuf>,
-    sid: String,
-    request: Request,
-    tag: Tag,
-    events: async_channel::Sender<Event>,
-) {
-    let turn = matches!(request, Request::Turn { .. });
-    let result = async {
-        let mut peer = connect_session(&dir, &sid).await?;
-        let call = peer.call(request, |_| {});
-        // A turn's reply comes when the turn ends: no deadline for it.
-        let reply = if turn {
-            call.await
-        } else {
-            tokio::time::timeout(ANSWER_WAIT, call)
-                .await
-                .map_err(|_elapsed| no_answer())?
-        };
-        Ok(reply?)
-    }
-    .await;
-    let _ = events.send(Event::Reply { sid, tag, result }).await;
-}
-
 fn from_hello(sid: &str, hello: &Frame) -> Option<Found> {
     match &hello.body {
         Body::Wire(Outbound::Hello(hello)) => Some(Found {
@@ -469,101 +439,4 @@ pub async fn control_dir(flag: Option<PathBuf>) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use tokio::{io::AsyncWriteExt as _, net::UnixListener};
-
-    use super::*;
-
-    /// A haest as discovery sees it: a discovery file beside a socket that
-    /// says `hello` to whoever connects. `dir` is absolute.
-    fn fake_haest(dir: &Path, sid: &str) -> tokio::task::JoinHandle<()> {
-        std::fs::create_dir_all(dir).unwrap();
-        let socket = dir.join(format!("{sid}.sock"));
-        let _ = std::fs::remove_file(&socket);
-        let discovery = serde_json::json!({
-            "sid": sid, "pid": 1, "startedMs": 1, "access": "watch", "socket": socket,
-        });
-        std::fs::write(dir.join(format!("{sid}.json")), discovery.to_string()).unwrap();
-        let listener = UnixListener::bind(&socket).unwrap();
-        let hello = format!(
-            "{}\n",
-            serde_json::json!({
-                "v": 1, "sid": sid, "seq": 0, "ts": 1, "path": ["main"], "type": "hello",
-                "session": "s", "model": "p:m", "pid": 1, "access": "watch",
-            })
-        );
-        tokio::spawn(async move {
-            while let Ok((mut stream, _)) = listener.accept().await {
-                let _ = stream.write_all(hello.as_bytes()).await;
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    drop(stream);
-                });
-            }
-        })
-    }
-
-    /// `abs` as a path relative to the working directory: `../..` up to the
-    /// root, then `abs` below it.
-    fn relative(abs: &Path) -> PathBuf {
-        let cwd = std::env::current_dir().unwrap();
-        let ups = cwd.components().count() - 1;
-        let mut rel: PathBuf = std::iter::repeat_n("..", ups).collect();
-        rel.push(abs.strip_prefix("/").unwrap());
-        rel
-    }
-
-    /// A newer haest's history can hold a kind of message this haest does
-    /// not know: that one is left out, and the rest still catch the window
-    /// up. Each message failed the whole history before.
-    #[test]
-    fn a_history_message_this_haest_cannot_read_is_left_out_alone() {
-        let said = |text: &str| serde_json::to_value(Message::user(text)).unwrap();
-        let newer = serde_json::json!({"role": "verdict", "content": "a newer haest's"});
-        let reply = serde_json::json!({"seq": 7, "messages": [said("one"), newer, said("two")]});
-        let (seq, messages) = parse_history(&reply).expect("the history reads");
-        assert_eq!(
-            (seq, messages),
-            (7, vec![Message::user("one"), Message::user("two")])
-        );
-    }
-
-    /// Messages that are not a list at all are still refused.
-    #[test]
-    fn a_history_whose_messages_are_not_a_list_is_refused() {
-        let reply = serde_json::json!({"seq": 7, "messages": {"role": "user"}});
-        assert!(matches!(
-            parse_history(&reply),
-            Err(LinkError::HistoryMessages { .. })
-        ));
-    }
-
-    // Found by the live test: a relative `--control-dir` found no
-    // haest, because haest kept a discovery file only when its socket path
-    // equalled `<dir>/<sid>.sock` as the reader spelled the dir. Fixed in
-    // haest-transport (running_sessions); this keeps haest-gui honest about it.
-    // The dir is under /tmp: a socket's path has to fit in 104 bytes.
-    #[tokio::test]
-    async fn a_relative_control_dir_finds_the_haests_in_it() {
-        let abs = PathBuf::from(format!("/tmp/haest-gui-rel-{}", std::process::id()));
-        let dir = relative(&abs);
-        let _ = std::fs::remove_dir_all(&dir);
-        let server = fake_haest(&abs, "rel-1");
-        let (_link, events) = Link::start(&tokio::runtime::Handle::current(), dir.clone());
-        let first = tokio::time::timeout(Duration::from_secs(5), events.recv())
-            .await
-            .expect("discovery answers")
-            .expect("the link runs");
-        server.abort();
-        let _ = std::fs::remove_dir_all(&dir);
-        let Event::Sessions(found) = first else {
-            panic!("the first event is the sessions found, not {first:?}");
-        };
-        assert_eq!(
-            found.iter().map(|f| f.sid.as_str()).collect::<Vec<_>>(),
-            ["rel-1"]
-        );
-    }
-}
+mod tests;

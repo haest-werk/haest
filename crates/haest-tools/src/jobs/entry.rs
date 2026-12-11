@@ -8,7 +8,7 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken};
+use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken, monitor::Monitor};
 
 pub(super) struct Entry {
     pub job: Job,
@@ -21,6 +21,20 @@ pub(super) struct Entry {
     pub stop: CancellationToken,
     /// A durable run's job ([`super::durable`]); None for one on pipes.
     pub detached: Option<Detached>,
+    /// The subagent that started it, by id ([`ToolContext::subagent`](haest_core::ToolContext::subagent)):
+    /// its notices go to that subagent while it runs. None: main's.
+    pub owner: Option<String>,
+    /// A Monitor's: each line it prints is told as it comes.
+    pub monitor: Option<Monitor>,
+    /// T93 yield: the exit notice is held in `pending` instead of told, so
+    /// a foreground call that finishes in-window stays one inline result.
+    pub muted: bool,
+    /// The yielding call took this job's end inline: `finish` drops the
+    /// held notice and notes the owing told instead of telling it.
+    pub settled_inline: bool,
+    /// A muted job's held exit notice (and its durable owing), flushed by
+    /// `unmute` when the job outlives the yielding call.
+    pub pending: Option<(String, Option<Owed>)>,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -33,6 +47,9 @@ pub(super) struct Detached {
     pub file_end: u64,
     /// The output file's offset the model has read to.
     pub read_to: u64,
+    /// The workspace's count of cuts of the file `file_end` and `read_to`
+    /// are of: an offset of another count is into another file.
+    pub cuts: u64,
     /// Fired when the hub lets the job go ([`super::JobHub::release_all`]):
     /// its watch ends, and it runs on.
     pub release: CancellationToken,
@@ -49,8 +66,8 @@ pub(super) struct Leftover {
 
 /// EXPERIMENTAL: the notice of a durable run's job's end, sent to the model
 /// and not taken in yet: noted told once it is
-/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once BashOutput
-/// read the ended job.
+/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once take read
+/// the ended job.
 pub(super) struct Owed {
     pub id: String,
     pub notice: String,
@@ -99,11 +116,18 @@ impl Entry {
         self.dropped += cut;
     }
 
-    pub(super) fn take(&mut self) -> Taken {
+    /// What has not been read, without marking it read: the end-of-job
+    /// notice carries it as a tail (there is no read-back tool, T94 S5).
+    pub(super) fn unread(&self) -> (String, usize) {
         // Both offsets are ends of whole chunks, so `from` is a character boundary.
         let from = self.read.saturating_sub(self.dropped);
         let missed = self.dropped.saturating_sub(self.read);
         let fresh = self.output.get(from..).unwrap_or_default().to_string();
+        (fresh, missed)
+    }
+
+    pub(super) fn take(&mut self) -> Taken {
+        let (fresh, missed) = self.unread();
         self.read = self.dropped + self.output.len();
         Taken {
             job: self.job.clone(),
@@ -133,6 +157,12 @@ impl Jobs {
             .collect()
     }
 
+    /// Whether a Monitor still runs, or its end is still to be told
+    /// ([`JobHub::monitoring`](super::JobHub::monitoring)).
+    pub(super) fn monitoring(&self) -> bool {
+        self.entries.iter().any(|e| e.monitor.is_some())
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.job.id == id)
     }
@@ -146,6 +176,9 @@ impl Jobs {
         command: String,
         description: String,
         stop: CancellationToken,
+        owner: Option<String>,
+        monitor: Option<Monitor>,
+        muted: bool,
     ) -> Job {
         self.next += 1;
         let job = Job {
@@ -163,6 +196,11 @@ impl Jobs {
             dropped: 0,
             stop,
             detached: None,
+            owner,
+            monitor,
+            muted,
+            settled_inline: false,
+            pending: None,
         });
         job
     }
@@ -179,6 +217,12 @@ impl Jobs {
             dropped: missed,
             stop: entry.stop,
             detached: entry.detached,
+            // The process that started it is gone, and its subagents too.
+            owner: None,
+            monitor: None,
+            muted: false,
+            settled_inline: false,
+            pending: None,
         });
     }
 

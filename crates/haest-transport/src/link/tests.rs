@@ -775,6 +775,7 @@ mod cap;
 mod dropped;
 mod order;
 mod origin;
+mod outcome;
 mod panics;
 mod side;
 mod sources;

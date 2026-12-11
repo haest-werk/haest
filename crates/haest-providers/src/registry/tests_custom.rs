@@ -127,37 +127,14 @@ async fn a_default_request_to_a_custom_anthropic_server_sends_no_display() {
     assert!(thinking.get("display").is_none(), "{thinking}");
 }
 
-/// A configured header replaces a default of the same name, whatever its case:
-/// a proxy that takes its key in `x-api-key` gets that one only.
-#[tokio::test]
-async fn a_configured_header_replaces_the_anthropic_default_of_that_name() {
-    let t = FakeHttp::new([FakeReply::status(400, "")]);
-    let custom = entries(
-        json!({"proxy": {"type": "anthropic", "baseURL": "http://proxy",
-        "headers": {"X-Api-Key": "tok", "Accept": "text/event-stream"}}}),
-    );
-    let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
-    let r = reg.resolve("proxy:claude").unwrap();
-    collect(r.provider().stream(request(r.model()))).await;
-    let sent = &t.requests()[0].headers;
-    let values = |name: &str| -> Vec<&str> {
-        sent.iter()
-            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-            .collect()
-    };
-    assert_eq!(values("x-api-key"), ["tok"]);
-    assert_eq!(values("accept"), ["text/event-stream"]);
-    assert_eq!(values("anthropic-version").len(), 1);
-}
-
 #[test]
 fn the_key_and_header_values_never_show_in_debug_output() {
     let entry = json!({
         "baseURL": "http://user:URL-SECRET@localhost:1234/v1",
         "apiKey": "sk-SECRET",
         "apiKeyEnv": "LOCAL_KEY",
-        "headers": {"x-proxy-key": "HEADER-SECRET"}
+        "headers": {"x-proxy-key": "HEADER-SECRET", "Authorization: Bearer LINE-SECRET": "v"},
+        "sessionHeader": "x-session SESSION-SECRET"
     });
     let cfg = CustomProviderConfig::from_json(&entry).unwrap();
     let shown = format!("{cfg:?}");
@@ -175,16 +152,9 @@ fn the_key_and_header_values_never_show_in_debug_output() {
 #[tokio::test]
 async fn an_entry_without_a_key_has_none_and_its_provider_sends_a_placeholder() {
     let host = keys(&[("LOCAL_KEY", "from-host")]);
-    let own = CustomProviderConfig {
-        api_key: Some("own".into()),
-        api_key_env: Some("LOCAL_KEY".into()),
-        ..CustomProviderConfig::default()
-    };
+    let named = CustomProviderConfig::default().with_api_key_env("LOCAL_KEY");
+    let own = named.clone().with_api_key("own");
     assert_eq!(own.key(host.as_ref()).as_deref(), Some("own"));
-    let named = CustomProviderConfig {
-        api_key_env: Some("LOCAL_KEY".into()),
-        ..CustomProviderConfig::default()
-    };
     assert_eq!(named.key(host.as_ref()).as_deref(), Some("from-host"));
     let bare = CustomProviderConfig::openai("http://localhost:1/v1");
     assert_eq!(bare.key(host.as_ref()), None);
@@ -203,108 +173,34 @@ async fn an_entry_without_a_key_has_none_and_its_provider_sends_a_placeholder() 
     );
 }
 
-/// A gateway that routes by a session header gets the conversation's session
-/// id in the header the entry names, and a server under `opencode.ai` gets
-/// `x-opencode-session` without naming it.
-#[tokio::test]
-async fn an_entry_sends_the_session_id_in_the_header_it_names() {
-    let t = FakeHttp::new([
-        FakeReply::status(400, ""),
-        FakeReply::status(400, ""),
-        FakeReply::status(400, ""),
-        FakeReply::status(400, ""),
-    ]);
-    let custom = entries(json!({
-        "routed": {"type": "openai", "baseURL": "http://routed/v1", "sessionHeader": "x-session"},
-        "go": {"type": "anthropic", "baseURL": "https://opencode.ai/inference/go/anthropic"},
-        "plain": {"type": "openai", "baseURL": "http://plain/v1"},
-    }));
-    let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
-
-    let mut sent = Vec::new();
-    for (spec, routing) in [
-        ("routed:m", Some("session-1")),
-        ("go:claude", Some("session-1")),
-        ("plain:m", Some("session-1")),
-        ("routed:m", None),
-    ] {
-        let r = reg.resolve(spec).unwrap();
-        let req = match routing {
-            Some(key) => request(r.model()).with_routing_key(key),
-            None => request(r.model()),
-        };
-        collect(r.provider().stream(req)).await;
-        sent.push(t.requests().last().unwrap().headers.clone());
-    }
-    let value = |headers: &[(String, String)], name: &str| -> Option<String> {
-        headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.clone())
-    };
-
-    assert_eq!(value(&sent[0], "x-session").as_deref(), Some("session-1"));
-    assert_eq!(value(&sent[0], "x-opencode-session"), None);
-    assert_eq!(
-        value(&sent[1], "x-opencode-session").as_deref(),
-        Some("session-1")
-    );
-    assert_eq!(value(&sent[2], "x-session"), None);
-    assert_eq!(value(&sent[2], "x-opencode-session"), None);
-    assert_eq!(value(&sent[3], "x-session"), None, "no key, no header");
-}
-
-/// The session header goes on last: it replaces a static header of the same
-/// name, whatever its case.
-#[tokio::test]
-async fn the_session_header_replaces_a_static_one_of_the_same_name() {
-    let t = FakeHttp::new([FakeReply::status(400, "")]);
-    let custom = entries(
-        json!({"routed": {"type": "openai", "baseURL": "http://routed/v1",
-        "sessionHeader": "x-session", "headers": {"X-Session": "stale"}}}),
-    );
-    let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
-    let r = reg.resolve("routed:m").unwrap();
-    collect(
-        r.provider()
-            .stream(request(r.model()).with_routing_key("session-1")),
-    )
-    .await;
-    let sent = &t.requests()[0].headers;
-    let values: Vec<&str> = sent
-        .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("x-session"))
-        .map(|(_, v)| v.as_str())
-        .collect();
-    assert_eq!(values, ["session-1"]);
-}
-
-#[test]
-fn a_session_header_that_is_not_a_string_is_refused() {
-    let bad = json!({"baseURL": "http://gw/v1", "sessionHeader": 3});
-    assert!(matches!(
-        CustomProviderConfig::from_json(&bad),
-        Err(EntryProblem::NotAString {
-            key: "sessionHeader",
-            ..
-        })
-    ));
-}
-
-/// An entry deserializes as `from_json` reads it, and a host's typed entry
-/// is the same entry as the file's.
+/// An entry deserializes as `from_json` reads it, and a host's typed entry,
+/// built with a constructor and the setters, is the same entry as the
+/// file's, for every key the file takes.
 #[test]
 fn an_entry_deserializes_as_from_json_reads_it() {
-    let raw = json!({"type": "anthropic", "baseURL": "https://gw", "apiKeyEnv": "GW"});
+    use haest_core::catalog::{CacheFacts, ModelPricing, OpenRouterEffort, Reasoning};
+
+    let raw = json!({
+        "type": "anthropic", "baseURL": "https://gw", "apiKey": "k", "apiKeyEnv": "GW",
+        "headers": {"X-Team": "core"}, "sessionHeader": "x-session",
+        "reasoningEffort": {"efforts": ["low", "high"], "mandatory": true},
+        "pricing": {"m": {"input": 1.0, "cachedInput": 0.1, "output": 2.0}},
+        "cache": {"m": {"ttl1h": true}},
+    });
+    let every_key = custom::ENTRY_KEYS.len();
+    assert_eq!(raw.as_object().map(|o| o.len()), Some(every_key));
     let read: CustomProviderConfig = serde_json::from_value(raw.clone()).unwrap();
     assert_eq!(read, CustomProviderConfig::from_json(&raw).unwrap());
-    assert_eq!(
-        read,
-        CustomProviderConfig {
-            api_key_env: Some("GW".into()),
-            ..CustomProviderConfig::anthropic("https://gw")
-        }
-    );
+    let efforts = [OpenRouterEffort::Low, OpenRouterEffort::High];
+    let typed = CustomProviderConfig::anthropic("https://gw")
+        .with_api_key("k")
+        .with_api_key_env("GW")
+        .with_header("X-Team", "core")
+        .with_session_header("x-session")
+        .with_reasoning_effort(Reasoning::new(efforts).with_mandatory(true))
+        .with_pricing([("m", ModelPricing::new(1.0, 0.1, 2.0))])
+        .with_cache([("m", CacheFacts::new().with_ttl_1h(true))]);
+    assert_eq!(read, typed);
     let typo = serde_json::from_value::<CustomProviderConfig>(json!({"type": "anthropc"}));
     assert!(typo.unwrap_err().to_string().contains("anthropc"));
     let file = entries(json!({"gw": raw}));

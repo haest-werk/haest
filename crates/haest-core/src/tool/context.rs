@@ -184,12 +184,13 @@ impl ToolContext {
         self.program
     }
 
-    /// EXPERIMENTAL, a durable run: cancelled, before [`cancel`](Self::cancel)
-    /// fires, when the stop is final: nothing goes on with this call later
-    /// (a Code program's deadline, StopCode, a resumed program that went
-    /// another way). A tool that keeps work to go on with after a stop (a
-    /// subagent's run) ends it instead. None, or not cancelled: the stop
-    /// may be a suspend, as it always was.
+    /// EXPERIMENTAL: cancelled, before [`cancel`](Self::cancel) fires, when
+    /// the stop is final: nothing goes on with this call later (the turn's
+    /// time cap, a Code program's deadline, StopCode, a resumed program that
+    /// went another way). The loop sets it on every call it makes. A tool
+    /// that keeps work to go on with after a stop (a subagent's run) ends it
+    /// instead. None, or not cancelled: the stop may be a durable run's
+    /// suspend, which a resume goes on from.
     ///
     /// # Examples
     ///

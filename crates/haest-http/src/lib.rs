@@ -123,6 +123,7 @@
 mod client_ref;
 mod endpoint;
 mod error;
+mod header;
 #[cfg(feature = "http")]
 mod http_crate;
 mod redact;
@@ -137,12 +138,15 @@ pub mod testing;
 /// Shared by haest's crates, not part of the API: the Debug redaction their
 /// option and tracker types use, a URL as an error message shows it, the
 /// scrubbing of a reqwest error's URL, putting a path under a configured
-/// base URL, and where a configured URL's authority is. haest-issues,
-/// versioned on its own, never uses it (CONTRIBUTING, "One path per item").
+/// base URL, where a configured URL's authority is, whether a configured
+/// header can be sent (its name and its value), and a refused name as an
+/// error shows it. haest-issues, versioned on its own, never uses it
+/// (CONTRIBUTING, "One path per item").
 #[doc(hidden)]
 pub mod __private {
     pub use crate::endpoint::{authority, join_path};
-    pub use crate::redact::{HeaderNames, REDACTED, UrlDebug, shown_url};
+    pub use crate::header::{HeaderRefused, check_header_name, check_headers, shown_header_name};
+    pub use crate::redact::{HeaderMapNames, HeaderNames, REDACTED, UrlDebug, shown_url};
     #[cfg(feature = "reqwest")]
     pub use crate::reqwest_client::without_credentials;
 }
@@ -184,6 +188,12 @@ pub use response::{Body, Response};
 /// - may be dropped mid-request: that is how a caller cancels (a model call
 ///   the human stopped, a fetch that timed out). Hold nothing that must
 ///   outlive the future.
+/// - may be handed a header HTTP cannot carry (a setter cannot fail, and a
+///   routing key or a hook's `${NAME}` is filled in late): refuse it with
+///   [`HttpError::Request`], and never show its value. [`ReqwestClient`]
+///   does both, and so does `http::Request::try_from` (the `http`
+///   feature), which an implementation over the `http` crate can start
+///   from.
 ///
 /// [`ReqwestClient`] is the default; the crate docs have a fake. A part
 /// that sends holds one as an [`HttpClientRef`].

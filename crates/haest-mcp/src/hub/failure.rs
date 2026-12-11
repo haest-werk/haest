@@ -60,18 +60,22 @@ pub enum McpStartError {
         /// The OS's not-found error.
         source: io::Error,
     },
-    /// An HTTP server's header has a name HTTP does not take.
-    #[error("header \"{name}\" is not a valid name")]
+    /// An HTTP server's header has a name HTTP cannot carry.
+    #[error("header {name:?} has a name HTTP cannot carry")]
     HeaderName {
-        /// The header, as configured.
+        /// The header's name as configured, up to its first character a
+        /// name cannot hold and at most 64 characters, with a `…` for the
+        /// rest (haest-http's `shown_header_name`): a refused name may be a
+        /// whole pasted header line, and what follows the name a secret.
         name: String,
         /// Why HTTP does not take it.
         source: BoxError,
     },
     /// An HTTP server's header has a value HTTP cannot carry.
-    #[error("header \"{name}\" has a value HTTP cannot carry")]
+    #[error("header {name:?} has a value HTTP cannot carry")]
     HeaderValue {
-        /// The header, as configured.
+        /// The header's name as configured, at most 64 characters with a
+        /// `…` for the rest.
         name: String,
         /// Why HTTP cannot carry it.
         source: BoxError,

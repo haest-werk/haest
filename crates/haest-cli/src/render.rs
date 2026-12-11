@@ -39,6 +39,7 @@ mod program_status;
 mod screen;
 mod spinner;
 mod status;
+mod steered;
 mod stream;
 mod themes;
 mod thinking;
@@ -46,20 +47,22 @@ mod tone;
 mod tool;
 mod watch;
 
-use std::{collections::VecDeque, io::Write, sync::mpsc::Sender};
+use std::{collections::VecDeque, io::Write};
 
 use haest::wire::{Framer, Outbound, Path, encode_line};
 use serde::Serialize;
 
+pub(crate) use above::{AT_ENTER, Above};
 pub(crate) use banner::{Mascot, Welcome, effort};
 pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
-pub(crate) use cost::{SessionSpend, cost_line, spend, tokens};
+pub(crate) use cost::{SessionSpend, cost_line, share, spend};
 pub(crate) use echo::PROMPT;
+pub(crate) use event::{EndText, Ending};
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
-pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
+pub(crate) use inert::{TerminalOptions, file_type, first_line, inert, is_a_file};
 pub(crate) use lead::Lead;
 pub(crate) use plural::count;
 pub(crate) use program_status::{Asked, Exit, under_screen};
@@ -98,11 +101,19 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     shown_error: Option<String>,
     /// While the REPL prompt is open: where a line goes so it lands ABOVE the
     /// prompt, never inside what the human is typing.
-    above: Option<Sender<String>>,
+    above: Option<Above>,
     /// While the TUI's pane is up: it draws every line (`pane.rs`).
     pane: Option<crate::tui::PaneHandle>,
     /// The pane's prompt waits for a line, as the open line prompt does.
     reading: bool,
+    /// The open prompt gives way to a turn that starts by itself, and to
+    /// an approval ask (`wake_on_arrival`), so nothing waits for Enter
+    /// there.
+    wakes: bool,
+    /// A turn of the conversation runs, as the last of its own status
+    /// frames drawn here says ([`Self::turn_runs`]): the REPL's read that
+    /// wakes gives way on it, in the stream's order.
+    turn: tokio::sync::watch::Sender<bool>,
     /// The start of the answer's line, kept while the prompt is open (`haest
     /// attach` keeps it open while turns run): it goes above the prompt once
     /// its line ends, or the answer does. A start the prompt closed on stays
@@ -118,8 +129,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// The time of day now, as the turn's end says when it was done; empty
     /// where none is known.
     wall_clock: fn() -> String,
-    /// Inputs waiting for a turn, as the last status said.
-    queued: usize,
+    /// Inputs sent for a turn that wait, as the last status said
+    /// (`Snapshot::inputs`).
+    inputs: usize,
     /// The answer's text was written as it streamed (its pieces seen).
     streamed: bool,
     /// The human's turn is drawn as a block (stderr takes escapes).
@@ -135,6 +147,14 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// it, until it enters or its request is answered: the prompt shows
     /// them already, so their input is not written again ([`Self::sent`]).
     own: VecDeque<(String, String)>,
+    /// Lines the TUI's pane sent during a turn, oldest first, until each
+    /// enters the conversation: drawn as the human's turn then
+    /// ([`Self::steering`]).
+    steered: VecDeque<String>,
+    /// What waited, by its text (`Snapshot::waiting`), as the last status
+    /// said: at the line prompt a text that newly waits mid-turn is
+    /// announced once (`queued: <text>`, stream.rs).
+    waiting: Vec<String>,
     /// The answer is shown [`inert`](fn@inert) too: stdout is not a regular
     /// file, so it may end on this terminal (a pipe into `tee`). Into a file
     /// it goes byte for byte.
@@ -187,17 +207,21 @@ impl<O: Write, E: Write> Renderer<O, E> {
             above: None,
             pane: None,
             reading: false,
+            wakes: false,
+            turn: tokio::sync::watch::Sender::new(false),
             answer_line: String::new(),
             framer: Framer::new(uuid::Uuid::new_v4().to_string()),
             agents: AgentLog::default(),
             last_turn: None,
             wall_clock: String::new,
-            queued: 0,
+            inputs: 0,
             streamed: false,
             echoes: false,
             answered: false,
             watching: false,
             own: VecDeque::new(),
+            steered: VecDeque::new(),
+            waiting: Vec::new(),
             inert_answer: false,
             question: None,
             ended: false,

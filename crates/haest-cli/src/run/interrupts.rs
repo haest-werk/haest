@@ -2,7 +2,7 @@
 //! once what the turn leaves behind has wound down.
 
 use std::{
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, PoisonError},
     time::Duration,
 };
 
@@ -18,10 +18,10 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::Brakes;
+use super::{Brakes, Session};
 use crate::{
     render::{Exit, QUIT},
-    term::Term,
+    term::TermUi,
 };
 
 /// How long the second Ctrl+C gives the cancelled turn to end on its own, and
@@ -84,62 +84,96 @@ async fn turn_ended(control: &AgentControl) {
     }
 }
 
-/// Whether `frame` says a turn of the conversation's own has started.
-fn turn_started(frame: &Frame) -> bool {
-    frame.path.is_main()
-        && matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state == State::Running)
+/// Whether `frame` says a turn of the conversation's own has started
+/// (Some(true)) or that none runs now (Some(false)); None when it says
+/// neither. A `compacting` status is none: /compact is a slash command, and
+/// its Ctrl+C is [`unless_interrupted`](super::unless_interrupted)'s.
+fn turn_runs(frame: &Frame) -> Option<bool> {
+    match &frame.body {
+        Body::Wire(Outbound::Status(s)) if frame.path.is_main() => Some(s.state == State::Running),
+        _ => None,
+    }
 }
 
 /// Ctrl+C stops the running turn; a second Ctrl+C in the same turn quits
 /// (a tool that ignores the stop must not hold the terminal hostage), after
-/// [`wind_down`]. Between turns it does nothing here: the prompt reads its
-/// own Ctrl+C, a slash command has its own
+/// [`wind_down`]. A turn runs from the session's say (`stream`'s status
+/// `running`, which comes before a `prompt.submit` hook has the human's
+/// line) or the agent's ([`AgentControl::running`]), and the stop is the
+/// session's ([`Brakes::stop_turn`]): the human's input no turn read comes
+/// back unread. Each Ctrl+C first has the terminal's reader deal with what
+/// was typed ahead ([`Reader::interrupted`](crate::term::Reader::interrupted)),
+/// and is the session's stop even between its turns, where that gives back
+/// what the human sent and no turn took yet (the stream's `running` lags
+/// the turn the session claimed). Between turns it does nothing more here:
+/// the prompt reads its own Ctrl+C, a slash command has its own
 /// ([`unless_interrupted`](super::unless_interrupted)), and print mode's
 /// wait has its own ([`settle`](super::settle)). `stream` says when a new
 /// turn starts; the watch ends with it. While a stop is asked, `term` says
 /// a second Ctrl+C quits where it said what stops the turn
 /// ([`stopping`](crate::render::Renderer::stopping)). Quitting leaves
 /// `term` clean: no spinner on its last line.
+///
+/// The handler for SIGINT is in place when this returns, before the REPL's
+/// first prompt: rustyline puts its own in place for each read and puts
+/// back the one it found after it, so one installed during a read would be
+/// undone (SIGINT would then end haest), and the line prompt's give-way,
+/// which raises SIGINT inside the read (`prompt/line.rs`), would reach it.
 #[expect(
     clippy::exit,
     reason = "a second Ctrl+C quits the CLI with the shell's 130"
 )]
 pub(crate) fn watch_interrupts(
     brakes: Arc<Brakes>,
+    session: Session,
     mut stream: Subscription,
-    term: Arc<Mutex<Term>>,
+    ui: Arc<TermUi>,
 ) -> JoinHandle<()> {
-    // Made before the watch runs, and kept: a Ctrl+C that comes while a
-    // frame is handled waits in it (`recv` is cancel safe). A listener made
-    // anew each time round never hears one sent before it.
-    let interrupts = signal(SignalKind::interrupt());
+    let ctrl_c = signal(SignalKind::interrupt());
     tokio::spawn(async move {
-        let Ok(mut interrupts) = interrupts else {
+        let Ok(mut ctrl_c) = ctrl_c else {
             return;
         };
         let mut asked = false;
+        // The session said a turn of its own runs.
+        let mut runs = false;
+        let term = &ui.term;
         let stopping = |asked| {
             let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
             term.stopping(asked);
         };
         loop {
             tokio::select! {
-                frame = stream.recv() => match frame {
-                    Some(frame) if asked && turn_started(&frame) => {
-                        asked = false;
-                        stopping(false);
+                frame = stream.recv() => match frame.map(|f| turn_runs(&f)) {
+                    Some(Some(started)) => {
+                        runs = started;
+                        if asked && started {
+                            asked = false;
+                            stopping(false);
+                        }
                     }
-                    Some(_) => {}
+                    Some(None) => {}
                     None => return,
                 },
-                signal = interrupts.recv() => {
+                signal = ctrl_c.recv() => {
                     if signal.is_none() {
                         return;
                     }
-                    if !brakes.control.running() {
+                    // Before anything stops: the prompt the stop opens
+                    // again never takes the terminal first.
+                    if let Err(e) = ui.reader.interrupted() {
+                        brakes.warn(&format!("What was typed meanwhile could not be kept: {e}"));
+                    }
+                    // The session's stop either way: between its turns it
+                    // gives back what the human sent that waits (the stream's
+                    // `running` can lag the turn it claimed), and stops
+                    // nothing else. Only a turn running is told to the human,
+                    // and only then does a second Ctrl+C quit.
+                    ui.stop_asked();
+                    brakes.stop_turn(&session);
+                    if !runs && !brakes.control.running() {
                         continue;
                     }
-                    brakes.stop_turn();
                     if asked {
                         brakes.halt_programs();
                         let ended = turn_ended(&brakes.control);
@@ -159,6 +193,10 @@ pub(crate) fn watch_interrupts(
                         // off into the transcript and leaves the terminal
                         // as haest found it.
                         crate::tui::leave_now(term.pane_leave());
+                        crate::modes::pastes_off();
+                        // `exit` drops nothing: the terminal's modes are
+                        // put back here (the line prompt's `NOFLSH`).
+                        crate::modes::put_back_all();
                         std::process::exit(130);
                     }
                     asked = true;

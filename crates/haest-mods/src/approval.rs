@@ -152,8 +152,9 @@ haest_core::plug_ref! {
 }
 
 /// The shell tools [`ApprovalMod`] judges, unless a host names others
-/// ([`ApprovalMod::with_shell_tools`]): haest's `Bash`.
-pub const SHELL_TOOLS: &[&str] = &["Bash"];
+/// ([`ApprovalMod::with_shell_tools`]): haest's `Bash`, and its `Monitor`,
+/// which runs a command in the background as Bash does.
+pub const SHELL_TOOLS: &[&str] = &["Bash", "Monitor"];
 
 /// THE APPROVAL MOD (built in): in the REAL workspace, a Bash command that can
 /// destroy work the human cannot get back waits for their Allow.

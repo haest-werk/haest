@@ -18,7 +18,10 @@ use std::{
 };
 
 use support::{
-    FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, reaped::Reaped, session::in_the_foreground,
+    FakeModel, Home, Reply,
+    pty::{Answer, Pty},
+    reaped::Reaped,
+    session::{Seat, on_terminal},
 };
 
 /// How long a test waits for anything haest shows.
@@ -30,6 +33,11 @@ const ASKED: &str = "\x1b]11;?\x1b\\\x1b[c";
 /// A white terminal's answers.
 const WHITE: &str = "\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?62;22c";
 
+/// A terminal that answers [`ASKED`] with `answer`.
+fn answering(answer: &'static str) -> (Pty, OwnedFd) {
+    Pty::answering(&[(ASKED, Answer::Text(answer))])
+}
+
 /// The bar under the human's turn in `ansi`, light and dark, 24-bit.
 const LIGHT_BAR: &str = "48;2;235;235;235";
 const DARK_BAR: &str = "48;2;55;55;55";
@@ -38,13 +46,8 @@ const DARK_BAR: &str = "48;2;55;55;55";
 /// stderr, in the terminal's foreground: `/dev/tty` is that terminal.
 /// 24-bit, no `COLORFGBG`, the model `local:m`.
 fn on(mut cmd: Command, end: &OwnedFd) -> Reaped {
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .env("COLORTERM", "truecolor")
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    cmd.env("COLORTERM", "truecolor");
+    on_terminal(&mut cmd, end, Seat::Foreground);
     Reaped(cmd.spawn().unwrap())
 }
 
@@ -73,7 +76,7 @@ fn ansi_draws_on_the_side_the_terminal_answers() {
     ];
     for (answer, bar) in answers {
         let (home, _model) = served("light-terminal");
-        let (mut pty, end) = Pty::answering(ASKED, answer);
+        let (mut pty, end) = answering(answer);
         let haest = interactive(&home, &end);
         drop(end);
         assert!(pty.at_prompt(0, WAIT, "hi\n"), "{}", pty.screen());
@@ -115,7 +118,7 @@ fn a_terminal_that_answers_nothing_is_dark() {
 /// named `name`), until the answer showed.
 fn shown_running(name: &str, script: &str, args: &[&str]) -> String {
     let (home, _model) = served(name);
-    let (pty, end) = Pty::answering(ASKED, WHITE);
+    let (pty, end) = answering(WHITE);
     let haest = on(
         home.shell(script, &[&["-m", "local:m"], args].concat()),
         &end,
@@ -162,7 +165,7 @@ fn a_pipe_on_stdin_read_to_its_end_lets_the_terminal_be_queried() {
 #[test]
 fn print_mode_at_a_terminal_shows_its_notes_before_the_prompt() {
     let (home, _model) = served("print-notes");
-    let (mut pty, end) = Pty::answering(ASKED, WHITE);
+    let (mut pty, end) = answering(WHITE);
     let args = ["-m", "local:m", "--theme", "no-such-theme", "-p"];
     let haest = on(home.command(&args), &end);
     drop(end);
@@ -182,20 +185,18 @@ fn print_mode_at_a_terminal_shows_its_notes_before_the_prompt() {
 fn a_terminal_haest_does_not_draw_on_is_not_queried() {
     for elsewhere in ["stderr", "stdout"] {
         let (home, _model) = served("other-terminal");
-        let (controlling, end) = Pty::answering(ASKED, WHITE);
-        let (other, other_end) = Pty::answering(ASKED, WHITE);
+        let (controlling, end) = answering(WHITE);
+        let (other, other_end) = answering(WHITE);
         let on_end = |fd: &OwnedFd| Stdio::from(fd.try_clone().unwrap());
         let (out, err) = match elsewhere {
             "stderr" => (&end, &other_end),
             _ => (&other_end, &end),
         };
         let mut cmd = home.command(&["-m", "local:m", "-p", "hi"]);
-        cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .env("COLORTERM", "truecolor")
-            .stdin(on_end(&end))
-            .stdout(on_end(out))
-            .stderr(on_end(err));
-        in_the_foreground(&mut cmd);
+        cmd.env("COLORTERM", "truecolor");
+        // On `end`, stdout and stderr apart from it as `elsewhere` says.
+        on_terminal(&mut cmd, &end, Seat::Foreground);
+        cmd.stdout(on_end(out)).stderr(on_end(err));
         let mut haest = Reaped(cmd.spawn().unwrap());
         // The command keeps its stdio open too: `other` ends with haest
         // only once it is gone (`controlling` hangs up as haest, its

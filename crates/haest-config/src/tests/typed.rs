@@ -11,6 +11,7 @@ async fn caps_and_subagents_follow_their_variables() {
     let s = settings(
         &[
             ("HAEST_MAX_REQUEST_TOKENS", "0"),
+            ("HAEST_MAX_OUTPUT_TOKENS", "4096"),
             ("HAEST_MAX_TURN_MINUTES", "1.5"),
             ("HAEST_MAX_AGENT_TURNS", "0"),
             ("HAEST_MAX_AGENT_DEPTH", "0"),
@@ -23,6 +24,7 @@ async fn caps_and_subagents_follow_their_variables() {
     )
     .await;
     assert_eq!(s.turn_caps_for(200_000).max_request_tokens, 0);
+    assert_eq!(s.caps.max_output_tokens, Some(4096));
     assert_eq!(
         s.turn_caps_for(200_000).max_turn_time,
         std::time::Duration::from_secs(90)
@@ -109,25 +111,65 @@ async fn the_theme_is_ansi_unless_named() {
     assert_eq!(flag.config.get("theme").as_deref(), Some("my-own"));
 }
 
-/// `spinner`, `markdown` and `term_status` are spelled alike, `auto` or
-/// `off`: a file that says `off` turns each off, and one that says `false`
-/// is refused, naming the setting.
+/// `spinner`, `markdown`, `term_status` and `wake_on_arrival` are spelled
+/// alike, `auto` or `off`: a file that says `off` turns each off, and one
+/// that says `false` is refused, naming the setting.
 #[tokio::test]
 async fn the_terminal_switches_are_auto_or_off() {
-    let off = "spinner = \"off\"\nmarkdown = \"off\"\nterm_status = \"off\"";
+    let off =
+        "spinner = \"off\"\nmarkdown = \"off\"\nterm_status = \"off\"\nwake_on_arrival = \"off\"";
     let c = run("/w", &[(USER_FILE, off)], &[], &[])
         .await
         .unwrap()
         .config;
     assert_eq!(
-        (c.spinner, c.markdown, c.term_status),
-        (Spinner::Off, Markdown::Off, TermStatus::Off)
+        (c.spinner, c.markdown, c.term_status, c.wake_on_arrival),
+        (
+            Spinner::Off,
+            Markdown::Off,
+            TermStatus::Off,
+            WakeOnArrival::Off
+        )
     );
-    for key in ["spinner", "markdown", "term_status"] {
+    for key in ["spinner", "markdown", "term_status", "wake_on_arrival"] {
         let text = format!("{key} = false");
         let err = run("/w", &[(USER_FILE, &text)], &[], &[])
             .await
             .unwrap_err();
+        assert_eq!(refused(&err), Some((&file(USER_FILE), key)), "{err}");
+    }
+}
+
+/// Subagent budgets and resumes are off unless asked for (D22; Jonas on
+/// T46: "not by default"): the registry's examples are not its defaults.
+#[test]
+fn subagent_budgets_and_resumes_are_off_by_default() {
+    let bare = Config::bare("/w", "/h");
+    assert_eq!(bare.get("subagent_budgets").as_deref(), Some("off"));
+    assert_eq!(bare.get("subagent_resumes").as_deref(), Some("0"));
+}
+
+/// `subagent_budgets` takes three words since `main` (T46): a file's
+/// `"main"` reads as such, and the `true` or `false` it took before is
+/// refused, naming the setting, never read as a word it did not say.
+/// `subagent_resumes` follows its variable.
+#[tokio::test]
+async fn subagent_budgets_take_three_words_and_refuse_the_old_switch() {
+    use haest_core::caps::SubagentBudgets;
+    let main = "subagent_budgets = \"main\"";
+    let env = [("HAEST_SUBAGENT_RESUMES", "2")];
+    let c = run("/w", &[(USER_FILE, main)], &env, &[]).await.unwrap();
+    let subagents = c.config.settings.subagents;
+    assert_eq!(
+        (subagents.budgets, subagents.resumes),
+        (SubagentBudgets::Main, 2)
+    );
+    for old in ["true", "false"] {
+        let text = format!("subagent_budgets = {old}");
+        let err = run("/w", &[(USER_FILE, &text)], &[], &[])
+            .await
+            .unwrap_err();
+        let key = "subagent_budgets";
         assert_eq!(refused(&err), Some((&file(USER_FILE), key)), "{err}");
     }
 }

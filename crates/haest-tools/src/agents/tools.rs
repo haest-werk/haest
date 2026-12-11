@@ -13,15 +13,25 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
-    SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
+    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, SpawnInput, SubagentBudget,
+    budget::{self, Param, TurnLeft},
+    schema::NOT_IN_BACKGROUND,
 };
-use haest_core::Tools;
+use haest_core::{ToolRef, Tools};
+
+use crate::canonical::pick;
+
+mod guide;
+mod post;
+
+use post::{SendMessageTool, TaskStopTool};
+
+use crate::jobs::JobHub;
 
 /// The names of the agent tools ([`agent_tools`]), in their order: a host
 /// that builds a list around them (a Code tool that may call them) finds
 /// them by these.
-pub const AGENT_TOOLS: [&str; 3] = ["Agent", "SendMessage", "StopAgent"];
+pub const AGENT_TOOLS: [&str; 3] = ["Agent", "SendMessage", "TaskStop"];
 
 #[derive(Debug)]
 struct AgentTool {
@@ -46,10 +56,10 @@ impl AgentTool {
         Ok(Some(kind.to_string()))
     }
 
-    /// The call's budget within the caps, when budgets are on; refused when
-    /// its time does not fit what is left of this agent's turn. A member
-    /// that ran before a stop goes on: its time was fitted when it started,
-    /// and its turn's caps go on counting from there.
+    /// The call's budget, when budgets are on; refused when its time does
+    /// not fit what is left of this agent's turn. A member that ran before
+    /// a stop goes on: its time was fitted when it started, and its turn's
+    /// caps go on counting from there.
     fn budget(
         &self,
         input: &JsonMap,
@@ -58,18 +68,11 @@ impl AgentTool {
         let Some(caps) = &self.opts.budget_caps else {
             return Ok(None);
         };
-        let asked = budget::requested(input, caps)?;
-        // Main's turn is capped by max_turn_minutes, a subagent's by its own time.
-        let setting = if self.me.depth == 0 {
-            "max_turn_minutes"
-        } else {
-            "subagent_minutes"
-        };
-        if ctx.resumed_records().is_empty() {
-            budget::fit_time(&asked, ctx.turn_time_left(), setting)
-                .map_err(|e| ToolError::Input(e.to_string()))?;
+        let mut left = TurnLeft::of(&self.me, ctx);
+        if !ctx.resumed_records().is_empty() {
+            left.time = None;
         }
-        Ok(Some(asked))
+        budget::of_call(input, caps, self.opts.budget_reach, left).map(Some)
     }
 }
 
@@ -81,6 +84,19 @@ impl Tool for AgentTool {
     fn kind(&self) -> &str {
         "task.spawn"
     }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(
+            input,
+            &[
+                ("agent", "subagent_type"),
+                ("prompt", "prompt"),
+                ("description", "description"),
+                ("name", "name"),
+                ("model", "model"),
+                ("runInBackground", "run_in_background"),
+            ],
+        )
+    }
     /// A program's calls run side by side: each is a subagent's own turn,
     /// held to the hub's caps (one over its count is refused, not queued).
     /// They share the workspace: two that edit the same file race.
@@ -88,7 +104,10 @@ impl Tool for AgentTool {
         true
     }
     fn description(&self) -> String {
-        "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. Use it to keep a big search or a side task out of your own context, or (run_in_background) to work in parallel -- its answer then arrives as a message. Give it a complete brief: it sees nothing of this conversation.".into()
+        guide::description(&self.opts, self.me.depth == 0)
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(guide::GUIDE.into())
     }
     fn parameters(&self) -> Value {
         let model = self
@@ -115,13 +134,15 @@ impl Tool for AgentTool {
             });
         }
         if let Some(caps) = &self.opts.budget_caps {
-            params["properties"]["budget"] = budget::schema(caps);
+            params["properties"]["budget"] =
+                budget::schema(caps, self.opts.budget_reach, Param::Spawn);
         }
         params
     }
-    /// The model's description, after a first sentence that says how many
-    /// run at once and what a call resolves to: a program's line shows only
-    /// that sentence.
+    /// The model's description without guidance (which speaks of replies
+    /// and turns, which a program has none of), after a first sentence that
+    /// says how many run at once and what a call resolves to: a program's
+    /// line shows only that sentence.
     fn program_description(&self) -> String {
         let at_once = match self.opts.max_concurrent {
             Some(n) => format!(", at most {n} at once"),
@@ -129,7 +150,7 @@ impl Tool for AgentTool {
         };
         format!(
             "Run a subagent on one task{at_once}; resolves to its text, or with `schema` the JSON value matching it. {}",
-            self.description()
+            guide::PLAIN
         )
     }
     /// The model's parameters, and `schema`: a program's alone.
@@ -204,6 +225,7 @@ impl Tool for AgentTool {
         Ok(match (typed, out.value) {
             (false, _) => ToolOutput {
                 content: out.text,
+                is_error: out.ending.stopped_early(),
                 ..base
             },
             (true, Some(value)) => ToolOutput {
@@ -254,106 +276,16 @@ fn refuse_while_winding_down(ctx: &ToolContext) -> Result<(), ToolError> {
     }
 }
 
-#[derive(Debug)]
-struct SendMessageTool {
-    hub: AgentDirectoryRef,
-    me: AgentRef,
-}
-
-#[async_trait]
-impl Tool for SendMessageTool {
-    fn name(&self) -> &str {
-        AGENT_TOOLS[1]
-    }
-    fn kind(&self) -> &str {
-        "agent.unknown"
-    }
-    /// A program steers a subagent it started while that one runs: one
-    /// hand-over under the hub's lock, waiting on nothing.
-    fn runs_together(&self) -> bool {
-        true
-    }
-    fn description(&self) -> String {
-        "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.".into()
-    }
-    fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "to": {"type": "string", "description": "\"main\" or an agent name"},
-                "message": {"type": "string"}
-            },
-            "required": ["to", "message"]
-        })
-    }
-    async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let to = req_str(&input, "to")?;
-        if to == self.me.name {
-            return Err(ToolError::Input("that is you".into()));
-        }
-        let message = AgentMessage::new(
-            Sender::Agent(self.me.name.clone()),
-            to,
-            req_str(&input, "message")?,
-        );
-        let said = self
-            .hub
-            .deliver(message)
-            .map_err(|e| ToolError::Input(e.to_string()))?;
-        Ok(ToolOutput::text(said))
-    }
-}
-
-#[derive(Debug)]
-struct StopAgentTool {
-    hub: AgentDirectoryRef,
-}
-
-#[async_trait]
-impl Tool for StopAgentTool {
-    fn name(&self) -> &str {
-        AGENT_TOOLS[2]
-    }
-    fn kind(&self) -> &str {
-        "agent.unknown"
-    }
-    /// A program stops a subagent it started while that one runs: one
-    /// change under the hub's lock, waiting on nothing.
-    fn runs_together(&self) -> bool {
-        true
-    }
-    fn description(&self) -> String {
-        "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
-            .into()
-    }
-    fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {"name": {"type": "string"}},
-            "required": ["name"]
-        })
-    }
-    /// A call that may have run before a stop runs again on resume:
-    /// stopping twice is harmless, and a member already gone is "not
-    /// running".
-    fn on_resume_call(&self, _: &ToolCall, _: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
-        Ok(ResumeCall::Rerun)
-    }
-    async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let name = req_str(&input, "name")?;
-        Ok(ToolOutput::text(if self.hub.stop(name) {
-            format!("Stopped \"{name}\".")
-        } else {
-            format!("\"{name}\" is not running.")
-        }))
-    }
-}
-
 /// The agent tools `me` gets, over `hub` (the directory itself, or an `Arc`
 /// of one the host keeps too): Agent only when it may still spawn
-/// ([`AgentToolOptions::with_can_spawn`]), SendMessage and StopAgent always. Each
-/// is bound to `me`: it is the `from` of every spawn and message. `opts` adds
-/// the host's kinds of subagent, its `model` text and budgets.
+/// ([`AgentToolOptions::with_can_spawn`]) and SendMessage always. TaskStop
+/// is not here: it needs the job hub beside the directory, which only the
+/// caller assembling a conversation reliably has -- see
+/// [`task_stop_tool`], which a `SubagentHub` adds over itself and its
+/// parent's [`jobs`](super::SubagentParent::jobs).
+/// Each is bound to `me`: it is the `from` of every spawn and message.
+/// `opts` adds the host's kinds of subagent, its `model` text, budgets
+/// and reopening.
 ///
 /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) builds these
 /// over the hub, working out `can_spawn` from its caps.
@@ -369,13 +301,26 @@ pub fn agent_tools(
         tools.push(AgentTool {
             hub: hub.clone(),
             me: me.clone(),
-            opts,
+            opts: opts.clone(),
         });
     }
-    tools.push(SendMessageTool {
-        hub: hub.clone(),
-        me,
-    });
-    tools.push(StopAgentTool { hub });
+    tools.push(SendMessageTool { hub, me, opts });
     tools
+}
+
+/// The one TaskStop over whichever sides a host has: `hub` for subagents,
+/// `jobs` for background jobs. None when it has neither (nothing to
+/// stop). A host with jobs but no agent hub (built-ins alone) wires this
+/// itself; a `SubagentHub` gets it from its parent.
+pub fn task_stop_tool(
+    hub: Option<impl Into<AgentDirectoryRef>>,
+    jobs: Option<JobHub>,
+) -> Option<ToolRef> {
+    if hub.is_none() && jobs.is_none() {
+        return None;
+    }
+    Some(ToolRef::new(TaskStopTool {
+        hub: hub.map(Into::into),
+        jobs,
+    }))
 }

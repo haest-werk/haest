@@ -1,7 +1,8 @@
-//! Why a conversation could not be built ([`BuildError`]), and why its
-//! session file could not be opened or created ([`SessionFileError`]).
+//! Why a conversation could not be built ([`BuildError`]), why its session
+//! file could not be opened or created ([`SessionFileError`]), and why a tool
+//! could not be refused ([`UnknownTool`]).
 
-use std::{io, path::PathBuf};
+use std::{fmt, io, path::PathBuf};
 
 use haest_core::{ModelError, session::InvalidSessionId};
 
@@ -11,8 +12,9 @@ use crate::world::WorkspaceError;
 /// starts and before a new session's file is written, so there is nothing to
 /// undo.
 ///
-/// The `Display` of each is its cause's own; [`std::error::Error::source`]
-/// goes on down the chain.
+/// The `Display` of each is its cause's own, but
+/// [`SubagentModel`](Self::SubagentModel)'s, which names the setting;
+/// [`std::error::Error::source`] goes on down the chain.
 ///
 /// A `match` on it has a `_` arm: haest may add a cause in a minor release.
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +28,17 @@ pub enum BuildError {
     /// malformed, its provider unknown, or the host hands in no key for it.
     #[error(transparent)]
     Model(#[from] ModelError),
+    /// Subagents are on, and the model the `subagent_model` setting names
+    /// ([`Settings::subagent_model_spec`](haest_settings::Settings::subagent_model_spec))
+    /// cannot be used, for the same reasons as [`Model`](Self::Model).
+    #[error("the subagent_model setting's model \"{spec}\" cannot be used")]
+    SubagentModel {
+        /// The setting's model spec.
+        spec: String,
+        /// Why it cannot be used.
+        #[source]
+        source: ModelError,
+    },
     /// The workspace the settings pick cannot open.
     #[error(transparent)]
     Workspace(#[from] WorkspaceError),
@@ -136,4 +149,57 @@ pub enum WakeError {
     /// The session file could not be read back.
     #[error("the session file cannot be read")]
     Read(#[source] io::Error),
+}
+
+/// A tool name [`Runtime::set_tool_refused`](crate::Runtime::set_tool_refused)
+/// was handed that the conversation has no tool of.
+///
+/// Its message names the tool spelled the same in another case (`bash`:
+/// `Bash`) and lists the first 20 of `known`, counting the rest: a
+/// conversation with MCP servers may have hundreds.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", unknown_tool(.name, .known))]
+#[non_exhaustive]
+pub struct UnknownTool {
+    /// The name, as given.
+    pub name: String,
+    /// Every tool the conversation has, by name, in the order it offers them.
+    pub known: Vec<String>,
+}
+
+/// How many of the known names [`UnknownTool`]'s message lists.
+const LISTED: usize = 20;
+
+fn unknown_tool<'a>(name: &'a str, known: &'a [String]) -> impl fmt::Display + 'a {
+    fmt::from_fn(move |f| {
+        write!(f, "no tool \"{name}\" here")?;
+        if let Some(near) = known.iter().find(|k| k.eq_ignore_ascii_case(name)) {
+            write!(f, " (did you mean \"{near}\"?)")?;
+        }
+        if known.is_empty() {
+            return write!(f, "; the conversation has no tools");
+        }
+        let listed: Vec<&str> = known.iter().take(LISTED).map(String::as_str).collect();
+        write!(f, "; the tools are: {}", listed.join(", "))?;
+        match known.len().saturating_sub(LISTED) {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UnknownTool;
+
+    #[test]
+    fn a_conversation_with_no_tools_says_so_and_ends_there() {
+        let none = UnknownTool {
+            name: "Bash".into(),
+            known: Vec::new(),
+        };
+        let text = none.to_string();
+        assert!(text.contains("no tools"), "{text}");
+        assert!(!text.trim_end().ends_with(':'), "{text}");
+    }
 }

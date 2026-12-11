@@ -27,13 +27,13 @@ whole config files.
 |---|---|
 | Profile | [`profile`](#profile) |
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
-| Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
-| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
+| Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
+| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
-| Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
+| Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
-| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`theme`](#theme) |
+| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`queued_input`](#queued_input), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude or full (built in), or a [profiles.&lt;name>] table in a config file. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
+A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone on the real disk, a short prompt that sets no workflow, its history as a file it may edit and a meter after each step (after the Freehand paper, arXiv 2612.02442); your approvals, hooks and mcp_config servers still apply. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
 
 - Takes: text
 - Default: unset
@@ -201,6 +201,36 @@ variable      HAEST_SKILL_CATALOG=true
 flag          --skill-catalog
 ```
 
+### `history_file`
+
+The conversation's history as a JSON file the model may edit with its shell to drop, shorten or reorder anything in it (after the Freehand paper, arXiv 2612.02442): an edit is what the next model call sends.
+haest writes the file before every model call of the conversation's own agent (never a subagent's), after the mods' `model.before` so a mod's change is in it, to `<data_dir>/spill/<session id>/history.json`, as `{"messages": [...]}` with each message in the session file's form and each image or document as a short placeholder that names it (`<media 3f2a9c1e0b7d4a55, 123456 bytes, kept by haest>`), and the system prompt names it. When the model changed it, the next call sends the model's version, every placeholder it kept filled back in (a part it removed is gone), followed by the messages added since haest wrote it (the answer that ran the edit and its tool results); the session file records the new history so a resume and a rewind see it, and the model and you are told it was loaded. An edit that is not JSON of that shape, has a media part that is not a placeholder of media haest holds, leaves a tool call without its result or a result without its call, or is over 8 MiB (or over the size haest last wrote, when that is more) is not taken: the history stays as it was and the model and you are told why, once. haest reads and writes the file outside any sandbox, so it never goes through a link: a symbolic link or a file another name links to in its place is refused, and the next write puts a file of its own there; the first write removes the new files a haest killed mid-write left beside it. When the API rejects a call with an edit as malformed (a 400), the error ends the turn, and as it ends the history from before the edit comes back, with what was added since and a note telling the model why, written to the session file before `-p` exits, so a resume sends it too. What haest tells the model goes in a user message before its next model call (with the `meter` line after a step that ran tools, when that is on). haest's own compaction waits a step after an edit, since the last answer measured the history before it. The file stays where it is across /clear and a resume; after a /clear or a rewind, what it held is no edit of the new history. The model's shell must reach it: the real workspace does, and so does the sandbox on the disk (it mounts that dir writable); a sandbox over a host's own files keeps the model's edit in its overlay, unread.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   history_file = true
+variable      HAEST_HISTORY_FILE=true
+flag          --history-file
+```
+
+### `meter`
+
+After each step that ran tools, a line for the model with the step, the context size, the tokens and cost so far and the time elapsed (after the Freehand paper's meter).
+The line is a user message after the step's tool results, for the conversation's own agent only: `[haest] step 12 | context 48210 / 200000 tokens | total in 512300 (cached 401200) out 9100 | $0.8400 | 6.5 min elapsed`. The step counts the conversation's model calls, a resumed session's too, and the tokens are the ones they used, the calls a history edit, a compaction or a rewind dropped included (the input counts cached and cache-written tokens too); the cost is the conversation's whole spend, to four decimals under $1 and two from $1 on, and the context what the last call filled. The time counts from the session's start (its file's first record), a resumed one's too. The window and the cost are left out when haest does not know them. The system prompt says the line comes. With `history_file` on, the same message carries what haest says of an edit of the file.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   meter = true
+variable      HAEST_METER=true
+flag          --meter
+```
+
 ## Tools
 
 ### `tools`
@@ -234,7 +264,7 @@ flag          --code
 ### `code_tools`
 
 Extra tool names Code may call (exact, or prefix*).
-`Agent` (with `agents` on) lets a program run subagents: Code reaches the agent tools of the agent that holds it, and a program's Agent calls run side by side (`await Promise.allSettled(batch.map(x => tools.Agent({...})))`), as many at once as `max_subagents` allows, a number Code's list gives; a call over it throws at once. A pattern that matches them (`*`) includes Agent, SendMessage and StopAgent too. They share the workspace: two that write the same file race.
+`Agent` (with `agents` on) lets a program run subagents: Code reaches the agent tools of the agent that holds it, and a program's Agent calls run side by side (`await Promise.allSettled(batch.map(x => tools.Agent({...})))`), as many at once as `max_subagents` allows, a number Code's list gives; a call over it throws at once. A pattern that matches them (`*`) includes Agent, SendMessage and TaskStop too. They share the workspace: two that write the same file race.
 
 - Takes: a list of names, each exact (`Bash`) or a prefix ending in `*` (`mcp__github__*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused (`Edit|Write` is two names), and so is a `*` anywhere but the end
 - Default: none
@@ -292,7 +322,7 @@ flag          --code-catalog-tokens 6000
 
 ### `agents`
 
-Agent, SendMessage and StopAgent: subagents.
+Agent, SendMessage and TaskStop: subagents.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -304,9 +334,40 @@ variable      HAEST_AGENTS=true
 flag          --agents
 ```
 
+### `tool_guidance`
+
+The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps.
+On, the system prompt's tool guide also has a line for every other tool (WebFetch, Monitor, Agent, ...), saying when to use it. Off, Agent, Bash and the guide read as they did in 0.8.0.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   tool_guidance = true
+variable      HAEST_TOOL_GUIDANCE=true
+flag          --tool-guidance
+```
+
+### `monitor`
+
+Monitor: a background command whose every output line reaches the model as a message, until it ends or its timeout (with background jobs: the real workspace and Bash).
+Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). One that prints too much is stopped, and each is killed at its timeout; its description gives the numbers. TaskStop stops it, and a `-p` run waits for one still running. Its command asks before it runs as a Bash command does (`approvals`); a hook that matches the tool name `Bash` does not see it: match `Monitor` too.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   monitor = true
+variable      HAEST_MONITOR=true
+flag          --monitor
+```
+
 ### `web_search`
 
-The provider's web search, by engine.
+The web search, by engine: OpenRouter's server tool; exa with an EXA_API_KEY is the WebSearch tool, which haest runs through Exa itself.
+Every engine but `exa`, and `exa` with no `EXA_API_KEY`, is OpenRouter's web search server tool (`openrouter:web_search`): OpenRouter runs the search inside the model call and bills it with the call, at most 5 results a search and 15 across one model call. Only `openrouter:` models get it; on any other provider (`anthropic:`, `openai:`, a `providers.json` entry, a local server) these engines search nothing. With `exa` and an `EXA_API_KEY` (asked for as a provider key is: `HAEST_EXA_API_KEY`, its `_COMMAND`, `EXA_API_KEY`, its `_COMMAND`), haest sends no server tool and gives the model a WebSearch tool instead, on every provider: haest calls Exa's search API with your key, Exa bills your Exa account, and the cost Exa reports goes on the conversation's spend and its caps. On OpenRouter the server tool is what holds a model's reasoning back until its answer (docs/limitations.md), and the request then carries none. Each search asks for 5 results and shows no more, and may take `timeouts.web_search` (`"30s"`). The cap of 15 across one model call is the server tool's alone: WebSearch has none, and each call of it is one search Exa bills. When `EXA_API_KEY` is set but cannot be read (its `_COMMAND` fails), there is no web search at all and haest says why: OpenRouter's Exa, billed to another account, never stands in. `auto` (the model's native search where it has one, else Exa) and `native` stay the server tool's, an Exa key or not.
 
 - Takes: one of `off`, `auto`, `native`, `exa`, `parallel`, `firecrawl`, `perplexity`
 - Default: `off`
@@ -391,17 +452,17 @@ flag          --mcp-config '~/.config/haest/mcp/github.json'
 
 ### `deferred_tools`
 
-How MCP tools reach the model: behind ToolSearch (proxy, grow) or all up front (off).
+How MCP tools reach the model: behind ToolSearch (grow, the default) or all up front (off).
 ToolSearch lists each held-back tool with its description's first sentence. A host linking haest can hold back its own tools too, all but a list it names (`ToolDeferral::deferring_all_except`, `DeferredTools`); a held-back tool the model calls by name still runs, and loads.
 
-- Takes: one of `off`, `proxy`, `grow`
-- Default: `proxy`
+- Takes: one of `off`, `grow`
+- Default: `grow`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   deferred_tools = "grow"
-variable      HAEST_DEFERRED_TOOLS=grow
-flag          --deferred-tools grow
+config.toml   deferred_tools = "off"
+variable      HAEST_DEFERRED_TOOLS=off
+flag          --deferred-tools off
 ```
 
 ## Workspace, mods and trust
@@ -598,6 +659,21 @@ variable      HAEST_MAX_REQUEST_TOKENS=150000
 flag          --max-request-tokens 150000
 ```
 
+### `max_output_tokens`
+
+One model response's output tokens (unset or 0 = the provider's default).
+Sets the per-response output cap sent to the provider (`max_tokens` on Anthropic and Chat Completions / OpenRouter, `max_output_tokens` on OpenAI Responses). Unset or 0 keeps the provider's default (32,000 on Anthropic's Messages API, where the field is required; omitted elsewhere). Applies to normal turns, subagents, side questions and compaction summaries; internal cache pre-warms keep their own cap (0 on Anthropic, 1 on OpenRouter). Reasoning models count thinking and reasoning tokens toward this cap alongside visible output: on Anthropic budget-thinking models (Claude 4.5 and older), `budget_tokens` is clamped below it and thinking is skipped at 1,024 or less; on adaptive and Responses reasoning models, a small cap can leave no room for visible text and end with `max_tokens`.
+
+- Takes: a whole number, 0 or more
+- Default: unset
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   max_output_tokens = 8192
+variable      HAEST_MAX_OUTPUT_TOKENS=8192
+flag          --max-output-tokens 8192
+```
+
 ### `max_turn_steps`
 
 Model calls in one turn (0 = no cap).
@@ -713,8 +789,8 @@ flag          --compact-at 300000
 
 ### `timeouts`
 
-How long haest waits before it gives up: on a hook (hook), on a human's Allow/Deny (ask), on a shell command (bash, bash_max), on a model's answer to start and to go on (model_headers, model_stall), on an MCP server (mcp_connect, mcp_call), on a web page (web_fetch), and on its JavaScript (javascript: code, code_background, sandbox, mod_load, mod_call, mod_slice); each is text with its unit, like "30s" or "10m".
-A value is a number and its unit, `ms`, `s`, `m` or `h` (`"500ms"`, `"30s"`, `"1.5h"`), above 0. A number alone is refused: `30` could be seconds or minutes. `hook` (default `"60s"`): a `[[hooks.<event>]]` entry that sets no `timeout` of its own; past it, the hook failed and its `on_error` decides. `ask` (`"10m"`): an Allow/Deny prompt, the approval mod's or a mod's; unanswered, it is a Deny. `bash` (`"2m"`): a Bash call that names no timeout of its own. `bash_max` (`"10m"`): the most a Bash call may ask for, and the most one sandbox shell call runs; a `bash` above it raises it to `bash`. A background job has no timeout. `model_headers` (`"10m"`): one try of a model call, waiting for the provider's status and headers; past it the try is retried like a dropped connection. A stream that has started is not timed by it. A host that hands in its own models keeps their own. `model_stall` (unset: off): how long a model's answer, once its stream has started, may send nothing; past it the answer ends as an error, with the text so far, and is not retried. Unset, a silent stream waits for the turn's cap (`max_turn_minutes`) or a cancel. `mcp_connect` (`"15s"`): an MCP server's start and `initialize`, and again its tool list; past it the server did not start. A server run with `npx` or `uvx` may need longer the first time, while its package downloads. `mcp_call` (`"10m"`): one call to an MCP server's tool; past it the call fails and is cancelled on the server. `web_fetch` (`"30s"`): one WebFetch call, every redirect and the body included. `javascript.code` (`"10m"`): a Code tool run, wall clock, the tools it calls included; the model may ask for less on a call, never for more. `javascript.code_background` (`"30m"`): a Code tool run in the background (`code_background`), which holds no turn; the model may ask for less, never for more. `javascript.sandbox` (`"5m"`): the sandbox `js` command, never past the shell call it runs in. `javascript.mod_load` (`"30s"`): a mod file's default export, as the mod loads. `javascript.mod_call` (`"60s"`): one call into a loaded mod file (a handler, a tool, a command), awaiting included, the time a `haest.ask` waits on the human not; past it that call fails and the mod runs on. `javascript.mod_slice` (`"10s"`): a mod file's code without a pause, what stops a CPU loop in a mod. The turn's caps (`max_turn_minutes`, `subagent_minutes`) hold over all of it.
+How long haest waits before it gives up: on a hook (hook), on a human's Allow/Deny (ask), on a shell command (bash, bash_max, and bash_yield: how long a foreground Bash call runs before it yields into a background job, "off" never yields), on a model's answer to start and to go on (model_headers, model_stall), on an MCP server (mcp_connect, mcp_call), on a web page (web_fetch), on an Exa search (web_search), and on its JavaScript (javascript: code, code_background, sandbox, mod_load, mod_call, mod_slice); each is text with its unit, like "30s" or "10m".
+A value is a number and its unit, `ms`, `s`, `m` or `h` (`"500ms"`, `"30s"`, `"1.5h"`), above 0. A number alone is refused: `30` could be seconds or minutes. `hook` (default `"60s"`): a `[[hooks.<event>]]` entry that sets no `timeout` of its own; past it, the hook failed and its `on_error` decides. `ask` (`"10m"`): an Allow/Deny prompt, the approval mod's or a mod's; unanswered, it is a Deny. `bash` (`"2m"`): a Bash call that names no timeout of its own. `bash_max` (`"10m"`): the most a Bash call may ask for, and the most one sandbox shell call runs; a `bash` above it raises it to `bash`. A background job has no timeout. `model_headers` (`"10m"`): one try of a model call, waiting for the provider's status and headers; past it the try is retried like a dropped connection. A stream that has started is not timed by it. A host that hands in its own models keeps their own. `model_stall` (`"5m"`): how long a model's answer, once its stream has started, may send nothing; past it the answer ends as an error, with the text so far, and is not retried. A provider's keep-alive (Anthropic's `ping`, OpenRouter's comment lines) counts as something. `"off"`: a silent stream waits for the turn's cap (`max_turn_minutes`) or a cancel. `mcp_connect` (`"15s"`): an MCP server's start and `initialize`, and again its tool list; past it the server did not start. A server run with `npx` or `uvx` may need longer the first time, while its package downloads. `mcp_call` (`"10m"`): one call to an MCP server's tool; past it the call fails and is cancelled on the server. `web_fetch` (`"30s"`): one WebFetch call, every redirect and the body included. `web_search` (`"30s"`): one WebSearch call, Exa's answer included: the tool `web_search = "exa"` runs on haest's side with an Exa key. OpenRouter's server search is part of the model call and is timed with it. `javascript.code` (`"10m"`): a Code tool run, wall clock, the tools it calls included; the model may ask for less on a call, never for more. `javascript.code_background` (`"30m"`): a Code tool run in the background (`code_background`), which holds no turn; the model may ask for less, never for more. `javascript.sandbox` (`"5m"`): the sandbox `js` command, never past the shell call it runs in. `javascript.mod_load` (`"30s"`): a mod file's default export, as the mod loads. `javascript.mod_call` (`"60s"`): one call into a loaded mod file (a handler, a tool, a command), awaiting included, the time a `haest.ask` waits on the human not; past it that call fails and the mod runs on. `javascript.mod_slice` (`"10s"`): a mod file's code without a pause, what stops a CPU loop in a mod. The turn's caps (`max_turn_minutes`, `subagent_minutes`) hold over all of it.
 
 - Takes: a table: `[timeouts]` in a file; in a variable or a flag, its keys as TOML (`key = value` lines, or `{ key = value }`), the flag repeated for more. Each layer merges into the ones before it, key by key
 - Default: every key at the default given above
@@ -760,6 +836,21 @@ Turns in a row a job or an agent starts with no human message; past it haest hol
 config.toml   max_agent_turns = 10
 variable      HAEST_MAX_AGENT_TURNS=10
 flag          --max-agent-turns 10
+```
+
+### `subagent_model`
+
+provider:model a subagent runs on when its Agent call names none (unset: the conversation's own).
+Sends a subagent's reading and searching to a cheaper model while main keeps its own: the files a subagent reads stay out of main's context, and their tokens are billed at the subagent model's price. An Agent call that names a model still gets that one, and the Agent tool's `model` parameter tells the model which one it gets when it names none. Read only when `agents` is on; then a model haest cannot use (an unknown provider, no key) fails the start, as `model` does, so nothing runs on a model you did not pick. A subagent gets the conversation's `effort`, fitted to its model.
+
+- Takes: text
+- Default: unset
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_model = "openrouter:anthropic/claude-haiku-5.5"
+variable      HAEST_SUBAGENT_MODEL=openrouter:anthropic/claude-haiku-5.5
+flag          --subagent-model openrouter:anthropic/claude-haiku-5.5
 ```
 
 ### `max_agent_depth`
@@ -834,17 +925,32 @@ flag          --subagent-minutes 5
 
 ### `subagent_budgets`
 
-The Agent tool takes a budget {usd, minutes}: tighter caps for one subagent, its spend held on the conversation's budget while it runs, its time fitted to what is left of the turn.
-Off, the Agent tool's parameters are Claude Code's. On, each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap); a spawn whose spend or time does not fit what is left is refused with what is left, so the model can ask for less. Subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together.
+Whether the Agent tool takes a budget {usd, minutes} for one subagent, its spend held on the conversation's budget while it runs and its time fitted to what is left of the turn: off, capped (each value only tightens subagent_usd and subagent_minutes) or main (main may ask for more than they are).
+`off`: the Agent tool's parameters are Claude Code's. `capped`: each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap). `main`: the conversation's own agent may name a budget above those caps too, for a subagent it starts or resumes (`subagent_resumes`); a subagent's own Agent calls stay `capped`. Either way a spawn whose spend does not fit what is left of `max_conversation_usd`, or whose time does not fit what is left of the caller's turn, is refused with what is left, so the model can ask for less, and subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together. `subagent_steps` is never the model's to change. With `subagent_resumes` on, SendMessage takes the same `budget` for a resume, under the same rule. Before this took three words it was a switch; `true`, `false`, `on` and the like are refused now, and so is the flag with no word: write `capped` or `off`.
 
-- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
-- Default: `false`
+- Takes: one of `off`, `capped`, `main`
+- Default: `off`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   subagent_budgets = true
-variable      HAEST_SUBAGENT_BUDGETS=true
-flag          --subagent-budgets
+config.toml   subagent_budgets = "capped"
+variable      HAEST_SUBAGENT_BUDGETS=capped
+flag          --subagent-budgets capped
+```
+
+### `subagent_resumes`
+
+How many times one subagent that stopped at a cap may be resumed: main's SendMessage to it starts a new turn on its history, under a fresh subagent_usd, subagent_steps and subagent_minutes (0 = never).
+While it is above 0, a subagent that stopped at a cap or wound down keeps its history, and its result says main can resume it and how many resumes are left; one that answered, failed, crashed or was stopped leaves as before, and a message to it is refused. Main's SendMessage to a capped subagent (or your message to it) starts its new turn on that message, in the background, and its answer arrives at main as a background subagent's does; a resume capped again comes back stopped early, as any capped subagent does. Only main resumes one: another subagent's message to it is refused, telling it to ask main. It counts against `max_subagents` while it runs. With `subagent_budgets` on, main's SendMessage takes a `budget` as the Agent tool does, held on `max_conversation_usd` the same way. A resume that cannot start (no resumes left, too many subagents running, no budget left) is refused with why. At most eight are kept at once (the oldest goes first), and /clear lets them go. Only in the process that ran it: after a restart a capped subagent is refused like any finished one, and a resumed turn is not durable (docs/limitations.md).
+
+- Takes: a whole number, 0 or more
+- Default: `0`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_resumes = 2
+variable      HAEST_SUBAGENT_RESUMES=2
+flag          --subagent-resumes 2
 ```
 
 ## Watching and driving
@@ -970,7 +1076,7 @@ flag          --durable
 
 ### `spinner`
 
-A spinner line on stderr while a turn works, saying what it does (thinking, the tool call that runs) and for how long: auto (drawn when stderr is a terminal) or off.
+A spinner line on stderr while a turn works or your /compact runs, saying what it does (thinking, the tool call that runs, compacting) and for how long: auto (drawn when stderr is a terminal) or off.
 auto draws it only when stderr is a terminal and stdout is the terminal or a file, so `-p` at a terminal has it and stdout stays the answer alone. Not through a pipe (`| tee out.md`: the answer would reach the screen after the spinner took its row), at a `TERM=dumb` terminal, with `--json` or `--stdio`, while the prompt is open (`haest attach` keeps it open during a turn), or while haest asks you something. Work no model or tool call shows (an automatic compaction, the hooks between steps) reads `working` once it has lasted half a second. The model's thinking, when its text streams, takes the spinner's place, and the spinner comes back once it pauses.
 
 - Takes: one of `auto`, `off`
@@ -1001,7 +1107,7 @@ flag          --markdown off
 ### `term_status`
 
 Tell the terminal what haest is doing, as an escape sequence it shows where it likes (a tab, a badge), never as text: auto (working, waiting for you, done, failed, and a progress bar where the terminal draws one) or off.
-auto reports only when stderr is a terminal that is not `TERM=dumb` (nor the Linux console, which prints what it does not know), and never with `--json` or `--stdio`; stdout may go anywhere. Under GNU screen (`STY` set, or a `TERM` starting `screen` outside tmux), in tmux or not, auto reports nothing: screen passes no report on whole. The report is OSC 7501, the Program Status Protocol: `working` while a turn runs, with what it does (thinking, or the name of the tool that runs, never its input), changed only when that changes; `blocked` while an approval waits for you (it names the tool, never the command); `done` when the turn answered, `error` when it failed, `idle` when you interrupted it. `-p` leaves its `done` or `error` for the terminal to keep; any other exit clears the status. A terminal that does not know OSC 7501 ignores it (a VTE before 0.54 would print it, so it gets none). Under tmux, which drops OSC 7501, the report goes through its passthrough as the pane's own record, and needs `set -g allow-passthrough all`: with `on`, tmux passes it only from a pane in the window on the screen, so a haest in another window would leave its `working` behind. `all` lets any program in a pane you do not see send escape sequences to the terminal too. The progress bar (OSC 9;4, an indeterminate bar while a turn runs) goes only where it is known to be drawn: Ghostty 1.2+, iTerm2 3.6.6+, WezTerm builds from 2025-02-10, Windows Terminal, VS Code 1.97+ (its `${progress}` tab title), Konsole 26.04+, Ptyxis 48+; never under tmux, which hands it on to terminals that show OSC 9 as a notification.
+auto reports only when stderr is a terminal that is not `TERM=dumb` (nor the Linux console, which prints what it does not know), and never with `--json` or `--stdio`; stdout may go anywhere. Under GNU screen (`STY` set, or a `TERM` starting `screen` outside tmux), in tmux or not, auto reports nothing: screen passes no report on whole. The report is OSC 7501, the Program Status Protocol: `working` while a turn runs, with what it does (thinking, or the name of the tool that runs, never its input), changed only when that changes, and while your /compact runs (`compacting`); `blocked` while an approval waits for you (it names the tool, never the command); `done` when the turn answered, `error` when it failed, `idle` when you interrupted it or the /compact ended. `-p` leaves its `done` or `error` for the terminal to keep; any other exit clears the status. A terminal that does not know OSC 7501 ignores it (a VTE before 0.54 would print it, so it gets none). Under tmux, which drops OSC 7501, the report goes through its passthrough as the pane's own record, and needs `set -g allow-passthrough all`: with `on`, tmux passes it only from a pane in the window on the screen, so a haest in another window would leave its `working` behind. `all` lets any program in a pane you do not see send escape sequences to the terminal too. The progress bar (OSC 9;4, an indeterminate bar while a turn runs) goes only where it is known to be drawn: Ghostty 1.2+, iTerm2 3.6.6+, WezTerm builds from 2025-02-10, Windows Terminal, VS Code 1.97+ (its `${progress}` tab title), Konsole 26.04+, Ptyxis 48+; never under tmux, which hands it on to terminals that show OSC 9 as a notification.
 
 - Takes: one of `auto`, `off`
 - Default: `auto`
@@ -1016,7 +1122,7 @@ flag          --term-status off
 ### `ui`
 
 How an interactive haest draws itself at a terminal: line (the answer and its work as lines, a line editor for the prompt) or tui (a pane at the bottom: a composer, a status row, approval asks and the answer's ANVIL questions; every finished line goes above it into the terminal's own scrollback).
-`tui` keeps the terminal's own scroll, search and copy, and the transcript stays there after you quit: the pane owns only the bottom rows, never the whole screen. The answer is drawn as `markdown` says, when line mode draws it (a code line and a list item as they come, a paragraph, a table or a quote once whole), at the terminal's width then; what is still being written shows in the pane. The composer takes several lines (Shift+Enter where the terminal tells it apart, Alt+Enter or Ctrl+J everywhere; under tmux Shift+Enter is Enter, and the status row names Ctrl+J between turns), pastes as typed text, completes slash commands with Tab, and shares the prompt's history file. A line typed while a turn runs waits, counted in the status row, and goes once the turn ends. The status row says what the turn does and for how long, what waits, the background jobs and subagents running, the turn's tokens and cost (the cost line, which line mode writes after each turn) and the model. An approval ask is answered in the pane as at the line prompt: y, a (always) or n, then Enter (Enter alone is no; Esc and Ctrl+D give no answer, which denies it; what was typed before the ask showed answers nothing); a peer's answer still wins first. The answer's ANVIL questions are answered there too, and Esc or Ctrl+D leaves them, as Ctrl+D does at the line prompt. Ctrl+C, Ctrl+D and Ctrl+Z mean what they mean at the line prompt (after Ctrl+Z the terminal is the shell's, and `fg` draws the pane again). The terminal is put back as it was on every way out: quitting, a panic that ends haest (said once the terminal is back; one that is caught leaves the pane up), the second Ctrl+C (the answer it cut off stays in the transcript), and SIGTERM, SIGHUP or SIGQUIT, which then end haest by that signal as ever. Resizing redraws the pane where the terminal moved it (a pane drawn on another terminal than haest's controlling one is told of no resize, and follows it at its next draw); lines already in the scrollback are not drawn again at the new width. `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own process draw lines whatever this says (the `--ui tui` flag gets a note why); an interactive run that cannot draw the pane (stdin, stdout or stderr not a terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
+`tui` keeps the terminal's own scroll, search and copy, and the transcript stays there after you quit: the pane owns only the bottom rows, never the whole screen. The answer is drawn as `markdown` says, when line mode draws it (a code line and a list item as they come, a paragraph, a table or a quote once whole), at the terminal's width then; what is still being written shows in the pane. The composer takes several lines (Shift+Enter where the terminal tells it apart, Alt+Enter or Ctrl+J everywhere; under tmux Shift+Enter is Enter, and the status row names Ctrl+J between turns), pastes as typed text, completes slash commands with Tab, and shares the prompt's history file. A line typed while a turn runs is sent at once, counted in the status row until it lands, and `queued_input` says whether it joins the turn at its next step (the default) or waits for the turn's end; a slash command typed then waits, counted too, and runs once the turn ends. The status row says what the turn or your /compact does and for how long, what waits, the background jobs and subagents running, the turn's tokens and cost (the cost line, which line mode writes after each turn) and the model. An approval ask is answered in the pane as at the line prompt: y, a (always) or n, then Enter (Enter alone is no; Esc and Ctrl+D give no answer, which denies it; what was typed before the ask showed answers nothing); a peer's answer still wins first. The answer's ANVIL questions are answered there too, and Esc or Ctrl+D leaves them, as Ctrl+D does at the line prompt. Ctrl+C, Ctrl+D and Ctrl+Z mean what they mean at the line prompt (after Ctrl+Z the terminal is the shell's, and `fg` draws the pane again). The terminal is put back as it was on every way out: quitting, a panic that ends haest (said once the terminal is back; one that is caught leaves the pane up), the second Ctrl+C (the answer it cut off stays in the transcript), and SIGTERM, SIGHUP or SIGQUIT, which then end haest by that signal as ever. Resizing redraws the pane where the terminal moved it (a pane drawn on another terminal than haest's controlling one is told of no resize, and follows it at its next draw); lines already in the scrollback are not drawn again at the new width. `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own process draw lines whatever this says (the `--ui tui` flag gets a note why); an interactive run that cannot draw the pane (stdin, stdout or stderr not a terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
 
 - Takes: one of `line`, `tui`
 - Default: `line`
@@ -1026,6 +1132,36 @@ How an interactive haest draws itself at a terminal: line (the answer and its wo
 config.toml   ui = "tui"
 variable      HAEST_UI=tui
 flag          --ui tui
+```
+
+### `wake_on_arrival`
+
+When a turn haest did not start for you (a background subagent's or job's end, another program's message) starts while the prompt waits for you: auto (at once, by itself) or off (once you press Enter).
+With auto, the prompt gives way to that turn and comes back after it on what you had typed. In the TUI's pane the composer stays open meanwhile: the turn's lines go above the pane as any turn's, the status row shows it, and Enter sends your line as during any turn (`queued_input`). At the line prompt the prompt's row goes and the turn is drawn as any turn. Ctrl+C stops the turn, and an approval it asks is asked at once, as is one a background subagent asks while the prompt waits. Such a turn spends as any turn does, and the gate on turns you did not start (`max_agent_turns`) still bounds how many run in a row. A quit you asked for (one Ctrl+D, warned of what it drops) is decided first: what arrives meanwhile waits for Enter. The line prompt gives way only where it can print above itself (stdin and stdout are terminals, and `TERM` is not `dumb`, `cons25` or `emacs`; `NO_COLOR` makes no difference): elsewhere it waits for Enter whatever this says. During a history search (Ctrl+R) it gives way once the search ends; an approval that has waited half a second for that says so, and is asked once Enter ends your line instead. A turn this process suspended (`durable`) still starts none on top of it. `-p`, `--json`, `--stdio`, `haest attach` and a background session are not changed: they never wait for Enter.
+
+- Takes: one of `auto`, `off`
+- Default: `auto`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   wake_on_arrival = "off"
+variable      HAEST_WAKE_ON_ARRIVAL=off
+flag          --wake-on-arrival off
+```
+
+### `queued_input`
+
+What becomes of a message you send while a turn runs (typed in the TUI's pane, sent by haest attach, haest ctl send or another program): steer (it joins the turn at its next step) or after_turn (it waits for the turn to end and runs as a turn of its own).
+The next step comes after the tool calls that run, or after an answer that would have ended the turn, which then goes on with your message: a long tool call (a five-minute command) is not cut short for it, so the message lands once that call ends. A slash command typed during a turn is never sent to the model: it runs once the turn ends. In the TUI's pane a line goes as you press Enter, counted in the status row until it lands; stopping the turn (Esc, Ctrl+C) before it landed puts it back in the composer, unsent. What a background job or subagent sends is not changed. At the line prompt nothing is read while a turn runs, whatever this says: the line editor and the turn would fight for the terminal (see limitations).
+
+- Takes: one of `steer`, `after_turn`
+- Default: `steer`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   queued_input = "after_turn"
+variable      HAEST_QUEUED_INPUT=after_turn
+flag          --queued-input after_turn
 ```
 
 ### `theme`
@@ -1111,6 +1247,8 @@ tools = ["read", "grep", "glob"]
 | [`skill_catalog`](#skill_catalog) | `true` |
 | [`tools`](#tools) | `all` |
 | [`agents`](#agents) | `true` |
+| [`tool_guidance`](#tool_guidance) | `true` |
+| [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
@@ -1126,6 +1264,8 @@ tools = ["read", "grep", "glob"]
 | [`skill_catalog`](#skill_catalog) | `true` |
 | [`tools`](#tools) | `all` |
 | [`agents`](#agents) | `true` |
+| [`tool_guidance`](#tool_guidance) | `true` |
+| [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
@@ -1133,3 +1273,25 @@ tools = ["read", "grep", "glob"]
 | [`ui`](#ui) | `tui` |
 | [`anvil`](#anvil) | `choice,gallery,input,scale` |
 | [`thinking_display`](#thinking_display) | `summarized` |
+
+### `freehand` (built in)
+
+| Setting | Value |
+|---|---|
+| [`tools`](#tools) | `bash` |
+| [`monitor`](#monitor) | `false` |
+| [`tool_guidance`](#tool_guidance) | `false` |
+| [`code`](#code) | `false` |
+| [`agents`](#agents) | `false` |
+| [`web_search`](#web_search) | `off` |
+| [`image`](#image) | `false` |
+| [`mcp`](#mcp) | `false` |
+| [`mods`](#mods) | `false` |
+| [`project_mods`](#project_mods) | `false` |
+| [`context`](#context) | `none` |
+| [`skills`](#skills) | `none` |
+| [`anvil`](#anvil) | `none` |
+| [`workspace`](#workspace) | `real` |
+| [`history_file`](#history_file) | `true` |
+| [`meter`](#meter) | `true` |
+| [`system_prompt`](#system_prompt) | `You work on the user's task in a computer you reach through one tool, Bash: it runs a shell command and returns what it printed. There is no required workflow. You decide how to explore, what to read, when to write code, when to test and when the task is done. Use any program the machine has, write scripts when they save you steps, and run several commands in one call when that is quicker. Every call costs tokens and time, so spend them where they help. When the task is done, end your turn with the answer the user asked for.` |

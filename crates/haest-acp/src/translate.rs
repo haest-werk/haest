@@ -4,15 +4,18 @@
 
 use std::path::{Path, PathBuf};
 
-use agent_client_protocol::v1::schema::{
-    Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, StopReason as AcpStop,
-    ToolCall as AcpCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdateFields,
-    ToolKind,
+use agent_client_protocol::{
+    Error, ErrorCode,
+    v1::schema::{
+        Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, StopReason as AcpStop,
+        ToolCall as AcpCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
+        ToolCallUpdateFields, ToolKind,
+    },
 };
-use haest_core::{JsonMap, StopReason, ToolCall, remedy::Limit, task_board::Task};
+use haest_core::{JsonMap, StopReason, ToolCall, TurnOutcome, remedy::Limit, task_board::Task};
 use haest_mods::{__private::text::squeezed, approval_text};
 use haest_wire::{TaskInfo, TaskState};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The protocol's kind for a tool of haest's `kind` ([`Tool::kind`]): how a
 /// client draws the call.
@@ -22,10 +25,14 @@ pub(crate) fn tool_kind(kind: &str) -> ToolKind {
     match kind {
         "file.read" => ToolKind::Read,
         "file.write" | "file.edit" => ToolKind::Edit,
-        "file.glob" | "text.search" => ToolKind::Search,
-        "shell.exec" | "repl.exec" => ToolKind::Execute,
+        "file.glob" | "text.search" | "web.search" => ToolKind::Search,
+        "shell.exec" | "shell.monitor" | "shell.output" | "task.stop" | "repl.exec" => {
+            ToolKind::Execute
+        }
         "web.fetch" => ToolKind::Fetch,
-        "task.spawn" | "todo.write" => ToolKind::Think,
+        "task.spawn" | "todo.write" | "todo.create" | "todo.update" | "todo.get" | "todo.list" => {
+            ToolKind::Think
+        }
         _ => ToolKind::Other,
     }
 }
@@ -63,6 +70,7 @@ fn said(name: &str, kind: &str, input: &JsonMap) -> String {
         "text.search" => arg(input, "pattern").map(|p| format!("Search for {p}")),
         "shell.exec" => arg(input, "command").map(str::to_string),
         "web.fetch" => arg(input, "url").map(|u| format!("Fetch {u}")),
+        "web.search" => arg(input, "query").map(|q| format!("Search the web for {q}")),
         "task.spawn" => arg(input, "description").map(str::to_string),
         _ => None,
     };
@@ -212,10 +220,20 @@ pub(crate) fn stop_reason(reason: StopReason, limit: Option<&Limit>) -> Option<A
         StopReason::MaxTokens => AcpStop::MaxTokens,
         StopReason::Refusal => AcpStop::Refusal,
         StopReason::Aborted => AcpStop::Cancelled,
-        // EndTurn, ToolUse (a turn never ends on it) and a reason newer than
+        // A plain finish (StopReason::EndTurn) and any reason newer than
         // this crate: the turn is over.
         _ => AcpStop::EndTurn,
     })
+}
+
+/// A turn that failed ([`StopReason::Error`]) as the prompt's error: what
+/// went wrong, and the sort of failure in its data when the loop named one
+/// (`{"errorKind": "payment_required"}`), so a client can tell a spent key
+/// from an error worth a retry.
+pub(crate) fn turn_failed(end: TurnOutcome) -> Error {
+    let why = end.error.unwrap_or_else(|| "the turn failed".to_string());
+    let kind = (end.error_kind).map(|kind| json!({"errorKind": kind.as_str()}));
+    Error::new(ErrorCode::INTERNAL_ERROR, why).data(kind)
 }
 
 #[cfg(test)]

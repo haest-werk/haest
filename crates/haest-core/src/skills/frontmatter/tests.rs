@@ -10,7 +10,10 @@ fn the_flat_reader_skips_blocks_and_unquotes() {
         "empty:",
     ]);
     assert_eq!(meta["name"], Meta::Str("x: y\nA".into()));
-    assert!(!meta.contains_key("nested") && !meta.contains_key("child"));
+    // The block's children are not read as top-level keys; the block key
+    // itself is recorded as unreadable, so present stays told from absent.
+    assert!(!meta.contains_key("child"));
+    assert_eq!(meta["nested"], Meta::Other);
     assert_eq!(meta["list"], Meta::List(vec!["a".into(), "b".into()]));
     assert_eq!(meta["empty"], Meta::Str(String::new()));
 }

@@ -254,3 +254,5 @@ async fn a_subagent_stopped_at_its_own_cap_carries_the_hosts_remedy_for_that_cap
     assert!(answer.contains("REMEDY-SUBAGENT"), "{answer}");
     assert!(!answer.contains("REMEDY-TURN"), "{answer}");
 }
+
+mod stopped;

@@ -1,17 +1,27 @@
 //! `haest attach`: a background session in this terminal, over its control
-//! socket. Its stream shows as it goes by, from what the session still
-//! holds (a turn that runs shows from its start); a line typed goes to it as
-//! a person's input, slash commands included (the session resolves them,
-//! `daemon/slash.rs`); an approval it asks is answered on the prompt's next
-//! line. Ctrl+C stops the turn that runs. Ctrl+D or /detach leaves it
-//! running, /stop ends it. Several terminals may attach to one session,
-//! each seeing the others' input. An answer's ANVIL blocks are drawn and
-//! never asked here: it says so, and a reply goes in the human's words.
+//! socket. It opens on the conversation so far and how it stands (the
+//! first frame, [`first`]: its history, then what the stream's ring holds,
+//! a turn that runs from its start), then its stream shows as it goes by;
+//! a line typed goes to it as a person's input, slash commands included
+//! (the session resolves them, `daemon/slash.rs`), a `y` too; an approval
+//! it asks is asked as one process asks it: the prompt gives way to it (its
+//! line kept), and the answer is read as its question's own
+//! (`follow.rs`, PLAN D94). Ctrl+C stops the turn that runs, at the
+//! prompt or at an approval's question, never a /compact (shown as it
+//! runs; whether an interrupt stops one depends on the session's host,
+//! which the wire does not say: PLAN G17); a second in the same turn
+//! leaves it running, as one process quits there. Ctrl+D or /detach leaves
+//! it running, /stop ends it. Several terminals
+//! may attach to one session, each seeing the others' input. An answer's
+//! ANVIL blocks are drawn and never asked here: it says so, and a reply
+//! goes in the human's words.
 
+mod first;
 mod follow;
 mod view;
 
 use std::{
+    collections::HashMap,
     path::Path,
     process::ExitCode,
     sync::{
@@ -29,11 +39,15 @@ use haest::{
     wire::{Access, Control, Level, Outbound, Request},
 };
 use rustyline::error::ReadlineError;
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    signal::unix::{Signal, SignalKind, signal},
+    sync::{mpsc, watch},
+};
+use tokio_util::sync::CancellationToken;
 
 use self::{
-    follow::Following,
-    view::{Line, View},
+    follow::{Following, Unread},
+    view::{CtrlC, Line, View},
 };
 use crate::{
     ctl::connect,
@@ -43,6 +57,7 @@ use crate::{
     render::{Renderer, TerminalOptions, inert},
     say::errln,
     short,
+    term::{Reader, Term},
     tui::{self, Drawing},
 };
 
@@ -54,7 +69,7 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 const OWN_WORDS: [&str; 4] = ["detach", "expand", "help", "stop"];
 
 /// What this prompt takes; the session's own commands follow (`/help`).
-const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval, /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
+const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs (a second in it detaches), an approval is asked as its own question (y / a / N), /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
 
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
@@ -127,9 +142,9 @@ async fn attached(
     drawing: Drawing,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
-    let (session, model) = match &peer.hello().body {
-        Body::Wire(Outbound::Hello(hello)) => (hello.session.clone(), hello.model_spec.clone()),
-        _ => (String::new(), String::new()),
+    let session = match &peer.hello().body {
+        Body::Wire(Outbound::Hello(hello)) => hello.session.clone(),
+        _ => String::new(),
     };
     // No spinner: the prompt stays open while turns run, and holds the last
     // row.
@@ -147,12 +162,9 @@ async fn attached(
         term.notice(Level::Warning, &note);
     }
     let term = Arc::new(Mutex::new(term));
-    term.lock().unwrap().notice(
-        Level::Info,
-        &format!(
-            "Attached to {sid} (session {session}, {model}). Ctrl+D detaches and it goes on, /stop ends it, /help for more."
-        ),
-    );
+    // Asked before anything else is: the snapshot's call reads up to its
+    // reply, and would drop another's that came first.
+    let first = first::ask(&mut peer).await?;
     // Its reply names the ANVIL kinds the session asks (it waits for a
     // running turn to end).
     let inventory_request = peer.send(Request::Inventory).await?;
@@ -160,23 +172,42 @@ async fn attached(
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
-    peer.send(Request::Events {
-        after: 0,
-        follow: true,
-    })
-    .await?;
+    let (answers, answered) = mpsc::unbounded_channel();
+    if let Drawing::Lines(Some(note)) = &drawing {
+        term.lock().unwrap().notice(Level::Warning, note);
+    }
+    // Listened for before the prompt first opens: rustyline puts back the
+    // handler it found when a read ends, undoing one installed meanwhile.
+    let ctrl_c = signal(SignalKind::interrupt())?;
+    // The prompt opens before the stream is followed: the pane's start
+    // holds the terminal raw while it asks the terminal about itself, and
+    // a line drawn meanwhile loses its carriage returns.
+    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane, None)?;
+    prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
+    let reader = Arc::new(Reader::default());
+    // A second Ctrl+C in a turn, as the signal: the approval questions
+    // asked here give up the terminal, and the prompt gives way.
+    let detaching = CancellationToken::new();
+    let unread = Arc::new(Unread::default());
     let following = Following {
         term: term.clone(),
         view: view.clone(),
         left: left.clone(),
+        first,
+        reader: reader.clone(),
+        answers,
+        asking: HashMap::new(),
+        detaching: detaching.clone(),
+        unread: unread.clone(),
     };
-    let follow = tokio::spawn(following.run(peer, rx, ended_tx));
-    if let Drawing::Lines(Some(note)) = &drawing {
-        term.lock().unwrap().notice(Level::Warning, note);
-    }
-    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane)?;
-    prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
-    let stdin = tokio::sync::Mutex::new(());
+    let follow = tokio::spawn(following.run(peer, rx, answered, ended_tx));
+    let pressed = Pressed {
+        term: term.clone(),
+        view: view.clone(),
+        requests: tx.clone(),
+        detaching: detaching.clone(),
+    };
+    let interrupts = tokio::spawn(pressed.on(ctrl_c));
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
@@ -185,17 +216,40 @@ async fn attached(
         if *ended.borrow() {
             break ended_text;
         }
-        let line = prompt.read(&term, &stdin).await?;
+        // A line this terminal sent and the session gave back unread (the
+        // human stopped first) is where they type again, in front of it.
+        for (sent, line) in unread.take() {
+            prompt.give_back(sent, &line);
+        }
+        // An approval asked meanwhile takes the terminal: the prompt gives
+        // way to it, and opens again after it on the line as it stood. So
+        // does a detach asked by the signal, and a line given back.
+        term.lock().unwrap().set_wakes(prompt.gives_way());
+        let gives_way = async {
+            tokio::select! {
+                () = reader.wanted() => {}
+                () = detaching.cancelled() => {}
+                () = unread.came() => {}
+            }
+        };
+        let read = prompt
+            .read_until(&term, reader.stdin(), gives_way, || {})
+            .await?;
+        if detaching.is_cancelled() {
+            break detached;
+        }
+        let Some(line) = read else {
+            continue;
+        };
         if *ended.borrow() {
             break ended_text;
         }
         // With the line typed, for input this terminal does not write again.
         let request = match line {
-            Ok(typed) if typed.trim().is_empty() => continue,
-            Ok(typed) => {
-                prompt.remember(&typed);
-                let line = view.lock().unwrap().line(&typed);
-                match line {
+            Ok(text) if text.trim().is_empty() => continue,
+            Ok(text) => {
+                prompt.remember(&text);
+                match View::line(&text) {
                     Line::Detach => break detached,
                     Line::Stop => {
                         left.store(true, Ordering::Relaxed);
@@ -213,19 +267,14 @@ async fn attached(
                         term.lock().unwrap().expand();
                         continue;
                     }
-                    Line::Answer { ask, answer } => (Request::ApprovalAnswer { ask, answer }, None),
                     Line::Send(text) => (Request::turn(text.clone()), Some(text)),
                 }
             }
-            Err(ReadlineError::Interrupted) => {
-                if !view.lock().unwrap().running() {
-                    continue;
-                }
-                term.lock()
-                    .unwrap()
-                    .notice(Level::Info, "Stopping the turn.");
-                (Request::Control(Control::Interrupt), None)
-            }
+            Err(ReadlineError::Interrupted) => match pressed_ctrl_c(&term, &view) {
+                CtrlC::Stop => (Request::Control(Control::Interrupt), None),
+                CtrlC::Detach => break detached,
+                CtrlC::Nothing => continue,
+            },
             Err(ReadlineError::Eof) => break detached,
             Err(e) => return Err(e.into()),
         };
@@ -235,9 +284,61 @@ async fn attached(
     };
     left.store(true, Ordering::Relaxed);
     // The follow ends with its requests, and the connection with it.
+    interrupts.abort();
     drop(tx);
     let _ = tokio::time::timeout(Duration::from_secs(1), follow).await;
     prompt.save(history);
     prompt.close().await;
     Ok(said)
+}
+
+/// What a first Ctrl+C in a turn says the second does: one process says
+/// it quits ([`QUIT`](crate::render::QUIT)).
+const DETACH_KEY: &str = "Ctrl+C again to detach";
+
+/// Ctrl+C, as [`View::ctrl_c`] takes it: a stop of the turn that runs is
+/// said here, with what a second Ctrl+C in it does.
+fn pressed_ctrl_c(term: &Mutex<Term>, view: &Mutex<View>) -> CtrlC {
+    let pressed = view.lock().unwrap().ctrl_c();
+    if pressed == CtrlC::Stop {
+        let said = format!("Stopping the turn... ({DETACH_KEY})");
+        term.lock().unwrap().notice(Level::Warning, &said);
+    }
+    pressed
+}
+
+/// Ctrl+C as the signal: at an approval's question, read with the terminal
+/// not raw, or in the pane while a question waits. It does what Ctrl+C at
+/// the prompt does ([`pressed_ctrl_c`]), and never ends haest the default
+/// way.
+struct Pressed {
+    term: Arc<Mutex<Term>>,
+    view: Arc<Mutex<View>>,
+    /// Where a stop goes, for the session.
+    requests: mpsc::Sender<(Request, Option<String>)>,
+    /// Cancelled for a detach: the questions asked here give up the
+    /// terminal, and the prompt gives way and leaves.
+    detaching: CancellationToken,
+}
+
+impl Pressed {
+    /// Takes each `ctrl_c` until the requests close, a detach, or the
+    /// attach ends (aborted as it does).
+    async fn on(self, mut ctrl_c: Signal) {
+        while ctrl_c.recv().await.is_some() {
+            match pressed_ctrl_c(&self.term, &self.view) {
+                CtrlC::Stop => {
+                    let stop = (Request::Control(Control::Interrupt), None);
+                    if self.requests.send(stop).await.is_err() {
+                        return;
+                    }
+                }
+                CtrlC::Detach => {
+                    self.detaching.cancel();
+                    return;
+                }
+                CtrlC::Nothing => {}
+            }
+        }
+    }
 }

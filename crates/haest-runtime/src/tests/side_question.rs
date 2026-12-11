@@ -260,7 +260,7 @@ async fn an_interrupt_gives_up_every_btw_started_before_it() {
     backend.control(Control::Interrupt).await.unwrap();
     for asked in [first, second] {
         let ended = within(asked).await.unwrap().unwrap();
-        assert_eq!(ended.stop_reason, StopReason::EndTurn, "no turn ran");
+        assert_eq!(ended.stop_reason, StopReason::Aborted, "interrupted");
     }
     let told = within(sub.recv()).await.unwrap();
     let warned = matches!(

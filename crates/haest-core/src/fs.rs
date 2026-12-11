@@ -301,6 +301,34 @@ pub trait Fs: Send + Sync {
         bytes.truncate(max);
         Ok(bytes)
     }
+    /// The first `max` bytes of the file at `path` (all of a shorter one),
+    /// as [`Fs::read_head`] reads them, only when it is a plain file: the
+    /// path names it itself, not through a symbolic link, and no other name
+    /// links to it. For a file a host reads on its own behalf where a
+    /// program it runs may write (a sandboxed shell): a link put there
+    /// would have the host read what the link names, which that program
+    /// may not.
+    ///
+    /// The default refuses what [`Fs::read_link`] reads as a link, then
+    /// reads with `read_head`: right for a file system with no links of its
+    /// own. One with links overrides it to look at the file it opened (the
+    /// real disk opens with `O_NOFOLLOW` and checks the open file), so a
+    /// link swapped in between the look and the read is refused too; a
+    /// wrapper over another `Fs` forwards it.
+    ///
+    /// # Errors
+    ///
+    /// [`Fs::read_head`]'s, and `InvalidInput` when `path` is a symbolic
+    /// link, another name links to the file, or it is not a regular file.
+    async fn read_plain(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
+        if self.read_link(path).await.is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is a symbolic link", path.display()),
+            ));
+        }
+        self.read_head(path, max).await
+    }
     /// Create the file or replace its contents with `data`.
     ///
     /// # Errors

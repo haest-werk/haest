@@ -102,7 +102,7 @@ async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_a
     let from_person = "[Message from owner, the person you work for]\n\nonly the docs";
     assert!(answer.contains(from_person), "{answer}");
     assert!(
-        answer.contains("[Message from agent \"main\"]\n\nalso the tests"),
+        answer.contains(&Sender::Agent("main".into()).frame("also the tests")),
         "{answer}"
     );
     // A finished member refuses the person too, and nothing more is heard.
@@ -142,7 +142,7 @@ async fn main_gets_a_background_answer_through_submit_answer_and_a_message_throu
     assert_eq!(
         r.for_main(),
         [
-            ForMain::Message("[Message from agent \"worker\"]\n\nhalfway".into()),
+            ForMain::Message("<agent-message from=\"worker\">\nhalfway\n</agent-message>".into()),
             ForMain::Answer("[Agent \"worker\" finished]\n\ndone".into()),
             ForMain::Message(
                 "[Message from owner, the person you work for]\n\nhow is it going?".into()

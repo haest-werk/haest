@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod newer;
+mod stored;
 
 fn key() -> RunKey {
     RunKey::new("s1/1")
@@ -285,7 +286,7 @@ async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
         panic!("{:?}", r.for_main());
     };
     assert!(
-        answer.starts_with("[Agent \"scout-1\" finished]"),
+        answer.starts_with("[Agent \"scout-1\" stopped early]"),
         "{answer}"
     );
     // Handed back, not taken in yet: a resume would hand it back again.
@@ -380,7 +381,7 @@ fn budgeted() -> crate::agents::SubagentCaps {
     crate::agents::SubagentCaps {
         usd: 0.4,
         time: std::time::Duration::from_secs(15 * 60),
-        budgets: true,
+        budgets: haest_core::caps::SubagentBudgets::Capped,
         ..caps()
     }
 }
@@ -823,7 +824,7 @@ async fn a_stop_agent_call_runs_again_on_resume_and_a_message_is_not_sent_again(
         };
         tool.on_resume_call(&call, &[]).unwrap()
     };
-    assert!(matches!(how("StopAgent"), ResumeCall::Rerun));
+    assert!(matches!(how("TaskStop"), ResumeCall::Rerun));
     assert!(matches!(how("SendMessage"), ResumeCall::Report));
 }
 

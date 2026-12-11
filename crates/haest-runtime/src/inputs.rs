@@ -5,7 +5,7 @@
 mod resume;
 mod set;
 
-use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef};
+use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
 use haest_providers::{CustomProviders, RoutingScopes, http::HttpClientRef};
@@ -53,6 +53,7 @@ pub struct RuntimeInputs {
     pub(crate) models: Option<ModelResolverRef>,
     pub(crate) plan: Option<PlanMod>,
     pub(crate) thinking_summary_warning: bool,
+    pub(crate) remedies: Remedies,
     #[cfg(feature = "prompt")]
     pub(crate) prompt_template: Option<haest_prompt::PromptTemplate>,
     #[cfg(feature = "durable")]
@@ -134,5 +135,10 @@ impl RuntimeInputs {
     /// ([`with_thinking_summary_warning`](Self::with_thinking_summary_warning)).
     pub fn thinking_summary_warning(&self) -> bool {
         self.thinking_summary_warning
+    }
+
+    /// The host's way past each limit ([`with_remedies`](Self::with_remedies)).
+    pub fn remedies(&self) -> &Remedies {
+        &self.remedies
     }
 }

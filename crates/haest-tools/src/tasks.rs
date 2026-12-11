@@ -99,7 +99,7 @@ struct TaskGetTool(TaskBoard);
 /// let board = TaskBoard::default();
 /// let tools = task_tools(board.clone());
 /// let ctx = ToolContext::new("/", ShutWorkspace);
-/// tools[0].execute(input(json!({"subject": "Write the docs"}))?, &ctx).await?;
+/// tools[0].execute(input(json!({"subject": "Write the docs", "description": "the readme and the guide"}))?, &ctx).await?;
 /// // The host sees the model's list on its own board: a clone is the same board.
 /// assert_eq!(board.list()[0].subject, "Write the docs");
 /// # Ok(())
@@ -120,10 +120,16 @@ impl Tool for TaskCreateTool {
         "TaskCreate"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.create"
     }
     fn description(&self) -> String {
         "Add a task to your task list. Use it for work with 3+ steps: one task per step, then mark each in_progress when you start it and completed when it is done. The human sees the list live.".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "Use TaskCreate for work of 3 or more steps: one task per step, before you start."
+                .into(),
+        )
     }
     fn parameters(&self) -> Value {
         json!({
@@ -131,9 +137,10 @@ impl Tool for TaskCreateTool {
             "properties": {
                 "subject": {"type": "string", "description": "Short imperative title"},
                 "description": {"type": "string", "description": "What needs to be done"},
-                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"}
+                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"},
+                "metadata": {"type": "object", "description": "Arbitrary key-value data to attach to the task"}
             },
-            "required": ["subject"]
+            "required": ["subject", "description"]
         })
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
@@ -141,8 +148,15 @@ impl Tool for TaskCreateTool {
             .0
             .create(NewTask {
                 subject: req_str(&input, "subject")?.into(),
-                description: opt_str(&input, "description")?.map(Into::into),
+                description: Some(req_str(&input, "description")?.into()),
                 active_form: opt_str(&input, "activeForm")?.map(Into::into),
+                metadata: match input.get("metadata") {
+                    None => None,
+                    Some(serde_json::Value::Object(m)) => Some(m.clone()),
+                    Some(_) => {
+                        return Err(ToolError::Input("metadata must be a JSON object".into()));
+                    }
+                },
             })
             .map_err(on_board)?;
         Ok(ToolOutput::text(format!(
@@ -158,10 +172,13 @@ impl Tool for TaskUpdateTool {
         "TaskUpdate"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.update"
     }
     fn description(&self) -> String {
         "Change a task: status (pending, in_progress, completed, or deleted to remove it), subject, description, owner, or dependencies (addBlockedBy / addBlocks take task ids).".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskUpdate to mark a task in_progress as you start it and completed only once it is done.".into())
     }
     fn parameters(&self) -> Value {
         json!({
@@ -204,13 +221,16 @@ impl Tool for TaskListTool {
         "TaskList"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.list"
     }
     fn read_only(&self) -> bool {
         true
     }
     fn description(&self) -> String {
         "List every task with its id, status and blockers.".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskList to see where the work stands and pick the next task.".into())
     }
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {}})
@@ -231,13 +251,16 @@ impl Tool for TaskGetTool {
         "TaskGet"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.get"
     }
     fn read_only(&self) -> bool {
         true
     }
     fn description(&self) -> String {
         "One task in full, including its description.".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskGet to read one task in full before you work on it.".into())
     }
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {"taskId": id_param()}, "required": ["taskId"]})
@@ -249,7 +272,16 @@ impl Tool for TaskGetTool {
         } else {
             format!("blocks {}", t.blocks.join(", "))
         };
-        let parts = [line(&t), t.description.clone().unwrap_or_default(), blocks];
+        let metadata = match &t.metadata {
+            Some(m) => format!("metadata: {}", serde_json::Value::Object(m.clone())),
+            None => String::new(),
+        };
+        let parts = [
+            line(&t),
+            t.description.clone().unwrap_or_default(),
+            blocks,
+            metadata,
+        ];
         let content: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         Ok(ToolOutput::text(content.join("\n")))
     }

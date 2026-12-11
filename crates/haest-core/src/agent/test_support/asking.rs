@@ -21,8 +21,9 @@ use crate::{
 pub(crate) enum Asked {
     /// `after_model_call`: the answer's call ids; whether it was last in history.
     Answer { calls: Vec<String>, last: bool },
-    /// `before_turn_end`.
-    TurnEnd,
+    /// `before_turn_end`: whether the assistant answer was still last in
+    /// history.
+    TurnEnd { assistant_last: bool },
     /// A call of the logging tool ran, by id.
     Tool(String),
 }
@@ -67,11 +68,15 @@ impl AgentHooks for Asking {
     }
     async fn before_turn_end(
         &self,
-        _: &mut Agent,
+        agent: &mut Agent,
         _: &TurnOutcome,
         _: &CancellationToken,
     ) -> Result<Option<String>, BoxError> {
-        self.seen.lock().unwrap().push(Asked::TurnEnd);
+        let assistant_last = matches!(agent.history().last(), Some(Message::Assistant(_)));
+        self.seen
+            .lock()
+            .unwrap()
+            .push(Asked::TurnEnd { assistant_last });
         let mut go_on = self.go_on.lock().unwrap();
         let next = (!go_on.is_empty()).then(|| go_on.remove(0));
         Ok(self.always.or(next).map(String::from))

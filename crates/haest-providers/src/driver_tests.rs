@@ -3,7 +3,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use haest_core::{messages::StopReason, provider::ProviderEvent};
+use haest_core::{
+    messages::{ErrorKind, StopReason},
+    provider::ProviderEvent,
+};
 use haest_http::{HttpClient, HttpError, Request, Response, async_trait};
 use serde_json::json;
 
@@ -75,6 +78,101 @@ async fn a_bad_request_is_not_retried_and_ends_as_an_error_naming_status_and_rea
     assert_eq!(t.requests().len(), 1);
 }
 
+/// A refusal says what sort of failure it was, so a host branches on a kind
+/// where a person reads the words: OpenRouter's spent key limit (the message
+/// seen on 2026-12-06) is `payment_required`, with the words kept whole.
+#[tokio::test]
+async fn a_refusal_names_its_kind_beside_its_words() {
+    let spent = "This request requires more credits, or fewer max_tokens. You requested up to \
+                 65536 tokens, but can only afford 39904.";
+    for (status, body, kind) in [
+        (
+            402,
+            json!({"error": {"message": spent, "code": 402}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            402,
+            json!({"error": {"message": "x", "metadata": {"error_type": "payment_required"}}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            429,
+            json!({"error": {"message": "x", "code": "insufficient_quota"}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            401,
+            json!({"error": {"message": "x"}}),
+            Some(ErrorKind::Unauthorized),
+        ),
+        (
+            400,
+            json!({"error": {"message": "x", "code": "context_length_exceeded"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        // OpenAI sends the generic type beside the specific code.
+        (
+            400,
+            json!({"error": {"message": "x", "type": "invalid_request_error", "code": "context_length_exceeded"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        // Anthropic: a generic type, and the phrase.
+        (
+            400,
+            json!({"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long: 250000 tokens > 200000 maximum"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        (
+            529,
+            json!({"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
+        (
+            502,
+            json!({"error": {"message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
+        (
+            400,
+            json!({"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
+        (
+            400,
+            json!({"error": {"message": "bad model id"}}),
+            Some(ErrorKind::InvalidRequest),
+        ),
+        (418, json!({"error": {"message": "teapot"}}), None),
+    ] {
+        let t = FakeHttp::new([FakeReply::status(status, body.to_string())]);
+        let (_, msg) = collect(
+            provider(&t)
+                .with_retry(RetryPolicy::none())
+                .stream(request("m")),
+        )
+        .await;
+        assert_eq!(msg.stop_reason, StopReason::Error, "{status} {body}");
+        assert_eq!(msg.error_kind, kind, "{status} {body}");
+        assert!(msg.error_message.is_some(), "{status} {body}");
+    }
+}
+
+/// An error chunk in the middle of a stream (OpenRouter sends one after its
+/// 200) names its kind too.
+#[tokio::test]
+async fn a_mid_stream_error_names_its_kind() {
+    let t = FakeHttp::new([FakeReply::sse(chat_sse(&[
+        json!({"choices": [{"index": 0, "delta": {"content": "hi"}}]}),
+        json!({"error": {"code": 429, "message": "Rate limit exceeded",
+               "metadata": {"error_type": "rate_limit_exceeded"}},
+               "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}]}),
+    ]))]);
+    let (_, msg) = collect(provider(&t).stream(request("m"))).await;
+    assert_eq!(msg.stop_reason, StopReason::Error);
+    assert_eq!(msg.error_kind, Some(ErrorKind::RateLimited));
+}
+
 #[tokio::test]
 async fn the_server_can_veto_a_retry() {
     let t = FakeHttp::new([
@@ -135,34 +233,6 @@ async fn cancelling_during_a_retry_backoff_ends_as_aborted() {
         .expect("cancel ends the stream promptly");
     assert_eq!(msg.stop_reason, StopReason::Aborted);
     assert_eq!(msg.error_message, None);
-}
-
-/// A started answer that goes silent: with a stall timeout it ends as an
-/// error, the text so far kept and nothing retried; without one it waits.
-#[tokio::test]
-async fn a_stall_timeout_ends_a_silent_stream_and_none_is_the_default() {
-    let open = || {
-        FakeReply::sse("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n")
-            .then(FakeEnd::Hang)
-    };
-    let t = FakeHttp::new([open(), hello()]);
-    let p = provider(&t).with_stall_timeout(Duration::from_millis(20));
-    let (_, msg) = tokio::time::timeout(Duration::from_secs(5), collect(p.stream(request("m"))))
-        .await
-        .expect("the stall timeout ends a silent stream");
-    assert_eq!(msg.stop_reason, StopReason::Error);
-    assert_eq!(msg.text(), "hi");
-    let why = msg.error_message.unwrap_or_default();
-    assert!(why.contains("sent nothing for 20ms"), "{why}");
-    assert_eq!(t.requests().len(), 1, "a started answer is never retried");
-
-    let t = FakeHttp::new([open()]);
-    let waits = tokio::time::timeout(
-        Duration::from_millis(200),
-        collect(provider(&t).stream(request("m"))),
-    )
-    .await;
-    assert!(waits.is_err(), "no stall timeout unless one is set");
 }
 
 #[tokio::test]

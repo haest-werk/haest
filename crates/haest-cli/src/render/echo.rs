@@ -33,15 +33,22 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// took are drawn again as the human's turn, where the terminal takes
     /// escapes (an empty line leaves none).
     pub(super) fn echo_over_the_prompt(&mut self, line: &str) {
+        if self.erase_the_prompt(line) && !line.trim().is_empty() {
+            self.echo(line);
+        }
+    }
+
+    /// The rows the line prompt took for `line` are erased, the row its end
+    /// left included, where the terminal takes escapes: false where it does
+    /// not, and they stay.
+    pub(super) fn erase_the_prompt(&mut self, line: &str) -> bool {
         if !self.echoes || self.json || self.pane.is_some() {
-            return;
+            return false;
         }
         let rows = prompt_rows(line, (self.columns)());
         let _ = write!(self.err, "\r\x1b[{rows}A\x1b[J");
         let _ = self.err.flush();
-        if !line.trim().is_empty() {
-            self.echo(line);
-        }
+        true
     }
 
     /// `text`, the human's turn, as a block: drawn where the terminal

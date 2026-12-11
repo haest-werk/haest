@@ -200,6 +200,31 @@ fn a_refusal_never_holds_a_headers_value_or_the_url() {
     }
 }
 
+/// A header whose value is not text is refused naming the header the way
+/// every other refusal does: a whole pasted header line as its name shows
+/// only up to the name's end, and an escape in it never reaches the
+/// terminal.
+#[test]
+fn a_header_that_is_not_text_is_named_without_what_follows_its_name() {
+    for (name, shown) in [
+        (
+            format!("Authorization: Bearer {TOKEN}"),
+            "\"Authorization…\"",
+        ),
+        ("\u{1b}[2J".to_string(), "\"…\""),
+        ("x-api-key".to_string(), "\"x-api-key\""),
+    ] {
+        let setting =
+            json!({ "turn.end": [{ "url": "https://a.example", "headers": { name: 1 } }] });
+        let why = read(setting).unwrap_err();
+        assert!(
+            why.contains(&format!("header {shown} must be text")),
+            "{why}"
+        );
+        assert!(!why.contains(TOKEN) && !why.contains('\u{1b}'), "{why:?}");
+    }
+}
+
 #[test]
 fn a_headers_name_in_variables_is_filled_in_and_an_unset_one_is_said() {
     let s = read(json!({
@@ -251,6 +276,14 @@ fn debug_shows_a_header_by_its_name_and_a_url_without_its_credentials() {
     assert!(!shown.contains(TOKEN), "{shown}");
     assert!(
         shown.contains("authorization") && shown.contains("review.example"),
+        "{shown}"
+    );
+    // An entry not yet checked shows a pasted header line as its name only.
+    let entry = HookEntry::http("https://a.example")
+        .with_header(format!("authorization: Bearer {TOKEN}"), "v");
+    let shown = format!("{entry:?}");
+    assert!(
+        !shown.contains(TOKEN) && shown.contains("authorization…"),
         "{shown}"
     );
 }
@@ -339,7 +372,47 @@ fn entries_built_in_rust_are_the_files_and_held_to_its_rules() {
         (
             ModEvent::TurnEnd,
             HookEntry::http("https://a.example").with_header("bad name", TOKEN),
-            "`bad name` is not a header name",
+            "header \"bad…\" has a name HTTP cannot carry",
+        ),
+        // A delimiter: no HTTP client sends it, so it is refused here, not
+        // on the hook's first call.
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example").with_header("x(a)", TOKEN),
+            "header \"x…\" has a name HTTP cannot carry",
+        ),
+        // A line break would end the header: refused here, not on the
+        // hook's first call.
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header("authorization", format!("Bearer {TOKEN}\r\nx-evil: 1")),
+            "header \"authorization\" has a value HTTP cannot carry",
+        ),
+        // A whole pasted header line, whatever ends its name: the name
+        // shows, never what follows it, a secret.
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header(format!("authorization: Bearer {TOKEN}"), "v"),
+            "header \"authorization…\" has a name HTTP cannot carry",
+        ),
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header(format!("authorization Bearer {TOKEN}"), "v"),
+            "header \"authorization…\" has a name HTTP cannot carry",
+        ),
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header(format!("authorization\tBearer {TOKEN}"), "v"),
+            "header \"authorization…\" has a name HTTP cannot carry",
+        ),
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example").with_header(format!("x-api-key={TOKEN}"), "v"),
+            "header \"x-api-key…\" has a name HTTP cannot carry",
         ),
     ];
     for (event, entry, says) in refused {

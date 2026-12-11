@@ -56,6 +56,17 @@ where
     Ok(word.parse().unwrap_or(T::UNKNOWN))
 }
 
+/// [`lenient`] for an optional word: an absent or null one stays None, an
+/// unknown one reads as `T::UNKNOWN`.
+pub(crate) fn lenient_opt<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr + Unknown,
+{
+    let word = <Option<String> as serde::Deserialize>::deserialize(d)?;
+    Ok(word.map(|w| w.parse().unwrap_or(T::UNKNOWN)))
+}
+
 /// A set of switches named by words, in one fixed order.
 ///
 /// [`word_set!`](crate::word_set) implements it; read a list setting with

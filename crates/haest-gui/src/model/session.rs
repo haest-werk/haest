@@ -89,6 +89,10 @@ pub struct SessionModel {
     pub usd_estimated: bool,
     /// Inputs waiting for the next turn.
     pub queued: usize,
+    /// Of `queued`, the inputs sent for a turn of their own (a person's, a
+    /// peer's); the rest arrived for a turn nobody asked for, or the turn
+    /// gate holds it for a person's next message.
+    pub inputs: usize,
     /// The conversation's message count.
     pub messages: usize,
     /// The connection to it.
@@ -131,6 +135,7 @@ impl SessionModel {
             usd: None,
             usd_estimated: false,
             queued: 0,
+            inputs: 0,
             messages: 0,
             conn: Conn::Connecting,
             tree: AgentTree::new(),
@@ -224,6 +229,17 @@ impl SessionModel {
             self.asks.retain(|a| matches!(a.id, AskId::Approval(_)));
         }
         self.stream_mut(agent).event(ev);
+        // How the person goes on, under main's turn only: the composer
+        // writes to main, and a subagent's turn stops at a turn cap too
+        // (`max_repeats`, `max_turn_tokens`).
+        if agent == MAIN
+            && let LoopEvent::TurnEnd {
+                limit: Some(limit), ..
+            } = ev
+            && let Some(hint) = limit.next_turn_hint()
+        {
+            self.stream_mut(agent).hint(hint);
+        }
         self.timeline_mut(agent).event(ev, ts);
     }
 
@@ -269,6 +285,7 @@ impl SessionModel {
                 self.usd = now.usd;
                 self.usd_estimated = now.usd_estimated;
                 self.queued = now.queued;
+                self.inputs = now.inputs;
                 self.messages = now.messages;
             }
             Outbound::ApprovalAsk(a) => {
@@ -363,6 +380,13 @@ impl SessionModel {
     pub fn answering(&mut self, ask: AskId, answer: Answer) {
         if let Some(a) = self.asks.iter_mut().find(|a| a.id == ask) {
             a.answering = Some(answer);
+        }
+    }
+
+    /// haest-gui's answer never reached the haest: the ask is open again.
+    pub fn unanswered(&mut self, ask: AskId) {
+        if let Some(a) = self.asks.iter_mut().find(|a| a.id == ask) {
+            a.answering = None;
         }
     }
 

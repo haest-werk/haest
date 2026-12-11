@@ -38,12 +38,14 @@ fn sorted(value: Value) -> Value {
     }
 }
 
-#[tokio::test]
-async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
+/// Every tool of a conversation with every built-in, Code and subagents on,
+/// and `tool_guidance` as given: name, description and schema, keys sorted.
+async fn specs(tool_guidance: bool) -> Value {
     let settings = Settings {
         code: true,
         agents: true,
         tools: BuiltinTools::ALL,
+        tool_guidance,
         data_dir: "/data".into(),
         ..Settings::bare("/w", "/h")
     };
@@ -67,8 +69,12 @@ async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
             })
         })
         .collect();
-    let specs = sorted(Value::Array(specs));
-    let now = serde_json::to_string_pretty(&specs).unwrap() + "\n";
+    sorted(Value::Array(specs))
+}
+
+#[tokio::test]
+async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
+    let now = serde_json::to_string_pretty(&specs(false).await).unwrap() + "\n";
     if std::env::var_os("HAEST_BLESS").is_some() {
         std::fs::write(GOLDEN, &now).unwrap();
     }
@@ -77,4 +83,29 @@ async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
         now == then,
         "a tool reads otherwise than in 0.8.0 (HAEST_BLESS=1 rewrites {GOLDEN})"
     );
+}
+
+/// T81: `tool_guidance` changes what Agent says, and nothing else: no other
+/// tool's text, and no tool's schema. Bash changes too where it runs
+/// background jobs, which this sandboxed build has none of
+/// (`tools_tests::tool_guidance_reaches_bash_with_background_jobs`).
+#[tokio::test]
+async fn tool_guidance_changes_only_the_agent_description() {
+    let (off, on) = (specs(false).await, specs(true).await);
+    let (Value::Array(off), Value::Array(on)) = (off, on) else {
+        panic!("a list of tools")
+    };
+    assert_eq!(off.len(), on.len());
+    let mut changed = Vec::new();
+    for (was, is) in off.iter().zip(&on) {
+        assert_eq!(
+            (&was["name"], &was["parameters"]),
+            (&is["name"], &is["parameters"])
+        );
+        if was["description"] != is["description"] {
+            changed.push(is["name"].as_str().unwrap().to_owned());
+        }
+    }
+    changed.sort();
+    assert_eq!(changed, ["Agent"]);
 }

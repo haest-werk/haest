@@ -2,10 +2,10 @@
 
 use std::{collections::BTreeMap, fmt, path::PathBuf};
 
-use haest_http::__private::{REDACTED, UrlDebug};
+use haest_http::__private::{HeaderMapNames, REDACTED, UrlDebug};
 
-/// Headers or variables as Debug output shows them: each name, never its
-/// value (a token rides in one).
+/// Variables as Debug output shows them: each name, never its value (a
+/// token rides in one).
 struct Names<'a>(&'a BTreeMap<String, String>);
 
 impl fmt::Debug for Names<'_> {
@@ -109,8 +109,9 @@ impl McpTransport {
 /// A streamable-HTTP MCP server; `headers` ride on every request (an
 /// `Authorization` included). Start from [`McpTransport::http`].
 ///
-/// Its Debug output names the headers and never shows their values, and
-/// shows the URL without its userinfo, query values or fragment. A key goes
+/// Its Debug output names the headers (a pasted header line only up to its
+/// name) and never shows their values, and shows the URL without its
+/// userinfo, query values or fragment. A key goes
 /// in a header or the query, never the URL's path: a path segment cannot be
 /// told from a name, so the path shows in Debug output, logs and errors.
 #[derive(Clone, PartialEq, Eq)]
@@ -147,7 +148,7 @@ impl fmt::Debug for HttpTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HttpTransport")
             .field("url", &UrlDebug(&self.url))
-            .field("headers", &Names(&self.headers))
+            .field("headers", &HeaderMapNames(&self.headers))
             .finish()
     }
 }

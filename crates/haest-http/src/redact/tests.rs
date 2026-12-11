@@ -148,11 +148,18 @@ fn a_shown_url_escapes_its_control_characters() {
 
 #[test]
 fn debug_shows_header_names_and_a_quoted_url() {
-    let headers = [("Authorization".to_string(), "Bearer sk-1".to_string())];
-    assert_eq!(
-        format!("{:?}", HeaderNames(&headers)),
-        r#"[("Authorization", "<redacted>")]"#
-    );
+    let headers = [
+        ("Authorization".to_string(), "Bearer sk-1".to_string()),
+        (
+            "Authorization: Bearer sk-SECRET".to_string(),
+            "v".to_string(),
+        ),
+    ];
+    let shown = r#"[("Authorization", "<redacted>"), ("Authorization…", "<redacted>")]"#;
+    assert_eq!(format!("{:?}", HeaderNames(&headers)), shown);
+    // A map of them shows the same, in its order.
+    let map = std::collections::BTreeMap::from(headers);
+    assert_eq!(format!("{:?}", HeaderMapNames(&map)), shown);
     assert_eq!(
         format!("{:?}", UrlDebug("https://u:p@h/")),
         r#""https://<redacted>@h/""#

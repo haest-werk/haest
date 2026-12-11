@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::testkit::{input, shut_ctx as ctx};
-use haest_core::{ToolRef, Tools};
+use haest_core::{ToolRef, Tools, deferred_tools::DeferMode};
 
 /// A tool that answers with its name and the input it ran with.
 struct Fake(&'static str, &'static str);
@@ -55,51 +55,28 @@ fn deferral(mode: DeferMode) -> ToolDeferral {
 }
 
 #[test]
-fn off_advertises_everything_proxy_and_grow_hide_mcp_schemas_behind_tool_search() {
+fn off_advertises_everything_and_grow_hides_mcp_schemas_behind_tool_search() {
     assert_eq!(
         names(&deferral(DeferMode::Off)),
         ["Read", "mcp__x__weather", "mcp__x__stocks"]
-    );
-    assert_eq!(
-        names(&deferral(DeferMode::Proxy)),
-        ["Read", "ToolSearch", "CallTool"]
     );
     assert_eq!(names(&deferral(DeferMode::Grow)), ["Read", "ToolSearch"]);
 }
 
 #[tokio::test]
-async fn grow_adds_what_tool_search_loads_and_proxy_never_changes_the_list() {
-    for mode in [DeferMode::Grow, DeferMode::Proxy] {
-        let d = deferral(mode);
-        let search = find(&advertise(&d, &all()), "ToolSearch");
-        let q = input(json!({"query": "select:mcp__x__weather"}));
-        let out = search.execute(q, &ctx()).await.unwrap();
-        assert!(out.content.contains("\"name\":\"mcp__x__weather\""));
-        let want: &[&str] = if mode == DeferMode::Grow {
-            &["Read", "ToolSearch", "mcp__x__weather"]
-        } else {
-            &["Read", "ToolSearch", "CallTool"]
-        };
-        assert_eq!(names(&d), want);
-    }
-}
-
-#[tokio::test]
-async fn call_tool_runs_the_named_deferred_tool_with_its_input() {
-    let d = deferral(DeferMode::Proxy);
-    let call = find(&advertise(&d, &all()), "CallTool");
-    let stocks = input(json!({"name": "mcp__x__stocks", "input": {"symbol": "AAPL"}}));
-    let out = call.execute(stocks, &ctx()).await.unwrap();
-    assert_eq!(out.content, "mcp__x__stocks ran with {\"symbol\":\"AAPL\"}");
-    let unknown = input(json!({"name": "mcp__x__nope", "input": {}}));
-    let err = call.execute(unknown, &ctx()).await;
-    assert!(matches!(err, Err(ToolError::Input(_))));
+async fn grow_adds_what_tool_search_loads() {
+    let d = deferral(DeferMode::Grow);
+    let search = find(&advertise(&d, &all()), "ToolSearch");
+    let q = input(json!({"query": "select:mcp__x__weather"}));
+    let out = search.execute(q, &ctx()).await.unwrap();
+    assert!(out.content.contains("\"name\":\"mcp__x__weather\""));
+    assert_eq!(names(&d), ["Read", "ToolSearch", "mcp__x__weather"]);
 }
 
 #[test]
 fn a_hosts_messaging_tools_stay_loaded_so_a_channel_guide_can_name_them() {
     let suffixes = ["__send_message", "__list_conversations"];
-    let d = ToolDeferral::new(DeferMode::Proxy).with_always_loaded(suffixes);
+    let d = ToolDeferral::new(DeferMode::Grow).with_always_loaded(suffixes);
     let mut with_host = all();
     with_host.push(Fake("mcp__host__send_message", "send"));
     with_host.push(Fake("mcp__host__list_conversations", "list"));
@@ -141,7 +118,7 @@ fn tool_search_says_what_each_deferred_tool_is_for_in_one_short_line() {
 async fn keyword_search_ranks_name_hits_over_description_hits() {
     let pool = &all()[1..];
     let hits = |q: &str| -> Vec<String> {
-        search_tools(pool, q)
+        search_tools(pool, q, DEFAULT_MAX_RESULTS)
             .iter()
             .map(|t| t.name().to_string())
             .collect()
