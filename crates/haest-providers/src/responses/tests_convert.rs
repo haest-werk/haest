@@ -111,7 +111,7 @@ fn user_text_assistant_text_tool_calls_and_tool_results_map_to_input_items_in_or
         json!([
             {"role": "user", "content": "go"},
             {"type": "reasoning", "summary": [{"type": "summary_text", "text": "plan"}], "encrypted_content": "ENC1"},
-            {"role": "assistant", "content": "ok"},
+            {"role": "assistant", "content": "ok", "phase": "commentary"},
             {"type": "function_call", "call_id": "call_1", "name": "Read", "arguments": "{\"file_path\":\"a\"}"},
             {"type": "function_call_output", "call_id": "call_1", "output": "data"},
             {"type": "function_call_output", "call_id": "call_2", "output": "(empty)"},

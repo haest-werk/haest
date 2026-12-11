@@ -70,7 +70,7 @@ where
 /// An optional word whose absence already means "not known": a word this
 /// haest does not know (a newer haest's) reads as None, as an absent or
 /// null one does. Only a value that is not a string is refused.
-pub(crate) fn known_opt<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(crate) fn lenient_or_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: std::str::FromStr,

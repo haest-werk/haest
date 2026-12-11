@@ -10,14 +10,8 @@ use serde_json::{Map, Value, json};
 use super::{convert::to_responses_input, *};
 use crate::testing::{FakeHttp, FakeReply, collect, request, typed_sse};
 
-/// `text` marked `phase`.
-fn phased(text: &str, phase: TextPhase) -> AssistantPart {
-    let mut part = AssistantPart::text(text);
-    if let AssistantPart::Text { phase: p, .. } = &mut part {
-        *p = Some(phase);
-    }
-    part
-}
+const NOTE: Option<TextPhase> = Some(TextPhase::Commentary);
+const FINAL: Option<TextPhase> = Some(TextPhase::FinalAnswer);
 
 fn call(id: &str) -> AssistantPart {
     AssistantPart::ToolCall(ToolCall {
@@ -35,12 +29,13 @@ async fn fold(model: &str, events: &[Value]) -> AssistantMessage {
         .1
 }
 
-/// A message item, its `phase` as `added` and `done` carry it.
-fn message(index: u64, text: &str, added: Option<&str>, done: Option<&str>) -> Vec<Value> {
-    let item = |phase: Option<&str>, content: Value| {
+/// A message item streamed at `index`, its `phase` key as its start
+/// (`added`) and its final form (`done`) carry it: None = no `phase` key.
+fn message(index: u64, text: &str, added: Option<Value>, done: Option<Value>) -> Vec<Value> {
+    let item = |phase: Option<Value>, content: Value| {
         let mut item = json!({"type": "message", "role": "assistant", "content": content});
         if let Some(phase) = phase {
-            item["phase"] = json!(phase);
+            item["phase"] = phase;
         }
         item
     };
@@ -56,16 +51,25 @@ fn completed() -> Value {
     json!({"type": "response.completed", "response": {"usage": {"input_tokens": 1, "output_tokens": 1}}})
 }
 
+/// The texts of `events`' answer, each with its phase.
+async fn folded_phases(mut events: Vec<Value>) -> Vec<(String, Option<TextPhase>)> {
+    events.push(completed());
+    let msg = fold("gpt-5.5", &events).await;
+    msg.content
+        .into_iter()
+        .filter_map(|p| match p {
+            AssistantPart::Text { text, phase, .. } => Some((text, phase)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// What Muse Ember streamed in the live probe: a commentary note, then a
-/// call. The note keeps its phase; the answer is no bare note (it calls).
+/// call. The note keeps its phase.
 #[tokio::test]
 async fn a_commentary_note_before_a_call_keeps_its_phase() {
-    let mut events = message(
-        0,
-        "Listing your directory.",
-        Some("commentary"),
-        Some("commentary"),
-    );
+    let note = json!("commentary");
+    let mut events = message(0, "Listing.", Some(note.clone()), Some(note));
     events.extend([
         json!({"type": "response.output_item.added", "output_index": 1,
             "item": {"type": "function_call", "call_id": "call_1", "name": "Bash", "arguments": ""}}),
@@ -77,50 +81,43 @@ async fn a_commentary_note_before_a_call_keeps_its_phase() {
     assert_eq!(
         msg.content,
         [
-            phased("Listing your directory.", TextPhase::Commentary),
+            AssistantPart::text_with_phase("Listing.", NOTE),
             call("call_1")
         ]
     );
     assert_eq!(msg.stop_reason, StopReason::ToolUse);
-    assert!(!msg.is_commentary_only());
 }
 
-/// A note that ends the call with nothing after it is a bare progress note;
-/// a phase only the final item carries still counts.
+/// The final form's phase wins over the start's, and one only the final
+/// form says counts; an item that never says one has none, and neither
+/// does one that only says a word haest does not know.
 #[tokio::test]
-async fn a_lone_commentary_note_is_commentary_only() {
-    let mut events = message(0, "Now I'll run the tests.", None, Some("commentary"));
-    events.push(completed());
-    let msg = fold("muse-ember-1.1-free", &events).await;
-    assert_eq!(
-        msg.content,
-        [phased("Now I'll run the tests.", TextPhase::Commentary)]
+async fn the_final_forms_phase_wins_and_one_never_said_is_none() {
+    let mut events = message(
+        0,
+        "a",
+        Some(json!("commentary")),
+        Some(json!("final_answer")),
     );
-    assert!(msg.is_commentary_only());
+    events.extend(message(1, "b", None, Some(json!("commentary"))));
+    events.extend(message(2, "c", None, None));
+    let word = json!("a_phase_from_the_future");
+    events.extend(message(3, "d", Some(word.clone()), Some(word)));
+    let phases = folded_phases(events).await;
+    let want = [("a", FINAL), ("b", NOTE), ("c", None), ("d", None)];
+    assert_eq!(phases, want.map(|(t, p)| (t.to_owned(), p)));
 }
 
-/// The final item's phase wins over the one the item started with; no
-/// phase, or a word haest does not know, is none.
+/// As OpenCode's `messagePhase` reads it: a final form that says a word
+/// haest does not know says nothing, so the start's phase stands; one that
+/// says `null` clears it.
 #[tokio::test]
-async fn the_final_phase_wins_and_an_unknown_or_absent_one_is_none() {
-    let mut events = message(0, "Done.", Some("commentary"), Some("final_answer"));
-    events.extend(message(1, "plain", None, None));
-    events.extend(message(
-        2,
-        "later",
-        Some("partial_answer"),
-        Some("partial_answer"),
-    ));
-    events.push(completed());
-    let msg = fold("gpt-5.5", &events).await;
-    assert_eq!(
-        msg.content,
-        [
-            phased("Done.", TextPhase::FinalAnswer),
-            AssistantPart::text("plain"),
-            AssistantPart::text("later"),
-        ]
-    );
+async fn an_unknown_final_word_leaves_the_phase_and_a_null_clears_it() {
+    let note = || Some(json!("commentary"));
+    let mut events = message(0, "a", note(), Some(json!("a_phase_from_the_future")));
+    events.extend(message(1, "b", note(), Some(Value::Null)));
+    let phases = folded_phases(events).await;
+    assert_eq!(phases, [("a".to_owned(), NOTE), ("b".to_owned(), None)]);
 }
 
 /// An answer of `parts` from the provider `go`.
@@ -139,23 +136,45 @@ fn sent_phases(messages: &[Message], provider: &str, model: &str) -> Vec<Option<
         .collect()
 }
 
-/// A text's phase goes back in history on its assistant item; a text with
-/// none sends none. The item keeps its shape otherwise.
+fn said(phase: &str) -> Option<String> {
+    Some(phase.to_owned())
+}
+
+/// A stored phase goes back as it is, on the text's item, even where its
+/// place in the answer would say otherwise.
 #[test]
-fn a_text_phase_is_sent_back_and_no_phase_sends_none() {
-    let history = [answer(vec![
-        phased("Looking.", TextPhase::Commentary),
-        AssistantPart::text("plain"),
-        phased("Done.", TextPhase::FinalAnswer),
-    ])];
+fn a_stored_phase_is_sent_back_as_it_is() {
+    let history = [
+        answer(vec![AssistantPart::text_with_phase("Looking.", NOTE)]),
+        answer(vec![
+            AssistantPart::text_with_phase("Done.", FINAL),
+            call("c1"),
+        ]),
+    ];
     assert_eq!(
         Value::Array(to_responses_input(&history, "openai", "gpt-5.5")),
         json!([
             {"role": "assistant", "content": "Looking.", "phase": "commentary"},
-            {"role": "assistant", "content": "plain"},
             {"role": "assistant", "content": "Done.", "phase": "final_answer"},
+            {"type": "function_call", "call_id": "c1", "name": "Bash", "arguments": "{}"},
         ])
     );
+}
+
+/// A text with no stored phase (an answer from another provider, or saved
+/// before haest kept phases) gets one from its place: before the answer's
+/// first call it is commentary, in an answer that calls nothing it is the
+/// final answer. After a call it gets none.
+#[test]
+fn an_unlabelled_text_gets_its_phase_from_its_place() {
+    let text = AssistantPart::text;
+    let history = [
+        answer(vec![text("note"), call("c1"), text("after")]),
+        answer(vec![text("answer")]),
+    ];
+    let want = vec![said("commentary"), None, said("final_answer")];
+    assert_eq!(sent_phases(&history, "go", "gpt-5.5"), want);
+    assert_eq!(sent_phases(&history, "go", "muse-ember-1.1-free"), want);
 }
 
 /// Muse models refuse a commentary item replayed while a call of the same
@@ -164,20 +183,19 @@ fn a_text_phase_is_sent_back_and_no_phase_sends_none() {
 /// the call, a final answer after it, and every other model keep theirs.
 #[test]
 fn a_muse_model_gets_no_commentary_phase_after_a_call_of_the_same_answer() {
-    let note = |t: &str| phased(t, TextPhase::Commentary);
+    let note = |t: &str| AssistantPart::text_with_phase(t, NOTE);
     let history = [
         answer(vec![
             note("before"),
             call("c1"),
             note("after"),
-            phased("end", TextPhase::FinalAnswer),
+            AssistantPart::text_with_phase("end", FINAL),
         ]),
         answer(vec![note("next answer")]),
     ];
-    let c = || Some("commentary".to_owned());
-    let f = Some("final_answer".to_owned());
-    let all = vec![c(), c(), f.clone(), c()];
-    let muse = vec![c(), None, f, c()];
+    let (c, f) = (said("commentary"), said("final_answer"));
+    let all = vec![c.clone(), c.clone(), f.clone(), c.clone()];
+    let muse = vec![c.clone(), None, f, c];
     assert_eq!(sent_phases(&history, "go", "gpt-5.5"), all);
     assert_eq!(sent_phases(&history, "go", "muse-ember-1.1-free"), muse);
     assert_eq!(sent_phases(&history, "go", "meta/Muse-Spark"), muse);
@@ -191,7 +209,7 @@ fn a_muse_model_gets_no_commentary_phase_after_a_call_of_the_same_answer() {
 fn the_request_body_applies_the_muse_rule_for_its_model() {
     let history = vec![answer(vec![
         call("c1"),
-        phased("after", TextPhase::Commentary),
+        AssistantPart::text_with_phase("after", NOTE),
     ])];
     let body = |model: &str| {
         let req = ProviderRequest::new(model, history.clone());

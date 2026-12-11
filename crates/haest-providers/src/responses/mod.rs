@@ -67,10 +67,12 @@ endpoint_options! {
 ///
 /// An assistant message item's `phase` (a progress note, `commentary`, or
 /// the answer, `final_answer`) is kept on its text part
-/// ([`TextPhase`](haest_core::messages::TextPhase)) and sent back with it in
-/// history, except a commentary after a call of the same answer to a Muse
-/// model (the provider `meta`, or a model id with a segment starting
-/// `muse-`), which refuses one.
+/// ([`TextPhase`](haest_core::TextPhase)) and sent back with it in
+/// history. A text with none goes back with one from its place: commentary
+/// before its answer's first call, the final answer in an answer that calls
+/// nothing. A commentary after a call of the same answer goes without its
+/// phase to a Muse model (the provider `meta`, or a model id with a segment
+/// starting `muse-`), which refuses one.
 ///
 /// It runs stateless (`store: false`): each request carries the whole
 /// history, and the model's reasoning survives between turns only as its

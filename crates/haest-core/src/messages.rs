@@ -260,30 +260,6 @@ impl AssistantMessage {
         })
     }
 
-    /// Whether this answer is only a progress note: it calls no tool, it
-    /// has visible text (not only whitespace), and every text part with
-    /// visible text is marked [`TextPhase::Commentary`]. Such an answer
-    /// meant to go on, so it ends a turn without the turn being done. An
-    /// answer whose text carries no phase (every provider but the
-    /// Responses API's) is never one.
-    ///
-    /// ```
-    /// use haest_core::{AssistantMessage, AssistantPart};
-    ///
-    /// let mut answer = AssistantMessage::start("openai", "gpt-x");
-    /// answer.content.push(AssistantPart::text("Done."));
-    /// assert!(!answer.is_commentary_only());
-    /// ```
-    pub fn is_commentary_only(&self) -> bool {
-        let mut visible = self.content.iter().filter_map(|p| match p {
-            AssistantPart::Text { text, phase } if !text.trim().is_empty() => Some(*phase),
-            _ => None,
-        });
-        self.tool_calls().next().is_none()
-            && visible.next() == Some(Some(TextPhase::Commentary))
-            && visible.all(|phase| phase == Some(TextPhase::Commentary))
-    }
-
     /// All text parts joined with nothing between them; thinking and tool
     /// calls are left out.
     pub fn text(&self) -> String {

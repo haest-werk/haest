@@ -24,14 +24,19 @@ terminal's question apart from an approval (Fixes, below).
   `Dialect::OpenAiResponses`, `CustomProviderConfig::openai_responses`.
 - haest-providers: the Responses route (the built-in `openai` provider,
   and an `"openai-responses"` entry) keeps each assistant message item's
-  `phase` on its text part (`AssistantPart::Text::phase`, T135), from
-  the item's start or its final form, and sends it back on that text's
-  history item, as OpenAI asks for its newer models. A phase word haest
-  does not know is none. To a Muse model (the provider `meta`, or a
-  model id with a segment starting `muse-`, as OpenCode tells them) a
-  commentary text that follows a call of the same answer goes without
-  its phase: those models refuse a commentary replayed while a call
-  waits for its output.
+  `phase` on its text part (`AssistantPart::Text::phase`, T135), as its
+  start or its final form says it (a word haest does not know says
+  nothing; an explicit `null` clears it), and sends it back on that
+  text's history item, as OpenAI asks for its newer models. A text with
+  no phase (from another provider, or saved before this release) goes
+  back with one from its place: `commentary` before its answer's first
+  call, `final_answer` in an answer that calls nothing; measured on
+  muse-ember-1.1-free, unlabelled history made it stop on a progress
+  note at 30% of real push points, labelled history at 3%. To a Muse
+  model (the provider `meta`, or a model id with a segment starting
+  `muse-`, as OpenCode tells them) a commentary text that follows a call
+  of the same answer goes without its phase: those models refuse a
+  commentary replayed while a call waits for its output.
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
   gets no hello within two seconds fails with it, where
   `connect_session` waited forever (`running_sessions` already
@@ -782,16 +787,15 @@ terminal's question apart from an approval (Fixes, below).
 
 - haest-core: `AssistantPart::Text` gains `phase: Option<TextPhase>`
   (T135), what the provider marked the text as: a progress note
-  (`TextPhase::Commentary`, new) or the answer (`TextPhase::FinalAnswer`).
-  The variant is `#[non_exhaustive]` now, so a field it gains later breaks
-  no host: build one with the new `AssistantPart::text(text)` (where
-  `AssistantPart::Text { text: ... }` was) and match it with `..`
-  (`AssistantPart::Text { text, .. }`). The session file and `--json`
-  keep their shape: a text with no phase writes no `phase` key, so a
-  session from before replays byte for byte, and a phase word a newer
-  haest wrote reads as none. New: `AssistantMessage::is_commentary_only`,
-  an answer that calls no tool and whose visible text is all commentary
-  (a progress note that ended a call; the loop does not read it yet).
+  (`TextPhase::Commentary`, new, also in the prelude) or the answer
+  (`TextPhase::FinalAnswer`). The variant is `#[non_exhaustive]` now, so
+  a field it gains later breaks no host: build one with the new
+  `AssistantPart::text(text)` (where `AssistantPart::Text { text: ... }`
+  was) or `AssistantPart::text_with_phase(text, phase)`, and match it
+  with `..` (`AssistantPart::Text { text, .. }`). The session file and
+  `--json` keep their shape: a text with no phase writes no `phase` key,
+  so a session from before replays byte for byte, and a phase word a
+  newer haest wrote reads as none.
 - haest-transport: `connect_session` no longer waits forever for a
   peer's hello: past two seconds the dial fails with
   `TransportError::HelloTimeout`. A peer slower than that to say

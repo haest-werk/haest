@@ -10,8 +10,8 @@ use serde_json::{Map, Value};
 #[non_exhaustive]
 pub enum AssistantPart {
     /// Text the model wrote for the human. Outside haest-core it is built
-    /// with [`AssistantPart::text`] and matched with `..`: a field it gains
-    /// later breaks no host.
+    /// with [`AssistantPart::text`] or [`AssistantPart::text_with_phase`]
+    /// and matched with `..`: a field it gains later breaks no host.
     #[non_exhaustive]
     Text {
         /// The text.
@@ -23,7 +23,7 @@ pub enum AssistantPart {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "crate::words::known_opt"
+            deserialize_with = "crate::words::lenient_or_none"
         )]
         phase: Option<TextPhase>,
     },
@@ -54,9 +54,22 @@ impl AssistantPart {
     /// assert!(matches!(part, AssistantPart::Text { text, phase: None, .. } if text == "hello"));
     /// ```
     pub fn text(text: impl Into<String>) -> Self {
+        Self::text_with_phase(text, None)
+    }
+
+    /// A [`Text`](Self::Text) part holding `text`, marked `phase` (None: the
+    /// provider did not say), for a provider whose API marks its text.
+    ///
+    /// ```
+    /// use haest_core::{AssistantPart, TextPhase};
+    ///
+    /// let note = AssistantPart::text_with_phase("Reading the tests.", Some(TextPhase::Commentary));
+    /// assert!(matches!(note, AssistantPart::Text { phase: Some(TextPhase::Commentary), .. }));
+    /// ```
+    pub fn text_with_phase(text: impl Into<String>, phase: Option<TextPhase>) -> Self {
         Self::Text {
             text: text.into(),
-            phase: None,
+            phase,
         }
     }
 }

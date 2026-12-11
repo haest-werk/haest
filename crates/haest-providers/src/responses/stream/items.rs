@@ -41,9 +41,9 @@ impl ResponsesFold {
                 redacted: None,
             },
             "message" => {
-                let mut part = AssistantPart::text("");
-                take_phase(&mut part, item);
-                part
+                let mut phase = None;
+                take_phase(&mut phase, item);
+                AssistantPart::text_with_phase("", phase)
             }
             // The id the start streams under is the call's for good: one
             // the item does not name is given here.
@@ -95,11 +95,8 @@ impl ResponsesFold {
                     *signature = Some(enc.to_string());
                 }
             }
-            (Some("message"), part @ AssistantPart::Text { .. }) => {
-                take_phase(part, item);
-                let AssistantPart::Text { text, .. } = part else {
-                    return;
-                };
+            (Some("message"), AssistantPart::Text { text, phase, .. }) => {
+                take_phase(phase, item);
                 let content = item.get("content").and_then(Value::as_array);
                 let Some(content) = content.filter(|c| !c.is_empty()) else {
                     return;
@@ -128,12 +125,18 @@ impl ResponsesFold {
     }
 }
 
-/// The `phase` a message `item` names, onto its text `part`: a word haest
-/// does not know as none. An item that names none leaves the part as it was,
-/// so the phase an item started with stands when its final form omits it.
-fn take_phase(part: &mut AssistantPart, item: &Value) {
-    let (AssistantPart::Text { phase, .. }, Some(word)) = (part, text_of(item.get("phase"))) else {
-        return;
-    };
-    *phase = word.parse::<TextPhase>().ok();
+/// The `phase` a message `item` says, onto `phase`, as OpenCode's
+/// `messagePhase` reads it: a word haest knows sets it, an explicit `null`
+/// clears it, and a word haest does not know, or no `phase` key, says
+/// nothing, so the phase the item started with stands.
+fn take_phase(phase: &mut Option<TextPhase>, item: &Value) {
+    match item.get("phase") {
+        Some(Value::Null) => *phase = None,
+        Some(Value::String(word)) => {
+            if let Ok(said) = word.parse() {
+                *phase = Some(said);
+            }
+        }
+        _ => {}
+    }
 }

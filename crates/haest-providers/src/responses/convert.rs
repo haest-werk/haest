@@ -81,9 +81,40 @@ fn refuses_pending_commentary(provider_id: &str, model: &str) -> bool {
         })
 }
 
+/// The `phase` a text goes back with: the one it was stored with, else one
+/// from its place in the answer (`calls`: the answer has a call; `called`:
+/// one came before this text). Before the answer's first call a text is
+/// commentary, in an answer that calls nothing it is the final answer,
+/// after a call it says none. A commentary after a call goes without its
+/// phase when `pending_commentary_refused`.
+///
+/// Why derive one: every text from before haest kept phases, or from
+/// another provider (Anthropic, Chat Completions), has none. Measured with
+/// evals/replay on muse-ember-1.1-free over the Responses API, such
+/// unlabelled history made it stop on a progress note at 30% of the push
+/// points tried, history labelled this way at 3% (T135). Not to avoid a
+/// refusal: Meta's documentation says Muse refuses an assistant text with
+/// no phase, but OpenCode's Go gateway answered 200 to one, in the short
+/// and the long item form, before a call and its output.
+fn sent_phase(
+    stored: Option<TextPhase>,
+    calls: bool,
+    called: bool,
+    pending_commentary_refused: bool,
+) -> Option<TextPhase> {
+    let placed = match (calls, called) {
+        (false, _) => Some(TextPhase::FinalAnswer),
+        (true, false) => Some(TextPhase::Commentary),
+        (true, true) => None,
+    };
+    let pending = called && pending_commentary_refused;
+    stored
+        .or(placed)
+        .filter(|p| !(pending && *p == TextPhase::Commentary))
+}
+
 /// Parts keep their stream order: a reasoning item must precede the item it
-/// produced. A text keeps its phase, except a commentary after a call of
-/// the same answer when `pending_commentary_refused`: it goes without one.
+/// produced. A text goes with its [`sent_phase`].
 fn assistant_items(
     msg: &AssistantMessage,
     provider_id: &str,
@@ -91,6 +122,7 @@ fn assistant_items(
     out: &mut Vec<Value>,
 ) {
     let replay = msg.provider == provider_id;
+    let calls = msg.tool_calls().next().is_some();
     let mut called = false;
     for part in &msg.content {
         match part {
@@ -113,8 +145,7 @@ fn assistant_items(
             }
             AssistantPart::Text { text, phase, .. } if !text.is_empty() => {
                 let mut item = json!({"role": "assistant", "content": text});
-                let pending = called && pending_commentary_refused;
-                if let Some(phase) = phase.filter(|p| !(pending && *p == TextPhase::Commentary)) {
+                if let Some(phase) = sent_phase(*phase, calls, called, pending_commentary_refused) {
                     item["phase"] = json!(phase.as_str());
                 }
                 out.push(item);
@@ -137,9 +168,10 @@ fn assistant_items(
 /// `messages` as the Responses API's `input` items, in order.
 ///
 /// Reasoning replays, as its encrypted content, only from a message whose
-/// provider is `provider_id`. A text's phase goes back with it (on the easy
-/// input item, which takes one), except a commentary after a call of the
-/// same answer to a model that refuses one ([`refuses_pending_commentary`]).
+/// provider is `provider_id`. Each text goes with a phase ([`sent_phase`]:
+/// its own, else one from its place) on the easy input item, which takes
+/// one, except a commentary after a call of the same answer to a model that
+/// refuses one ([`refuses_pending_commentary`]).
 /// A tool's media rides a user item after the run of
 /// function_call_outputs (same rule as Chat Completions). A
 /// [`Message::ToolChange`] is left out: the request carries the current tools.

@@ -196,13 +196,17 @@ pay. Chat Completions is the honest route for accounting.
 ## Route C: OpenAI Responses (Muse models)
 
 Use this for the Muse models (`muse-ember-1.1-free` and the rest). They speak
-the Responses API and mark every assistant message as a progress note
+the Responses API and mark an assistant message as a progress note
 (`phase: "commentary"`) or the answer (`"final_answer"`). Chat Completions
-drops that mark, so over Route A haest cannot tell a note from an answer.
-`"type": "openai-responses"` keeps it: haest stores it on the text part, sends
-it back in history (a commentary that follows a call of the same answer goes
-without it, as Muse models refuse one), and `AssistantMessage::is_commentary_only`
-tells a reply that is only a note.
+drops that mark. `"type": "openai-responses"` keeps it: haest stores it on the
+text part and sends it back in history. A text with none (from before the
+switch, or from another provider) goes back with one from its place: before
+its answer's first call it is commentary, in an answer that calls nothing it
+is the final answer. A commentary that follows a call of the same answer goes
+without its phase, as Muse models refuse one. Measured with evals/replay,
+ember stopped on a progress note at 30% of real push points with unlabelled
+history and 3% with history labelled so (T135). Ember does not mark its final
+answers, so a reply's own phase does not say whether it is done.
 
 ```json
 {

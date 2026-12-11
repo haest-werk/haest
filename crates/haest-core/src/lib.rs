@@ -300,8 +300,8 @@ pub mod prelude {
     pub use crate::fs::{DirEntry, FileKind, Fs, FsLock, FsRef, FsStat, MemFs};
     pub use crate::handed::{ChildEnv, KeySource, KeySourceRef};
     pub use crate::messages::{
-        AssistantMessage, AssistantPart, ErrorKind, MediaPart, Message, StopReason, ToolCall,
-        ToolResultMessage, Usage, UserMessage,
+        AssistantMessage, AssistantPart, ErrorKind, MediaPart, Message, StopReason, TextPhase,
+        ToolCall, ToolResultMessage, Usage, UserMessage,
     };
     pub use crate::provider::{
         Effort, ModelError, ModelResolver, ModelResolverRef, Provider, ProviderEvent, ProviderRef,

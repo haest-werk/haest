@@ -68,5 +68,4 @@ async fn an_openai_responses_entry_posts_to_its_server_and_keeps_the_phase() {
         _ => None,
     });
     assert_eq!(phase, Some(Some(TextPhase::Commentary)));
-    assert!(answer.is_commentary_only());
 }
