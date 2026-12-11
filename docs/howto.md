@@ -17,11 +17,54 @@ New to haest? Start with [quickstart.md](quickstart.md).
 | Add, replace or hide a host tool mid-conversation | [Change the host's tools while it runs](#change-the-hosts-tools-while-it-runs) |
 | Keep long conversations small | [Compact on your own terms](#compact-on-your-own-terms) |
 | Pay less for the prompt cache | [Tune the prompt cache](#tune-the-prompt-cache) |
+| Set caps by profile, steer subagents, or give them a budget | [Tune turn and subagent caps](#tune-turn-and-subagent-caps) |
 | Run a hook as a service | [Hook a URL](#hook-a-url) |
 | Use haest in an editor's agent panel | [Use haest from Zed (ACP)](#use-haest-from-zed-acp) |
 | Watch, drive and approve haest from a window | [Watch and drive haest from a window (experimental)](#watch-and-drive-haest-from-a-window-experimental) |
 | Leave a conversation running, come back to it from any terminal | [Keep a conversation running in the background](#keep-a-conversation-running-in-the-background) |
 | Use a Claude.ai token and a Claude Code system prompt | [Use a Claude subscription and a Claude Code prompt](#use-a-claude-subscription-and-a-claude-code-prompt) |
+
+## Tune turn and subagent caps
+
+Put profile-specific caps in `~/.config/haest/config.toml`. For example:
+
+```toml
+[profiles.full]
+max_turn_steps = 0
+max_turn_tokens = 0
+subagent_usd = 5
+```
+
+Zero removes the model-call count and billed-token caps for each turn. The turn's USD
+and time caps, the per-request input cap, and the conversation caps still apply. Subagents
+use their own step, time and USD caps, but inherit the turn-token and request-token caps.
+`max_agent_turns` still limits consecutive turns started without a human message.
+`haest settings --profile full` shows which layer supplied each value. Use `haest settings
+--profile claude` to check that profile separately. See the [settings reference](settings.md)
+for every flag, environment variable, and default.
+
+To let the main agent reserve a slice of the conversation's budget and reopen a capped
+subagent once, opt in for a run:
+
+```sh
+haest --profile full --subagent-budgets capped --subagent-resumes 1
+```
+
+- `Agent` can take `budget: {"usd": 1, "minutes": 5}`. With `capped`, those values can
+  only tighten the configured subagent caps. With `main`, the main agent may ask for more;
+  nested agents still use `capped`. The ledger holds the USD allocation against the remaining
+  conversation budget while the subagent runs. The time must fit the caller's remaining turn.
+- `SendMessage` takes `to` and `message`. A running subagent reads the message at its next
+  step. With resumes enabled, main can send to a subagent whose result says it can resume.
+  That starts a new background turn with fresh caps; its spend still counts against the
+  same conversation. `SendMessage` can take `budget` for that new turn when budgets are on.
+  `StopAgent` stops a running subagent by name. See [resume limits](limitations.md) for which
+  subagents are retained and what survives a restart.
+
+`haest ctl send` sends to the main conversation. The CLI and wire have no direct command
+for addressing a subagent or changing its running budget, and haest does not expose the
+native subagent tools as an MCP server. There is no separate subagent token-cap setting or
+CLI cap for per-response output tokens.
 
 ## Guard a tool
 
