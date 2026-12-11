@@ -160,7 +160,7 @@ flag          --provider-routing '{"global": {"banned": ["novita"]}}'
 ### `clamp_max_tokens`
 
 When the provider refuses a call because the key's credit cannot pay for its output cap (OpenRouter's 402 "can only afford N"), send it once more with max_tokens lowered to N, and say so.
-Off by default: such a 402 ends the call with its error. On, the call is sent once more with its output cap lowered to the number the message names (rounded down), and haest warns that it was lowered and from what; the answer may then be cut off sooner. Only the words "can only afford" followed by a plain number are read: anything else, an amount of 0, one not below the cap asked for, or a second such refusal, ends the call as before. So does a request that sent no output cap: it has none of its own to lower.
+Off by default: such a 402 ends the call with its error. On, the call is sent once more with its output cap lowered to the number the message names (rounded down), and haest warns that it was lowered and from what; the answer may then be cut off sooner. Only the words "can only afford" followed by a plain number are read: anything else, an amount of 0, one not below the cap asked for, or a second such refusal, ends the call as before. So does a request that sent no output cap: it has none of its own to lower. Over OpenRouter a call sends one only when max_output_tokens is set, so there the clamp acts only with it.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
