@@ -39,9 +39,12 @@ use crate::{
 use socket_path::{beside, socket_of};
 
 /// How long a dial waits for a session's `hello`, and to reach its
-/// socket: a peer that accepts and never answers, or never accepts,
-/// fails the dial within this bound. The public docs state it in one
-/// place, [`TransportError::HelloTimeout`]'s: change the two together.
+/// socket: a peer that never answers fails the dial within this bound,
+/// accepted or not (a Unix socket's connect does not wait for the accept:
+/// it is queued, or refused at once when the queue is full, so the bound
+/// on the connect itself is a guard nothing here has been seen to need).
+/// The public docs state it in one place,
+/// [`TransportError::HelloTimeout`]'s: change the two together.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
 
 /// How long connections get to write what they hold once the session ended.
@@ -337,9 +340,8 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
 ///
 /// [`TransportError::NoSession`] when none matches, [`TransportError::Ambiguous`]
 /// when several do, [`TransportError::HelloTimeout`] when the session says
-/// no `hello` within the dial's bound, or the connection failed (a socket
-/// that does not accept within it is a [`TransportError::Path`] whose
-/// source is [`TimedOut`](std::io::ErrorKind::TimedOut)).
+/// no `hello` within the dial's bound (one that never accepts included:
+/// the connect is queued), or the connection failed.
 pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, TransportError> {
     let all = discoveries(dir);
     let exact = all.iter().find(|(_, d)| d.sid == id);

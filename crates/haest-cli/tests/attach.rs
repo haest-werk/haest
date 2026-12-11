@@ -5,6 +5,8 @@
 
 #[path = "attach/first.rs"]
 mod first;
+#[path = "attach/logs.rs"]
+mod logs;
 #[path = "attach/pane.rs"]
 mod pane;
 #[path = "attach/stub.rs"]

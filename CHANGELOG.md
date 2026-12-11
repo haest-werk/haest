@@ -1094,10 +1094,10 @@ below).
   the colour query (1 s, 2 s for an answer begun late), the snapshot
   (10 s) and the first frame (10 s more). Once the first
   frame is drawn, Ctrl+C stops the turn that runs, as before.
-- haest-cli: `haest ctl logs --follow` and a `--bg` start's readiness
-  wait end on their bounds against a session that accepts and never
-  says hello, where `connect_session` hung them forever (the dial's
-  new two-second hello bound, above).
+- haest-cli: `haest ctl logs --follow` ends against a session that
+  accepts and never says hello, as against one that has ended, where
+  `connect_session` hung it forever (the dial's new two-second hello
+  bound, above).
 - haest-gui: a session that never says hello is now answered with the
   dial's `TransportError::HelloTimeout` after two seconds, instead of
   the window's own ten-second no-hello wait around the dial. A request

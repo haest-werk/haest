@@ -3,37 +3,52 @@
 //! Ctrl+C ends the attach anywhere in it (the pick, the dial, the
 //! terminal's colour query, the snapshot, the wait for the frame).
 
-use std::time::Instant;
+use std::{process::Command, time::Instant};
 
 use super::stub::{Stub, echo, echo_held_off};
 use super::*;
-use crate::support::pty::Answer;
+use crate::support::{pty::Answer, reaped::tool_running_under};
 
-/// How soon Ctrl+C before the first frame ends `haest attach`: well under
-/// every bound of the wait it ends (the dial's 2 s, the snapshot's and the
-/// first frame's 10 s). It ends within 400 ms here (2026-12-11).
-const CTRL_C_WAIT: Duration = Duration::from_secs(1);
+/// How soon Ctrl+C before the first frame ends `haest attach`: under the
+/// dial's 2 s, the shortest bound of the wait it ends. It ends within
+/// 400 ms here (2026-12-11).
+const CTRL_C_WAIT: Duration = Duration::from_millis(1500);
 
 /// The terminal's colour query, as haest asks it: OSC 11, then DA1.
 const COLOURS_ASKED: &str = "\x1b]11;?\x1b\\\x1b[c";
 
-/// `haest attach <args>` in the terminal's foreground, where a typed
-/// Ctrl+C reaches it as SIGINT; `NO_COLOR` unless `colour`, else 24-bit,
-/// so it asks the terminal its colours as it starts.
-fn foreground(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd, colour: bool) -> Reaped {
-    let mut command = seated_command(
-        home,
-        dir,
-        &[&["attach"], args].concat(),
-        end,
-        Seat::Foreground,
-    );
-    if colour {
-        command.env("COLORTERM", "truecolor");
-    } else {
-        command.env("NO_COLOR", "1");
-    }
+/// Whether `haest attach` asks the terminal its colours as it starts.
+#[derive(Clone, Copy)]
+enum Colours {
+    /// `NO_COLOR`: it does not.
+    Off,
+    /// 24-bit: it does, where it is in the terminal's foreground.
+    Asked,
+}
+
+/// `haest attach <args>` on the terminal `end`, seated as `seat` says
+/// (in the foreground, a typed Ctrl+C reaches it as SIGINT).
+fn attach(
+    home: &Home,
+    dir: &ControlDir,
+    args: &[&str],
+    end: &OwnedFd,
+    seat: Seat,
+    colours: Colours,
+) -> Reaped {
+    let mut command = seated_command(home, dir, &[&["attach"], args].concat(), end, seat);
+    match colours {
+        Colours::Off => command.env("NO_COLOR", "1"),
+        Colours::Asked => command.env("COLORTERM", "truecolor"),
+    };
     Reaped(command.spawn().unwrap())
+}
+
+/// Waits until attach holds the keys for the first frame: the snapshot
+/// is in (the stub saw the request after it), and ECHO is off.
+fn in_the_hold(stub: &Stub, end: &OwnedFd, pty: &Pty) {
+    assert!(stub.saw("inventory", EXIT_WAIT), "{:?}", stub.seen());
+    assert!(!echo(end), "ECHO is not held off:\n{}", pty.screen());
 }
 
 /// Ctrl+C typed now ends `child` within `within`, with Ctrl+C's exit
@@ -73,7 +88,7 @@ fn ctrl_c_ends_an_attach_whose_session_never_says_hello() {
         let stub = Stub::mute(&dir, "stub-mute");
         let (mut pty, end) = Pty::open();
         let args: &[&str] = if named { &[stub.sid.as_str()] } else { &[] };
-        let mut child = foreground(&home, &dir, args, &end, false);
+        let mut child = attach(&home, &dir, args, &end, Seat::Foreground, Colours::Off);
         assert!(echo_held_off(&end), "no hold:\n{}", pty.screen());
         ctrl_c_ends(&mut pty, &mut child, CTRL_C_WAIT);
     }
@@ -87,8 +102,8 @@ fn sigint_ends_attach_and_puts_echo_back() {
     let dir = ControlDir::new("atsigint");
     let stub = Stub::start(&dir, "stub-sigint");
     let (pty, end) = Pty::open();
-    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
-    let mut child = Reaped(command.env("NO_COLOR", "1").spawn().unwrap());
+    let args = [stub.sid.as_str()];
+    let mut child = attach(&home, &dir, &args, &end, Seat::Detached, Colours::Off);
     assert!(echo_held_off(&end), "no hold:\n{}", pty.screen());
     assert!(child.signal(libc::SIGINT), "attach was gone before SIGINT");
     ended_by_ctrl_c(&pty, &mut child, CTRL_C_WAIT);
@@ -110,7 +125,8 @@ fn ctrl_c_ends_an_attach_waiting_for_the_session() {
             stub.open_snapshot();
         }
         let (mut pty, end) = Pty::open();
-        let mut child = foreground(&home, &dir, &[stub.sid.as_str()], &end, false);
+        let args = [stub.sid.as_str()];
+        let mut child = attach(&home, &dir, &args, &end, Seat::Foreground, Colours::Off);
         assert!(
             stub.saw(asked, EXIT_WAIT),
             "never asked {asked}: {:?}",
@@ -130,7 +146,8 @@ fn ctrl_c_typed_during_the_colour_query_ends_attach() {
     let dir = ControlDir::new("atcolctrlc");
     let stub = Stub::start(&dir, "stub-colours");
     let (mut pty, end) = Pty::open();
-    let mut child = foreground(&home, &dir, &[stub.sid.as_str()], &end, true);
+    let args = [stub.sid.as_str()];
+    let mut child = attach(&home, &dir, &args, &end, Seat::Foreground, Colours::Asked);
     let asked = pty.wait_for(EXIT_WAIT, |s| s.contains(COLOURS_ASKED));
     assert!(asked, "the colours were never asked:\n{:?}", pty.screen());
     ctrl_c_ends(&mut pty, &mut child, CTRL_C_WAIT + Duration::from_secs(1));
@@ -148,16 +165,10 @@ fn keys_typed_at_attach_wait_for_the_first_frame() {
     let dir = ControlDir::new("atfirstframe");
     let stub = Stub::start(&dir, "stub-early");
     stub.open_snapshot();
-
     let (mut pty, end) = Pty::open();
-    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
-    command.env("NO_COLOR", "1");
-    let mut child = Reaped(command.spawn().unwrap());
-    assert!(
-        echo_held_off(&end),
-        "ECHO was never held off before the first frame:\n{}",
-        pty.screen()
-    );
+    let args = [stub.sid.as_str()];
+    let mut child = attach(&home, &dir, &args, &end, Seat::Detached, Colours::Off);
+    in_the_hold(&stub, &end, &pty);
     pty.type_keys("marker line\n");
     stub.open_events();
     below_the_first_frame(&pty, "marker line");
@@ -176,7 +187,8 @@ fn keys_typed_after_the_colour_query_wait_for_the_first_frame() {
     let stub = Stub::start(&dir, "stub-colours");
     let dark = "\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?62;22c";
     let (mut pty, end) = Pty::answering(&[(COLOURS_ASKED, Answer::Text(dark))]);
-    let mut child = foreground(&home, &dir, &[stub.sid.as_str()], &end, true);
+    let args = [stub.sid.as_str()];
+    let mut child = attach(&home, &dir, &args, &end, Seat::Foreground, Colours::Asked);
     // The snapshot is asked once the colour query is done.
     assert!(stub.saw("snapshot", EXIT_WAIT), "{:?}", stub.seen());
     assert!(pty.screen().contains(COLOURS_ASKED), "{:?}", pty.screen());
@@ -198,13 +210,10 @@ fn keys_held_for_a_first_frame_that_never_comes_go_in_after_the_wait() {
     let dir = ControlDir::new("atnoframe");
     let stub = Stub::start(&dir, "stub-no-frame");
     stub.open_snapshot();
-
     let (mut pty, end) = Pty::open();
-    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
-    command.env("NO_COLOR", "1");
-    let mut child = Reaped(command.spawn().unwrap());
-    assert!(stub.saw("inventory", EXIT_WAIT), "{:?}", stub.seen());
-    assert!(!echo(&end), "ECHO is not held off:\n{}", pty.screen());
+    let args = [stub.sid.as_str()];
+    let mut child = attach(&home, &dir, &args, &end, Seat::Detached, Colours::Off);
+    in_the_hold(&stub, &end, &pty);
     pty.type_keys("marker line\n");
     assert!(
         stub.saw("turn", Duration::from_secs(20)),
@@ -214,6 +223,57 @@ fn keys_held_for_a_first_frame_that_never_comes_go_in_after_the_wait() {
     );
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// Ctrl+Z typed while the keys are held stops nothing then: the
+/// terminal's suspend key is off for the hold, so no shell takes the
+/// terminal back with ECHO held off. The key waits with the others:
+/// attach draws the first frame, and the prompt then reads it and stops
+/// attach, as Ctrl+Z at the prompt does. attach runs as a job of a shell
+/// with job control (`set -m`), as typed at one: a job's group has a
+/// parent in the terminal's session, so the terminal's stop reaches it
+/// (the group of a session's own leader would ignore it).
+#[test]
+fn ctrl_z_typed_during_the_hold_stops_attach_only_at_the_prompt() {
+    let home = Home::new("attach-ctrl-z");
+    let dir = ControlDir::new("atctrlz");
+    let stub = Stub::start(&dir, "stub-ctrl-z");
+    stub.open_snapshot();
+    let (mut pty, end) = Pty::open();
+    let flag = dir.flag();
+    let args = ["attach", stub.sid.as_str(), flag.as_str()];
+    let mut shell = home.shell(r#"set -m; "$0" "$@""#, &args);
+    on_terminal(&mut shell, &end, Seat::Foreground);
+    let shell = Reaped(shell.env("NO_COLOR", "1").spawn().unwrap());
+    let haest = tool_running_under(i32::try_from(shell.id()).unwrap(), "attach");
+    in_the_hold(&stub, &end, &pty);
+    pty.type_keys("\x1a");
+    assert!(!stopped(haest.0.pid), "Ctrl+Z stopped attach in the hold");
+    assert!(!echo(&end), "ECHO is not held off:\n{}", pty.screen());
+    stub.open_events();
+    let drawn = pty.wait_for(EXIT_WAIT, |s| s.contains("Attached to"));
+    assert!(drawn, "no first frame:\n{}", pty.screen());
+    let deadline = Instant::now() + EXIT_WAIT;
+    while !stopped(haest.0.pid) {
+        let waited = Instant::now() < deadline;
+        assert!(
+            waited,
+            "the prompt never read the held Ctrl+Z:\n{}",
+            pty.screen()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether process `pid` is stopped now, as `ps` says.
+fn stopped(pid: i32) -> bool {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .trim_start()
+        .starts_with('T')
 }
 
 /// Waits until `pty` shows `typed` below the stub's history, and never
