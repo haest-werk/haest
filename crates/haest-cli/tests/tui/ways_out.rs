@@ -162,6 +162,9 @@ fn hangs_up_at(home: &Home, typed: &str, at: At) {
 /// `pre_exec`, and every haest here has one): that child holds no end of
 /// it. It held one, and under load such a child took seconds to exec, so a
 /// hang-up came past [`hangs_up_at`]'s 2 s.
+// Only macOS has `O_CLOFORK` (`support::pty::ends`): elsewhere the forked
+// child holds the end until its exec, and this cannot hold.
+#[cfg(target_os = "macos")]
 #[test]
 #[expect(
     unsafe_code,
