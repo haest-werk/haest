@@ -70,9 +70,8 @@ pub(crate) fn drive<F: StreamFold>(
     Box::pin(async_stream::stream! {
         let mut failure: Option<String> = None;
         let mut kind: Option<ErrorKind> = None;
-        let mut notices = Vec::new();
-        let sent = sender.send(&request, &cancel, &mut notices).await;
-        for notice in notices {
+        let (sent, clamped) = sender.send(&request, &cancel).await;
+        if let Some(notice) = clamped {
             yield notice;
         }
         match sent {
@@ -160,9 +159,8 @@ pub(crate) fn drive_json<F: JsonFold>(
 ) -> ProviderStream {
     let sender = sender.clone();
     Box::pin(async_stream::stream! {
-        let mut notices = Vec::new();
-        let sent = sender.send(&request, &cancel, &mut notices).await;
-        for notice in notices {
+        let (sent, clamped) = sender.send(&request, &cancel).await;
+        if let Some(notice) = clamped {
             yield notice;
         }
         let failure = match sent {

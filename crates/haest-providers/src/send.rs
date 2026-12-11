@@ -79,30 +79,55 @@ impl Sender {
     }
 
     /// POST until the server answers 2xx, a refusal is final, or the retries
-    /// run out.
+    /// run out; beside the result, the [`ProviderEvent::MaxTokensClamped`]
+    /// to stream before the answer, when the call was sent again lowered.
     ///
     /// With `clamp_max_tokens`, a 402 that says the key can only afford
     /// fewer output tokens than the request's cap is sent once more at that
-    /// cap, and `notices` gets the [`ProviderEvent::MaxTokensClamped`] that
-    /// says so (also when the second try fails too: it was sent).
+    /// cap, with a retry budget of its own; the notice comes back also when
+    /// that second call fails (it was sent).
+    pub(crate) async fn send(
+        &self,
+        req: &Request,
+        cancel: &CancellationToken,
+    ) -> (Result<Response, SendError>, Option<ProviderEvent>) {
+        let first = self.retried(req, cancel).await;
+        let Err(SendError::Refused(refusal)) = &first else {
+            return (first, None);
+        };
+        let Some((again, notice)) = self.lowered(req, refusal) else {
+            return (first, None);
+        };
+        (self.retried(&again, cancel).await, Some(notice))
+    }
+
+    /// `req` lowered to the output cap `refusal` says the key affords, and
+    /// the notice that says so; None with the clamp off, or nothing to lower.
+    fn lowered(&self, req: &Request, refusal: &Refusal) -> Option<(Request, ProviderEvent)> {
+        if !self.clamp_max_tokens {
+            return None;
+        }
+        let to = refusal.affordable()?;
+        let (again, from) = clamp::clamped(req, self.max_tokens_field, to)?;
+        Some((again, ProviderEvent::MaxTokensClamped { from, to }))
+    }
+
+    /// [`send`](Self::send)'s retries: POST until a 2xx, a final refusal, or
+    /// the retries run out.
     ///
     /// A URL with an `@` past its host, or with no host, is never sent to
     /// ([`check_endpoint_url`]): a base URL whose password holds an
     /// unescaped `/`, `?` or `#` reads to a URL parser as another host, and
     /// so does the first part of the path of a URL with no host.
-    pub(crate) async fn send(
+    async fn retried(
         &self,
         req: &Request,
         cancel: &CancellationToken,
-        notices: &mut Vec<ProviderEvent>,
     ) -> Result<Response, SendError> {
         check_endpoint_url(&req.url).map_err(|refused| refused.to_string())?;
         let retry = &self.retry;
         let mut attempt = 0;
-        // The request lowered to what the key affords, once it was.
-        let mut lowered: Option<Request> = None;
         loop {
-            let req = lowered.as_ref().unwrap_or(req);
             if cancel.is_cancelled() {
                 return Err(SendError::Failed(ABORTED.into()));
             }
@@ -125,17 +150,7 @@ impl Sender {
                     drop(resp);
                     sleep(delay, cancel).await?;
                 }
-                Ok(resp) => {
-                    let refusal = refusal(resp, cancel).await;
-                    let again = lowered.is_none().then(|| self.lowered(req, &refusal));
-                    let Some(Some((again, notice))) = again else {
-                        return Err(SendError::Refused(refusal));
-                    };
-                    notices.push(notice);
-                    lowered = Some(again);
-                    // Not a retry: the retries left stay for the lowered request.
-                    continue;
-                }
+                Ok(resp) => return Err(SendError::Refused(refusal(resp, cancel).await)),
                 Err(e) if retries_left && e.is_retryable() => {
                     sleep(retry.backoff(attempt), cancel).await?
                 }
@@ -143,17 +158,6 @@ impl Sender {
             }
             attempt += 1;
         }
-    }
-
-    /// `req` lowered to the output cap `refusal` says the key affords, and
-    /// the notice that says so; None with the clamp off, or nothing to lower.
-    fn lowered(&self, req: &Request, refusal: &Refusal) -> Option<(Request, ProviderEvent)> {
-        if !self.clamp_max_tokens {
-            return None;
-        }
-        let to = refusal.affordable()?;
-        let (again, from) = clamp::clamped(req, self.max_tokens_field, to)?;
-        Some((again, ProviderEvent::MaxTokensClamped { from, to }))
     }
 
     /// One try: the answer's status and headers, or no answer within

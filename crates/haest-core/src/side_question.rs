@@ -153,9 +153,10 @@ impl AgentView {
     /// its hooks hear nothing (media the model cannot take is withheld
     /// silently, a cache plan the model's cache cannot take is fixed
     /// silently), except that a call the provider sent again at a lower
-    /// output cap is a warning, as a turn's is. What the call cost, answered or not, goes on the
-    /// conversation's ledger ([`SharedDeps::ledger`](crate::SharedDeps::ledger)),
-    /// as every model call of the conversation does, so its caps count it;
+    /// output cap is a warning, as a turn's is. What the call cost,
+    /// answered or not, goes on the conversation's ledger
+    /// ([`SharedDeps::ledger`](crate::SharedDeps::ledger)), as every model
+    /// call of the conversation does, so its caps count it;
     /// [`SideAnswer::usage`] and [`SideQuestionError::usage`] say what it
     /// was. It counts toward no turn's caps: it is not the turn's work. A
     /// conversation whose ledger is spent asks no side question, as it

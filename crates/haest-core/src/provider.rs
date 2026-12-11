@@ -159,7 +159,7 @@ pub enum ProviderEvent {
 /// What the human is told of [`ProviderEvent::MaxTokensClamped`].
 pub(crate) fn clamped_warning(from: u32, to: u32) -> String {
     format!(
-        "The provider's key could not pay for this call's output cap; it was sent again with max_tokens lowered from {from} to {to}, so the answer may be cut off sooner."
+        "The provider's key could not pay for this call's output cap; it was sent again with its output cap lowered from {from} to {to}, so the answer may be cut off sooner."
     )
 }
 

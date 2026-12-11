@@ -29,25 +29,8 @@ impl Provider for Clamping {
     }
 }
 
-#[tokio::test]
-async fn a_clamped_call_is_one_warning_naming_both_caps() {
-    let hooks = Arc::new(TestHooks::default());
-    let resolver = |spec: &str| Ok(crate::provider::ResolvedModel::new(Clamping, spec));
-    let shared = SharedDeps::new(resolver, "/", ShutWorkspace).with_hooks(hooks.clone());
-    let mut agent = Agent::new(
-        AgentDeps::new(shared, Tools::new(), "sys"),
-        AgentOptions::new("clamping:m"),
-    );
-    collect(&mut agent, "one").await;
-    let warnings = hooks.warnings.lock().unwrap().clone();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("4096") && warnings[0].contains("1234"));
-}
-
-/// A call beside the turn says so too (Jonas, 2026-12-11): a side question
-/// tells the conversation's hooks nothing else, but its clamp is a warning.
-#[tokio::test]
-async fn a_clamped_side_question_warns_as_a_turn_does() {
+/// An agent on [`Clamping`], and the hooks it warns.
+fn clamping_agent() -> (Agent, Arc<TestHooks>) {
     let hooks = Arc::new(TestHooks::default());
     let resolver = |spec: &str| Ok(crate::provider::ResolvedModel::new(Clamping, spec));
     let shared = SharedDeps::new(resolver, "/", ShutWorkspace).with_hooks(hooks.clone());
@@ -55,10 +38,30 @@ async fn a_clamped_side_question_warns_as_a_turn_does() {
         AgentDeps::new(shared, Tools::new(), "sys"),
         AgentOptions::new("clamping:m"),
     );
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let answer = agent.view().side_question("why?", &[], &cancel).await;
-    assert_eq!(answer.unwrap().response, "hi");
+    (agent, hooks)
+}
+
+/// `hooks` got one warning, naming both caps.
+fn warned_once(hooks: &TestHooks) {
     let warnings = hooks.warnings.lock().unwrap().clone();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("4096") && warnings[0].contains("1234"));
+}
+
+#[tokio::test]
+async fn a_clamped_call_is_one_warning_naming_both_caps() {
+    let (mut agent, hooks) = clamping_agent();
+    collect(&mut agent, "one").await;
+    warned_once(&hooks);
+}
+
+/// A call beside the turn says so too (Jonas, 2026-12-11): a side question
+/// tells the conversation's hooks nothing else, but its clamp is a warning.
+#[tokio::test]
+async fn a_clamped_side_question_warns_as_a_turn_does() {
+    let (agent, hooks) = clamping_agent();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let answer = agent.view().side_question("why?", &[], &cancel).await;
+    assert_eq!(answer.unwrap().response, "hi");
+    warned_once(&hooks);
 }
