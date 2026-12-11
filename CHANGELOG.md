@@ -820,8 +820,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
-- haest-runtime: `BuildOptions` gains `settles_when_idle` (T135): a
-  struct literal names it or ends with `..BuildOptions::default()`.
+- haest-runtime: `BuildOptions` gains `settles_when_idle` (T135) and is
+  `#[non_exhaustive]` now, so a field it gains later breaks no host
+  (its all-public fields broke hosts in 0.2.0, 0.3.0 and here): outside
+  haest-runtime a struct literal no longer compiles. Start from
+  `BuildOptions::default()` and set what the run asks for with
+  `with_resume`, `with_on_resume` and `with_settles_when_idle` (new);
+  the fields stay readable.
 - haest-core: `UserMessage` gains `nudge: Option<Nudge>` and
   `AssistantMessage` gains `hidden: bool` (T135, PLAN D101): the loop
   marks the user messages it writes itself (the turn guard's reminder

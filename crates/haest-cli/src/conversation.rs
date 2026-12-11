@@ -53,10 +53,7 @@ impl How {
     /// ([`BuildOptions::settles_when_idle`]); the REPL, stdio and the
     /// background serve it on.
     fn build_options(&self, base: BuildOptions) -> BuildOptions {
-        BuildOptions {
-            settles_when_idle: self.input.is_some(),
-            ..base
-        }
+        base.with_settles_when_idle(self.input.is_some())
     }
 }
 

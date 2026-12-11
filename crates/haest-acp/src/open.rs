@@ -128,10 +128,7 @@ pub(crate) async fn open(
         relay: relay.clone(),
         announced: announced.clone(),
     };
-    let opts = BuildOptions {
-        resume: req.resume,
-        ..BuildOptions::default()
-    };
+    let opts = BuildOptions::default().with_resume(req.resume);
     let rt = build(inputs, HubUi::new(hub.clone()), prompter, opts)
         .await
         .map_err(build_failed)?;

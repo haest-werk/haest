@@ -195,14 +195,12 @@ impl Cli {
                 Prefer::Saved
             }
         };
-        BuildOptions {
-            resume,
-            on_resume: OnResume {
+        BuildOptions::default()
+            .with_resume(resume)
+            .with_on_resume(OnResume {
                 model: prefer("model"),
                 effort: prefer("effort"),
-            },
-            ..BuildOptions::default()
-        }
+            })
     }
 }
 

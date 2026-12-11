@@ -37,19 +37,24 @@ pub enum Resume {
 ///
 /// The default is a new session on the settings' model and effort, served
 /// for as long as the host runs; a resume goes on with the session's own.
+/// More may come, so a host starts from the default and sets what it asks
+/// for with the `with_` methods.
 ///
 /// ```
 /// use haest_runtime::{BuildOptions, OnResume, Prefer, Resume};
 ///
-/// // `-r -m a:b`: the latest session, on the model the flag picked.
-/// let opts = BuildOptions {
-///     resume: Resume::Latest,
-///     on_resume: OnResume { model: Prefer::Settings, effort: Prefer::Saved },
-///     ..BuildOptions::default()
-/// };
+/// // `-r -m a:b -p "fix it"`: the latest session, on the model the flag
+/// // picked, ended once nothing is due.
+/// let opts = BuildOptions::default()
+///     .with_resume(Resume::Latest)
+///     .with_on_resume(OnResume { model: Prefer::Settings, effort: Prefer::Saved })
+///     .with_settles_when_idle(true);
+/// assert_eq!(opts.resume, Resume::Latest);
 /// assert_ne!(opts.on_resume, OnResume::default());
+/// assert!(opts.settles_when_idle);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BuildOptions {
     /// The session to write: a new one, or one to go on with.
     pub resume: Resume,
@@ -64,6 +69,32 @@ pub struct BuildOptions {
     /// end of the turn (the quiet nudge, PLAN D101): the job's end wakes
     /// the conversation. With this set, nothing will.
     pub settles_when_idle: bool,
+}
+
+impl BuildOptions {
+    /// These options, writing `resume` ([`BuildOptions::resume`]).
+    #[must_use]
+    pub fn with_resume(mut self, resume: Resume) -> Self {
+        self.resume = resume;
+        self
+    }
+
+    /// These options, a resume going on with the model and effort
+    /// `on_resume` picks ([`BuildOptions::on_resume`]).
+    #[must_use]
+    pub fn with_on_resume(mut self, on_resume: OnResume) -> Self {
+        self.on_resume = on_resume;
+        self
+    }
+
+    /// These options, the host ending the conversation once its turn is
+    /// over and nothing is due when `settles` is true
+    /// ([`BuildOptions::settles_when_idle`]).
+    #[must_use]
+    pub fn with_settles_when_idle(mut self, settles: bool) -> Self {
+        self.settles_when_idle = settles;
+        self
+    }
 }
 
 /// Which model and which effort a resumed session goes on with.

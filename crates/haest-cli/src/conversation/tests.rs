@@ -18,10 +18,7 @@ fn how(input: Option<&str>, stdio: bool, daemon: Option<&str>) -> How {
 /// serve it on. What the flags asked rides along.
 #[test]
 fn only_print_mode_settles_when_idle() {
-    let base = BuildOptions {
-        resume: haest::runtime::Resume::Latest,
-        ..BuildOptions::default()
-    };
+    let base = BuildOptions::default().with_resume(haest::runtime::Resume::Latest);
     let settles = |how: How| how.build_options(base.clone()).settles_when_idle;
     assert!(settles(how(Some("fix it"), false, None)), "print mode");
     assert!(!settles(how(None, false, None)), "the REPL");
