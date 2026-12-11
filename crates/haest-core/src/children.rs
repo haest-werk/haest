@@ -11,6 +11,7 @@
 //!
 //! Unix only: process groups are Unix's.
 
+pub(crate) mod kill;
 pub(crate) mod list;
 #[cfg(test)]
 mod tests;

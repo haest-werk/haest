@@ -14,7 +14,8 @@ categories.workspace = true
 workspace = true
 
 [features]
-# Fakes for tests in other crates: ScriptedProvider, text_answer, tool_answer.
+# Fakes for tests in other crates: ScriptedProvider, text_answer, tool_answer,
+# FakeWallClock, in_a_copy, GroupGuard.
 # For `dev-dependencies` only: like every `testing` feature in haest, it is
 # outside semver.
 testing = []

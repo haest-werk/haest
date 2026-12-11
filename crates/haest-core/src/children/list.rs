@@ -5,6 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use super::kill::{rounds, rounds_apart, signal_group, signal_once};
+
 /// How often [`end_children`] looks whether the groups it ended are gone.
 const POLL: Duration = Duration::from_millis(10);
 
@@ -54,8 +56,9 @@ impl Child {
     }
 }
 
-/// The list, held to change it or to signal what is on it (kill(2) does not
-/// block). Nothing panics while it is held, so a poisoned one is whole.
+/// The list, held to change it or to signal what is on it (one kill(2)
+/// each, which does not block; a SIGKILL's later rounds run without it).
+/// Nothing panics while it is held, so a poisoned one is whole.
 fn live() -> MutexGuard<'static, Live> {
     LIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -86,11 +89,17 @@ impl Group {
     }
 
     fn list(pid: u32, ask: Ask) -> Self {
-        let mut live = live();
-        if live.ending {
-            signal_group(pid, libc::SIGKILL);
-        } else {
-            live.children.push(Child { pid, ask });
+        let killed = {
+            let mut live = live();
+            if live.ending {
+                signal_once(pid, libc::SIGKILL)
+            } else {
+                live.children.push(Child { pid, ask });
+                None
+            }
+        };
+        if let Some(pgid) = killed {
+            rounds_apart(pgid);
         }
         Self(Some(pid))
     }
@@ -107,9 +116,15 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         if let Some(pid) = self.0.take() {
-            let mut live = live();
-            signal_group(pid, libc::SIGKILL);
-            forget(&mut live, pid);
+            let killed = {
+                let mut live = live();
+                let killed = signal_once(pid, libc::SIGKILL);
+                forget(&mut live, pid);
+                killed
+            };
+            if let Some(pgid) = killed {
+                rounds_apart(pgid);
+            }
         }
     }
 }
@@ -145,7 +160,9 @@ fn forget(live: &mut Live, pid: u32) {
 /// until what runs it has reaped it, so the runtime that runs them must run
 /// meanwhile (on another thread); else it waits out the grace.
 /// `Duration::MAX` waits until every group is gone; a server that runs on
-/// past its stdin's close then never gets SIGTERM.
+/// past its stdin's close then never gets SIGTERM. Outside Linux the last
+/// SIGKILL is sent again until each group is gone, which adds a second at
+/// most, for all of them, when some member does not die.
 ///
 /// A child that ends on its own is reaped a moment before it leaves the
 /// list, so a call made in that moment signals a pid already freed. macOS
@@ -181,9 +198,13 @@ pub fn end_children(grace: Duration) {
         signal_group(child.pid, libc::SIGTERM);
     }
     wait_while(started.checked_add(grace), |_| true);
-    for child in &live().children {
-        signal_group(child.pid, libc::SIGKILL);
-    }
+    // One SIGKILL to each group while the list holds its pid; the rounds
+    // after it once the list is let go, here: the process is ending, and a
+    // thread of their own could die with it.
+    let killed = (live().children.iter())
+        .filter_map(|c| signal_once(c.pid, libc::SIGKILL))
+        .collect();
+    rounds(killed);
 }
 
 /// Waits while a child on the list is `still`, until `until` (None: for
@@ -191,37 +212,5 @@ pub fn end_children(grace: Duration) {
 fn wait_while(until: Option<Instant>, still: impl Fn(&Child) -> bool) {
     while live().children.iter().any(&still) && until.is_none_or(|end| Instant::now() < end) {
         std::thread::sleep(POLL);
-    }
-}
-
-/// The group a child of `pid` leads, if `pid` can be one: never 0 (kill(0)
-/// is the caller's own group) or 1 (kill(-1) is every process the caller may
-/// signal, and init leads no child's group).
-pub(super) fn group_of(pid: u32) -> Option<libc::pid_t> {
-    libc::pid_t::try_from(pid).ok().filter(|p| *p > 1)
-}
-
-/// `sig` to a child's whole process group (the child, and everything it
-/// spawned).
-///
-/// `pid` is the id of a child that leads its own group, as every child on
-/// the list does; when the group is gone already, the process alone is
-/// signalled. A pid of 0 or 1 is refused and nothing is signalled:
-/// `kill(0)` is the caller's own group, `kill(-1)` every process the caller
-/// may signal. Errors are ignored: a process that has exited is the goal.
-/// Only while the child is not reaped: a reaped pid may already be another
-/// process's.
-#[expect(unsafe_code, reason = "kill(2) signals a process group; std cannot")]
-pub fn signal_group(pid: u32, sig: libc::c_int) {
-    let Some(pid) = group_of(pid) else {
-        return;
-    };
-    // SAFETY: kill(2) takes plain integers and touches no memory of ours.
-    let group_gone = unsafe { libc::kill(-pid, sig) } != 0;
-    if group_gone {
-        // Only an unreaped child can still be here (its callers wait on it
-        // last), so this reaches it and nothing else.
-        // SAFETY: the same call on the process alone: plain integers, no memory.
-        unsafe { libc::kill(pid, sig) };
     }
 }

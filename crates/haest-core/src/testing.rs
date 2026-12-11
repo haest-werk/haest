@@ -68,7 +68,7 @@
 //! ```
 
 #[cfg(unix)]
-mod copy;
+mod process;
 mod wall_clock;
 
 use std::{
@@ -89,7 +89,7 @@ use crate::{
 };
 
 #[cfg(unix)]
-pub use copy::in_a_copy;
+pub use process::{GroupGuard, in_a_copy};
 pub use wall_clock::FakeWallClock;
 pub(crate) use wall_clock::installed_now_ms;
 

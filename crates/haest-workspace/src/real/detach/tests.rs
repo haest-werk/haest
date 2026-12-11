@@ -1,14 +1,14 @@
 //! Detached jobs for real: each test kills, at its end, only the process
-//! groups of the jobs it started, and only while each is still the same
-//! process.
+//! groups of the jobs it started ([`Started`]).
 
 use std::time::Instant;
 
-use haest_core::ChildEnv;
+use haest_core::{ChildEnv, testing::GroupGuard};
 
 use super::*;
 
 mod cap;
+mod gone;
 
 /// The environment a job gets: the test's own PATH, so `sleep` is found.
 fn env() -> ChildEnv {
@@ -25,18 +25,22 @@ fn detach() -> RealDetach {
     }
 }
 
-/// A job this test started: killed (its whole group) when the test ends,
-/// passed or not, while it is still the same process.
+/// A job this test started: what is left of its group is killed when the
+/// test ends, passed or not, its wrapper gone or not ([`GroupGuard`]).
 struct Started {
     process: DetachedProcess,
     files: JobFiles,
+    group: GroupGuard,
     _dir: tempfile::TempDir,
 }
 
-impl Drop for Started {
-    fn drop(&mut self) {
-        if process::started(self.process.pid).as_deref() == Some(self.process.started.as_str()) {
-            signal_group(self.process.pid, libc::SIGKILL);
+impl Started {
+    fn new(process: DetachedProcess, files: JobFiles, dir: tempfile::TempDir) -> Self {
+        Self {
+            group: GroupGuard::new(process.pid),
+            process,
+            files,
+            _dir: dir,
         }
     }
 }
@@ -48,11 +52,7 @@ async fn start(command: &str, lease: Duration) -> Started {
         .start(command, dir.path(), &files, lease)
         .await
         .unwrap();
-    Started {
-        process,
-        files,
-        _dir: dir,
-    }
+    Started::new(process, files, dir)
 }
 
 /// How long a test waits for what a job does: each wait ends as soon as
@@ -208,11 +208,7 @@ async fn a_job_started_where_another_ended_is_not_taken_for_it() {
         .start(RUNS_ON, dir.path(), &files, HOUR)
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
+    let job = Started::new(process, files, dir);
     assert_eq!(
         detach().state(&job.process, &job.files).await,
         DetachedState::Running,
@@ -340,11 +336,12 @@ async fn a_job_outlives_the_process_that_started_it_killed_for_real() {
         .find_map(|l| l.strip_prefix("STARTED ").map(str::to_string))
         .expect("the starter never said which job it started");
     let (pid, started) = said.split_once(' ').unwrap();
-    let job = Started {
-        process: DetachedProcess::new(pid.parse().unwrap(), started),
-        files: JobFiles::new(dir.path().join("job")),
-        _dir: dir,
-    };
+    let files = JobFiles::new(dir.path().join("job"));
+    let job = Started::new(
+        DetachedProcess::new(pid.parse().unwrap(), started),
+        files,
+        dir,
+    );
     let starter_pid = starter.0.id();
     starter.0.kill().unwrap();
     starter.0.wait().unwrap();
@@ -377,7 +374,6 @@ async fn a_sigterm_to_the_jobs_group_leaves_its_watchdog() {
     let late = Instant::now() + LATE;
     let state = end_by(&job, late).await;
     let runs_on = !gone_by(cmd, late).await;
-    signal_group(job.process.pid, libc::SIGKILL);
     assert_eq!(
         (runs_on, state),
         (false, DetachedState::Expired),
@@ -421,11 +417,7 @@ async fn a_job_whose_files_are_given_relative_leaves_its_exit_code() {
         .start("echo hi; exit 3", cwd.path(), &files, HOUR)
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: cwd,
-    };
+    let job = Started::new(process, files, cwd);
     let end = end_of(&job).await;
     let out = detach().read(&job.files, 0, 400).await.unwrap();
     let _ = std::fs::remove_dir_all(&rel);
@@ -447,11 +439,7 @@ async fn an_end_written_first_is_never_written_over() {
         .start(&command, dir.path(), &files, HOUR)
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
+    let job = Started::new(process, files, dir);
     assert!(gone(job.process.pid as i32).await, "the job never ended");
     assert_eq!(
         detach().state(&job.process, &job.files).await,
@@ -476,11 +464,7 @@ async fn a_job_whose_path_has_no_cat_keeps_its_output() {
         .start("echo hi; echo there; exit 3", dir.path(), &files, HOUR)
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
+    let job = Started::new(process, files, dir);
     let end = end_of(&job).await;
     let out = d.read(&job.files, 0, 400).await.unwrap();
     assert_eq!(
@@ -507,11 +491,7 @@ async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
         .start(&command, dir.path(), &files, Duration::from_secs(2))
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
+    let job = Started::new(process, files, dir);
     // Held until the command has run and printed: what it printed is all
     // through the pipe before its lease ends the job.
     let held = Held::of(&job);
@@ -532,7 +512,6 @@ async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
     let state = end_by(&job, late).await;
     let runs_on = !gone_by(cmd, late).await;
     let out = d.read(&job.files, 0, 400).await.unwrap();
-    signal_group(job.process.pid, libc::SIGKILL);
     assert_eq!(
         (
             printed,
@@ -588,7 +567,6 @@ async fn the_other_common_signals_to_the_jobs_group_leave_its_watchdog() {
         if !gone_by(*cmd, late).await || state != DetachedState::Expired {
             ran_on.push((name, state));
         }
-        signal_group(job.process.pid, libc::SIGKILL);
     }
     assert!(
         ran_on.is_empty(),

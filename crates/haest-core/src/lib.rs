@@ -219,7 +219,7 @@ pub mod __private {
     /// haest-workspace's commands and haest-mcp's stdio servers each list
     /// their process group in it while they run.
     #[cfg(unix)]
-    pub use crate::children::list::{Group, signal_group};
+    pub use crate::children::{kill::signal_group, list::Group};
     pub use crate::deferred_tools::split::{advertised_tools, callable_tools};
     pub use crate::expand::{expand_vars, is_var_name, unset_note};
     pub use crate::key_read::{OPENROUTER_URL, openrouter_base_url, read_key};

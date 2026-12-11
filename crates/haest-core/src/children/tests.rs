@@ -12,9 +12,10 @@ use std::{
 
 use super::{
     end_children,
-    list::{Group, group_of, signal_group},
+    kill::{group_of, signal_group},
+    list::Group,
 };
-use crate::testing::in_a_copy;
+use crate::testing::{GroupGuard, in_a_copy};
 
 #[test]
 fn no_group_is_the_callers_own_or_every_process() {
@@ -33,6 +34,45 @@ fn no_group_is_the_callers_own_or_every_process() {
 fn signal_group_never_signals_the_callers_own_group() {
     if in_a_copy("children::tests::signal_group_never_signals_the_callers_own_group") {
         signal_group(0, libc::SIGKILL);
+    }
+}
+
+/// A group whose shell forks without pause: on macOS a group kill misses a
+/// child forked at that moment, and SIGKILL through `signal_group` still
+/// leaves none. A try where the kill lands between forks proves nothing,
+/// so it runs many.
+///
+/// It bites only on macOS (and other systems with that race). On Linux,
+/// whose fork shuts the race, it passes with or without the rounds: a
+/// green Linux run is no coverage of them. In a Linux container whose PID
+/// 1 reaps nothing (Docker without `--init`), it fails for no bug: a killed
+/// `sleep` orphaned there stays a zombie, which Linux counts as one of the
+/// group.
+#[test]
+fn a_sigkill_to_a_group_that_forks_leaves_none_of_it() {
+    let tmp = tempdir();
+    for n in 0..30 {
+        let ready = format!("forking-{n}");
+        let script = format!(": > {ready}; while :; do sleep 600 & done");
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", &script])
+            .current_dir(&tmp.0)
+            .env("PATH", "/usr/bin:/bin")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = GroupGuard::new(child.id());
+        written(&tmp.0, &[&ready]);
+        signal_group(child.id(), libc::SIGKILL);
+        child.wait().unwrap();
+        // A member killed is gone in a moment; one the kill missed runs on.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while group.runs() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!group.runs(), "try {n}: a child of the group runs on");
     }
 }
 

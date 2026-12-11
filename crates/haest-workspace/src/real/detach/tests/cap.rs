@@ -27,11 +27,7 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
         .start(&command, dir.path(), &files, HOUR)
         .await
         .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
+    let job = Started::new(process, files, dir);
     assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     let size = small.size(&job.files).await.unwrap();
     assert!(size < 100_000, "the file was never cut back: {size} bytes");
@@ -108,11 +104,7 @@ impl HeldCut {
         Self {
             detach,
             gates: dir.path().to_path_buf(),
-            job: Started {
-                process,
-                files,
-                _dir: dir,
-            },
+            job: Started::new(process, files, dir),
             _tools: tools,
         }
     }

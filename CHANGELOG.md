@@ -1076,6 +1076,19 @@ below).
 
 ### Fixes
 
+- haest-core, haest-workspace, haest-mcp: on macOS, killing a process
+  group (`children::end_children`, a dropped command, a stdio MCP
+  server's kill, a `RealWorkspace` command's timeout, a durable job's
+  `Detach::kill`) no longer misses a child a member was forking at that
+  moment, as long as the process lives on the few milliseconds the kill
+  takes. One kill(2) of a group does not reach such a child there,
+  so it ran on: a durable job killed as it started left its output pipe's
+  reader waiting on the pipe for good, its wrapper and watchdog gone.
+  SIGKILL now goes to the group again until none of it runs (a second at
+  most), on a thread of its own, so the caller does not wait; a process
+  that exits right after the kill keeps only the first. `end_children`, whose
+  process is ending, waits for them (a second at most for all groups
+  together). Linux, whose fork shuts that race, still sends one SIGKILL.
 - haest-cli: `haest attach` in line mode holds keys typed before its
   first frame until the frame is drawn (ECHO held off meanwhile, and
   Ctrl+Z, which the prompt reads after), so a line typed as the
