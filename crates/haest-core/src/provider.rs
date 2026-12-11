@@ -145,9 +145,9 @@ pub enum ProviderEvent {
     /// told to clamp does this (haest-providers' `with_max_tokens_clamp`);
     /// the human must hear it, since the answer may now be cut off sooner.
     MaxTokensClamped {
-        /// The cap the first try asked for; None when it named none (the
-        /// model's own default).
-        from: Option<u32>,
+        /// The cap the first try asked for. A request that named none is
+        /// never sent again: there was no cap of its own to lower.
+        from: u32,
         /// The cap the call was sent again with.
         to: u32,
     },
@@ -157,8 +157,7 @@ pub enum ProviderEvent {
 }
 
 /// What the human is told of [`ProviderEvent::MaxTokensClamped`].
-pub(crate) fn clamped_warning(from: Option<u32>, to: u32) -> String {
-    let from = from.map_or_else(|| "the model's default".to_string(), |n| n.to_string());
+pub(crate) fn clamped_warning(from: u32, to: u32) -> String {
     format!(
         "The provider's key could not pay for this call's output cap; it was sent again with max_tokens lowered from {from} to {to}, so the answer may be cut off sooner."
     )

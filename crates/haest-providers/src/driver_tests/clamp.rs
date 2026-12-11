@@ -26,7 +26,7 @@ fn cap_sent(t: &FakeHttp, nth: usize, field: &str) -> Option<u64> {
     body.get(field)?.as_u64()
 }
 
-fn clamps(events: &[ProviderEvent]) -> Vec<(Option<u32>, u32)> {
+fn clamps(events: &[ProviderEvent]) -> Vec<(u32, u32)> {
     events
         .iter()
         .filter_map(|ev| match ev {
@@ -45,18 +45,20 @@ async fn on_a_402_that_names_what_the_key_affords_is_sent_once_more_at_that_cap(
     assert_eq!(t.requests().len(), 2);
     assert_eq!(cap_sent(&t, 0, "max_tokens"), Some(4096));
     assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
-    assert_eq!(clamps(&events), [(Some(4096), 1234)]);
+    assert_eq!(clamps(&events), [(4096, 1234)]);
 }
 
+/// Only a cap the request set is lowered (Jonas, 2026-12-11): one that set
+/// none is not given one, and its 402 is the refusal.
 #[tokio::test]
-async fn a_request_with_no_cap_gets_the_affordable_one() {
+async fn a_request_with_no_cap_is_not_sent_again() {
     let t = FakeHttp::new([cannot_afford("1234"), hello()]);
     let p = provider(&t).with_max_tokens_clamp(true);
     let (events, msg) = collect(p.stream(request("m"))).await;
-    assert_eq!(msg.stop_reason, StopReason::EndTurn);
+    assert_eq!(msg.stop_reason, StopReason::Error);
+    assert_eq!(t.requests().len(), 1);
     assert_eq!(cap_sent(&t, 0, "max_tokens"), None);
-    assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
-    assert_eq!(clamps(&events), [(None, 1234)]);
+    assert!(clamps(&events).is_empty());
 }
 
 #[tokio::test]
@@ -103,7 +105,7 @@ async fn anything_else_is_the_refusal_as_it_was() {
     let (events, msg) = collect(p.stream(request("m").with_max_tokens(4096))).await;
     assert_eq!(msg.stop_reason, StopReason::Error);
     assert_eq!(t.requests().len(), 2);
-    assert_eq!(clamps(&events), [(Some(4096), 2000)]);
+    assert_eq!(clamps(&events), [(4096, 2000)]);
 }
 
 #[tokio::test]
@@ -112,5 +114,5 @@ async fn a_fractional_amount_is_floored() {
     let p = provider(&t).with_max_tokens_clamp(true);
     let (events, _) = collect(p.stream(request("m").with_max_tokens(4096))).await;
     assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
-    assert_eq!(clamps(&events), [(Some(4096), 1234)]);
+    assert_eq!(clamps(&events), [(4096, 1234)]);
 }

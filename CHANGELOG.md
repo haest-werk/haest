@@ -280,8 +280,9 @@ below).
   `with_max_tokens_clamp(true)` (new on `ProviderRegistry`,
   `CompatProvider`, `AnthropicProvider` and `ResponsesProvider`) the call is
   sent once more with its output cap (`max_tokens`, or the Responses API's
-  `max_output_tokens`) lowered to N, rounded down; a request that named no
-  cap gets N. Only "can only afford" followed by a plain number is read: any
+  `max_output_tokens`) lowered to N, rounded down. Only a cap the request
+  sent is lowered: a request that sent none is not given one, and its 402 is
+  the refusal. Only "can only afford" followed by a plain number is read: any
   other message, an amount of 0 or not below the cap asked for, or a second
   such 402, is the refusal as before. Off by default.
 - haest-core: `ProviderEvent::MaxTokensClamped { from, to }`, which such a

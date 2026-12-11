@@ -41,18 +41,15 @@ pub(super) fn affordable(message: &str) -> Option<u32> {
     whole.parse().ok()
 }
 
-/// `req` with its JSON body's `field` lowered to `to`, and the cap it had
-/// (None: it named none); None when there is nothing to lower: `to` is 0,
-/// not below the cap it had, or the body is not a JSON object whose `field`,
-/// if present, is a whole number.
-pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Option<(Request, Option<u32>)> {
+/// `req` with its JSON body's `field` lowered to `to`, and the cap it had;
+/// None when there is nothing to lower: the body is not a JSON object whose
+/// `field` is a whole number (a request that set no cap is not given one),
+/// or `to` is 0 or not below that cap.
+pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Option<(Request, u32)> {
     let mut body: Value = serde_json::from_slice(&req.body).ok()?;
     let map = body.as_object_mut()?;
-    let from = match map.get(field) {
-        None => None,
-        Some(v) => Some(v.as_u64()?.try_into().unwrap_or(u32::MAX)),
-    };
-    if to == 0 || from.is_some_and(|from| to >= from) {
+    let from = map.get(field)?.as_u64()?.try_into().unwrap_or(u32::MAX);
+    if to == 0 || to >= from {
         return None;
     }
     map.insert(field.into(), to.into());
@@ -81,13 +78,9 @@ mod tests {
         let req = |body: &str| Request::post("http://x").with_body(body.to_string());
         let sent = |r: Request| serde_json::from_slice::<Value>(&r.body).unwrap();
         let (r, from) = clamped(&req(r#"{"max_tokens":100}"#), "max_tokens", 40).unwrap();
-        assert_eq!(
-            (sent(r)["max_tokens"].as_u64(), from),
-            (Some(40), Some(100))
-        );
-        let (r, from) = clamped(&req("{}"), "max_tokens", 40).unwrap();
-        assert_eq!((sent(r)["max_tokens"].as_u64(), from), (Some(40), None));
+        assert_eq!((sent(r)["max_tokens"].as_u64(), from), (Some(40), 100));
         for (body, to) in [
+            ("{}", 40),
             (r#"{"max_tokens":100}"#, 100),
             (r#"{"max_tokens":100}"#, 0),
             (r#"{"max_tokens":"100"}"#, 40),

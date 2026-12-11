@@ -21,7 +21,7 @@ impl Provider for Clamping {
     fn stream(&self, _req: ProviderRequest) -> ProviderStream {
         Box::pin(stream::iter([
             ProviderEvent::MaxTokensClamped {
-                from: Some(4096),
+                from: 4096,
                 to: 1234,
             },
             ProviderEvent::Done(text_answer("hi")),
