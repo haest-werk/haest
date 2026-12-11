@@ -193,6 +193,33 @@ prices an answer from the `pricing` map instead. The Go gateway does add
 not look at it. With Go that would show list-price spend you do not actually
 pay. Chat Completions is the honest route for accounting.
 
+## Route C: OpenAI Responses (Muse models)
+
+Use this for the Muse models (`muse-ember-1.1-free` and the rest). They speak
+the Responses API and mark every assistant message as a progress note
+(`phase: "commentary"`) or the answer (`"final_answer"`). Chat Completions
+drops that mark, so over Route A haest cannot tell a note from an answer.
+`"type": "openai-responses"` keeps it: haest stores it on the text part, sends
+it back in history (a commentary that follows a call of the same answer goes
+without it, as Muse models refuse one), and `AssistantMessage::is_commentary_only`
+tells a reply that is only a note.
+
+```json
+{
+  "opencode-go-responses": {
+    "type": "openai-responses",
+    "baseURL": "https://opencode.ai/inference/go/openai/v1",
+    "apiKeyEnv": "OPENCODE_API_KEY",
+    "headers": { "User-Agent": "haest/0.11" }
+  }
+}
+```
+
+haest appends `responses`, so the final URL is
+`https://opencode.ai/inference/go/openai/v1/responses`, and sends the
+`x-opencode-session` header as on the other routes. Like Route B, haest prices
+an answer from `pricing` and never reads the gateway's `usage.cost`.
+
 ## The session header: `x-opencode-session`
 
 Go requires a stable per-conversation session id on every text request:

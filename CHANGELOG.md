@@ -14,13 +14,22 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
-- haest-providers: the Responses route (the built-in `openai` provider)
-  keeps each assistant message item's `phase` on its text part
-  (`AssistantPart::Text::phase`, T135), from the item's start or its
-  final form, and sends it back on that text's history item, as OpenAI
-  asks for its newer models. A phase word haest does not know is none. To a Muse model (the provider `meta`,
-  or a model id with a segment starting `muse-`, as OpenCode tells them)
-  a commentary text that follows a call of the same answer goes without
+- haest-providers: providers.json takes `"type": "openai-responses"`
+  (T135): the entry's server speaks the Responses API through
+  `ResponsesProvider`, as the built-in `openai` provider does, with the
+  entry's `baseURL` (`<baseURL>/responses`), key, `headers`,
+  `sessionHeader` (`x-opencode-session` under `opencode.ai`) and
+  `pricing`. For a gateway serving models that mark their text's phase,
+  such as OpenCode Go's Muse models (OPENCODE-PARITY.md, Route C). New:
+  `Dialect::OpenAiResponses`, `CustomProviderConfig::openai_responses`.
+- haest-providers: the Responses route (the built-in `openai` provider,
+  and an `"openai-responses"` entry) keeps each assistant message item's
+  `phase` on its text part (`AssistantPart::Text::phase`, T135), from
+  the item's start or its final form, and sends it back on that text's
+  history item, as OpenAI asks for its newer models. A phase word haest
+  does not know is none. To a Muse model (the provider `meta`, or a
+  model id with a segment starting `muse-`, as OpenCode tells them) a
+  commentary text that follows a call of the same answer goes without
   its phase: those models refuse a commentary replayed while a call
   waits for its output.
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that

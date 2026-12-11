@@ -29,6 +29,12 @@ pub enum Dialect ("provider type") {
     OpenAi = "openai",
     /// The Messages API (`"type": "anthropic"`).
     Anthropic = "anthropic",
+    /// OpenAI's Responses API (`"type": "openai-responses"`), as the
+    /// built-in `openai` provider speaks it
+    /// ([`ResponsesProvider`](crate::ResponsesProvider)): for a server whose
+    /// models mark a text as a progress note or an answer (its `phase`),
+    /// which Chat Completions drops.
+    OpenAiResponses = "openai-responses",
 }
 }
 
@@ -42,7 +48,7 @@ pub enum Dialect ("provider type") {
 ///
 /// | Key | Field | Means |
 /// |---|---|---|
-/// | `type` | [`dialect`](Self::dialect) | `"openai"` (or none) for Chat Completions, `"anthropic"` for the Messages API |
+/// | `type` | [`dialect`](Self::dialect) | `"openai"` (or none) for Chat Completions, `"anthropic"` for the Messages API, `"openai-responses"` for the Responses API |
 /// | `baseURL` | [`base_url`](Self::base_url) | where the API is |
 /// | `apiKey` | [`api_key`](Self::api_key) | the key itself |
 /// | `apiKeyEnv` | [`api_key_env`](Self::api_key_env) | the name to ask the host for the key |
@@ -73,7 +79,7 @@ pub enum Dialect ("provider type") {
 /// `sessionHeader` names the header the conversation's session id goes in
 /// (the `session_header` field); a server under `opencode.ai` gets
 /// `x-opencode-session` without it.
-/// `pricing` applies to both types: USD per 1M tokens per model id, for an
+/// `pricing` applies to every type: USD per 1M tokens per model id, for an
 /// API that returns no cost (the Messages API never does); a catalog row's
 /// `pricing` fills in for a model not listed here. `cacheWrite1h` prices a
 /// cache write that lives an hour ([`ModelPricing`]). `cache` says what a
@@ -82,8 +88,10 @@ pub enum Dialect ("provider type") {
 /// against it and keeps a conversation warm only where it says a pre-warm
 /// goes out ([`CatalogFacts`](crate::CatalogFacts) answers with both).
 ///
-/// A host builds one in Rust as well, from [`openai`](Self::openai) or
-/// [`anthropic`](Self::anthropic) (a server's URL), or `Default` (an entry
+/// A host builds one in Rust as well, from [`openai`](Self::openai),
+/// [`anthropic`](Self::anthropic) or
+/// [`openai_responses`](Self::openai_responses) (a server's URL), or
+/// `Default` (an entry
 /// with no keys: Chat Completions at OpenAI's own API), then a `with_*`
 /// setter for each other key it sets, and hands it to
 /// [`ProviderRegistry::with_custom_provider`](super::ProviderRegistry::with_custom_provider).
@@ -196,6 +204,14 @@ impl CustomProviderConfig {
     pub fn anthropic(base_url: impl Into<String>) -> Self {
         Self {
             dialect: Dialect::Anthropic,
+            ..Self::openai(base_url)
+        }
+    }
+
+    /// A Responses API server at `base_url` (`"type": "openai-responses"`).
+    pub fn openai_responses(base_url: impl Into<String>) -> Self {
+        Self {
+            dialect: Dialect::OpenAiResponses,
             ..Self::openai(base_url)
         }
     }

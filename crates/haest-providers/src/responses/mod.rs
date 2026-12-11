@@ -3,7 +3,7 @@
 //!
 //! [`ResponsesProvider`] is the provider, configured by [`ResponsesOptions`];
 //! [`ProviderRegistry`](crate::ProviderRegistry) builds it for an `openai:`
-//! spec. The request body comes from [`build_responses_body`] and the pure
+//! spec and for a providers.json entry of `"type": "openai-responses"`. The request body comes from [`build_responses_body`] and the pure
 //! functions it calls.
 
 pub(crate) mod convert;
@@ -62,7 +62,15 @@ endpoint_options! {
 }
 
 /// OpenAI's Responses API as a [`Provider`](haest_core::Provider): the
-/// built-in `openai` provider.
+/// built-in `openai` provider, and a providers.json entry of
+/// `"type": "openai-responses"`.
+///
+/// An assistant message item's `phase` (a progress note, `commentary`, or
+/// the answer, `final_answer`) is kept on its text part
+/// ([`TextPhase`](haest_core::messages::TextPhase)) and sent back with it in
+/// history, except a commentary after a call of the same answer to a Muse
+/// model (the provider `meta`, or a model id with a segment starting
+/// `muse-`), which refuses one.
 ///
 /// It runs stateless (`store: false`): each request carries the whole
 /// history, and the model's reasoning survives between turns only as its

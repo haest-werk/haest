@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | Anthropic Messages | [`AnthropicProvider`] | `anthropic`, a `"type": "anthropic"` entry of providers.json |
 //! | OpenAI Chat Completions | [`CompatProvider`] | `openrouter`, `mistral`, `paperinstruments`, a `"type": "openai"` entry: any OpenAI-compatible server |
-//! | OpenAI Responses | [`ResponsesProvider`] | `openai` |
+//! | OpenAI Responses | [`ResponsesProvider`] | `openai`, a `"type": "openai-responses"` entry |
 //!
 //! # Where it fits
 //!

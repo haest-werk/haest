@@ -5,8 +5,8 @@
 //! other name comes from `providers.json` in the haest config dir
 //! ([`CustomProviderConfig`]), or is a provider the host built itself
 //! ([`ProviderRegistry::with_provider`]). `type` is the wire dialect ("openai" = Chat
-//! Completions, "anthropic" = Messages); the built-in `openai` provider alone
-//! speaks the Responses API.
+//! Completions, "anthropic" = Messages, "openai-responses" = the Responses
+//! API, which the built-in `openai` provider speaks too).
 //!
 //! Everything is handed in: keys come from the host's [`KeySource`],
 //! providers.json's entries arrive parsed ([`load_custom_providers`] is the
@@ -39,6 +39,8 @@ mod tests_headers;
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
+#[cfg(test)]
+mod tests_responses;
 #[cfg(test)]
 mod tests_shared;
 #[cfg(test)]

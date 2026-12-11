@@ -10,6 +10,7 @@ use crate::{
     catalog::Catalog,
     compat::{CompatFlavor, CompatOptions},
     registry::error::{Refused, SetBy},
+    responses::ResponsesOptions,
     send::host_is,
 };
 
@@ -99,6 +100,21 @@ impl CustomProviderConfig {
             reasoning_effort: self.reasoning_effort.clone(),
             pricing: Catalog::builtin().provider_pricing(name),
             ..CompatOptions::new(name, self.sent_key(keys))
+        };
+        opts.with_pricing(self.pricing.clone())
+    }
+
+    /// A `type: "openai-responses"` entry as the options of the provider
+    /// `name`: the entry's URL, key ([`key`](Self::key)), headers and session
+    /// header. Its prices are the built-in catalog's for `name:` models, then
+    /// the entry's own over them.
+    pub(crate) fn responses_options(&self, name: &str, keys: &dyn KeySource) -> ResponsesOptions {
+        let opts = ResponsesOptions {
+            base_url: self.base_url.clone(),
+            headers: self.headers.clone(),
+            session_header: self.resolved_session_header(),
+            pricing: Catalog::builtin().provider_pricing(name),
+            ..ResponsesOptions::new(name, self.sent_key(keys))
         };
         opts.with_pricing(self.pricing.clone())
     }

@@ -83,6 +83,7 @@ impl ProviderRegistry {
             return Ok(match cfg.dialect {
                 Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
+                Dialect::OpenAiResponses => Options::Responses(cfg.responses_options(name, keys)),
             });
         }
         Ok(match name {
