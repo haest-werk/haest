@@ -59,7 +59,12 @@ async fn start(command: &str, lease: Duration) -> Started {
 /// that is done. A job takes this long only when it is wrong. On a loaded
 /// machine one is late, by seconds: every step of a job is a process to
 /// start (the wrapper, its watchdog, the pipe's `cat`, the command).
-const LATE: Duration = Duration::from_secs(60);
+const LATE: Duration = Duration::from_secs(30);
+
+/// A command that runs far past [`LATE`] unless haest ends it: a test that
+/// waits for it to be gone sees haest's kill, never its own end. Each job
+/// is killed when its test ends ([`Started`]).
+const RUNS_ON: &str = "sleep 600";
 
 /// The job's state once it is not running, waited for up to [`LATE`].
 async fn end_of(job: &Started) -> DetachedState {
@@ -161,7 +166,7 @@ async fn a_job_prints_to_its_file_and_leaves_its_exit_code() {
 
 #[tokio::test]
 async fn what_a_job_left_running_ends_with_it() {
-    let job = start("sleep 30 & echo $! > leftover; exit 0", HOUR).await;
+    let job = start(&format!("{RUNS_ON} & echo $! > leftover; exit 0"), HOUR).await;
     let leftover = pid_in(job.files.dir().parent().unwrap(), "leftover").await;
     assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     assert!(gone(leftover).await, "the job's sleep runs on");
@@ -169,7 +174,7 @@ async fn what_a_job_left_running_ends_with_it() {
 
 #[tokio::test]
 async fn a_kill_takes_the_jobs_whole_group_and_says_so() {
-    let job = start("sleep 30 & echo $! > child; wait", HOUR).await;
+    let job = start(&format!("{RUNS_ON} & echo $! > child; wait"), HOUR).await;
     let child = pid_in(job.files.dir().parent().unwrap(), "child").await;
     assert!(detach().kill(&job.process, &job.files).await);
     assert!(
@@ -191,7 +196,7 @@ async fn a_job_started_where_another_ended_is_not_taken_for_it() {
     std::fs::write(files.exit(), "killed\n").unwrap();
     std::fs::write(files.output(), "old output\n").unwrap();
     let process = detach()
-        .start("sleep 30", dir.path(), &files, HOUR)
+        .start(RUNS_ON, dir.path(), &files, HOUR)
         .await
         .unwrap();
     let job = Started {
@@ -210,7 +215,7 @@ async fn a_job_started_where_another_ended_is_not_taken_for_it() {
 
 #[tokio::test]
 async fn a_process_with_the_jobs_pid_and_another_start_is_never_signalled() {
-    let job = start("sleep 30", HOUR).await;
+    let job = start(RUNS_ON, HOUR).await;
     let stranger = DetachedProcess::new(job.process.pid, "another start");
     assert_eq!(
         detach().state(&stranger, &job.files).await,
@@ -228,7 +233,7 @@ async fn a_process_with_the_jobs_pid_and_another_start_is_never_signalled() {
 #[tokio::test]
 async fn a_job_whose_lease_nobody_renews_kills_itself() {
     // A 2 s lease, renewed for 3 s: it runs on; then left alone, it ends.
-    let job = start("sleep 60", Duration::from_secs(2)).await;
+    let job = start(RUNS_ON, Duration::from_secs(2)).await;
     for _ in 0..6 {
         tokio::time::sleep(Duration::from_millis(500)).await;
         detach().hold(&job.files).await.unwrap();
@@ -286,8 +291,8 @@ async fn in_a_child_a_job_is_started_and_its_starter_waits_to_be_killed() {
     };
     let dir = std::path::PathBuf::from(dir);
     let files = JobFiles::new(dir.join("job"));
-    let command = "echo $$ > cmd; sleep 30";
-    let process = detach().start(command, &dir, &files, HOUR).await.unwrap();
+    let command = format!("echo $$ > cmd; {RUNS_ON}");
+    let process = detach().start(&command, &dir, &files, HOUR).await.unwrap();
     println!("STARTED {} {}", process.pid, process.started);
     tokio::time::sleep(Duration::from_secs(60)).await;
 }
@@ -351,11 +356,8 @@ async fn a_job_outlives_the_process_that_started_it_killed_for_real() {
 
 #[tokio::test]
 async fn a_sigterm_to_the_jobs_group_leaves_its_watchdog() {
-    let job = start(
-        "trap '' TERM; echo $$ > cmd; sleep 30",
-        Duration::from_secs(2),
-    )
-    .await;
+    let command = format!("trap '' TERM; echo $$ > cmd; {RUNS_ON}");
+    let job = start(&command, Duration::from_secs(2)).await;
     // Held until the command runs and has the TERM: the TERM reaches a job
     // its lease has not ended yet.
     let held = Held::of(&job);
@@ -489,9 +491,10 @@ async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
     };
     let dir = tempfile::tempdir().unwrap();
     let files = JobFiles::new(dir.path().join("job"));
-    let command = "echo $$ > cmd; echo line-1; echo warning > /dev/stderr; echo line-2; sleep 30";
+    let command =
+        format!("echo $$ > cmd; echo line-1; echo warning > /dev/stderr; echo line-2; {RUNS_ON}");
     let process = d
-        .start(command, dir.path(), &files, Duration::from_secs(2))
+        .start(&command, dir.path(), &files, Duration::from_secs(2))
         .await
         .unwrap();
     let job = Started {
@@ -550,12 +553,12 @@ async fn the_other_common_signals_to_the_jobs_group_leave_its_watchdog() {
         ("HUP", libc::SIGHUP),
         ("INT", libc::SIGINT),
     ];
-    let command = "trap '' QUIT USR1 USR2 PIPE ALRM HUP INT; echo $$ > cmd; sleep 30";
+    let command = format!("trap '' QUIT USR1 USR2 PIPE ALRM HUP INT; echo $$ > cmd; {RUNS_ON}");
     // Each held from its start until its command runs and has its signal:
     // the signal reaches a job its lease has not ended yet.
     let (mut jobs, mut held) = (Vec::new(), Vec::new());
     for _ in signals {
-        let job = start(command, Duration::from_secs(2)).await;
+        let job = start(&command, Duration::from_secs(2)).await;
         held.push(Held::of(&job));
         jobs.push(job);
     }
