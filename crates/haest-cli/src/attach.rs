@@ -6,8 +6,11 @@
 //! (the session resolves them, `daemon/slash.rs`), a `y` too; an approval
 //! it asks is asked as one process asks it: the prompt gives way to it (its
 //! line kept), and the answer is read as its question's own
-//! (`follow.rs`, PLAN D94). Ctrl+C before the first frame gives the attach
-//! up (nothing is attached yet that it could stop); after it, Ctrl+C stops
+//! (`follow.rs`, PLAN D94). Ctrl+C while attach waits for the session gives
+//! the attach up (nothing is attached yet that it could stop): to find it,
+//! for its hello and its snapshot, and in line mode until the first frame
+//! is drawn (the pane, open once the snapshot is in, reads Ctrl+C as a key
+//! from then on). After that, Ctrl+C stops
 //! the turn that runs, at the prompt or at an approval's question, never a
 //! /compact (shown as it runs; whether an interrupt stops one depends on
 //! the session's host, which the wire does not say: PLAN G17); a second in
@@ -21,6 +24,7 @@ mod first;
 mod follow;
 mod pressed;
 mod reading;
+mod start;
 mod view;
 
 use std::{
@@ -34,7 +38,7 @@ use haest::{
     config::{Config, Loaded},
     core::error::report,
     session::Body,
-    transport::{UnixPeer, connect_session, running_sessions},
+    transport::UnixPeer,
     wire::{Access, Level, Outbound, Request},
 };
 use tokio::{
@@ -46,26 +50,22 @@ use tokio_util::sync::CancellationToken;
 use self::{
     follow::{Following, Unread},
     reading::Reading,
+    start::{before_ctrl_c, held_until_drawn, hold_keys, pick, terminal},
     view::View,
 };
 use crate::{
-    ctl::{ANSWER_WAIT, connect},
-    modes, palette,
-    place::Place,
+    modes,
     prompt::Prompt,
-    render::{Renderer, TerminalOptions, inert},
+    render::inert,
     say::errln,
     short,
-    term::{Reader, Term},
+    term::Reader,
     tui::{self, Drawing},
 };
 
 /// The commands this prompt takes itself, for Tab in the pane (the session
 /// resolves the rest).
 const OWN_WORDS: [&str; 4] = ["detach", "expand", "help", "stop"];
-
-/// What is said when Ctrl+C gives the attach up before its first frame.
-const NOT_ATTACHED: &str = "not attached: Ctrl+C before the session's first frame";
 
 /// How an attach ends.
 enum Left {
@@ -83,7 +83,7 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     // Ctrl+C is haest's from here, before the prompt first opens (a
     // read puts back the handler it found, so ours must be in place
     // first). Until the first frame is drawn it gives the attach up
-    // ([`before_ctrl_c`]), wherever the wait for that frame is: the
+    // (`before_ctrl_c`), wherever the wait for that frame is: the
     // pick, the dial, the terminal's colour query, the snapshot, the
     // stream. Then it is the session's (`Pressed`). Failing to take it
     // fails the attach outright: the hold below must never stand
@@ -95,22 +95,9 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // Keys typed from here until the first frame is drawn wait unheard:
-    // ECHO held off, line mode only (the pane is raw already, and the
-    // modes it saves as the terminal's own must stay the terminal's), so
-    // the terminal does not echo them above that frame; their bytes are
-    // read after the hold. ISIG stays on: Ctrl+C is the signal that gives
-    // the attach up, and Ctrl+\ ends haest with the modes put back
-    // (`signals.rs`). Ctrl+Z is off meanwhile, a byte the prompt reads
-    // after the hold, so the shell never takes back a terminal with its
-    // ECHO held off. `attached` drops the hold where the wait for that
-    // frame ends, before the first read.
-    let unheard = matches!(drawing, Drawing::Lines(_)).then(|| {
-        modes::Changed::on(libc::STDIN_FILENO, |m| {
-            m.c_lflag &= !libc::ECHO;
-            m.c_cc[libc::VSUSP] = libc::_POSIX_VDISABLE;
-        })
-    });
+    // `attached` drops the hold where the wait for the first frame ends,
+    // before the first read.
+    let unheard = hold_keys(&drawing);
     let done = match before_ctrl_c(&mut ctrl_c, pick(&dir, id)).await {
         None => Ok(Left::CtrlC),
         Some(Ok(peer)) if peer.access() != Access::Command => Err(format!(
@@ -128,55 +115,12 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Left::CtrlC) => {
-            errln!("haest: {NOT_ATTACHED}");
+            errln!("haest: not attached: Ctrl+C before the session's first frame");
             ExitCode::from(130)
         }
         Err(why) => {
             errln!("haest: {}", inert(&why));
             ExitCode::FAILURE
-        }
-    }
-}
-
-/// `wait`'s outcome, or None when Ctrl+C comes first: the attach is given
-/// up. `wait` wins a tie, so a first frame drawn as Ctrl+C comes leaves
-/// that Ctrl+C to the session ([`Pressed`](pressed::Pressed)).
-async fn before_ctrl_c<T>(ctrl_c: &mut Signal, wait: impl Future<Output = T>) -> Option<T> {
-    tokio::select! {
-        biased;
-        done = wait => Some(done),
-        _ = ctrl_c.recv() => None,
-    }
-}
-
-/// The session `id` names, else the one background session running here.
-async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
-    if let Some(id) = id {
-        return connect(dir, id).await;
-    }
-    let found: Vec<_> = running_sessions(dir)
-        .await
-        .into_iter()
-        .filter(|r| r.discovery.detached)
-        .collect();
-    match found.as_slice() {
-        [] => Err("no background session runs here: haest --bg starts one".into()),
-        [one] => connect_session(dir, &one.discovery.sid)
-            .await
-            .map_err(|e| report(&e)),
-        many => {
-            let rows: Vec<String> = many
-                .iter()
-                .map(|r| {
-                    let sid = short(&r.discovery.sid);
-                    format!("  {sid}  {}  session {}", r.model_spec(), r.session())
-                })
-                .collect();
-            Err(format!(
-                "{} background sessions run here: name one (haest attach <id>)\n{}",
-                many.len(),
-                rows.join("\n")
-            ))
         }
     }
 }
@@ -242,20 +186,9 @@ async fn attached(
         unread: unread.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, answered, ended_tx));
-    // The keys typed since `run` began wait unheard for the first
-    // frame, so a line is read below the history it was typed against,
-    // never above it (line mode; the pane is raw and reads its own
-    // keys into its composer from the start). The session's end ends
-    // the wait too (the frame is drawn as far as it came), and
-    // ANSWER_WAIT bounds it, as it bounds an unanswered snapshot.
-    if let Some(hold) = unheard {
-        let shown = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown));
-        if before_ctrl_c(&mut ctrl_c, shown).await.is_none() {
-            follow.abort();
-            prompt.close().await;
-            return Ok(Left::CtrlC);
-        }
-        drop(hold);
+    if !held_until_drawn(unheard, &mut first_shown, &mut ctrl_c, &follow).await {
+        prompt.close().await;
+        return Ok(Left::CtrlC);
     }
     let reading = Reading {
         prompt: &prompt,
@@ -274,24 +207,4 @@ async fn attached(
     prompt.save(history);
     prompt.close().await;
     Ok(Left::Said(said))
-}
-
-/// Where the session is drawn: markdown as `config` says, no spinner (the
-/// prompt stays open while turns run, and holds the last row), paths
-/// named from where this terminal is, and the theme's colors where haest
-/// draws in color (`install` queries the terminal only where stderr is
-/// the one drawn on).
-fn terminal(config: &Config) -> Term {
-    let opts = TerminalOptions {
-        markdown: config.markdown,
-        ..TerminalOptions::default()
-    };
-    let place = Place::of(config.settings.cwd.clone(), &config.settings.home);
-    let mut term = Renderer::terminal(opts).watching().at_place(place);
-    if term.draws_color()
-        && let Some(note) = palette::install(&config.theme, &config.settings)
-    {
-        term.notice(Level::Warning, &note);
-    }
-    term
 }
