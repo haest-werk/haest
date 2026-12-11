@@ -636,6 +636,18 @@ Approval asks:
   inside a word (`--ap` / `provals=false`). The TUI's pane breaks them
   at a space, and so does line mode the question and the lines it lays
   out from an ask's frame.
+  Where peers watch and may not answer, `haest ctl events` draws the
+  terminal's question itself as the asking process laid it out, for the
+  asking terminal's width. On a watcher's terminal narrower than that,
+  a row of it wraps where the watcher's terminal wraps, and text the ask
+  holds can then start a row that reads as the question's own
+  `[y]es / [a]lways / [N]o:`. The watcher cannot answer that question,
+  so such a row cannot steer an answer; it can mislead whoever reads the
+  watch. The fix belongs where a renderer draws a question it does not
+  answer (`render/held/question.rs`, `Renderer::ask`): every row of it
+  after the indent, so nothing the ask holds starts one. Breaking its
+  rows at spaces instead (as `kept_rows` does elsewhere) would make
+  such a row likelier.
   haest-gui and an editor number a command, and haest-acp lays out its
   line for a call an ALWAYS let through, for 80 columns, the width of a
   line about an ask, not for their window's width. haest-gui's own lines
