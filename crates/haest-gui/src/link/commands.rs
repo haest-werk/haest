@@ -8,10 +8,7 @@ use haest::session::{Body, Frame};
 use haest::transport::{TransportError, UnixPeer, connect_session, reply_result};
 use haest::wire::{Outbound, Request};
 use serde_json::Value;
-use tokio::{
-    sync::mpsc,
-    time::Instant,
-};
+use tokio::{sync::mpsc, time::Instant};
 
 use super::{ANSWER_WAIT, Event, LinkError, Tag, Unsent, no_answer};
 
