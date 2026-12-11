@@ -76,12 +76,19 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let history = loaded.config.settings.data_dir.join("history");
     // The terminal attached is interactive: the pane if the setting says so.
     let drawing = tui::choose(loaded.config.ui, false, None, tui::terminal());
+    // Keys typed from here until the first frame is drawn wait unheard:
+    // ECHO held off, line mode only (the pane is raw already, and the
+    // modes it saves as the terminal's own must stay the terminal's).
+    // The terminal buffers the keys; `attached` drops the hold where
+    // its first frame is drawn, before the first read.
+    let unheard = matches!(drawing, Drawing::Lines(_))
+        .then(|| modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag &= !libc::ECHO));
     let done = match pick(&dir, id).await {
         Ok(peer) if peer.access() != Access::Command => Err(format!(
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, &loaded.config, drawing)
+        Ok(peer) => attached(peer, &history, &loaded.config, drawing, unheard)
             .await
             .map_err(|e| report(&*e)),
         Err(why) => Err(why),
@@ -140,6 +147,7 @@ async fn attached(
     history: &Path,
     config: &Config,
     drawing: Drawing,
+    unheard: Option<modes::Changed>,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let session = match &peer.hello().body {
@@ -214,20 +222,14 @@ async fn attached(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
     let ended_text = "The background session has ended.".to_string();
-    // Keys typed before the first frame wait for it, so a line is read
-    // below the history it was typed against, never above it. ECHO is
-    // held off meanwhile, or line mode's cooked terminal echoes them
-    // above the frame before any read starts; the terminal buffers the
-    // keys unheard. ANSWER_WAIT bounds the wait, as it bounds an
+    // The keys typed since `run` began wait unheard for the first
+    // frame, so a line is read below the history it was typed against,
+    // never above it. ANSWER_WAIT bounds the wait, as it bounds an
     // unanswered snapshot: a session that never answers cannot hold
     // the terminal, whose Ctrl+C asks nothing before the first frame
     // says a turn runs.
-    let held = modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag &= !libc::ECHO);
-    tokio::select! {
-        shown = first_shown.wait_for(|shown| *shown) => { let _ = shown; }
-        () = tokio::time::sleep(ANSWER_WAIT) => {}
-    }
-    drop(held);
+    let _ = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown)).await;
+    drop(unheard);
     let said = loop {
         if *ended.borrow() {
             break ended_text;

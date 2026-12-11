@@ -287,6 +287,9 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
 fn keys_typed_at_attach_wait_for_the_first_frame() {
     let home = Home::new("attach-early");
     let dir = ControlDir::new("atearly");
+    // Twenty turns in the history: the first frame's round trips take
+    // long enough (measured 17 ms solo, hold to frame) that the hold
+    // before it is observable under load.
     let mut replies = vec![Reply::Text("the earlier answer".into())];
     for n in 2..=20 {
         replies.push(Reply::Text(format!("filler answer {n}")));
@@ -300,6 +303,7 @@ fn keys_typed_at_attach_wait_for_the_first_frame() {
         let id = peer.send(json!({"type": "turn", "text": format!("filler {n}")}));
         peer.reply(&id);
     }
+    drop(peer);
     idle_with(&dir, &bg.sid, 40);
 
     let (mut pty, end) = Pty::open();
@@ -334,7 +338,11 @@ fn keys_typed_at_attach_wait_for_the_first_frame() {
 /// Types-ready state: `end` stops echoing while `pty` still shows
 /// nothing of the history, up to 5 s. Only the wait for the first
 /// frame holds ECHO off then; a read that starts at once turns ECHO
-/// off only after the frame is drawn.
+/// off only after the frame is drawn. The hold-to-frame window
+/// measured 17 ms solo (spawn to hold as much again); the poll below
+/// runs every 1 ms, and under extreme suite load a descheduled poll
+/// can still miss the window: that fails this test loudly, never
+/// silently passes a build without the hold.
 #[expect(
     unsafe_code,
     reason = "tcgetattr(3) reads the pty slave's modes back off its own descriptor"
@@ -357,7 +365,6 @@ fn typed_before_first_frame(pty: &Pty, end: &OwnedFd) -> bool {
         if Instant::now() >= until {
             return false;
         }
-        // No sleep: the window between the hold and the frame is
-        // milliseconds, and a sleeping poll sleeps through it.
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

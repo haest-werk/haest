@@ -111,7 +111,9 @@ pub(crate) fn put_back_all() {
 /// A terminal's modes changed until this drops, or a signal ends haest:
 /// then they are as they were. Nothing changes on a descriptor that is
 /// not a terminal, nor once a signal is ending haest. Changes on one
-/// terminal nest: each drop puts back the modes its own change found.
+/// terminal nest: each drop puts back the modes the latest change
+/// found, so they come off in reverse order of taking, and the last
+/// drop restores the terminal as it was.
 #[must_use = "dropped, the terminal's modes are put back at once"]
 pub(crate) struct Changed(Option<(RawFd, libc::termios)>);
 
