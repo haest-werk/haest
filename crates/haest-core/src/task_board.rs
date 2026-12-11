@@ -209,6 +209,7 @@ impl TaskBoard {
                 blocked_by: Vec::new(),
                 blocks: Vec::new(),
                 owner: None,
+                metadata: input.metadata,
                 updated_at: now,
                 completed_at: None,
             };

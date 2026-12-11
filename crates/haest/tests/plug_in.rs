@@ -15,7 +15,7 @@
 //! | `Inbox`: a background subagent's answer | `subagents::a_background_subagent_answers_through_the_hosts_inbox` |
 //! | `SkillSet`: the host's own skills, haest's Skill tool and prompt list | `skills::the_hosts_own_skills_load_through_haests_skill_tool` |
 //! | `DeferredTools`: the host's own tools behind ToolSearch, grow | `skills::a_host_defers_its_own_tools_and_a_loaded_one_joins_the_list` |
-//! | the same, proxy (CallTool) | `skills::in_proxy_mode_the_list_never_changes_and_call_tool_runs_a_deferred_one` |
+//! | the same, grow (called by name) | `skills::in_grow_mode_a_loaded_tool_is_called_by_name` |
 
 // A crate root's modules sit beside it; these sit in plug_in/, where cargo
 // does not take each for a test target of its own.

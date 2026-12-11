@@ -8,7 +8,7 @@ use haest_core::{ToolRef, Tools, task_board::TaskBoard};
 
 use crate::{
     BashOptions, BashTool, EditTool, GlobTool, GrepTool, ReadInterceptRef, ReadTool, SkillTool,
-    SkillToolOptions, WebFetchNet, WebFetchTool, WriteTool, job_tools, monitor::MonitorTool,
+    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, monitor::MonitorTool,
     task_tools,
 };
 
@@ -21,7 +21,7 @@ use crate::{
 /// ```
 /// use haest_tools::BuiltinTool;
 ///
-/// assert_eq!(BuiltinTool::of("KillShell"), Some(BuiltinTool::Bash));
+/// assert_eq!(BuiltinTool::of("Monitor"), Some(BuiltinTool::Bash));
 /// assert_eq!(BuiltinTool::of("TaskGet"), Some(BuiltinTool::Tasks));
 /// assert_eq!(BuiltinTool::of("GenerateImage"), None);
 /// assert_eq!(BuiltinTool::WebFetch.to_string(), "web_fetch");
@@ -37,7 +37,7 @@ pub enum BuiltinTool {
     Write,
     /// Edit.
     Edit,
-    /// Bash, and BashOutput and KillShell with a job hub.
+    /// Bash, and Monitor with a job hub.
     Bash,
     /// Grep.
     Grep,
@@ -87,7 +87,7 @@ impl BuiltinTool {
             "Read" => Self::Read,
             "Write" => Self::Write,
             "Edit" => Self::Edit,
-            "Bash" | "BashOutput" | "KillShell" | "Monitor" => Self::Bash,
+            "Bash" | "Monitor" => Self::Bash,
             "Grep" => Self::Grep,
             "Glob" => Self::Glob,
             "WebFetch" => Self::WebFetch,
@@ -154,6 +154,8 @@ pub struct BuiltinOptions {
     read_intercept: Option<ReadInterceptRef>,
     bash: BashOptions,
     web_fetch: Option<WebFetchNet>,
+    web_fetch_model: Option<WebFetchModelRef>,
+    task_stop: Option<ToolRef>,
     tasks: Option<TaskBoard>,
     skill: Option<SkillToolOptions>,
 }
@@ -164,6 +166,8 @@ impl Default for BuiltinOptions {
             read_intercept: None,
             bash: BashOptions::default(),
             web_fetch: Some(WebFetchNet::default()),
+            web_fetch_model: None,
+            task_stop: None,
             tasks: None,
             skill: None,
         }
@@ -185,8 +189,7 @@ impl BuiltinOptions {
         self
     }
 
-    /// Bash's default timeout, and the job hub that adds background jobs
-    /// (with BashOutput and KillShell).
+    /// Bash's default timeout, and the job hub that adds background jobs.
     #[must_use]
     pub fn with_bash(mut self, bash: BashOptions) -> Self {
         self.bash = bash;
@@ -204,6 +207,24 @@ impl BuiltinOptions {
     #[must_use]
     pub fn without_web_fetch(mut self) -> Self {
         self.web_fetch = None;
+        self
+    }
+
+    /// The TaskStop to offer beside Bash's background switch: a host with
+    /// jobs but no agent hub wires `task_stop_tool(None, jobs)` here (the
+    /// runtime does so when subagents are off, where the hub's own
+    /// TaskStop never reaches main). None offers none.
+    #[must_use]
+    pub fn with_task_stop(mut self, tool: Option<ToolRef>) -> Self {
+        self.task_stop = tool;
+        self
+    }
+
+    /// The model WebFetch runs its prompt on; without one a text page is
+    /// refused rather than returned raw (see [`WebFetchTool::with_model`]).
+    #[must_use]
+    pub fn with_web_fetch_model(mut self, model: impl Into<WebFetchModelRef>) -> Self {
+        self.web_fetch_model = Some(model.into());
         self
     }
 
@@ -235,26 +256,30 @@ impl BuiltinOptions {
 }
 
 /// Every built-in tool `opts` makes possible, in the order the model sees
-/// them: Read, Write, Edit, Bash, then BashOutput and KillShell with a job hub
-/// ([`BashOptions::with_jobs`]) and Monitor with it on
+/// them: Read, Write, Edit, Bash, then Monitor with a job hub
+/// ([`BashOptions::with_jobs`]) and it on
 /// ([`BashOptions::with_monitor`]), Grep, Glob, then WebFetch, the four task tools and
 /// Skill when their option is given.
 ///
 /// The crate docs have an example; [`builtin_tools_where`] picks some.
 pub fn builtin_tools(opts: BuiltinOptions) -> Tools {
     let monitor = opts.bash.monitor_jobs().cloned().map(MonitorTool::new);
-    let jobs = opts.bash.jobs().cloned().map(job_tools).unwrap_or_default();
     let mut tools: Tools = Tools::from_iter([
         ToolRef::new(ReadTool::intercepted_by(opts.read_intercept)),
         ToolRef::new(WriteTool::new()),
         ToolRef::new(EditTool::new()),
         ToolRef::new(BashTool::new(opts.bash)),
     ]);
-    tools.extend(jobs);
     tools.extend(monitor.map(ToolRef::new));
+    tools.extend(opts.task_stop);
     tools.extend([ToolRef::new(GrepTool::new()), ToolRef::new(GlobTool::new())]);
     if let Some(net) = opts.web_fetch {
-        tools.push(WebFetchTool::new(net));
+        let tool = WebFetchTool::new(net);
+        let tool = match opts.web_fetch_model {
+            Some(model) => tool.with_model(model),
+            None => tool,
+        };
+        tools.push(tool);
     }
     tools.extend(opts.tasks.map(task_tools).unwrap_or_default());
     tools.extend(opts.skill.map(SkillTool::new));

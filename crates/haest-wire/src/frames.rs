@@ -200,8 +200,8 @@ pub enum Outbound {
     },
     /// What a background job printed, as it arrived. Live only: the
     /// stream never keeps it, so a peer that catches up skips its seq
-    /// without a gap; the job keeps its output (the model reads it with
-    /// BashOutput).
+    /// without a gap; the job keeps its output (a host reads it with
+    /// JobHub::take).
     JobOutput {
         /// The job's id.
         job: String,

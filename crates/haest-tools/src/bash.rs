@@ -3,7 +3,7 @@
 //!
 //! With a job hub ([`BashOptions::with_jobs`]) it also takes `run_in_background`:
 //! the command keeps running and the call returns at once ([`crate::jobs`]);
-//! BashOutput and KillShell ([`crate::bash_jobs`]) read and stop it.
+//! Its end is told to the model with the end of what it printed, and TaskStop stops it.
 
 mod options;
 mod shell;
@@ -25,7 +25,7 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    canonical::{SHELL_COMMAND, pick},
+    canonical::{BASH_CANONICAL, pick},
     jobs::{JobHub, JobRecord, NewJob, told_while},
 };
 use shell::{run_now, shell_schema};
@@ -131,7 +131,7 @@ async fn run_in_background(
 /// is told of its exit ([`told_while`]).
 fn started(id: &str, told_while: &str) -> String {
     format!(
-        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits{told_while} -- do not poll in a loop."
+        "Started background job {id}. Stop it with TaskStop (task_id \"{id}\"). You will be told when it exits{told_while} -- do not poll in a loop."
     )
 }
 
@@ -236,7 +236,7 @@ impl Tool for BashTool {
         })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(input, SHELL_COMMAND)
+        pick(input, BASH_CANONICAL)
     }
     /// A call cut off by a stop is reported as interrupted (a command may
     /// have run); one that started a durable run's background job answers

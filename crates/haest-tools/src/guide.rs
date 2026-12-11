@@ -66,8 +66,7 @@ mod tests {
 
     /// T81: a tool with no line of its own is one the system prompt never
     /// teaches, and the model reaches for whatever the guide does name. Every
-    /// tool this crate offers says when to use it, ToolSearch and CallTool
-    /// included.
+    /// tool this crate offers says when to use it, ToolSearch included.
     #[tokio::test]
     async fn every_tool_this_crate_offers_says_when_to_use_it() {
         let opts = BuiltinOptions::new()
@@ -86,10 +85,9 @@ mod tests {
         ));
         tools.push(GenerateImageTool::new(GenerateImageOptions::new("k")));
         tools.push(WebSearchTool::new("k"));
-        for mode in [DeferMode::Grow, DeferMode::Proxy] {
-            let deferral = ToolDeferral::new(mode).deferring_all_except(Vec::<String>::new());
-            tools.extend(DeferredTools::new(tools.clone(), deferral).tools());
-        }
+        let deferral =
+            ToolDeferral::new(DeferMode::Grow).deferring_all_except(Vec::<String>::new());
+        tools.extend(DeferredTools::new(tools.clone(), deferral).tools());
         let untaught: Vec<_> = tools
             .iter()
             .filter(|t| t.prompt_guide().is_none_or(|l| l.trim().is_empty()))

@@ -137,7 +137,7 @@ added, removed, hidden or shown, or a new description or schema) depends on the 
 - On any other model (OpenRouter's Anthropic models included, which drop these blocks), the
   request is sent the current tools, and the next model call pays one cache miss.
 
-On the other models, a host that changes tools often defers them (`DeferMode::Proxy`); a
+On the other models, a host that changes tools often defers them (`DeferMode::Grow`); a
 deferred tool's schema can then change for free, but adding or removing one still changes
 ToolSearch's list and costs the miss.
 

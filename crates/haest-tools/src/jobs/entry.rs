@@ -57,8 +57,8 @@ pub(super) struct Leftover {
 
 /// EXPERIMENTAL: the notice of a durable run's job's end, sent to the model
 /// and not taken in yet: noted told once it is
-/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once BashOutput
-/// read the ended job.
+/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once take read
+/// the ended job.
 pub(super) struct Owed {
     pub id: String,
     pub notice: String,
@@ -107,11 +107,18 @@ impl Entry {
         self.dropped += cut;
     }
 
-    pub(super) fn take(&mut self) -> Taken {
+    /// What has not been read, without marking it read: the end-of-job
+    /// notice carries it as a tail (there is no read-back tool, T94 S5).
+    pub(super) fn unread(&self) -> (String, usize) {
         // Both offsets are ends of whole chunks, so `from` is a character boundary.
         let from = self.read.saturating_sub(self.dropped);
         let missed = self.dropped.saturating_sub(self.read);
         let fresh = self.output.get(from..).unwrap_or_default().to_string();
+        (fresh, missed)
+    }
+
+    pub(super) fn take(&mut self) -> Taken {
+        let (fresh, missed) = self.unread();
         self.read = self.dropped + self.output.len();
         Taken {
             job: self.job.clone(),

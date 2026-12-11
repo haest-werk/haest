@@ -275,7 +275,15 @@ fn the_agent_tools_state_their_kinds_and_the_agent_call_its_name_and_model() {
     };
     assert_eq!(kind("Agent"), "task.spawn");
     assert_eq!(kind("SendMessage"), "agent.message");
-    assert_eq!(kind("StopAgent"), "agent.stop");
+    // TaskStop is not an agent tool any more: it is built over the hub
+    // and the jobs by task_stop_tool (here, jobs alone).
+    let stop = crate::task_stop_tool(
+        None::<crate::AgentDirectoryRef>,
+        Some(crate::jobs::JobHub::new(crate::inbox::NoInbox)),
+    )
+    .unwrap();
+    assert_eq!(stop.kind(), "task.stop");
+    assert!(crate::task_stop_tool(None::<crate::AgentDirectoryRef>, None).is_none());
 
     let call = input(json!({
         "description": "d", "prompt": "p", "name": "bob", "model": "m:1",

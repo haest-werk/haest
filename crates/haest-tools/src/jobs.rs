@@ -9,9 +9,10 @@
 //! ends. Whether a conversation offers jobs at all is the host's call
 //! (haest-runtime offers none in the sandbox).
 //!
-//! Output is kept in a rolling buffer the model reads with BashOutput ("what is
-//! new since I last looked"); it also streams to [`JobEvents::on_output`] for
-//! the transcript. Every start and stop hands the full set of running jobs to
+//! Output is kept in a rolling buffer: the end-of-job notice carries its
+//! unread end to the model (there is no read-back tool, T94 S5), and it
+//! streams to [`JobEvents::on_output`] for the transcript. A host may read
+//! the buffer itself with [`JobHub::take`]. Every start and stop hands the full set of running jobs to
 //! [`JobEvents::on_change`] -- a snapshot, never a delta, and never an older
 //! one after a newer one.
 //!
@@ -72,10 +73,10 @@ pub(crate) fn told_while(ctx: &ToolContext) -> &'static str {
 pub(crate) const MAX_BUFFER: usize = 1_000_000;
 /// Jobs one hub runs at once; [`JobHub::start`] refuses one more.
 pub const MAX_JOBS: usize = 8;
-/// Finished jobs kept for BashOutput; older ones (and their up-to-1MB output) are forgotten.
+/// Finished jobs kept; older ones (and their up-to-1MB output) are forgotten.
 pub const MAX_FINISHED: usize = 16;
 
-/// What BashOutput hands out ([`JobHub::take`]).
+/// What [`JobHub::take`] hands out.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Taken {

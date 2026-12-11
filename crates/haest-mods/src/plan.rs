@@ -36,7 +36,7 @@ pub const PLANNING_TOOLS: &[&str] = &[
     "TaskGet",
     "Agent",
     "SendMessage",
-    "StopAgent",
+    "TaskStop",
     "ToolSearch",
 ];
 

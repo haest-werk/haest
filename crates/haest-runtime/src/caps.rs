@@ -8,7 +8,9 @@
 
 use haest_code::VmCaps;
 use haest_settings::Settings;
-use haest_tools::{BashOptions, BuiltinOptions, JobHub, WebFetchNet};
+use haest_tools::{
+    AgentDirectoryRef, BashOptions, BuiltinOptions, JobHub, WebFetchNet, task_stop_tool,
+};
 
 /// The Bash tool's: `bash` when a call names no timeout, and the most it
 /// may ask for ([`bash_ceiling`](haest_settings::TimeoutSettings::bash_ceiling)).
@@ -24,12 +26,21 @@ pub(crate) fn bash_options(s: &Settings) -> BashOptions {
 /// [`bash_options`], leaving background jobs to `jobs` when there is a hub,
 /// and WebFetch on the real network held to `web_fetch`.
 pub(crate) fn builtin_options(s: &Settings, jobs: Option<JobHub>) -> BuiltinOptions {
+    // With subagents off, no hub's TaskStop ever reaches main: the
+    // builtins carry a jobs-only one, or background jobs could be
+    // started but never stopped (review M2).
+    let task_stop = if s.agents {
+        None
+    } else {
+        task_stop_tool(None::<AgentDirectoryRef>, jobs.clone())
+    };
     let bash = jobs
         .into_iter()
         .fold(bash_options(s), BashOptions::with_jobs);
     BuiltinOptions::new()
         .with_bash(bash)
         .with_web_fetch(WebFetchNet::default().with_timeout(s.timeouts.web_fetch))
+        .with_task_stop(task_stop)
 }
 
 /// The Code tool's: `javascript.code` (the default deadline and the most
@@ -150,5 +161,42 @@ mod tests {
             (m.timeout, m.call_timeout, m.slice, m.memory_bytes),
             (mins(1), mins(2), Duration::from_secs(3), 1 << 30)
         );
+    }
+}
+
+#[cfg(test)]
+mod task_stop_tests {
+    use haest_tools::{JobHub, NoInbox, builtin_tools};
+
+    use super::*;
+
+    /// M2 regression: with subagents off, no hub TaskStop reaches main --
+    /// the builtins must carry a jobs-only one or jobs could be started
+    /// but never stopped. With subagents on, the hub's own TaskStop (via
+    /// tools_for) is the one, and the builtins carry none.
+    #[test]
+    fn subagents_off_still_offers_a_jobs_task_stop() {
+        let hub = || Some(JobHub::new(NoInbox));
+        let names = |s: &Settings| -> Vec<String> {
+            builtin_tools(builtin_options(s, hub()))
+                .iter()
+                .map(|t| t.name().to_string())
+                .collect()
+        };
+        let mut off = Settings::bare("/w", "/h");
+        off.agents = false;
+        assert!(
+            names(&off).iter().any(|n| n == "TaskStop"),
+            "agents off: TaskStop beside Bash"
+        );
+        let mut on = Settings::bare("/w", "/h");
+        on.agents = true;
+        assert!(
+            !names(&on).iter().any(|n| n == "TaskStop"),
+            "agents on: the hub's TaskStop is the one"
+        );
+        // And without a hub there is no TaskStop at all.
+        let bare = builtin_tools(builtin_options(&off, None));
+        assert!(bare.iter().all(|t| t.name() != "TaskStop"));
     }
 }

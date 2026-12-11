@@ -109,6 +109,7 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
         subject: "Read the code".into(),
         description: None,
         active_form: None,
+        metadata: None,
     };
     rt.board().create(task).unwrap();
 

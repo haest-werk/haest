@@ -26,7 +26,7 @@ pub(crate) fn tool_kind(kind: &str) -> ToolKind {
         "file.read" => ToolKind::Read,
         "file.write" | "file.edit" => ToolKind::Edit,
         "file.glob" | "text.search" | "web.search" => ToolKind::Search,
-        "shell.exec" | "shell.monitor" | "shell.output" | "shell.kill" | "repl.exec" => {
+        "shell.exec" | "shell.monitor" | "shell.output" | "task.stop" | "repl.exec" => {
             ToolKind::Execute
         }
         "web.fetch" => ToolKind::Fetch,

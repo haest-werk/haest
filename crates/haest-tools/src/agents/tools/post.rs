@@ -1,11 +1,11 @@
 //! The agent tools that reach an agent already started: SendMessage (which
-//! reopens one that stopped at a cap, with reopening on) and StopAgent.
+//! reopens one that stopped at a cap, with reopening on) and TaskStop.
 
 use async_trait::async_trait;
 use haest_core::{
     ToolCall,
     run::{RecordError, ToolRecord},
-    tool::{JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, req_str},
+    tool::{JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
 };
 use serde_json::{Value, json};
 
@@ -16,6 +16,7 @@ use super::{
     },
     AGENT_TOOLS,
 };
+use crate::jobs::JobHub;
 
 #[derive(Debug)]
 pub(super) struct SendMessageTool {
@@ -110,36 +111,57 @@ impl Tool for SendMessageTool {
     }
 }
 
+/// TaskStop: Claude Code's one stop tool (T94 S4). `task_id` names a
+/// subagent or a background job; `shell_id` is the deprecated spelling of
+/// a job's id for calls written against KillShell. Neither name is
+/// required by the schema (Claude Code's shape); the call itself refuses
+/// a missing id, naming both spellings. Either side may be absent (a
+/// builtin-only host wires jobs alone; the agent hub wires both) -- see
+/// [`task_stop_tool`](super::task_stop_tool). A subagent's name wins
+/// over a job id of the same name.
 #[derive(Debug)]
-pub(super) struct StopAgentTool {
-    pub hub: AgentDirectoryRef,
+pub(super) struct TaskStopTool {
+    pub hub: Option<AgentDirectoryRef>,
+    pub jobs: Option<JobHub>,
 }
 
 #[async_trait]
-impl Tool for StopAgentTool {
+impl Tool for TaskStopTool {
     fn name(&self) -> &str {
         AGENT_TOOLS[2]
     }
     fn kind(&self) -> &str {
-        "agent.stop"
+        "task.stop"
     }
     /// A program stops a subagent it started while that one runs: one
     /// change under the hub's lock, waiting on nothing.
     fn runs_together(&self) -> bool {
         true
     }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        let mut out = JsonMap::new();
+        if let Some(id) = input.get("task_id").or_else(|| input.get("shell_id")) {
+            out.insert("task_id".into(), id.clone());
+        }
+        out
+    }
     fn description(&self) -> String {
-        "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
+        "Stop a running subagent by name, or a background job by id. A stopped foreground agent returns what it had so far."
             .into()
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some("Use StopAgent to stop a subagent whose work is no longer needed.".into())
+        Some(
+            "Use TaskStop to stop a subagent or a background job you no longer need, by its name or id."
+                .into(),
+        )
     }
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {"name": {"type": "string"}},
-            "required": ["name"]
+            "properties": {
+                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a subagent's name wins over a job id of the same name; a Monitor id prints as its job id)"},
+                "shell_id": {"type": "string", "description": "Deprecated: a background job's id. task_id is preferred"}
+            }
         })
     }
     /// A call that may have run before a stop runs again on resume:
@@ -149,11 +171,43 @@ impl Tool for StopAgentTool {
         Ok(ResumeCall::Rerun)
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let name = req_str(&input, "name")?;
-        Ok(ToolOutput::text(if self.hub.stop(name) {
-            format!("Stopped \"{name}\".")
-        } else {
-            format!("\"{name}\" is not running.")
-        }))
+        // task_id first, and only an absent or empty one falls back to
+        // shell_id (an empty task_id with a real shell_id stops the job).
+        let named = opt_str(&input, "task_id")?.filter(|id| !id.is_empty());
+        let id = match named {
+            Some(id) => id,
+            None => opt_str(&input, "shell_id")?
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ToolError::Input(
+                        "TaskStop needs task_id (a subagent's name or a background job's id); shell_id is the deprecated spelling of a job's id"
+                            .into(),
+                    )
+                })?,
+        };
+        if self.hub.as_ref().is_some_and(|hub| hub.stop(id)) {
+            return Ok(ToolOutput::text(format!("Stopped subagent \"{id}\".")));
+        }
+        match &self.jobs {
+            None => Ok(ToolOutput::text(format!("\"{id}\" is not running."))),
+            Some(jobs) => match jobs.get(id) {
+                Some(job) => Ok(ToolOutput::text(if jobs.kill(id) {
+                    format!("Killed job {id} ({}).", job.command)
+                } else {
+                    format!("Job {id} already {}.", job.state())
+                })),
+                None => {
+                    let running: Vec<String> = jobs.running().into_iter().map(|j| j.id).collect();
+                    Err(ToolError::Input(format!(
+                        "no subagent or background job \"{id}\"; running jobs: {}",
+                        if running.is_empty() {
+                            "none".to_string()
+                        } else {
+                            running.join(", ")
+                        }
+                    )))
+                }
+            },
+        }
     }
 }

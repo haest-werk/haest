@@ -48,33 +48,36 @@ fn marker(_: &[ToolRef]) -> Tools {
 #[test]
 fn keyword_search_ranks_name_hits_over_description_hits() {
     let pool = &all()[1..];
-    assert_eq!(names(&search_tools(pool, "weather")), ["mcp__x__weather"]);
-    assert_eq!(names(&search_tools(pool, "quotes")), ["mcp__x__stocks"]);
-    let ranked = search_tools(pool, "stocks city");
+    assert_eq!(
+        names(&search_tools(pool, "weather", DEFAULT_MAX_RESULTS)),
+        ["mcp__x__weather"]
+    );
+    assert_eq!(
+        names(&search_tools(pool, "quotes", DEFAULT_MAX_RESULTS)),
+        ["mcp__x__stocks"]
+    );
+    let ranked = search_tools(pool, "stocks city", DEFAULT_MAX_RESULTS);
     assert_eq!(names(&ranked), ["mcp__x__stocks", "mcp__x__weather"]);
-    assert!(search_tools(pool, "nothing-like-it").is_empty());
+    assert!(search_tools(pool, "nothing-like-it", DEFAULT_MAX_RESULTS).is_empty());
 }
 
 #[test]
 fn select_takes_exact_names_in_pool_order() {
-    let found = search_tools(&all(), " select:mcp__x__stocks, Read ,nope");
+    let found = search_tools(
+        &all(),
+        " select:mcp__x__stocks, Read ,nope",
+        DEFAULT_MAX_RESULTS,
+    );
     assert_eq!(names(&found), ["Read", "mcp__x__stocks"]);
 }
 
 #[test]
 fn only_grow_adds_what_was_loaded() {
     let grow = ToolDeferral::new(DeferMode::Grow);
-    let proxy = ToolDeferral::new(DeferMode::Proxy);
-    for d in [&grow, &proxy] {
-        d.load(["mcp__x__weather"]);
-    }
+    grow.load(["mcp__x__weather"]);
     assert_eq!(
         names(&advertised_tools(&grow, &all(), marker)),
         ["Read", "ToolSearch", "mcp__x__weather"]
-    );
-    assert_eq!(
-        names(&advertised_tools(&proxy, &all(), marker)),
-        ["Read", "ToolSearch"]
     );
     let off = ToolDeferral::new(DeferMode::Off);
     assert_eq!(
@@ -110,7 +113,7 @@ impl Tool for LooksUp {
 
 #[test]
 fn a_deferred_tool_keeps_what_it_does_on_resume() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let tools: Tools = Tools::from_iter([ToolRef::new(LooksUp)]);
     let callable = callable_tools(&d, &tools, marker);
     let pay = callable.iter().find(|t| t.name() == "mcp__x__pay").unwrap();
@@ -119,21 +122,21 @@ fn a_deferred_tool_keeps_what_it_does_on_resume() {
 
 #[test]
 fn nothing_deferrable_adds_no_search_tool() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let builtins: Tools = all()[..1].iter().cloned().collect();
     assert_eq!(names(&advertised_tools(&d, &builtins, marker)), ["Read"]);
 }
 
 #[test]
 fn no_mcp_tool_is_kept_loaded_unless_a_host_names_it() {
-    let d = ToolDeferral::new(DeferMode::Proxy);
+    let d = ToolDeferral::new(DeferMode::Grow);
     let tools: Tools = Tools::from_iter([ToolRef::new(Named("mcp__host__send_message", "send"))]);
     assert_eq!(names(&advertised_tools(&d, &tools, marker)), ["ToolSearch"]);
 }
 
 #[test]
 fn a_host_names_its_own_always_loaded_tools() {
-    let d = ToolDeferral::new(DeferMode::Proxy).with_always_loaded(["__weather"]);
+    let d = ToolDeferral::new(DeferMode::Grow).with_always_loaded(["__weather"]);
     assert_eq!(
         names(&advertised_tools(&d, &all(), marker)),
         ["Read", "mcp__x__weather", "ToolSearch"]

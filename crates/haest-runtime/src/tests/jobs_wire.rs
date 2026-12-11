@@ -90,7 +90,7 @@ async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
 
     let tools = rt.agent().deps().tools().tools();
     let monitor = tools.iter().find(|t| t.name() == "Monitor").unwrap();
-    let call = serde_json::json!({"command": "sleep 30", "description": "w", "timeout": 60_000});
+    let call = serde_json::json!({"command": "sleep 30", "description": "w", "timeout_ms": 60_000});
     let call = call.as_object().unwrap().clone();
     let out = monitor.execute(call, &ctx).await.unwrap();
     assert!(!out.is_error, "{}", out.content);

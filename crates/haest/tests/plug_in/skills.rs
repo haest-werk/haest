@@ -116,17 +116,17 @@ async fn a_host_defers_its_own_tools_and_a_loaded_one_joins_the_list() {
 }
 
 #[tokio::test]
-async fn in_proxy_mode_the_list_never_changes_and_call_tool_runs_a_deferred_one() {
+async fn in_grow_mode_a_loaded_tool_is_called_by_name() {
     let mut r = main_rig(vec![
-        vec![call("c1", "ToolSearch", json!({"query": "select:lookup"}))],
         vec![call(
-            "c2",
-            "CallTool",
-            json!({"name": "lookup", "input": {"key": "q2"}}),
+            "c1",
+            "ToolSearch",
+            json!({"query": "select:lookup", "max_results": 5}),
         )],
+        vec![call("c2", "lookup", json!({"key": "q2"}))],
         say("Q2 was flat."),
     ]);
-    defer_all_but_bash(&mut r, DeferMode::Proxy);
+    defer_all_but_bash(&mut r, DeferMode::Grow);
     r.answered("And Q2?").await;
     let lists: Vec<Vec<String>> = r
         .app
@@ -135,11 +135,12 @@ async fn in_proxy_mode_the_list_never_changes_and_call_tool_runs_a_deferred_one(
         .into_iter()
         .map(|s| s.tools)
         .collect();
+    assert_eq!(lists[0], ["Bash", "ToolSearch"], "deferred at first");
     assert!(
-        lists
+        lists[1..]
             .iter()
-            .all(|l| l == &["Bash", "ToolSearch", "CallTool"]),
-        "the cached prefix holds: {lists:?}"
+            .all(|l| l == &["Bash", "ToolSearch", "lookup"]),
+        "loaded, then called by name: {lists:?}"
     );
     let c2 = r.output("c2");
     assert_eq!(

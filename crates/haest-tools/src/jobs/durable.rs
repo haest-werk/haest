@@ -361,17 +361,18 @@ impl JobHub {
     ///
     /// - One still running (the same process, by its start time: a pid the
     ///   system gave another process since is never taken for it) is
-    ///   watched again: BashOutput reads what it printed since the model
-    ///   last read, KillShell kills its group, and its end reaches the model
-    ///   through the inbox.
+    ///   watched again: its end reaches the model through the inbox, with
+    ///   the end of what it printed since the model last took a notice in;
+    ///   TaskStop kills its group.
     /// - One that ended while no process held it is reported to the model,
     ///   with how it ended and the end of what it printed that the model has
-    ///   not read; BashOutput reads the rest.
+    ///   not read.
     /// - One whose end is not known (its process is gone and it left no
     ///   exit code, or haest stopped while starting it) is reported as such,
     ///   never guessed.
     /// - One whose end was recorded is taken on as ended, with what it
-    ///   printed that the model has not read, for BashOutput. The model is
+    ///   printed that the model has not read, for the notice that re-tells
+    ///   it. The model is
     ///   told of its end again when it never took the notice in (haest
     ///   stopped first: [`taken_in`](Self::taken_in)); a job a hub killed,
     ///   or one that never started, has nothing to tell. One read whole and
@@ -425,9 +426,10 @@ impl JobHub {
                 // Its end is recorded. The model is told it again when it
                 // never took the notice in; a job a hub killed (the model,
                 // or the end of its turn) or one never started has nothing
-                // to tell. Output it has not read is BashOutput's to give,
-                // its files kept till it is read; a job told and read whole
-                // is left, its files removed if a stop came before they were.
+                // to tell. Output it has not read stays in its files till
+                // it is read or the notice that holds all of it is taken
+                // in; a job told and read whole is left, its files removed
+                // if a stop came before they were.
                 let tell = !found.told && !matches!(end, JobEnd::Killed | JobEnd::NotStarted);
                 if end == JobEnd::NotStarted || (!tell && !unread.any()) {
                     let _ = detach.remove(&start.files).await;
@@ -503,7 +505,7 @@ impl JobHub {
             let landed = (recorder.record(&JobRecord::Ended { end }).await).is_ok();
             // Recorded, its files go once the model has read it all: when
             // it takes in the notice that holds all of it, else once
-            // BashOutput read it (a job cut off keeps them: it may run yet).
+            // take read it (a job cut off keeps them: it may run yet).
             let detached = if landed && !cut_off {
                 Some(kept(&detach, &start.files, &recorder, &unread).await)
             } else {
@@ -763,26 +765,22 @@ fn told_again(job: &Job, unread: &str, missed: usize) -> (String, bool) {
 
 /// The notice of `job`'s end, `how` it ended first, then the end of
 /// `unread`; and whether it holds all of it (`missed` bytes before it the
-/// buffer could not hold).
-fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let (id, command) = (&job.id, &job.command);
+/// buffer could not hold). There is no read-back tool (T94 S5): the tail
+/// in the notice is how the model gets a job's output.
+pub(super) fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let command = &job.command;
     let tail = match unread.len() {
-        0 => "It printed nothing you have not read.".to_string(),
-        n if n <= TAIL => format!("What it printed that you have not read:\n{unread}"),
-        n => {
-            let mut from = n - TAIL;
+        0 => "It printed nothing.".to_string(),
+        n if n <= TAIL => format!("What it printed:\n{unread}"),
+        _ => {
+            let mut from = unread.len() - TAIL;
             while !unread.is_char_boundary(from) {
                 from += 1;
             }
-            format!(
-                "The end of what it printed that you have not read:\n{}",
-                &unread[from..]
-            )
+            format!("The end of what it printed:\n{}", &unread[from..])
         }
     };
-    let notice = format!(
-        "[{how}: {command}]\n{tail}\nRead what it printed with BashOutput (bash_id \"{id}\") if it matters for the task."
-    );
+    let notice = format!("[{how}: {command}]\n{tail}");
     (notice, missed == 0 && unread.len() <= TAIL)
 }
 

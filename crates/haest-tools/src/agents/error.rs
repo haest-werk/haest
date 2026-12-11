@@ -19,10 +19,10 @@ pub enum AgentError {
         /// ([`SubagentCaps::max_depth`](haest_core::caps::SubagentCaps::max_depth)).
         max_depth: u32,
     },
-    /// As many subagents run as may at once. One StopAgent stopped counts
+    /// As many subagents run as may at once. One TaskStop stopped counts
     /// until its turn ends, so the text names both.
     #[error(
-        "{running} subagents are running or stopping, at most {max} at once; wait for one to end, or StopAgent one still running"
+        "{running} subagents are running or stopping, at most {max} at once; wait for one to end, or TaskStop one still running"
     )]
     TooMany {
         /// How many run now, those stopping included.

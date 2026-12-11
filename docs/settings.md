@@ -264,7 +264,7 @@ flag          --code
 ### `code_tools`
 
 Extra tool names Code may call (exact, or prefix*).
-`Agent` (with `agents` on) lets a program run subagents: Code reaches the agent tools of the agent that holds it, and a program's Agent calls run side by side (`await Promise.allSettled(batch.map(x => tools.Agent({...})))`), as many at once as `max_subagents` allows, a number Code's list gives; a call over it throws at once. A pattern that matches them (`*`) includes Agent, SendMessage and StopAgent too. They share the workspace: two that write the same file race.
+`Agent` (with `agents` on) lets a program run subagents: Code reaches the agent tools of the agent that holds it, and a program's Agent calls run side by side (`await Promise.allSettled(batch.map(x => tools.Agent({...})))`), as many at once as `max_subagents` allows, a number Code's list gives; a call over it throws at once. A pattern that matches them (`*`) includes Agent, SendMessage and TaskStop too. They share the workspace: two that write the same file race.
 
 - Takes: a list of names, each exact (`Bash`) or a prefix ending in `*` (`mcp__github__*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused (`Edit|Write` is two names), and so is a `*` anywhere but the end
 - Default: none
@@ -322,7 +322,7 @@ flag          --code-catalog-tokens 6000
 
 ### `agents`
 
-Agent, SendMessage and StopAgent: subagents.
+Agent, SendMessage and TaskStop: subagents.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -337,7 +337,7 @@ flag          --agents
 ### `tool_guidance`
 
 The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps.
-On, the system prompt's tool guide also has a line for every other tool (WebFetch, BashOutput, Agent, ...), saying when to use it. Off, Agent, Bash and the guide read as they did in 0.8.0.
+On, the system prompt's tool guide also has a line for every other tool (WebFetch, Monitor, Agent, ...), saying when to use it. Off, Agent, Bash and the guide read as they did in 0.8.0.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -352,7 +352,7 @@ flag          --tool-guidance
 ### `monitor`
 
 Monitor: a background command whose every output line reaches the model as a message, until it ends or its timeout (with background jobs: the real workspace and Bash).
-Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). One that prints too much is stopped, and each is killed at its timeout; its description gives the numbers. KillShell stops it, BashOutput reads all it printed, and a `-p` run waits for one still running. Its command asks before it runs as a Bash command does (`approvals`); a hook that matches the tool name `Bash` does not see it: match `Monitor` too.
+Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). One that prints too much is stopped, and each is killed at its timeout; its description gives the numbers. TaskStop stops it, and a `-p` run waits for one still running. Its command asks before it runs as a Bash command does (`approvals`); a hook that matches the tool name `Bash` does not see it: match `Monitor` too.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -452,17 +452,17 @@ flag          --mcp-config '~/.config/haest/mcp/github.json'
 
 ### `deferred_tools`
 
-How MCP tools reach the model: behind ToolSearch (proxy, grow) or all up front (off).
+How MCP tools reach the model: behind ToolSearch (grow, the default) or all up front (off).
 ToolSearch lists each held-back tool with its description's first sentence. A host linking haest can hold back its own tools too, all but a list it names (`ToolDeferral::deferring_all_except`, `DeferredTools`); a held-back tool the model calls by name still runs, and loads.
 
-- Takes: one of `off`, `proxy`, `grow`
-- Default: `proxy`
+- Takes: one of `off`, `grow`
+- Default: `grow`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   deferred_tools = "grow"
-variable      HAEST_DEFERRED_TOOLS=grow
-flag          --deferred-tools grow
+config.toml   deferred_tools = "off"
+variable      HAEST_DEFERRED_TOOLS=off
+flag          --deferred-tools off
 ```
 
 ## Workspace, mods and trust

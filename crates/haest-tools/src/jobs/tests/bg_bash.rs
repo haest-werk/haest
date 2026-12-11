@@ -1,5 +1,6 @@
-//! BashOutput / KillShell / Bash's background switch, and the conversation
-//! half: a background job's exit wakes the model.
+//! Bash's background switch, TaskStop on the job side, and the conversation
+//! half: a background job's exit wakes the model with the end of what it
+//! printed (there is no read-back tool, T94 S5).
 
 use std::time::Duration;
 
@@ -10,13 +11,11 @@ use haest_core::{
 };
 use serde_json::{Value, json};
 
-use super::job_tools;
+use super::Rig;
 use crate::{
     BashOptions, BashTool,
-    jobs::{
-        JobStatus, MAX_JOBS,
-        tests::{HANG_MS, Rig, until},
-    },
+    jobs::{JobStatus, MAX_JOBS},
+    task_stop_tool,
     testkit::input,
 };
 
@@ -28,45 +27,60 @@ async fn call(tool: &dyn Tool, r: &Rig, v: Value) -> Result<ToolOutput, ToolErro
     tool.execute(input(v), &r.ctx).await
 }
 
+/// TaskStop over `r`'s jobs (no subagents wired).
+fn task_stop(r: &Rig) -> ToolRef {
+    task_stop_tool(None::<crate::AgentDirectoryRef>, Some(r.hub.clone())).unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_background_command_returns_at_once_and_the_job_tools_read_and_stop_it() {
-    let r = Rig::real();
-    let [output, kill] = <[ToolRef; 2]>::try_from(Vec::from_iter(job_tools(r.hub.clone())))
-        .ok()
-        .unwrap();
+async fn a_background_command_returns_at_once_and_its_exit_notice_carries_its_output() {
+    let mut r = Rig::real();
+    let kill = task_stop(&r);
     let started = call(
         &bash(&r),
         &r,
-        // The output (42) is not in the command, which BashOutput names.
-        json!({"command": "echo $((40 + 2)); sleep 30", "run_in_background": "true"}),
+        // The output (42) is not in the command, which the start message
+        // names only by job id.
+        json!({"command": "echo $((40 + 2))", "run_in_background": "true"}),
     )
     .await
     .unwrap();
     assert!(!started.is_error);
+    assert!(started.content.contains("TaskStop"), "{}", started.content);
+    assert!(
+        !started.content.contains("BashOutput"),
+        "{}",
+        started.content
+    );
+
+    let notice = tokio::time::timeout(Duration::from_secs(5), r.notices.recv())
+        .await
+        .expect("the exit is announced")
+        .unwrap();
+    assert!(
+        notice.contains("42"),
+        "the notice carries the output: {notice}"
+    );
+    assert!(!notice.contains("BashOutput"), "{notice}");
+
+    // TaskStop still stops a running job, by either spelling of its id.
+    let stopped = call(
+        &bash(&r),
+        &r,
+        json!({"command": "sleep 30", "run_in_background": "true"}),
+    )
+    .await
+    .unwrap();
     let id = r.hub.running()[0].id.clone();
-    assert!(started.content.contains(&id));
-
-    until(HANG_MS, || r.hub.buffer(&id).unwrap().contains("42")).await;
-    let first = call(output.as_ref(), &r, json!({"bash_id": id}))
-        .await
-        .unwrap();
-    assert!(first.content.contains("42"));
-    let again = call(output.as_ref(), &r, json!({"bash_id": id}))
-        .await
-        .unwrap();
-    assert!(!again.content.contains("42"), "only what is new");
-
-    call(kill.as_ref(), &r, json!({"shell_id": id}))
+    assert!(stopped.content.contains(&id));
+    call(kill.as_ref(), &r, json!({"task_id": id.clone()}))
         .await
         .unwrap();
     assert_eq!(r.hub.get(&id).unwrap().status, JobStatus::Killed);
-    let twice = call(kill.as_ref(), &r, json!({"shell_id": id}))
+    let twice = call(kill.as_ref(), &r, json!({"shell_id": id})) // the deprecated spelling still stops jobs
         .await
         .unwrap();
     assert!(!twice.is_error);
-
-    let unknown = call(output.as_ref(), &r, json!({"bash_id": "b9"})).await;
-    assert!(matches!(unknown, Err(ToolError::Input(m)) if m.contains("b9")));
     assert!(matches!(
         call(kill.as_ref(), &r, json!({})).await,
         Err(ToolError::Input(_))
@@ -111,8 +125,7 @@ async fn a_background_job_shows_in_the_running_set_and_its_exit_wakes_the_model_
         text_answer("started"),
         text_answer("noted the exit"),
     ]);
-    let mut tools: Tools = Tools::from_iter([ToolRef::new(bash(&r))]);
-    tools.extend(job_tools(r.hub.clone()));
+    let tools: Tools = Tools::from_iter([ToolRef::new(bash(&r))]);
     let shared = SharedDeps::new(
         provider.resolver(),
         r.dir.clone(),
@@ -141,4 +154,41 @@ async fn a_background_job_shows_in_the_running_set_and_its_exit_wakes_the_model_
         agent.history().last(),
         Some(Message::Assistant(_))
     ));
+}
+
+/// M3 regression: a long-running first job that ends after 16 later jobs
+/// already finished must not be forgotten before its exit notice reads
+/// its output (the notice must never say "printed nothing" for it).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_oldest_job_ending_last_still_gets_its_output_in_its_notice() {
+    let mut r = Rig::real();
+    let server = r.start("echo early-body; sleep 3; echo late-tail");
+    for _ in 0..16 {
+        let quick = r.start("true");
+        let id = quick.id.clone();
+        super::wait_for("a quick job ends", || {
+            r.hub.get(&id).is_some_and(|j| j.exit_code.is_some())
+        })
+        .await;
+    }
+    // Drain the quick jobs' notices until the server's own arrives.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let notice = loop {
+        let n = tokio::time::timeout(Duration::from_secs(30), r.notices.recv())
+            .await
+            .expect("the server's exit is announced")
+            .unwrap();
+        if n.contains(&server.command) {
+            break n;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server notice never came"
+        );
+    };
+    assert!(
+        notice.contains("\nlate-tail"),
+        "the notice carries the server's output tail: {notice}"
+    );
+    assert!(!notice.contains("It printed nothing"), "{notice}");
 }

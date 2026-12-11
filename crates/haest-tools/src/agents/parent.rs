@@ -47,6 +47,12 @@ pub trait SubagentParent: Inbox {
     fn agent_tool_options(&self) -> AgentToolOptions {
         AgentToolOptions::default()
     }
+    /// The background jobs TaskStop stops beside subagents: the hub
+    /// always offers TaskStop over itself, and over these jobs when the
+    /// parent has them. Default: none (subagents only).
+    fn jobs(&self) -> Option<crate::jobs::JobHub> {
+        None
+    }
     /// The tools a subagent of `subagent_type` starts from: one of the kinds in
     /// [`agent_tool_options`](Self::agent_tool_options) (the call's, else the
     /// default kind), None when the host has none. The hub drops the

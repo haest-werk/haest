@@ -40,7 +40,7 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
         ("todo.update", ToolKind::Think),
         ("shell.monitor", ToolKind::Execute),
         ("shell.output", ToolKind::Execute),
-        ("shell.kill", ToolKind::Execute),
+        ("task.stop", ToolKind::Execute),
         ("mcp.call", ToolKind::Other),
     ];
     for (kind, acp) in kinds {

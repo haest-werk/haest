@@ -4,11 +4,19 @@
 
 use haest_core::tool::JsonMap;
 
-/// A shell command's input, Bash's and Monitor's alike.
-pub(crate) const SHELL_COMMAND: &[(&str, &str)] = &[
+/// Bash's canonical input. Its timeout key is `timeout`; Monitor's is
+/// `timeout_ms` (T94 S6), so each tool picks over its own list.
+pub(crate) const BASH_CANONICAL: &[(&str, &str)] = &[
     ("command", "command"),
     ("description", "description"),
     ("timeoutMs", "timeout"),
+];
+
+/// Monitor's canonical input (its timeout key is `timeout_ms`).
+pub(crate) const MONITOR_CANONICAL: &[(&str, &str)] = &[
+    ("command", "command"),
+    ("description", "description"),
+    ("timeoutMs", "timeout_ms"),
 ];
 
 /// `(canonical key, input key)` pairs; input keys the call did not send are left out.

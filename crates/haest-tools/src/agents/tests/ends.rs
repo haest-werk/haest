@@ -81,10 +81,10 @@ const CASES: &[Case] = &[
         // A stop its parent asked for is no error; in the background its
         // answer still says it stopped early.
         kind: (Done, Early),
-        ..case("StopAgent by its parent", members::stopped, 60, Done)
+        ..case("TaskStop by its parent", members::stopped, 60, Done)
     },
     case(
-        "StopAgent by a sibling",
+        "TaskStop by a sibling",
         members::stopped_by_a_sibling,
         60,
         Any,

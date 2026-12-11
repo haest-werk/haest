@@ -17,19 +17,21 @@ use super::{
     budget::{self, Param, TurnLeft},
     schema::NOT_IN_BACKGROUND,
 };
-use haest_core::Tools;
+use haest_core::{ToolRef, Tools};
 
 use crate::canonical::pick;
 
 mod guide;
 mod post;
 
-use post::{SendMessageTool, StopAgentTool};
+use post::{SendMessageTool, TaskStopTool};
+
+use crate::jobs::JobHub;
 
 /// The names of the agent tools ([`agent_tools`]), in their order: a host
 /// that builds a list around them (a Code tool that may call them) finds
 /// them by these.
-pub const AGENT_TOOLS: [&str; 3] = ["Agent", "SendMessage", "StopAgent"];
+pub const AGENT_TOOLS: [&str; 3] = ["Agent", "SendMessage", "TaskStop"];
 
 #[derive(Debug)]
 struct AgentTool {
@@ -276,9 +278,14 @@ fn refuse_while_winding_down(ctx: &ToolContext) -> Result<(), ToolError> {
 
 /// The agent tools `me` gets, over `hub` (the directory itself, or an `Arc`
 /// of one the host keeps too): Agent only when it may still spawn
-/// ([`AgentToolOptions::with_can_spawn`]), SendMessage and StopAgent always. Each
-/// is bound to `me`: it is the `from` of every spawn and message. `opts` adds
-/// the host's kinds of subagent, its `model` text, budgets and reopening.
+/// ([`AgentToolOptions::with_can_spawn`]) and SendMessage always. TaskStop
+/// is not here: it needs the job hub beside the directory, which only the
+/// caller assembling a conversation reliably has -- see
+/// [`task_stop_tool`], which a `SubagentHub` adds over itself and its
+/// parent's [`jobs`](super::SubagentParent::jobs).
+/// Each is bound to `me`: it is the `from` of every spawn and message.
+/// `opts` adds the host's kinds of subagent, its `model` text, budgets
+/// and reopening.
 ///
 /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) builds these
 /// over the hub, working out `can_spawn` from its caps.
@@ -297,11 +304,23 @@ pub fn agent_tools(
             opts: opts.clone(),
         });
     }
-    tools.push(SendMessageTool {
-        hub: hub.clone(),
-        me,
-        opts,
-    });
-    tools.push(StopAgentTool { hub });
+    tools.push(SendMessageTool { hub, me, opts });
     tools
+}
+
+/// The one TaskStop over whichever sides a host has: `hub` for subagents,
+/// `jobs` for background jobs. None when it has neither (nothing to
+/// stop). A host with jobs but no agent hub (built-ins alone) wires this
+/// itself; a `SubagentHub` gets it from its parent.
+pub fn task_stop_tool(
+    hub: Option<impl Into<AgentDirectoryRef>>,
+    jobs: Option<JobHub>,
+) -> Option<ToolRef> {
+    if hub.is_none() && jobs.is_none() {
+        return None;
+    }
+    Some(ToolRef::new(TaskStopTool {
+        hub: hub.map(Into::into),
+        jobs,
+    }))
 }

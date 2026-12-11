@@ -18,7 +18,7 @@ pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in
 
 /// What the description says with guidance on, before how to wait: what a
 /// subagent is, when to start one, and how to brief it.
-const ABOUT: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. This is how you run a subagent, on your model or another one (see `model`). Never start another agent program through Bash instead: it would run outside this conversation's caps and approvals, and SendMessage and StopAgent could not reach it.
+const ABOUT: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. This is how you run a subagent, on your model or another one (see `model`). Never start another agent program through Bash instead: it would run outside this conversation's caps and approvals, and SendMessage and TaskStop could not reach it.
 
 Use it for independent work that can run in parallel, for a side task or a wide search whose output you do not need in your own context, for a review that should not lean on your own reading, and whenever the user asks for subagents. Do the work yourself when it is a handful of tool calls.
 
@@ -35,7 +35,7 @@ const MAIN_WAITS: &str = " Meanwhile do other work, or end your turn if nothing 
 const SUBAGENT_WAITS: &str = " A background subagent's answer reaches you only while your turn runs: your final message is your answer, and an answer that arrives after it goes to main instead. So start one in the background only to run beside work of your own, and if you finish first, say in your answer which are still running; when you would only wait for an answer, call that subagent in the foreground.";
 
 /// What every agent is told after how it waits.
-const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives. SendMessage reaches a running one by name; StopAgent stops it.";
+const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives. SendMessage reaches a running one by name; TaskStop stops it.";
 
 /// The Agent tool's description under `opts`, for main (`main`) or a
 /// subagent: [`PLAIN`] with guidance off; else [`ABOUT`], how this agent

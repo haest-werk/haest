@@ -375,7 +375,7 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
 }
 
 /// A job that ended while nothing held it, having printed more than its
-/// notice shows: its files stay until BashOutput read the rest, so a stop
+/// notice shows: its files stay until take read the rest, so a stop
 /// before that leaves the job known to the next process.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_files_till_read() {
@@ -408,7 +408,7 @@ async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_fil
         start.files.dir().exists(),
         "not all of it read: its files stay"
     );
-    // Stopped before BashOutput: the next process still knows it, silently.
+    // Stopped before take: the next process still knows it, silently.
     let (third, mut told) = hub(&rig.jobs_dir, LEASE);
     rig.adopt(&third, &rig.records()).await;
     assert!(told.try_recv().is_err(), "told once");
@@ -755,7 +755,7 @@ async fn a_job_that_ended_before_a_stop_is_still_known_after_the_resume() {
     assert_eq!(
         read.as_ref().map(|t| (t.fresh.as_str(), t.job.exit_code)),
         Some(("result-42\n", Some(3))),
-        "BashOutput no longer knows b1; its output file is {}",
+        "take no longer knows b1; its output file is {}",
         if start.files.output().exists() {
             "kept"
         } else {
@@ -988,7 +988,7 @@ async fn a_job_that_ended_away_is_told_again_when_the_first_resume_stopped_unhea
     let told = notices3.try_recv().unwrap_or_default();
     assert!(
         told.contains("b1") && told.contains("result-42"),
-        "the model was told {told:?} of b1's end; BashOutput knows {:?}, and its output file is {}",
+        "the model was told {told:?} of b1's end; take knows {:?}, and its output file is {}",
         third.take("b1").map(|t| t.fresh),
         if start.files.output().exists() {
             "kept"
@@ -1013,16 +1013,20 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     })
     .await;
     let (start, _) = rig.first_job();
+    // The notice held all of it, so taking it in was the read: its files
+    // go, and take has nothing left to give.
+    until(HANG_MS, || !start.files.dir().exists()).await;
+    assert!(!start.files.dir().exists(), "taken in whole: its files go");
     let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
     let adopted = rig.adopt(&again, &rig.records()).await;
     assert!(
         notices.try_recv().is_err() && adopted.ended.is_empty(),
         "told again"
     );
-    // Its output, not read yet, is BashOutput's to give.
-    assert_eq!(again.take("b1").unwrap().fresh, "result-42\n");
-    until(HANG_MS, || !start.files.dir().exists()).await;
-    assert!(!start.files.dir().exists(), "read: its files go");
+    assert!(
+        again.take("b1").is_none(),
+        "its files went with the telling"
+    );
 }
 
 /// A run store whose flushes wait while `shut` is set.
@@ -1104,7 +1108,7 @@ async fn a_job_that_ends_as_the_hub_lets_go_keeps_its_files_for_the_resume() {
     let read = again.take("b1").map(|t| t.fresh);
     assert!(
         told.is_some() || read.is_some(),
-        "haest left b1 running; the resume has no word of it (adopted: {} running, {} ended), BashOutput knows no b1, and its output file is {}",
+        "haest left b1 running; the resume has no word of it (adopted: {} running, {} ended), take knows no b1, and its output file is {}",
         adopted.running.len(),
         adopted.ended.len(),
         if start.files.output().exists() {

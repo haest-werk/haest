@@ -31,7 +31,7 @@ pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
 pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;
-pub use tools::{AGENT_TOOLS, agent_tools};
+pub use tools::{AGENT_TOOLS, agent_tools, task_stop_tool};
 
 /// The conversation's own agent.
 pub const MAIN_AGENT: &str = "main";
@@ -347,7 +347,7 @@ pub trait AgentDirectory: Send + Sync {
     /// [`AgentError::ResumesUsedUp`], [`AgentError::Refused`] (a sender
     /// other than main) or what refuses a spawn (a cap, the budget).
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError>;
-    /// StopAgent: stop the agent `name`; false when it is not running.
+    /// TaskStop, agent side: stop the agent `name`; false when it is not running.
     fn stop(&self, name: &str) -> bool;
 }
 

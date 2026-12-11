@@ -215,7 +215,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, owner, last_words, gone, owe) = {
+        let (job, owner, last_words, tail, gone, owe) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -241,9 +241,13 @@ impl Shared {
                 (rest, monitor::end_notice(&job, m))
             });
             let owner = e.owner.clone();
+            // The unread tail for the exit notice, read now: the forget
+            // below can drop this very entry (the oldest ended one) before
+            // a later lock would look for it.
+            let tail = e.unread();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, owner, last_words, gone, owe)
+            (job, owner, last_words, tail, gone, owe)
         };
         // Cleared however this ends, a host's handler panicking below too:
         // a Monitor left counted as running would hold a `-p` run for good.
@@ -255,18 +259,18 @@ impl Shared {
         self.report_running();
         self.events().on_exit(&job);
         if job.status != JobStatus::Killed {
-            let notice = match last_words {
+            let (notice, whole) = match last_words {
                 Some((rest, end)) => {
                     self.tell_heard(&job, rest, owner.as_deref());
-                    end
+                    (end, false)
                 }
-                None => exit_notice(&job),
+                None => exit_notice(&job, &tail.0, tail.1),
             };
             let owed = owe.map(|recorder| Owed {
                 id: job.id.clone(),
                 notice: notice.clone(),
                 recorder,
-                whole: false,
+                whole,
             });
             self.tell(owner.as_deref(), notice, owed);
         }

@@ -824,7 +824,7 @@ async fn a_stop_agent_call_runs_again_on_resume_and_a_message_is_not_sent_again(
         };
         tool.on_resume_call(&call, &[]).unwrap()
     };
-    assert!(matches!(how("StopAgent"), ResumeCall::Rerun));
+    assert!(matches!(how("TaskStop"), ResumeCall::Rerun));
     assert!(matches!(how("SendMessage"), ResumeCall::Report));
 }
 

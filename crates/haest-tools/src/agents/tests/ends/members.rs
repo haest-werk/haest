@@ -201,7 +201,7 @@ pub(super) fn stopped_by_a_sibling() -> Member {
                 return say("stopped it");
             }
             tokio::time::sleep(Duration::from_secs(60)).await;
-            vec![call("s", "StopAgent", json!({"name": NAME}))]
+            vec![call("s", "TaskStop", json!({"task_id": NAME}))]
         })
     });
     let mut m = Member::new(script);

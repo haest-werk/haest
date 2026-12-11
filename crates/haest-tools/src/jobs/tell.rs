@@ -7,7 +7,7 @@ use std::{mem, time::Instant};
 
 use super::{
     Job, JobOutput, JobStatus,
-    durable::JobRecord,
+    durable::{self, JobRecord},
     entry::Owed,
     monitor::{self, Heard},
     task::Shared,
@@ -15,16 +15,13 @@ use super::{
 use crate::agents::WeakHub;
 
 /// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
-/// that exited on its own: which job, how it ended, and to read it with
-/// BashOutput.
-pub(super) fn exit_notice(job: &Job) -> String {
-    format!(
-        "[Background job {} {}: {}]\nRead what it printed with BashOutput (bash_id \"{}\") if it matters for the task.",
-        job.id,
-        job.state(),
-        job.command,
-        job.id
-    )
+/// that exited on its own: which job, how it ended, and the end of what it
+/// printed that nobody has read -- there is no read-back tool (T94 S5),
+/// so the notice carries the output, as a durable job's re-told notice
+/// already did.
+pub(super) fn exit_notice(job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let how = format!("Background job {} {}", job.id, job.state());
+    durable::told(&how, job, unread, missed)
 }
 
 impl Shared {
@@ -61,8 +58,8 @@ impl Shared {
         }
     }
 
-    /// Job `id`'s end is known to the model (BashOutput said how it
-    /// ended): a notice of it owed is told.
+    /// Job `id`'s end is known to the model (take said how it ended): a
+    /// notice of it owed is told.
     pub(super) fn told(&self, id: &str) {
         let done: Vec<Owed> = {
             let mut owed = self.lock_owed();

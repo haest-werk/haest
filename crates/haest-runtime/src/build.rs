@@ -297,7 +297,10 @@ where
         .split(http);
     let own = own_tools(
         &s.tools,
-        builtin_options(s, jobs.clone()),
+        builtin_options(s, jobs.clone()).with_web_fetch_model(crate::fetch_model::fetch_model(
+            models.clone(),
+            hooks.clone(),
+        )),
         board.clone(),
         found.skills.clone(),
         image,
@@ -353,6 +356,7 @@ where
         prompt: prompt.clone(),
         mods: mods.clone(),
         inbox: sender,
+        jobs: jobs.clone(),
     }
     .hub();
     // A subagent's background job tells that subagent of its end while it runs.

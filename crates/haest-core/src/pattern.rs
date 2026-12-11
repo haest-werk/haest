@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn an_exact_pattern_matches_only_itself_and_a_star_matches_its_prefix() {
         assert!(name_matches("Bash", "Bash"));
-        assert!(!name_matches("BashOutput", "Bash"));
+        assert!(!name_matches("BashTool", "Bash"));
         assert!(name_matches("mcp__github__search", "mcp__github__*"));
         assert!(!name_matches("mcp__gitlab__search", "mcp__github__*"));
         assert!(name_matches("anthropic:claude-opus-5-5", "anthropic:*"));

@@ -99,7 +99,7 @@ struct TaskGetTool(TaskBoard);
 /// let board = TaskBoard::default();
 /// let tools = task_tools(board.clone());
 /// let ctx = ToolContext::new("/", ShutWorkspace);
-/// tools[0].execute(input(json!({"subject": "Write the docs"}))?, &ctx).await?;
+/// tools[0].execute(input(json!({"subject": "Write the docs", "description": "the readme and the guide"}))?, &ctx).await?;
 /// // The host sees the model's list on its own board: a clone is the same board.
 /// assert_eq!(board.list()[0].subject, "Write the docs");
 /// # Ok(())
@@ -137,9 +137,10 @@ impl Tool for TaskCreateTool {
             "properties": {
                 "subject": {"type": "string", "description": "Short imperative title"},
                 "description": {"type": "string", "description": "What needs to be done"},
-                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"}
+                "activeForm": {"type": "string", "description": "Present continuous label shown while in progress"},
+                "metadata": {"type": "object", "description": "Arbitrary key-value data to attach to the task"}
             },
-            "required": ["subject"]
+            "required": ["subject", "description"]
         })
     }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
@@ -147,8 +148,15 @@ impl Tool for TaskCreateTool {
             .0
             .create(NewTask {
                 subject: req_str(&input, "subject")?.into(),
-                description: opt_str(&input, "description")?.map(Into::into),
+                description: Some(req_str(&input, "description")?.into()),
                 active_form: opt_str(&input, "activeForm")?.map(Into::into),
+                metadata: match input.get("metadata") {
+                    None => None,
+                    Some(serde_json::Value::Object(m)) => Some(m.clone()),
+                    Some(_) => {
+                        return Err(ToolError::Input("metadata must be a JSON object".into()));
+                    }
+                },
             })
             .map_err(on_board)?;
         Ok(ToolOutput::text(format!(
@@ -264,7 +272,16 @@ impl Tool for TaskGetTool {
         } else {
             format!("blocks {}", t.blocks.join(", "))
         };
-        let parts = [line(&t), t.description.clone().unwrap_or_default(), blocks];
+        let metadata = match &t.metadata {
+            Some(m) => format!("metadata: {}", serde_json::Value::Object(m.clone())),
+            None => String::new(),
+        };
+        let parts = [
+            line(&t),
+            t.description.clone().unwrap_or_default(),
+            blocks,
+            metadata,
+        ];
         let content: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         Ok(ToolOutput::text(content.join("\n")))
     }

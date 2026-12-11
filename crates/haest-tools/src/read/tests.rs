@@ -255,3 +255,15 @@ async fn a_file_over_the_size_cap_is_refused_from_its_stat_before_any_of_it_is_r
         assert_eq!(r.is_ok(), reads, "{size} bytes");
     }
 }
+
+/// S8 (review): `pages` is refused in one breath -- no range is parsed
+/// into a limitation that was already decided.
+#[tokio::test]
+async fn a_pages_range_is_refused_with_the_limitation() {
+    let ws = TestWorkspace::from_files([("/p/f.pdf", "not really a pdf")]);
+    let r = read(&ws, json!({"file_path": "f.pdf", "pages": "1-3"})).await;
+    assert!(
+        matches!(&r, Err(ToolError::Input(m)) if m.contains("not supported yet")),
+        "{r:?}"
+    );
+}

@@ -243,7 +243,7 @@ async fn a_matcher_asks_a_hook_only_about_the_tools_it_names() {
         "Echo",
         "mcp__github__search",
         "mcp__gitlab__search",
-        "BashOutput",
+        "BashPeek",
     ];
     let tools = wrapped(mods, names.map(Probe::new));
     let mut got = Vec::new();
@@ -261,7 +261,7 @@ async fn a_matcher_asks_a_hook_only_about_the_tools_it_names() {
     assert!(got[0].contains("no bash"), "{got:?}");
     assert_eq!(got[1], "seen");
     assert!(got[2].contains("no github"), "{got:?}");
-    assert_eq!(got[3..], ["mcp__gitlab__search:x", "bashoutput:x"]);
+    assert_eq!(got[3..], ["mcp__gitlab__search:x", "bashpeek:x"]);
 }
 
 /// A matcher that is no pattern (Claude Code's `Edit|Write`, a `*` inside)

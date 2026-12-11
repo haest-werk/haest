@@ -184,6 +184,7 @@ mod commands;
 #[cfg(feature = "durable")]
 mod durable;
 mod error;
+mod fetch_model;
 mod hooks;
 mod image;
 mod inbox;
