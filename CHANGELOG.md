@@ -291,7 +291,7 @@ below).
   both caps: a side question tells the conversation's hooks nothing else.
 - haest-config: the setting `clamp_max_tokens` (`HAEST_CLAMP_MAX_TOKENS`,
   `--clamp-max-tokens`), which turns that clamp on for every provider. Off
-  by default and in every built-in profile, `claude` and `full` included.
+  by default; on in the built-in `claude` and `full` profiles.
   Over OpenRouter a call sends an output cap only when `max_output_tokens`
   is set, so there the clamp acts only with it.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,

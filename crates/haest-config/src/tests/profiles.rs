@@ -32,6 +32,8 @@ async fn the_claude_profile_draws_the_pane_and_shows_nothing_more() {
     let r = run("/w", &[(USER_FILE, file)], &[], &[]).await.unwrap();
     let (c, bare) = (&r.config, Settings::bare("/w", HOME));
     assert_eq!(c.ui, UiMode::Tui);
+    // An opt-in switch, so on here (D22's exception for this profile).
+    assert!(c.settings.clamp_max_tokens);
     assert_eq!(c.settings.thinking_display, bare.thinking_display);
     assert_eq!(c.settings.anvil, bare.anvil);
     for key in ["thinking_display", "anvil"] {

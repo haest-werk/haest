@@ -1265,6 +1265,7 @@ tools = ["read", "grep", "glob"]
 | [`tool_guidance`](#tool_guidance) | `true` |
 | [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
+| [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
@@ -1282,6 +1283,7 @@ tools = ["read", "grep", "glob"]
 | [`tool_guidance`](#tool_guidance) | `true` |
 | [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
+| [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |

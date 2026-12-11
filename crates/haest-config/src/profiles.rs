@@ -31,6 +31,7 @@ const CLAUDE: RawEntries = &[
     ("tool_guidance", "true"),
     ("monitor", "true"),
     ("web_search", "native"),
+    ("clamp_max_tokens", "true"),
     ("mcp", "true"),
     ("workspace", "real"),
     // Claude Code hands its whole environment to what it starts.
