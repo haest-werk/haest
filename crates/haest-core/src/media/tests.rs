@@ -49,6 +49,7 @@ fn a_text_only_model_gets_notes_in_place_of_media_and_the_history_is_untouched()
         Message::User(UserMessage {
             content: "look".into(),
             media: vec![png()],
+            nudge: None,
         }),
         Message::Tool(ToolResultMessage {
             tool_call_id: "c".into(),
@@ -76,6 +77,7 @@ fn the_estimate_counts_media_as_tokens_not_base64() {
     let history = vec![Message::User(UserMessage {
         content: "x".into(),
         media: vec![png()],
+        nudge: None,
     })];
     let (json, tokens) = messages_for_estimate(&history);
     assert_eq!(tokens, 1600);

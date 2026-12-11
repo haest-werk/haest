@@ -17,6 +17,7 @@ fn user(text: &str) -> LoopEvent {
         message: UserMessage {
             content: text.into(),
             media: vec![],
+            nudge: None,
         },
     }
 }

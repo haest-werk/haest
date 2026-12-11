@@ -26,15 +26,20 @@
 //! call (then they are shown, and the step goes on as any other), and a
 //! reply that ends with no call and did not fail is never shown at all (no
 //! deltas, no [`LoopEvent::Assistant`](crate::LoopEvent::Assistant)). It
-//! stays in history for the model; the human already has the reply the
+//! stays in history for the model, marked
+//! ([`AssistantMessage::hidden`]); the human already has the reply the
 //! nudge followed. The nudge itself is shown as a notice, as the empty-reply
-//! re-prompt is.
+//! re-prompt is, and marked as the loop's own
+//! ([`UserMessage::nudge`](crate::messages::UserMessage::nudge)), so a
+//! reader of the answer that ended the turn goes past both
+//! ([`last_answer`](crate::messages::last_answer)).
 
 use super::Turn;
 use crate::{
     agent::Agent,
     events::TurnOutcome,
-    messages::{AssistantMessage, AssistantPart, Message, StopReason},
+    messages::{AssistantMessage, AssistantPart, Message, Nudge, StopReason},
+    run::finished,
 };
 
 /// Claude Code's one re-prompt after a reply with no visible text: the
@@ -87,23 +92,39 @@ impl QuietNudge {
     }
 
     /// Where a resumed durable run was, from its own messages (never the
-    /// history before it: an earlier turn's nudge is that turn's): no nudge
-    /// is Unsent; a nudge with no answer after it is Sent; with one, that
-    /// answer is its reply (Replied); with more, Spent.
+    /// history before it: an earlier turn's nudge is that turn's): no quiet
+    /// nudge ([`Nudge::Quiet`]) is Unsent; a nudge with no finished answer
+    /// after it is Sent; with one, that answer is its reply (Replied); with
+    /// more, Spent. An answer that failed or was stopped is not counted: the
+    /// resume asks the model again past it ([`past_cut_answers`]), and that
+    /// call is the reply.
+    ///
+    /// [`past_cut_answers`]: crate::agent::durable::cut::past_cut_answers
     pub(in crate::agent) fn resumed(run: &[Message]) -> Self {
-        let nudge = |m: &Message| matches!(m, Message::User(u) if u.content == QUIET_NUDGE);
-        let Some(at) = run.iter().rposition(nudge) else {
+        let Some(at) = run.iter().rposition(|m| is_nudge(m, Nudge::Quiet)) else {
             return Self::Unsent;
         };
         let answers = run[at + 1..]
             .iter()
-            .filter(|m| matches!(m, Message::Assistant(_)));
+            .filter(|m| matches!(m, Message::Assistant(a) if finished(a.stop_reason)));
         match answers.count() {
             0 => Self::Sent,
             1 => Self::Replied,
             _ => Self::Spent,
         }
     }
+}
+
+/// Whether a resumed durable run's own messages (`run`) hold its turn's
+/// empty-reply re-prompt ([`Nudge::EmptyReprompt`]): spent, not sent again.
+pub(in crate::agent) fn reprompted(run: &[Message]) -> bool {
+    run.iter().any(|m| is_nudge(m, Nudge::EmptyReprompt))
+}
+
+/// Whether `m` is the loop's own `kind` of nudge, by its mark
+/// ([`UserMessage::nudge`](crate::messages::UserMessage::nudge)).
+fn is_nudge(m: &Message, kind: Nudge) -> bool {
+    matches!(m, Message::User(u) if u.nudge == Some(kind))
 }
 
 /// Whether the reply to the nudge stays off screen: it called no tool and
@@ -141,17 +162,11 @@ impl Agent {
         // The reply to the quiet nudge ends the turn as it is: empty is
         // what the nudge asked for, and it was never shown.
         if !nudge_reply {
-            // A cut or refused reply is not re-prompted: a re-prompt would
-            // not change why it said nothing. A winding-down turn
-            // concludes as it is.
-            if !t.empty_reprompted
-                && answer.stop_reason == StopReason::EndTurn
-                && t.guard.winding().is_none()
-                && !t.cut.is_cancelled()
-                && !has_visible_text(answer)
-            {
+            // A finished reply the human cannot see gets one re-prompt.
+            if !t.empty_reprompted && ends_on_its_own(answer, t) && !has_visible_text(answer) {
                 t.empty_reprompted = true;
-                self.inject_nudge(Some(EMPTY_REPROMPT.to_string()), t);
+                let text = Some(EMPTY_REPROMPT.to_string());
+                self.inject_nudge(text, Nudge::EmptyReprompt, t);
                 return None;
             }
             if self.continue_at_real_end(answer, t) {
@@ -167,25 +182,34 @@ impl Agent {
     /// continuation: true when it was sent and the turn goes on, false to
     /// let the turn end.
     fn continue_at_real_end(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
+        // The model's opt-in first: a model not opted in never asks the
+        // host whether it can be woken.
         let nudge = t.quiet_nudge == QuietNudge::Unsent
+            && (self.deps.shared().facts()).nudge_text_end(&self.model_spec)
             && has_visible_text(answer)
-            && self.real_end(answer, t)
-            && (self.deps.shared().facts()).nudge_text_end(&self.model_spec);
+            && self.real_end(answer, t);
         if nudge {
             t.quiet_nudge = QuietNudge::Sent;
-            self.inject_nudge(Some(QUIET_NUDGE.to_string()), t);
+            self.inject_nudge(Some(QUIET_NUDGE.to_string()), Nudge::Quiet, t);
         }
         nudge
     }
 
     /// Whether `answer`, with no tool call and no steering landed, ends the
-    /// turn for real (the module doc's conditions). A reply cut at its
-    /// token limit or refused is no real end: it did not finish.
+    /// turn for real (the module doc's conditions).
     fn real_end(&self, answer: &AssistantMessage, t: &Turn<'_>) -> bool {
-        answer.stop_reason == StopReason::EndTurn
-            && t.guard.winding().is_none()
-            && !t.cut.is_cancelled()
+        ends_on_its_own(answer, t)
             && self.deps.subagent().is_none()
-            && !self.deps.shared().hooks().can_wake()
+            && !self.deps.shared().hooks().can_wake(t.started)
     }
+}
+
+/// Whether `answer` finished the turn on its own: it ended its call (not
+/// cut at its token limit, not refused: those did not finish, and asking
+/// again would not change why), the person did not stop the turn and it
+/// is not out of time, and it is not winding down (it concludes as it is).
+fn ends_on_its_own(answer: &AssistantMessage, t: &Turn<'_>) -> bool {
+    answer.stop_reason == StopReason::EndTurn
+        && t.guard.winding().is_none()
+        && !t.cut.is_cancelled()
 }

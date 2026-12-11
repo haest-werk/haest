@@ -6,7 +6,7 @@
 use crate::{
     agent::{
         Agent,
-        turn::{EMPTY_REPROMPT, QuietNudge, Turn},
+        turn::{QuietNudge, Turn, reprompted},
     },
     compaction::last_context_tokens,
     events::TurnOutcome,
@@ -30,9 +30,9 @@ impl Agent {
         // The turn's one empty-reply re-prompt and one quiet nudge stay
         // spent across the resume (T92 review F5): a run stopped after one
         // landed does not get a second one for the same turn. Read from the
-        // run's own messages: an earlier turn's are that turn's.
-        t.empty_reprompted = (run.messages.iter())
-            .any(|m| matches!(m, Message::User(u) if u.content == EMPTY_REPROMPT));
+        // run's own messages, by the loop's marks: an earlier turn's are
+        // that turn's.
+        t.empty_reprompted = reprompted(&run.messages);
         t.quiet_nudge = QuietNudge::resumed(&run.messages);
         self.history.truncate(run.base);
         let last = run.messages.last().cloned();

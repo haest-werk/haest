@@ -259,6 +259,7 @@ fn a_newer_haests_words_replay() {
     let user = Message::User(UserMessage {
         content: "hi".into(),
         media: Vec::new(),
+        nudge: None,
     });
     let file = [
         message_line(user, |m| {

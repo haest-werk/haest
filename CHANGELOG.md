@@ -46,17 +46,25 @@ terminal's question apart from an approval (Fixes, below).
   turn not stopped, out of time or winding down, the conversation's main
   agent, and nothing it started can still wake it (a subagent, a
   background job, a Monitor, a Code program). Once a turn, a durable
-  resume included. The reply stays in history and is shown only if it
-  calls a tool: its text and thinking are held until its first call
-  streams, and a reply with no call gets no `LoopEvent::Assistant` (it
-  does not get the empty-reply re-prompt either). The nudge shows as a
-  notice (`LoopEvent::Guard`), as the re-prompt does. New:
-  `ModelInfo::nudge_text_end` and `with_nudge_text_end`,
-  `ModelFacts::nudge_text_end` (default: the row's, else false),
-  `AgentHooks::can_wake` (default false; the runtime's main hooks answer
-  it), a providers.json key `nudgeTextEnd: {"<model id>": bool}` that
-  stands in place of the row's or opts in a model the catalog does not
-  list (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
+  resume included. The
+  reply stays in history, marked `hidden`, and is shown only if it calls
+  a tool: its text and thinking are held until its first call streams,
+  and a reply with no call that did not fail gets no
+  `LoopEvent::Assistant` (it does not get the empty-reply re-prompt
+  either). The nudge shows as a notice (`LoopEvent::Guard`), as the
+  re-prompt does. `turn.end`'s `answer`, the anvil questions, and a
+  history drawn again (`haest attach`, haest-gui, an ACP `session/load`)
+  read past the loop's own messages: a nudge is drawn as its notice, a
+  hidden reply not at all. New: `ModelInfo::nudge_text_end` and
+  `with_nudge_text_end`, `ModelFacts::nudge_text_end` (default: the
+  row's, else false), `AgentHooks::can_wake(turn_started)` (default
+  false; the runtime's main hooks answer it), `messages::Nudge`
+  (`guard`, `empty_reprompt`, `quiet`), `UserMessage::nudged`,
+  `Message::from_loop`, `messages::last_answer` (the answer that ended
+  the turn, past the loop's own messages), a providers.json key
+  `nudgeTextEnd: {"<model id>": bool}` that stands in place of the row's
+  or opts in a model the catalog does not list
+  (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
   `EntryProblem::NudgeTextEnd`).
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
   gets no hello within two seconds fails with it, where
@@ -806,6 +814,21 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-core: `UserMessage` gains `nudge: Option<Nudge>` and
+  `AssistantMessage` gains `hidden: bool` (T135, PLAN D101): the loop
+  marks the user messages it writes itself (the turn guard's reminder
+  and the wind-down notice, the empty-reply re-prompt, the quiet nudge)
+  and the reply to the quiet nudge it kept from the human. A struct
+  literal names them (`nudge: None`, `hidden: false`), or builds the
+  message with `Message::user`, `UserMessage::nudged` or
+  `AssistantMessage::start`. A reader of the answer that ended a turn
+  goes past both (`messages::last_answer`), where it read the history's
+  last message. The session file and `--json` are additive: each is
+  written only when set (`"nudge": "quiet"`, `"hidden": true`), so a
+  session from before replays byte for byte; a nudge word a newer haest
+  wrote reads as `guard`. A session written before this release holds
+  its loop messages unmarked: they replay as the person's words, as
+  before.
 - haest-core: `AssistantPart::Text` gains `phase: Option<TextPhase>`
   (T135), what the provider marked the text as: a progress note
   (`TextPhase::Commentary`, new, also in the prelude) or the answer

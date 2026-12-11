@@ -29,6 +29,7 @@
 //! [`Agent::history`]: crate::Agent::history
 //! [`Provider`]: crate::Provider
 
+mod from_loop;
 mod known;
 mod part;
 mod tool_change;
@@ -37,6 +38,7 @@ pub(crate) mod usage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use from_loop::{Nudge, last_answer};
 use known::known_types;
 pub(crate) use known::{has_variant, known_media};
 pub use part::{AssistantPart, TextPhase, ToolCall};
@@ -173,6 +175,17 @@ pub struct UserMessage {
         deserialize_with = "known_media"
     )]
     pub media: Vec<MediaPart>,
+    /// Which of the loop's own messages this is, when the loop wrote it
+    /// (a nudge, [`UserMessage::nudged`](Self::nudged)); None for a person's
+    /// input, steering and a host hook's continuation. A reader of what the
+    /// person said goes past one ([`Message::from_loop`]). Written only
+    /// when set.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::words::lenient_opt"
+    )]
+    pub nudge: Option<Nudge>,
 }
 
 /// Web searches the PROVIDER ran inside a call (a server tool, not a haest tool call).
@@ -233,6 +246,12 @@ pub struct AssistantMessage {
     /// The web searches the provider ran during the call; None when there were none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<WebSearchUse>,
+    /// Kept from the human: the reply to the quiet nudge that called no
+    /// tool ([`Nudge::Quiet`]). It stays in history for the model; a reader
+    /// of the answer that ended the turn goes past it ([`last_answer`]).
+    /// Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
 }
 
 impl AssistantMessage {
@@ -249,6 +268,7 @@ impl AssistantMessage {
             error_kind: None,
             provider_data: None,
             web_search: None,
+            hidden: false,
         }
     }
 
@@ -323,6 +343,7 @@ impl Message {
         Message::User(UserMessage {
             content: text.into(),
             media: Vec::new(),
+            nudge: None,
         })
     }
 }

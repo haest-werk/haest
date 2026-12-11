@@ -631,6 +631,7 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
                 message: UserMessage {
                     content: "Build the release binary and tell me how it went.".into(),
                     media: Vec::new(),
+                    nudge: None,
                 },
             },
         ),

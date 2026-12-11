@@ -1,0 +1,45 @@
+//! A loaded history told as it went by: the loop's own nudge as the notice
+//! the live turn told, and the reply it kept from the human not at all.
+
+use std::path::Path;
+
+use haest_core::{
+    AssistantMessage, AssistantPart, Message, ToolSourceRef, Tools, UserMessage, messages::Nudge,
+};
+use haest_wire::Level;
+
+use super::replay;
+use crate::{state::ClientCaps, testing::telling};
+
+const NUDGE: &str = "Act, or reply with nothing.";
+
+#[tokio::test]
+async fn a_nudge_is_told_as_its_notice_and_a_hidden_reply_not_at_all() {
+    let mut shown = AssistantMessage::start("p", "m");
+    shown.content.push(AssistantPart::text("Here it is."));
+    let mut kept = AssistantMessage::start("p", "m");
+    kept.content.push(AssistantPart::text("<!-- empty -->"));
+    kept.hidden = true;
+    let history = [
+        Message::Assistant(shown.clone()),
+        Message::User(UserMessage::nudged(NUDGE, Nudge::Quiet)),
+        Message::Assistant(kept),
+    ];
+    let tools = ToolSourceRef::new(Tools::new());
+    let told = telling(ClientCaps::default(), async |tell| {
+        replay(tell, &history, &[], &tools, Path::new("/w"));
+    })
+    .await;
+    let live = telling(ClientCaps::default(), async |tell| {
+        replay(
+            tell,
+            &[Message::Assistant(shown)],
+            &[],
+            &tools,
+            Path::new("/w"),
+        );
+        tell.notice(Level::Warning, NUDGE);
+    })
+    .await;
+    assert_eq!(told, live);
+}

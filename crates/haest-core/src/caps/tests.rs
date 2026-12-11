@@ -190,6 +190,7 @@ fn an_image_counts_as_its_token_cost_not_its_base64() {
     let with_image = [Message::User(UserMessage {
         content: "look".into(),
         media: vec![big],
+        nudge: None,
     })];
     let estimate = estimate_request_tokens("", &with_image, &[]);
     assert!(estimate > 1600 && estimate < 2000, "{estimate}");

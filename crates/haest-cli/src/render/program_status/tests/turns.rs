@@ -30,6 +30,7 @@ fn user() -> LoopEvent {
         message: UserMessage {
             content: "run it".into(),
             media: vec![],
+            nudge: None,
         },
     }
 }

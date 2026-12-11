@@ -120,17 +120,26 @@ async fn a_background_job_running_can_wake_main() {
     let dir = tempfile::tempdir().unwrap();
     let (rt, _hub, ctx) = real(dir.path(), false).await;
     let hooks = rt.agent().deps().shared().hooks().clone();
-    assert!(!hooks.can_wake(), "nothing started yet");
+    assert!(
+        !hooks.can_wake(std::time::Instant::now()),
+        "nothing started yet"
+    );
 
     let jobs = rt.jobs().expect("real bash runs background jobs").clone();
     let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
-    assert!(hooks.can_wake(), "its end is still to come");
+    assert!(
+        hooks.can_wake(std::time::Instant::now()),
+        "its end is still to come"
+    );
 
     assert!(jobs.kill(&plain.id));
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while hooks.can_wake() && std::time::Instant::now() < deadline {
+    while hooks.can_wake(std::time::Instant::now()) && std::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(!hooks.can_wake(), "a killed job wakes nothing");
+    assert!(
+        !hooks.can_wake(std::time::Instant::now()),
+        "a killed job wakes nothing"
+    );
     rt.shut_down().await;
 }

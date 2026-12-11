@@ -214,3 +214,41 @@ fn a_summary_and_a_message_this_haest_cannot_read_are_left_out() {
     let all = ["user kept", "answer kept too", "status idle", "notice"];
     assert_eq!(drawn(&first), all);
 }
+
+/// The history the ring lost is drawn as the turn went by: the loop's own
+/// nudge as the notice it was ([`LoopEvent::Guard`]), never as the
+/// person's words, and the reply it kept from the human not at all.
+#[test]
+fn a_nudge_is_drawn_as_its_notice_and_a_hidden_reply_not_at_all() {
+    use haest::{UserMessage, core::messages::Nudge};
+
+    let Message::Assistant(mut kept) = answered("<!-- empty -->") else {
+        unreachable!()
+    };
+    kept.hidden = true;
+    let messages = vec![
+        said("go"),
+        answered("Here it is."),
+        Message::User(UserMessage::nudged(
+            "Act, or reply with nothing.",
+            Nudge::Quiet,
+        )),
+        Message::Assistant(kept),
+    ];
+    let drawn: Vec<String> = (super::super::transcript::events(messages).iter())
+        .map(|ev| match ev {
+            LoopEvent::User { message } => format!("user {}", message.content),
+            LoopEvent::Assistant { message } => format!("answer {}", message.text()),
+            LoopEvent::Guard { text } => format!("notice {text}"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            "user go",
+            "answer Here it is.",
+            "notice Act, or reply with nothing."
+        ]
+    );
+}

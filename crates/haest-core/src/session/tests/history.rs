@@ -117,6 +117,7 @@ fn with_image(data: &str) -> Message {
             data: data.into(),
             name: "shot.png".into(),
         }],
+        nudge: None,
     })
 }
 

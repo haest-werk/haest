@@ -51,7 +51,7 @@ fn says_the_same(ev: &LoopEvent, message: &Message) -> bool {
         (LoopEvent::Assistant { message }, Message::Assistant(written)) => message == written,
         (LoopEvent::ToolResult { message, .. }, Message::Tool(written)) => message == written,
         (LoopEvent::Guard { text }, Message::User(written)) => {
-            written.content == *text && written.media.is_empty()
+            written.nudge.is_some() && written.content == *text && written.media.is_empty()
         }
         _ => false,
     }

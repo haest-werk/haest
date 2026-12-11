@@ -121,7 +121,7 @@ impl AgentHooks for ChildHooks {
     }
     /// Not the conversation's turn: what can wake the conversation wakes
     /// its main agent, never a subagent whose turn ended.
-    fn can_wake(&self) -> bool {
+    fn can_wake(&self, _turn_started: std::time::Instant) -> bool {
         false
     }
     /// Nothing persisted, so nothing to flush before its tools' effects.

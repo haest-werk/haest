@@ -2,8 +2,8 @@
 //! kinds asked, each block once, never one a stamp answered.
 
 use haest::{
-    AssistantMessage, AssistantPart, Message, StopReason, mods::__private::anvil::unframed,
-    settings::AnvilKinds,
+    AssistantMessage, AssistantPart, Message, StopReason, UserMessage, core::messages::Nudge,
+    mods::__private::anvil::unframed, settings::AnvilKinds,
 };
 
 use super::Questions;
@@ -209,4 +209,33 @@ fn a_resumed_answer_and_a_failed_turn_ask_nothing() {
     let mut questions = asking(AnvilKinds::ALL);
     let failed = [Message::user("go"), answer(ENV, StopReason::Error)];
     assert!(due(&mut questions, &failed).is_empty());
+}
+
+/// The answer that ended the turn is the one the human was shown: the
+/// loop's quiet nudge after it, and the reply it kept off screen, change
+/// nothing about what it asks.
+#[test]
+fn an_answer_followed_by_the_quiet_nudge_is_still_asked() {
+    let mut quiet = AssistantMessage::start("p", "m");
+    quiet.content.push(AssistantPart::text("<!-- empty -->"));
+    quiet.hidden = true;
+    let history = [
+        Message::user("go"),
+        said(ENV),
+        Message::User(UserMessage::nudged(
+            "Act, or reply with nothing.",
+            Nudge::Quiet,
+        )),
+        Message::Assistant(quiet),
+    ];
+    let mut questions = asking(AnvilKinds::ALL);
+    assert_eq!(due(&mut questions, &history), ["env"]);
+    assert!(due(&mut questions, &history).is_empty(), "asked twice");
+
+    let resumed = Questions::new(AnvilKinds::ALL, SESSION.into(), &history);
+    let mut resumed = resumed;
+    assert!(
+        due(&mut resumed, &history).is_empty(),
+        "a resumed answer asked again"
+    );
 }

@@ -17,7 +17,7 @@ use haest_core::{
     __private::{TYPE_NAMES, fit_value, unknown_type},
     Agent, AgentHooks, AgentHooksRef, AssistantMessage, BoxError, StopReason, TurnOutcome,
     compaction::CompactionResult,
-    messages::{MediaPart, Message},
+    messages::{MediaPart, Message, last_answer},
     provider::Effort,
 };
 use serde_json::Value;
@@ -214,7 +214,7 @@ impl AgentHooks for SchemaHooks {
         {
             return Ok(None);
         }
-        let Some(Message::Assistant(answer)) = agent.history().last() else {
+        let Some(answer) = last_answer(agent.history()) else {
             return Ok(None);
         };
         let Err(why) = answer_value(&answer.text(), &self.schema) else {
@@ -223,8 +223,8 @@ impl AgentHooks for SchemaHooks {
         let retried = self.retried.fetch_add(1, Ordering::SeqCst);
         Ok((retried < self.retries).then(|| told(&why, self.retries - retried - 1)))
     }
-    fn can_wake(&self) -> bool {
-        self.hooks.can_wake()
+    fn can_wake(&self, turn_started: std::time::Instant) -> bool {
+        self.hooks.can_wake(turn_started)
     }
     async fn before_effects(&self) {
         self.hooks.before_effects().await;

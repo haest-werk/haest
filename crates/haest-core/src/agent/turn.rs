@@ -30,7 +30,9 @@ mod in_time;
 mod journaled;
 mod stream;
 
-pub(super) use ending::{EMPTY_REPROMPT, QuietNudge};
+#[cfg(test)]
+pub(super) use ending::{EMPTY_REPROMPT, QUIET_NUDGE};
+pub(super) use ending::{QuietNudge, reprompted};
 pub(super) use in_time::timed_out;
 
 /// What a call of an answer is told when the turn ends before it ran, the
@@ -62,6 +64,9 @@ pub(super) struct Turn<'s> {
     pub(super) empty_reprompted: bool,
     /// Where this turn is with its one quiet nudge (ending.rs).
     pub(super) quiet_nudge: QuietNudge,
+    /// When the turn began: work started since may wake the conversation
+    /// ([`AgentHooks::can_wake`]).
+    pub(super) started: Instant,
 }
 
 impl<'s> Turn<'s> {
@@ -82,6 +87,7 @@ impl<'s> Turn<'s> {
             waiting: false,
             empty_reprompted: false,
             quiet_nudge: QuietNudge::Unsent,
+            started: Instant::now(),
         }
     }
 
@@ -300,9 +306,12 @@ impl Agent {
         // The reply to the quiet nudge is held from the human until it
         // calls a tool, and never shown if it does not (ending.rs).
         let quiet = t.quiet_nudge.call();
-        let msg = t
+        let mut msg = t
             .stream(&resolved, req, &mut self.call_ids, hooks.as_ref(), quiet)
             .await;
+        // Marked in history (and the session file) as kept from the human,
+        // so a reader of the turn's answer goes past it.
+        msg.hidden = quiet && ending::stays_quiet(&msg);
         if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
             // answered call's pair.
@@ -328,7 +337,7 @@ impl Agent {
         );
         self.publish();
         self.show_calls(&msg, t);
-        if !(quiet && ending::stays_quiet(&msg)) {
+        if !msg.hidden {
             t.sink.emit(LoopEvent::Assistant {
                 message: msg.clone(),
             });

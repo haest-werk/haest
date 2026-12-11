@@ -53,6 +53,7 @@ fn a_line_whose_echo_wait_an_input_ended_still_comes_back() {
         let message = UserMessage {
             content: input.into(),
             media: vec![],
+            nudge: None,
         };
         term.event(&LoopEvent::User { message }, Instant::now());
     }

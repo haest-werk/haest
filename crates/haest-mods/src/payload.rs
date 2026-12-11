@@ -10,7 +10,8 @@
 use std::path::PathBuf;
 
 use haest_core::{
-    Agent, AssistantMessage, Effort, Message, StopReason, TurnOutcome,
+    Agent, AssistantMessage, Effort, StopReason, TurnOutcome,
+    messages::last_answer,
     tool::{ToolContext, ToolOutput},
 };
 use serde::{Deserialize, Serialize};
@@ -371,7 +372,7 @@ impl ModelAfterPayload {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct TurnEndPayload {
-    /// The agent, its answer last in its history.
+    /// The agent.
     #[serde(flatten)]
     pub agent: AgentView,
     /// Why the turn ends, as its word (`end_turn`).
@@ -379,8 +380,10 @@ pub struct TurnEndPayload {
     /// What went wrong; `null` for a turn that ended normally.
     pub error: Option<String>,
     /// The answer that ends the turn, as `model.after` has it (less media
-    /// bytes, thinking signatures and provider state); `null` when the
-    /// history does not end in one.
+    /// bytes, thinking signatures and provider state): the last one the
+    /// human was shown, past the loop's own messages
+    /// ([`last_answer`]); `null` when
+    /// the history does not end in one.
     pub answer: Option<Value>,
     /// Whether a `turn.end` decision already kept this turn going: a hook
     /// that keeps it going once checks this, or a turn it holds runs to its
@@ -402,10 +405,7 @@ impl TurnEndPayload {
         cancel: &CancellationToken,
         haest: &ModEnv,
     ) -> Self {
-        let answer = match agent.history().last() {
-            Some(Message::Assistant(answer)) => Some(light(answer)),
-            _ => None,
-        };
+        let answer = last_answer(agent.history()).map(light);
         Self {
             agent: AgentView::new(agent),
             stop_reason: outcome.stop_reason,

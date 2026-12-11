@@ -281,3 +281,43 @@ fn input_previews_say_what_a_call_does_on_one_line() {
     assert_eq!(one_line("abcdef", 4), "abc…");
     assert_eq!(one_line("a\nb", 10), "a b");
 }
+
+/// A history drawn again shows the turn as it went by: the loop's own
+/// nudge as its notice, never as the person's words, and the reply it kept
+/// from the human not at all.
+#[test]
+fn a_history_draws_a_nudge_as_its_notice_and_no_hidden_reply() {
+    use haest::core::messages::Nudge;
+
+    let mut shown = AssistantMessage::start("p", "m");
+    shown.content.push(AssistantPart::text("Here it is."));
+    let mut kept = AssistantMessage::start("p", "m");
+    kept.content.push(AssistantPart::text("<!-- empty -->"));
+    kept.hidden = true;
+    let history = [
+        Message::user("go"),
+        Message::Assistant(shown),
+        Message::User(UserMessage::nudged(
+            "Act, or reply with nothing.",
+            Nudge::Quiet,
+        )),
+        Message::Assistant(kept),
+    ];
+    let s = Stream::from_history(&history, None);
+    let texts: Vec<String> = (kinds(&s).into_iter())
+        .filter_map(|k| match k {
+            ItemKind::User { text } => Some(format!("user {text}")),
+            ItemKind::Answer { text, .. } => Some(format!("answer {text}")),
+            ItemKind::Guard { text } => Some(format!("notice {text}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "user go",
+            "answer Here it is.",
+            "notice Act, or reply with nothing."
+        ]
+    );
+}

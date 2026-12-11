@@ -54,6 +54,7 @@ fn a_step_goes_thinking_then_each_tool_call_then_working() {
         message: haest::UserMessage {
             content: "go".into(),
             media: vec![],
+            nudge: None,
         },
     };
     status.on(&input, at(0));

@@ -29,14 +29,6 @@ fn thinking_only() -> AssistantMessage {
     }])
 }
 
-fn guards(events: &[LoopEvent]) -> Vec<&str> {
-    let texts = events.iter().filter_map(|e| match e {
-        LoopEvent::Guard { text } => Some(text.as_str()),
-        _ => None,
-    });
-    texts.collect()
-}
-
 /// A text-only reply ends the turn on that text: no nudge, no second model
 /// call, nothing appended after it. A host's tool that happens to be named
 /// `EndTurn` changes nothing (T92 D1, D2).

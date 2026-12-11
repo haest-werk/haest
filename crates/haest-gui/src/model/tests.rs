@@ -40,6 +40,7 @@ fn user(text: &str) -> LoopEvent {
         message: UserMessage {
             content: text.into(),
             media: Vec::new(),
+            nudge: None,
         },
     }
 }

@@ -14,7 +14,10 @@
 use std::collections::HashSet;
 
 use anvil_md::{Block, Fence, Kind, parse, read_turn};
-use haest::{Message, StopReason, mods::__private::anvil::unframed, settings::AnvilKinds};
+use haest::{
+    Message, StopReason, core::messages::last_answer, mods::__private::anvil::unframed,
+    settings::AnvilKinds,
+};
 
 use super::draw::frames;
 use crate::markdown::anvil_fences;
@@ -166,21 +169,22 @@ struct LastAnswer {
 }
 
 impl LastAnswer {
-    /// The model's messages after the last user turn in `history`, when the
-    /// last of them ended the turn (or ran out of tokens). None when the
-    /// turn ended any other way.
+    /// The model's shown messages after the last user turn in `history`,
+    /// when the last of them ended the turn (or ran out of tokens). The
+    /// loop's own messages ([`Message::from_loop`]: its nudges, a reply it
+    /// kept from the human) are read past. None when the turn ended any
+    /// other way.
     fn last(history: &[Message]) -> Option<Self> {
         let after = history
             .iter()
-            .rposition(|m| matches!(m, Message::User(_)))
+            .rposition(|m| matches!(m, Message::User(_)) && !m.from_loop())
             .map_or(0, |at| at + 1);
-        let tail = &history[after..];
-        match tail.last() {
-            Some(Message::Assistant(a))
-                if matches!(a.stop_reason, StopReason::EndTurn | StopReason::MaxTokens) => {}
+        let tail = history[after..].iter().filter(|m| !m.from_loop());
+        match last_answer(history) {
+            Some(a) if matches!(a.stop_reason, StopReason::EndTurn | StopReason::MaxTokens) => {}
             _ => return None,
         }
-        let texts = tail.iter().filter_map(|m| match m {
+        let texts = tail.filter_map(|m| match m {
             Message::Assistant(a) => Some(a.text()),
             _ => None,
         });

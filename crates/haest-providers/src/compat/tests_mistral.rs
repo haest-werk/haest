@@ -129,6 +129,7 @@ fn mistral_gets_images_as_images_and_everything_else_as_a_note() {
             attachment(MediaKind::Audio, "audio/wav"),
             attachment(MediaKind::Video, "video/mp4"),
         ],
+        nudge: None,
     });
     let body = body_for(&mistral_options(&env()).unwrap(), vec![user.clone()]);
     let types: Vec<&str> = body["messages"][1]["content"]

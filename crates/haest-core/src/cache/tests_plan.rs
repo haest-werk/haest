@@ -161,6 +161,7 @@ fn a_message_with_media_is_never_taken_for_short() {
         Message::User(UserMessage {
             content: "here".into(),
             media: vec![image],
+            nudge: None,
         }),
     ];
     let facts = caches_from(100_000);

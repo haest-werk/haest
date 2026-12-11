@@ -138,6 +138,7 @@ mod tests {
                 data: data.into(),
                 name: name.into(),
             }],
+            nudge: None,
         })
     }
 

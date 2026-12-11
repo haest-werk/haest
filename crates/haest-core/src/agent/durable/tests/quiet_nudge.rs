@@ -6,10 +6,16 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    messages::StopReason,
+    agent::turn::{EMPTY_REPROMPT, QUIET_NUDGE as NUDGE},
+    messages::{Nudge, StopReason, UserMessage},
     run::RunKey,
-    testing::{text_answer, tool_answer},
+    testing::{error_answer, text_answer, tool_answer},
 };
+
+/// The quiet nudge as the loop writes it: marked as its own.
+fn nudge() -> Message {
+    Message::User(UserMessage::nudged(NUDGE, Nudge::Quiet))
+}
 
 /// An opted-in agent on `p` with Echo, its runs in `store`.
 fn nudged(p: &ScriptedProvider, store: &MemoryRunStore, history: Vec<Message>) -> Agent {
@@ -22,14 +28,6 @@ fn nudged(p: &ScriptedProvider, store: &MemoryRunStore, history: Vec<Message>) -
     agent
 }
 
-fn guards(events: &[LoopEvent]) -> Vec<&str> {
-    let texts = events.iter().filter_map(|e| match e {
-        LoopEvent::Guard { text } => Some(text.as_str()),
-        _ => None,
-    });
-    texts.collect()
-}
-
 /// Stopped once the nudge landed: the resumed call is its reply, so a
 /// text reply ends the turn unshown and no second nudge goes out.
 #[tokio::test]
@@ -40,7 +38,7 @@ async fn a_run_stopped_after_the_nudge_resumes_on_its_reply() {
         &[
             Message::user("go"),
             Message::Assistant(text_answer("Now I'll run the tests.")),
-            Message::user(NUDGE),
+            nudge(),
         ],
     );
     let p = ScriptedProvider::new([text_answer("<!-- empty -->"), text_answer("unused")]);
@@ -69,7 +67,7 @@ async fn a_run_stopped_after_the_reply_to_the_nudge_ends_on_it() {
         &[
             Message::user("go"),
             Message::Assistant(text_answer("Now I'll run the tests.")),
-            Message::user(NUDGE),
+            nudge(),
             Message::Assistant(text_answer("")),
         ],
     );
@@ -94,7 +92,7 @@ async fn a_run_stopped_in_the_nudges_tools_ends_without_a_second_nudge() {
         &[
             Message::user("go"),
             Message::Assistant(text_answer("Now I'll run the tests.")),
-            Message::user(NUDGE),
+            nudge(),
             Message::Assistant(tool_answer(&[("c1", "Echo", json!({"v": 1}))])),
             tool_result("c1", "Echo", "echo:1", false),
         ],
@@ -117,7 +115,7 @@ async fn an_earlier_turns_nudge_leaves_a_resumed_turn_its_own() {
     let earlier = vec![
         Message::user("earlier"),
         Message::Assistant(text_answer("earlier answer")),
-        Message::user(NUDGE),
+        nudge(),
         Message::Assistant(text_answer("")),
     ];
     let key = RunKey::new("job");
@@ -135,4 +133,35 @@ async fn an_earlier_turns_nudge_leaves_a_resumed_turn_its_own() {
     assert_eq!(resumed.stop_reason, StopReason::EndTurn);
     assert_eq!(guards(&events), [NUDGE]);
     assert_eq!(p.requests().len(), 1);
+}
+
+/// Stopped on a reply to the nudge that failed: the resume asks the model
+/// again past the failed answer, and that call is the reply. An empty
+/// reply ends the turn unshown, with neither the re-prompt nor a second
+/// nudge (it once counted the failed answer as the reply).
+#[tokio::test]
+async fn a_failed_reply_to_the_nudge_leaves_the_resumed_call_its_reply() {
+    let key = RunKey::new("job");
+    let store = shell(
+        &key,
+        &[
+            Message::user("go"),
+            Message::Assistant(text_answer("Now I'll run the tests.")),
+            nudge(),
+            Message::Assistant(error_answer("overloaded")),
+        ],
+    );
+    let p = ScriptedProvider::new([text_answer(""), text_answer("unused")]);
+    let mut agent = nudged(&p, &store, Vec::new());
+    let mut events = Vec::new();
+
+    let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
+
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+    assert_eq!(p.requests().len(), 1);
+    assert!(!guards(&events).contains(&EMPTY_REPROMPT));
+    let shown = events
+        .iter()
+        .any(|e| matches!(e, LoopEvent::TextDelta { .. } | LoopEvent::Assistant { .. }));
+    assert!(!shown, "the reply to the nudge was shown");
 }

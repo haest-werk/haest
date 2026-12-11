@@ -302,12 +302,15 @@ async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to
 /// the whole history).
 #[tokio::test]
 async fn an_earlier_turns_re_prompt_leaves_a_resumed_turn_its_own() {
-    use crate::agent::turn::EMPTY_REPROMPT;
+    use crate::{
+        agent::turn::EMPTY_REPROMPT,
+        messages::{Nudge, UserMessage},
+    };
 
     let earlier = vec![
         Message::user("earlier"),
         Message::Assistant(text_answer("")),
-        Message::user(EMPTY_REPROMPT),
+        Message::User(UserMessage::nudged(EMPTY_REPROMPT, Nudge::EmptyReprompt)),
         Message::Assistant(text_answer("earlier answer")),
     ];
     let key = RunKey::new("job");
@@ -325,12 +328,6 @@ async fn an_earlier_turns_re_prompt_leaves_a_resumed_turn_its_own() {
     let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
 
     assert_eq!(resumed.stop_reason, StopReason::EndTurn);
-    let guards: Vec<_> = (events.iter())
-        .filter_map(|e| match e {
-            LoopEvent::Guard { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(guards, [EMPTY_REPROMPT]);
+    assert_eq!(guards(&events), [EMPTY_REPROMPT]);
     assert_eq!(p.requests().len(), 1);
 }

@@ -9,7 +9,7 @@ use crate::{
     agent::{Agent, control::Unread, delivery::suspended},
     events::{LoopEvent, TurnOutcome},
     media::user_message,
-    messages::{Message, StopReason, ToolCall, UserMessage},
+    messages::{Message, Nudge, StopReason, ToolCall, UserMessage},
     session::pending_calls,
     tool_batch::Redo,
 };
@@ -97,15 +97,21 @@ impl Agent {
         t.sink.emit(LoopEvent::User { message: user });
     }
 
-    /// The guard's nudge goes to the model as input; the human sees it as a
-    /// notice, not as their own message.
-    pub(in crate::agent) fn inject_nudge(&mut self, text: Option<String>, t: &mut Turn<'_>) {
+    /// The loop's own nudge (`kind`) goes to the model as input, marked as
+    /// the loop's ([`UserMessage::nudge`]); the human sees it as a notice,
+    /// not as their own message.
+    pub(in crate::agent) fn inject_nudge(
+        &mut self,
+        text: Option<String>,
+        kind: Nudge,
+        t: &mut Turn<'_>,
+    ) {
         let Some(text) = text else { return };
         append(
             &mut self.history,
             self.deps.shared().hooks().as_ref(),
             t.journal.as_ref(),
-            Message::user(text.clone()),
+            Message::User(UserMessage::nudged(text.clone(), kind)),
         );
         t.sink.emit(LoopEvent::Guard { text });
     }
@@ -117,12 +123,12 @@ impl Agent {
     fn at_boundary(&mut self, t: &mut Turn<'_>) {
         let caps = self.turn_caps();
         let nudge = t.guard.nudge(&t.usage, caps.as_ref());
-        self.inject_nudge(nudge, t);
+        self.inject_nudge(nudge, Nudge::Guard, t);
         for text in t.guard.warnings(&t.usage, caps.as_ref()) {
             self.deps.shared().hooks().on_warning(&text);
         }
         let notice = t.guard.wind_down_notice(&t.usage, caps.as_ref());
-        self.inject_nudge(notice, t);
+        self.inject_nudge(notice, Nudge::Guard, t);
     }
 
     /// `calls` answered `why`, none run (a hook ended the turn before they

@@ -39,6 +39,7 @@ fn user(text: &str, media: Vec<MediaPart>) -> Message {
     Message::User(UserMessage {
         content: text.into(),
         media,
+        nudge: None,
     })
 }
 

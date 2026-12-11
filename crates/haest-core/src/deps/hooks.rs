@@ -228,6 +228,7 @@ pub trait AgentHooks: Send + Sync {
     /// use haest_core::{
     ///     Agent, AgentDeps, AgentHooks, AgentOptions, BoxError, LoopEvent, Message, SharedDeps,
     ///     ShutWorkspace, StopReason, Tools, TurnCaps, TurnOutcome,
+    ///     messages::last_answer,
     ///     testing::{ScriptedProvider, text_answer},
     /// };
     /// use tokio_util::sync::CancellationToken;
@@ -244,10 +245,8 @@ pub trait AgentHooks: Send + Sync {
     ///         _outcome: &TurnOutcome,
     ///         _cancel: &CancellationToken,
     ///     ) -> Result<Option<String>, BoxError> {
-    ///         let done = matches!(
-    ///             agent.history().last(),
-    ///             Some(Message::Assistant(answer)) if answer.text().contains("DONE")
-    ///         );
+    ///         // The answer the human was shown: past the loop's own messages.
+    ///         let done = last_answer(agent.history()).is_some_and(|a| a.text().contains("DONE"));
     ///         Ok((!done).then(|| GO_ON.to_string()))
     ///     }
     /// }
@@ -280,14 +279,16 @@ pub trait AgentHooks: Send + Sync {
     }
 
     /// Whether work the conversation started can still bring it input
-    /// once the turn ends: a subagent still out, a background job or a
-    /// watch whose end or lines are still to come. Asked when a reply with
-    /// no tool call would end the turn: an end the host will be woken from
-    /// is not a real end, and the loop does not ask the model to go on
-    /// there (a model whose replies get the quiet nudge,
-    /// [`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end)).
-    /// Default: nothing can.
-    fn can_wake(&self) -> bool {
+    /// once the turn ends, as THIS host wakes the conversation: a subagent
+    /// still out, a watch whose lines are still to come, or (for a host
+    /// that runs a turn on a background job's end) a job the turn that
+    /// began at `turn_started` started. Asked when a reply with no tool
+    /// call would end the turn, for a model whose replies get the quiet
+    /// nudge
+    /// ([`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end)):
+    /// an end the host will be woken from is not a real end, and the loop
+    /// does not ask the model to go on there. Default: nothing can.
+    fn can_wake(&self, _turn_started: std::time::Instant) -> bool {
         false
     }
 

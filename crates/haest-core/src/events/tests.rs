@@ -43,6 +43,7 @@ fn every_event_reads_back_from_its_json_line() {
             message: UserMessage {
                 content: "hi".into(),
                 media: Vec::new(),
+                nudge: None,
             },
         },
         LoopEvent::ModelStart {
@@ -192,6 +193,7 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
         message: UserMessage {
             content: "look".into(),
             media: vec![image.clone(), image.clone()],
+            nudge: None,
         },
     };
     let user = read_edited(user, |v| {
@@ -236,6 +238,7 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
         message: UserMessage {
             content: "look".into(),
             media: vec![image.clone()],
+            nudge: None,
         },
     };
     let missing = read_edited(user(), |v| {

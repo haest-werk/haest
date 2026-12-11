@@ -756,7 +756,7 @@ fn turn_end() -> Section<TurnEndPayload> {
                         ),
                         (
                             "answer",
-                            "the answer that ends the turn, as `model.after` has it; `null` when the history does not end in one",
+                            "the answer that ends the turn, as `model.after` has it: the last one the human was shown, past the loop's own messages (a nudge, a reply it kept off screen); `null` when the history does not end in one",
                         ),
                         (
                             "continued",
@@ -797,7 +797,7 @@ fn turn_end() -> Section<TurnEndPayload> {
                         ),
                         (
                             "last_assistant_message",
-                            "the answer's text; left out when the history does not end in an answer",
+                            "the text of the answer that ends the turn (`answer` above); left out when the history does not end in an answer",
                         ),
                     ],
                 ],

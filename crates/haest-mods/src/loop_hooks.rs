@@ -49,6 +49,7 @@ use crate::registry::Mods;
 ///     Agent, AgentDeps, AgentOptions, LoopEvent, Message, NoHooks, SharedDeps, ShutWorkspace,
 ///     StopReason, Tools, TurnOutcome,
 ///     error::BoxError,
+///     messages::last_answer,
 ///     testing::{ScriptedProvider, text_answer},
 ///     workspace::WorkspaceMode,
 /// };
@@ -80,10 +81,8 @@ use crate::registry::Mods;
 ///         _cancel: &CancellationToken,
 ///         _haest: &ModEnv,
 ///     ) -> Result<TurnEnd, BoxError> {
-///         let done = matches!(
-///             agent.history().last(),
-///             Some(Message::Assistant(answer)) if answer.text().contains("DONE")
-///         );
+///         // The answer the human was shown: past the loop's own messages.
+///         let done = last_answer(agent.history()).is_some_and(|a| a.text().contains("DONE"));
 ///         Ok(if done { TurnEnd::Pass } else { TurnEnd::Continue(GO_ON.into()) })
 ///     }
 /// }
@@ -170,8 +169,8 @@ impl AgentHooks for ModLoopHooks {
         Ok(self.mods.turn_end(agent, outcome, cancel).await)
     }
 
-    fn can_wake(&self) -> bool {
-        self.inner.can_wake()
+    fn can_wake(&self, turn_started: std::time::Instant) -> bool {
+        self.inner.can_wake(turn_started)
     }
 
     async fn attach_media(

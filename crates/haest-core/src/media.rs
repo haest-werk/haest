@@ -246,5 +246,9 @@ pub(crate) async fn user_message(
         .chain(notes)
         .collect::<Vec<_>>()
         .join("\n\n");
-    UserMessage { content, media }
+    UserMessage {
+        content,
+        media,
+        nudge: None,
+    }
 }

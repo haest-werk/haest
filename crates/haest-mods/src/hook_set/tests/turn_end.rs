@@ -5,10 +5,13 @@
 
 use std::sync::Mutex;
 
-use haest_core::{Agent, AssistantMessage};
+use haest_core::{
+    Agent, AgentDeps, AgentOptions, AssistantMessage, SharedDeps, catalog::ModelFacts,
+    workspace::ShutWorkspace,
+};
 
 use super::*;
-use crate::{api::ModRef, decision::TurnEndDecision, payload::TurnEndPayload};
+use crate::{ModLoopHooks, api::ModRef, decision::TurnEndDecision, payload::TurnEndPayload};
 
 type Seen = Arc<Mutex<Vec<(String, bool)>>>;
 
@@ -80,4 +83,31 @@ async fn a_hook_in_a_nested_mods_on_its_own_env_sees_the_outer_decision() {
     two_turns(&mods).await;
     let flags: Vec<bool> = log.lock().unwrap().iter().map(|(_, c)| *c).collect();
     assert_eq!(flags, [false, true, false, true]);
+}
+
+/// Every model opted into the quiet nudge.
+struct AllNudged;
+
+impl ModelFacts for AllNudged {
+    fn nudge_text_end(&self, _spec: &str) -> bool {
+        true
+    }
+}
+
+/// The answer `turn.end` hands is the one the human was shown: past the
+/// loop's quiet nudge and the reply to it it kept off screen.
+#[tokio::test]
+async fn turn_end_hands_the_shown_answer_past_a_quiet_reply() {
+    let log = Seen::default();
+    let mods = Mods::new(env(TestUi::new(), WorkspaceMode::Sandbox), [recorder(&log)]);
+    let p = ScriptedProvider::new(["Here it is.", "<!-- empty -->"].map(text_answer));
+    let shared = SharedDeps::new(p.resolver(), "/", ShutWorkspace).with_facts(AllNudged);
+    let deps = AgentDeps::new(shared, Tools::new(), "")
+        .with_hooks(ModLoopHooks::new(NoHooks, mods.clone()));
+    let mut agent = Agent::new(deps, AgentOptions::new("scripted:m"));
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.error, None);
+    assert_eq!(p.requests().len(), 2, "the nudge went out");
+    assert_eq!(*log.lock().unwrap(), [("Here it is.".to_string(), false)]);
 }

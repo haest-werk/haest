@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use haest_core::{Agent, AgentHooks, AssistantMessage, BoxError, TurnOutcome};
+use haest_core::{Agent, AgentHooks, AssistantMessage, BoxError, TurnOutcome, catalog::ModelFacts};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -62,4 +62,39 @@ async fn the_conversations_hooks_around_an_answer_are_not_run_on_a_subagents() {
     assert_eq!(answers.len(), 2, "{answers:?}");
     assert!(!answers.iter().any(|a| a == "found it"), "{answers:?}");
     assert_eq!(*host.turn_ends.lock().unwrap(), 1);
+}
+
+/// Every model opted into the quiet nudge.
+struct AllNudged;
+
+impl ModelFacts for AllNudged {
+    fn nudge_text_end(&self, _spec: &str) -> bool {
+        true
+    }
+}
+
+/// A conversation that can still be woken (so main ends on its text).
+struct Wakes;
+
+#[async_trait]
+impl AgentHooks for Wakes {
+    fn can_wake(&self, _turn_started: std::time::Instant) -> bool {
+        true
+    }
+}
+
+/// A subagent's text reply is its answer to its parent: never nudged,
+/// even on a model opted in, whatever the conversation's hooks say.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_text_reply_is_never_nudged() {
+    let mut r = Rig::new(
+        spawns(json!({"description": "looker", "prompt": "p"}), "ok"),
+        now(|_, _| say("found it")),
+        caps(),
+    );
+    r.adjust(|d| d.with_facts(AllNudged).with_hooks(Wakes));
+    r.turn("go").await;
+
+    assert_eq!(r.ids("started").len(), 1);
+    assert_eq!(r.provider_sub_tools().len(), 1, "one subagent call");
 }

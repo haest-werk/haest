@@ -103,6 +103,7 @@ fn a_message_crosses_without_media_bytes_signatures_or_provider_state() {
     let asked = Message::User(UserMessage {
         content: "what is this?".into(),
         media: vec![photo],
+        nudge: None,
     });
     let before = ModelBeforePayload::new(&agent_with(vec![asked]));
     let v = before.last_message.unwrap();

@@ -216,15 +216,21 @@ impl Stream {
         }
     }
 
-    /// The conversation as `history` has it: the stream starts over from
-    /// its messages, and says that frames were lost.
+    /// The conversation as `history` has it, as it went by: the stream
+    /// starts over from its messages (the loop's own nudge as its notice,
+    /// no answer the loop kept from the human), and says that frames were
+    /// lost.
     pub fn from_history(messages: &[Message], missed: Option<u64>) -> Self {
         let mut s = Self::new();
         for message in messages {
             match message {
+                Message::User(u) if u.nudge.is_some() => s.push(ItemKind::Guard {
+                    text: u.content.clone(),
+                }),
                 Message::User(u) => s.push(ItemKind::User {
                     text: u.content.clone(),
                 }),
+                Message::Assistant(a) if a.hidden => {}
                 Message::Assistant(a) => s.parts(a),
                 Message::Tool(t) => {
                     let call = ToolCall {

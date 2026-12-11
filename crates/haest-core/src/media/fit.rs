@@ -7,7 +7,7 @@ use super::{dropped_note, media_of};
 use crate::{
     catalog::InputModality,
     deps::AgentHooks,
-    messages::{MediaKind, MediaPart, Message, UserMessage},
+    messages::{MediaKind, MediaPart, Message},
 };
 
 fn modality(kind: MediaKind) -> InputModality {
@@ -62,7 +62,12 @@ pub(super) fn fit_media(
         .iter()
         .map(|m| match m {
             Message::User(u) => match fit_one(&u.content, &u.media, accepts, model) {
-                Some((content, media)) => Message::User(UserMessage { content, media }),
+                Some((content, media)) => {
+                    let mut u = u.clone();
+                    u.content = content;
+                    u.media = media;
+                    Message::User(u)
+                }
                 None => m.clone(),
             },
             Message::Tool(t) => match fit_one(&t.content, &t.media, accepts, model) {

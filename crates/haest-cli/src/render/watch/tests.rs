@@ -10,6 +10,7 @@ fn user(text: &str) -> LoopEvent {
         message: haest::UserMessage {
             content: text.into(),
             media: vec![],
+            nudge: None,
         },
     }
 }

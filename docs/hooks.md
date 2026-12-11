@@ -627,7 +627,7 @@ A hook that keeps the turn going checks `continued` (`stop_hook_active` in `clau
 | `contextWindow` | the model's context window in tokens, from the host's turn caps or the catalog; `null` when neither knows it |
 | `stopReason` | why the turn ends, as its word |
 | `error` | what went wrong; `null` for a turn that ended normally |
-| `answer` | the answer that ends the turn, as `model.after` has it; `null` when the history does not end in one |
+| `answer` | the answer that ends the turn, as `model.after` has it: the last one the human was shown, past the loop's own messages (a nudge, a reply it kept off screen); `null` when the history does not end in one |
 | `continued` | a `turn.end` decision already kept this turn going |
 | `session.id` | the session's id, as the host names it. `session` is left out when the host names none |
 | `session.transcriptPath` | the host's transcript of the session; left out when it keeps none |
@@ -662,7 +662,7 @@ A command also gets `CLAUDE_PROJECT_DIR=/home/me/project`.
 | `cwd` | the conversation's directory |
 | `hook_event_name` | Claude Code's name for the event |
 | `stop_hook_active` | a `turn.end` decision already kept this turn going |
-| `last_assistant_message` | the answer's text; left out when the history does not end in an answer |
+| `last_assistant_message` | the text of the answer that ends the turn (`answer` above); left out when the history does not end in an answer |
 
 | The hook answers | haest reads | What happens |
 |---|---|---|

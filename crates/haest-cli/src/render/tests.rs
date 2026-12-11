@@ -277,6 +277,7 @@ fn a_watcher_sees_the_input_a_terminal_does_not_echo() {
         message: haest::UserMessage {
             content: "fix the test".into(),
             media: vec![],
+            nudge: None,
         },
     };
     let (_, err) = render(false, std::slice::from_ref(&user));
@@ -297,6 +298,7 @@ fn a_watcher_sees_an_anvil_answer_as_the_block_it_answered() {
         message: haest::UserMessage {
             content: crate::anvil::tests::sent(stamp),
             media: vec![],
+            nudge: None,
         },
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
