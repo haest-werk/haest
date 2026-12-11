@@ -55,7 +55,7 @@ below).
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
   `mandatory`, so the row copies the OpenRouter one.
 - haest-core: a turn ends on a reply with no tool call, as Claude Code's
-  does (T92; PLAN D97). The default prompt carries Claude Code's
+  does (T92; PLAN D99). The default prompt carries Claude Code's
   final-message and end-your-turn lines; a finished reply with no visible
   text gets one re-prompt ("produce a user-visible response"), and a
   second empty reply ends the turn. No tool is called to end a turn, in
