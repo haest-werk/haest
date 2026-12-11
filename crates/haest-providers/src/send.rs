@@ -23,6 +23,7 @@ use haest_http::{Body, HttpClientRef, HttpError, Request, Response, check_endpoi
 use tokio_util::sync::CancellationToken;
 
 use crate::retry::{RetryPolicy, retry_after, should_retry};
+use clamp::Kept;
 
 pub(crate) use refusal::{Refusal, SendError, kind_of_event};
 pub(crate) use request::{
@@ -101,25 +102,33 @@ impl Sender {
         req: &Request,
         cancel: &CancellationToken,
     ) -> (Result<Response, SendError>, Option<ProviderEvent>) {
-        let first = self.retried(req, cancel).await;
-        let Err(SendError::Refused(refusal)) = &first else {
-            return (first, None);
+        let refusal = match self.retried(req, cancel).await {
+            Err(SendError::Refused(refusal)) => refusal,
+            first => return (first, None),
         };
-        let Some((again, notice)) = self.lowered(req, refusal) else {
-            return (first, None);
-        };
-        (self.retried(&again, cancel).await, Some(notice))
+        match self.lowered(req, &refusal) {
+            Ok((again, notice)) => (self.retried(&again, cancel).await, Some(notice)),
+            Err(Kept::Nothing) => (Err(SendError::Refused(refusal)), None),
+            Err(Kept::Budget { to, budget }) => {
+                let note = format!(
+                    "not sent again at the {to} output tokens the key affords: \
+                     that is not above the request's thinking budget of {budget}"
+                );
+                (Err(SendError::Refused(refusal.with_note(note))), None)
+            }
+        }
     }
 
     /// `req` lowered to the output cap `refusal` says the key affords, and
-    /// the notice that says so; None with the clamp off, or nothing to lower.
-    fn lowered(&self, req: &Request, refusal: &Refusal) -> Option<(Request, ProviderEvent)> {
+    /// the notice that says so; [`Kept::Nothing`] with the clamp off, or
+    /// nothing to lower.
+    fn lowered(&self, req: &Request, refusal: &Refusal) -> Result<(Request, ProviderEvent), Kept> {
         if !self.clamp_max_tokens {
-            return None;
+            return Err(Kept::Nothing);
         }
-        let to = refusal.affordable()?;
+        let to = refusal.affordable().ok_or(Kept::Nothing)?;
         let (again, from) = clamp::clamped(req, self.max_tokens_field, to)?;
-        Some((again, ProviderEvent::MaxTokensClamped { from, to }))
+        Ok((again, ProviderEvent::MaxTokensClamped { from, to }))
     }
 
     /// [`send`](Self::send)'s retries: POST until a 2xx, a final refusal, or

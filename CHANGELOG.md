@@ -285,7 +285,10 @@ below).
   request with none is not given one, and a default the dialect fills in
   (the Messages API's 32,000) is not lowered; its 402 is the refusal. Only "can only afford" followed by a plain number is read: any
   other message, an amount of 0 or not below the cap asked for, or a second
-  such 402, is the refusal as before. Off by default.
+  such 402, is the refusal as before. So is an amount not above the
+  request's thinking budget (`thinking.budget_tokens`, which the Messages
+  API wants below `max_tokens`), and the error then says so. Off by
+  default.
 - haest-core: `ProviderEvent::MaxTokensClamped { from, to }`, which such a
   provider streams before the answer. The loop, a compaction summary and a
   side question tell the human through `AgentHooks::on_warning`, naming

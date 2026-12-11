@@ -40,6 +40,8 @@ pub(crate) struct Refusal {
     /// `error.type`: OpenAI's and Anthropic's name, often a generic one
     /// (`invalid_request_error`) beside a specific `code`.
     kind_word: Option<String>,
+    /// What haest adds after the API's words: why it did not get past it.
+    note: Option<String>,
 }
 
 impl Refusal {
@@ -61,7 +63,14 @@ impl Refusal {
             code: field("/error/code"),
             error_type: field("/error/metadata/error_type"),
             kind_word: field("/error/type"),
+            note: None,
         }
+    }
+
+    /// The same refusal, with `note` said after the API's words.
+    pub(crate) fn with_note(mut self, note: String) -> Self {
+        self.note = Some(note);
+        self
     }
 
     /// What sort of failure it was ([`classify`]).
@@ -169,8 +178,12 @@ fn kind_of_word(word: &str) -> Option<ErrorKind> {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.detail {
-            Some(detail) => write!(f, "{} {detail}", self.status),
-            None => write!(f, "{} status code (no body)", self.status),
+            Some(detail) => write!(f, "{} {detail}", self.status)?,
+            None => write!(f, "{} status code (no body)", self.status)?,
+        }
+        match &self.note {
+            Some(note) => write!(f, " ({note})"),
+            None => Ok(()),
         }
     }
 }

@@ -164,3 +164,23 @@ async fn an_anthropic_cap_the_caller_set_is_clamped() {
     assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
     assert_eq!(clamps(&events), [(4096, 1234)]);
 }
+
+/// A cap lowered to or below the thinking budget would be a request the
+/// Messages API refuses (the budget must stay below `max_tokens`), a 400 in
+/// place of the 402 that says why: the 402 stays the error, and says the
+/// budget kept it.
+#[tokio::test]
+async fn a_cap_lowered_into_the_thinking_budget_is_not_sent() {
+    use haest_core::provider::Effort;
+    let t = FakeHttp::new([cannot_afford("2000"), hello()]);
+    let req = request("claude-sonnet-4-5-20250929")
+        .with_max_tokens(8000)
+        .with_effort(Effort::High);
+    let (events, msg) = collect(anthropic(&t).stream(req)).await;
+    assert_eq!(cap_sent(&t, 0, "max_tokens"), Some(8000));
+    assert_eq!(t.requests().len(), 1);
+    assert_eq!(msg.stop_reason, StopReason::Error);
+    assert!(clamps(&events).is_empty());
+    let why = msg.error_message.unwrap();
+    assert!(why.contains("402") && why.contains("7999"), "{why}");
+}

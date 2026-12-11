@@ -43,19 +43,41 @@ pub(super) fn affordable(message: &str) -> Option<u32> {
     whole.parse().ok()
 }
 
-/// `req` with its JSON body's `field` lowered to `to`, and the cap it had;
-/// None when there is nothing to lower: the body is not a JSON object whose
-/// `field` is a whole number that fits a `u32` (a request that set no cap is
-/// not given one), or `to` is 0 or not below that cap.
-pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Option<(Request, u32)> {
-    let mut body: Value = serde_json::from_slice(&req.body).ok()?;
-    let map = body.as_object_mut()?;
-    let from = u32::try_from(map.get(field)?.as_u64()?).ok()?;
+/// Why a refused request is not sent again lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kept {
+    /// Nothing to lower: the refusal stands as the API said it.
+    Nothing,
+    /// `to` is not above the request's thinking budget
+    /// (`thinking.budget_tokens`, which the Messages API wants below
+    /// `max_tokens`): the lowered request would be refused for its shape, a
+    /// 400 hiding the 402. The refusal stands, and says so.
+    Budget { to: u32, budget: u64 },
+}
+
+/// `req` with its JSON body's `field` lowered to `to`, and the cap it had.
+/// [`Kept::Nothing`] when there is nothing to lower: the body is not a JSON
+/// object whose `field` is a whole number that fits a `u32` (a request that
+/// set no cap is not given one), or `to` is 0 or not below that cap.
+pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Result<(Request, u32), Kept> {
+    let mut body: Value = serde_json::from_slice(&req.body).map_err(|_| Kept::Nothing)?;
+    let map = body.as_object_mut().ok_or(Kept::Nothing)?;
+    let from = map.get(field).and_then(Value::as_u64);
+    let from = from
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or(Kept::Nothing)?;
     if to == 0 || to >= from {
-        return None;
+        return Err(Kept::Nothing);
+    }
+    let budget = map.get("thinking").and_then(|t| t.get("budget_tokens"));
+    if let Some(budget) = budget
+        .and_then(Value::as_u64)
+        .filter(|b| *b >= u64::from(to))
+    {
+        return Err(Kept::Budget { to, budget });
     }
     map.insert(field.into(), to.into());
-    Some((req.clone().with_json(&body), from))
+    Ok((req.clone().with_json(&body), from))
 }
 
 #[cfg(test)]
@@ -93,6 +115,19 @@ mod tests {
         let sent = |r: Request| serde_json::from_slice::<Value>(&r.body).unwrap();
         let (r, from) = clamped(&req(r#"{"max_tokens":100}"#), "max_tokens", 40).unwrap();
         assert_eq!((sent(r)["max_tokens"].as_u64(), from), (Some(40), 100));
+        let thinking = r#"{"max_tokens":8000,"thinking":{"budget_tokens":7999}}"#;
+        for to in [2000, 7999] {
+            let kept = clamped(&req(thinking), "max_tokens", to);
+            assert_eq!(kept.err(), Some(Kept::Budget { to, budget: 7999 }));
+        }
+        assert!(
+            clamped(
+                &req(r#"{"max_tokens":9000,"thinking":{"budget_tokens":7999}}"#),
+                "max_tokens",
+                8000
+            )
+            .is_ok()
+        );
         for (body, to) in [
             ("{}", 40),
             (r#"{"max_tokens":100}"#, 100),
@@ -102,8 +137,9 @@ mod tests {
             ("[]", 40),
             ("not json", 40),
         ] {
-            assert!(
-                clamped(&req(body), "max_tokens", to).is_none(),
+            assert_eq!(
+                clamped(&req(body), "max_tokens", to).err(),
+                Some(Kept::Nothing),
                 "{body} {to}"
             );
         }
