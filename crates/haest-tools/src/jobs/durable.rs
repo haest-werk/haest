@@ -256,7 +256,7 @@ impl JobHub {
                 .start(job, ctx)
                 .map_err(|e: JobError| ToolError::Failed(e.to_string()));
         };
-        let (command, description) = job.into_parts();
+        let (command, description, muted) = job.into_parts();
         let shared = self.shared();
         let stop = CancellationToken::new();
         let release = CancellationToken::new();
@@ -273,6 +273,7 @@ impl JobHub {
                 stop.clone(),
                 owner,
                 None,
+                muted,
             );
             if let Some(e) = jobs.get_mut(&job.id) {
                 e.detached = Some(Detached {

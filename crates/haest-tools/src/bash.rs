@@ -37,6 +37,11 @@ pub const BASH_TIMEOUT: Duration = Duration::from_secs(120);
 /// The most a Bash call may ask for, unless
 /// [`BashOptions::with_max_timeout`] sets another: ten minutes.
 pub const BASH_MAX_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long a foreground Bash call runs before it yields into a
+/// background job (T93), when a host sets
+/// [`BashOptions::with_yield`]: ten seconds (haest-runtime's
+/// `[timeouts] bash_yield` default).
+pub const BASH_YIELD: Duration = Duration::from_secs(10);
 
 /// The Bash tool (`Bash`, kind `shell.exec`): one command line in the
 /// workspace's shell ([`Workspace::shell`](haest_core::workspace::Workspace::shell)),
@@ -82,6 +87,7 @@ pub struct BashTool {
     default_timeout: Duration,
     max_timeout: Duration,
     jobs: Option<JobHub>,
+    yield_time: Duration,
     guidance: bool,
 }
 
@@ -93,6 +99,7 @@ impl BashTool {
             default_timeout: opts.default_timeout.clamp(MIN_TIMEOUT, max_timeout),
             max_timeout,
             jobs: opts.jobs,
+            yield_time: opts.yield_time,
             guidance: opts.guidance,
         }
     }
@@ -176,8 +183,16 @@ impl Tool for BashTool {
             (Some(_), true) => wait::BACKGROUND,
             (Some(_), false) => wait::BACKGROUND_PLAIN,
         };
+        let yield_text = if self.jobs.is_some() && self.yield_time > Duration::ZERO {
+            format!(
+                " A command still running after {}s yields: it keeps running as a background job, the call returns its start message, and you are told when it exits -- go on with other work meanwhile, do not poll.",
+                self.yield_time.as_secs()
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background} Prefer Read/Grep/Glob for reading and searching files.",
+            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}{yield_text} Prefer Read/Grep/Glob for reading and searching files.",
             self.default_timeout.as_secs(),
             self.max_timeout.as_secs()
         )
@@ -253,6 +268,20 @@ impl Tool for BashTool {
         let background = opt_bool(&input, "run_in_background")?;
         match &self.jobs {
             Some(jobs) if background => run_in_background(jobs, command, &input, ctx).await,
+            // The yield (T93): a model's foreground call runs through the
+            // hub and waits up to the yield; a program's call never
+            // yields (it asked for data, with its own timeouts).
+            Some(jobs) if self.yield_time > Duration::ZERO && !ctx.is_program() => {
+                shell::run_yielding(
+                    jobs,
+                    command,
+                    &input,
+                    self.timeout(&input)?,
+                    self.yield_time,
+                    ctx,
+                )
+                .await
+            }
             _ => run_now(command, self.timeout(&input)?, ctx).await,
         }
     }

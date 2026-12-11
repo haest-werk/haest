@@ -26,6 +26,15 @@ pub(super) struct Entry {
     pub owner: Option<String>,
     /// A Monitor's: each line it prints is told as it comes.
     pub monitor: Option<Monitor>,
+    /// T93 yield: the exit notice is held in `pending` instead of told, so
+    /// a foreground call that finishes in-window stays one inline result.
+    pub muted: bool,
+    /// The yielding call took this job's end inline: `finish` drops the
+    /// held notice and notes the owing told instead of telling it.
+    pub settled_inline: bool,
+    /// A muted job's held exit notice (and its durable owing), flushed by
+    /// `unmute` when the job outlives the yielding call.
+    pub pending: Option<(String, Option<Owed>)>,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -169,6 +178,7 @@ impl Jobs {
         stop: CancellationToken,
         owner: Option<String>,
         monitor: Option<Monitor>,
+        muted: bool,
     ) -> Job {
         self.next += 1;
         let job = Job {
@@ -188,6 +198,9 @@ impl Jobs {
             detached: None,
             owner,
             monitor,
+            muted,
+            settled_inline: false,
+            pending: None,
         });
         job
     }
@@ -207,6 +220,9 @@ impl Jobs {
             // The process that started it is gone, and its subagents too.
             owner: None,
             monitor: None,
+            muted: false,
+            settled_inline: false,
+            pending: None,
         });
     }
 

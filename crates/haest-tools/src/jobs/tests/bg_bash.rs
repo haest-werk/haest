@@ -192,3 +192,148 @@ async fn the_oldest_job_ending_last_still_gets_its_output_in_its_notice() {
     );
     assert!(!notice.contains("It printed nothing"), "{notice}");
 }
+
+fn bash_with_yield(r: &Rig, yield_for: Duration) -> BashTool {
+    BashTool::new(
+        BashOptions::default()
+            .with_jobs(r.hub.clone())
+            .with_yield(yield_for),
+    )
+}
+
+/// T93: a foreground call still running at the yield time returns its
+/// start message at once; the job runs on and its exit is announced.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_past_the_yield_time_returns_started_and_runs_on() {
+    let r = Rig::real();
+    let started_at = std::time::Instant::now();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_millis(250)),
+        &r,
+        json!({"command": "echo almost; sleep 30"}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        started_at.elapsed() < Duration::from_secs(10),
+        "the call yielded, not waited: {:?}",
+        started_at.elapsed()
+    );
+    assert!(
+        out.content.contains("Started background job"),
+        "{}",
+        out.content
+    );
+    let id = r.hub.running()[0].id.clone();
+    assert!(out.content.contains(&id), "{}", out.content);
+    assert!(r.hub.kill(&id), "cleanup");
+}
+
+/// T93 (review S2): a job that outlived the yield and then exits on its
+/// own tells its exit exactly once, unmuted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yielded_job_that_exits_on_its_own_tells_its_exit_once() {
+    let mut r = Rig::real();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_millis(200)),
+        &r,
+        json!({"command": "sleep 1; echo yielded-done"}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        out.content.contains("Started background job"),
+        "{}",
+        out.content
+    );
+    let notice = tokio::time::timeout(Duration::from_secs(5), r.notices.recv())
+        .await
+        .expect("the yielded job's exit is announced")
+        .unwrap();
+    assert!(notice.contains("yielded-done"), "{notice}");
+    let again = tokio::time::timeout(Duration::from_millis(300), r.notices.recv()).await;
+    assert!(again.is_err(), "exactly one exit notice");
+}
+
+/// T93: a command finishing inside the window returns inline as today.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_finishing_inside_the_window_returns_inline() {
+    let mut r = Rig::real();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_secs(10)),
+        &r,
+        json!({"command": "echo inline-result; exit 3"}),
+    )
+    .await
+    .unwrap();
+    assert!(out.content.contains("inline-result"), "{}", out.content);
+    assert!(out.content.contains("[exit code 3]"), "{}", out.content);
+    assert!(
+        !out.content.contains("Started background job"),
+        "{}",
+        out.content
+    );
+    assert!(out.is_error, "a non-zero exit is an error result as today");
+    // Muted while yielding: no exit notice follows the inline result.
+    let notice = tokio::time::timeout(Duration::from_millis(300), r.notices.recv()).await;
+    assert!(notice.is_err(), "no background notice for an inline finish");
+}
+
+/// T93: a call whose own timeout is tighter than the yield is killed at
+/// its timeout, as a foreground call always was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timeout_tighter_than_the_yield_kills_the_command() {
+    let r = Rig::real();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_secs(30)),
+        &r,
+        json!({"command": "sleep 30", "timeout": 1000}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        out.content.contains("killed after 1000ms"),
+        "{}",
+        out.content
+    );
+    assert!(out.is_error);
+    assert!(r.hub.running().is_empty(), "nothing left running");
+}
+
+/// T93: with the yield off (the default), nothing starts through the hub.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_yield_off_a_long_command_is_just_timed_out() {
+    let r = Rig::real();
+    let out = call(
+        &bash(&r),
+        &r,
+        json!({"command": "sleep 30", "timeout": 1000}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        out.content.contains("killed after 1000ms"),
+        "{}",
+        out.content
+    );
+    assert!(r.hub.running().is_empty(), "no job was started");
+}
+
+/// T93: cancelling the turn mid-wait kills the yielded job and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_mid_wait_kills_the_job_and_says_interrupted() {
+    let r = Rig::real();
+    r.ctx.cancel().cancel();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_secs(30)),
+        &r,
+        json!({"command": "sleep 30"}),
+    )
+    .await
+    .unwrap();
+    assert!(out.content.contains("[interrupted]"), "{}", out.content);
+    assert!(
+        r.hub.running().is_empty(),
+        "the job was killed with the wait"
+    );
+}

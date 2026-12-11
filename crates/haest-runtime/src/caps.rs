@@ -18,6 +18,7 @@ pub(crate) fn bash_options(s: &Settings) -> BashOptions {
     BashOptions::default()
         .with_default_timeout(s.timeouts.bash)
         .with_max_timeout(s.timeouts.bash_ceiling())
+        .with_yield(s.timeouts.bash_yield.unwrap_or_default())
         .with_guidance(s.tool_guidance)
         .with_monitor(s.monitor)
 }
@@ -94,6 +95,7 @@ mod tests {
         assert_eq!(s.limits.javascript.code_memory, haest_code::VM_MEMORY_BYTES);
         assert_eq!(s.limits.javascript.code_calls, haest_code::MAX_CALLS);
         assert_eq!(s.timeouts.bash, haest_tools::BASH_TIMEOUT);
+        assert_eq!(s.timeouts.bash_yield, Some(haest_tools::BASH_YIELD));
         assert_eq!(s.timeouts.bash_max, haest_tools::BASH_MAX_TIMEOUT);
         assert_eq!(
             s.timeouts.bash_ceiling(),

@@ -19,6 +19,7 @@ use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, durati
 /// ask           = "10m"   # a human's Allow/Deny prompt; unanswered, it is a Deny
 /// bash          = "2m"    # a Bash call that names no timeout
 /// bash_max      = "10m"   # the most a Bash call may ask for; the sandbox shell's ceiling too
+/// bash_yield    = "10s"   # a Bash call still running then yields into a background job; "off" never yields
 /// model_headers = "10m"   # one try of a model call, until the provider starts answering
 /// model_stall   = "5m"    # a started answer that sends nothing this long ends; "off" waits
 /// mcp_connect   = "15s"   # an MCP server's start, and again its tool list
@@ -67,6 +68,13 @@ pub struct TimeoutSettings {
     /// Default ten minutes.
     #[serde(deserialize_with = "de_duration")]
     pub bash_max: Duration,
+    /// How long a foreground Bash call runs before it yields into a
+    /// background job (T93): the call returns its start message and the
+    /// command keeps running, its end told to the model. Only where
+    /// background jobs run, and never for a program's calls. Default ten
+    /// seconds; None (`"off"`): never yields, foreground as always.
+    #[serde(deserialize_with = "de_duration_or_off")]
+    pub bash_yield: Option<Duration>,
     /// How long one try of a model call waits for the provider to start
     /// answering (its status and headers); past it the try fails and is
     /// retried as a dropped connection is. A stream that has started is
@@ -112,6 +120,7 @@ impl Default for TimeoutSettings {
             ask: Duration::from_secs(10 * 60),
             bash: Duration::from_secs(2 * 60),
             bash_max: Duration::from_secs(10 * 60),
+            bash_yield: Some(Duration::from_secs(10)),
             model_headers: Duration::from_secs(10 * 60),
             model_stall: Some(Duration::from_secs(5 * 60)),
             mcp_connect: Duration::from_secs(15),
@@ -225,6 +234,11 @@ impl Serialize for TimeoutSettings {
                 ("ask", t(self.ask), t(d.ask)),
                 ("bash", t(self.bash), t(d.bash)),
                 ("bash_max", t(self.bash_max), t(d.bash_max)),
+                (
+                    "bash_yield",
+                    duration_or_off_text(self.bash_yield),
+                    duration_or_off_text(d.bash_yield),
+                ),
                 ("model_headers", t(self.model_headers), t(d.model_headers)),
                 (
                     "model_stall",

@@ -22,7 +22,7 @@ use haest_core::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    DurableJobs, Job, JobEventsRef, JobOutput, JobStatus,
+    DurableJobs, Job, JobEventsRef, JobOutput, JobRecord, JobStatus,
     entry::{Jobs, Leftover, Owed},
     monitor,
     tell::exit_notice,
@@ -215,7 +215,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, owner, last_words, tail, gone, owe) = {
+        let (job, owner, last_words, tail, gone, owe, muted) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -241,13 +241,14 @@ impl Shared {
                 (rest, monitor::end_notice(&job, m))
             });
             let owner = e.owner.clone();
+            let muted = e.muted;
             // The unread tail for the exit notice, read now: the forget
             // below can drop this very entry (the oldest ended one) before
             // a later lock would look for it.
             let tail = e.unread();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, owner, last_words, tail, gone, owe)
+            (job, owner, last_words, tail, gone, owe, muted)
         };
         // Cleared however this ends, a host's handler panicking below too:
         // a Monitor left counted as running would hold a `-p` run for good.
@@ -272,7 +273,40 @@ impl Shared {
                 recorder,
                 whole,
             });
-            self.tell(owner.as_deref(), notice, owed);
+            if muted {
+                // T93 yield: held for `unmute` (the foreground call may
+                // still be returning this result inline) -- unless that
+                // call already settled inline (`settled_inline`), which
+                // takes the end (and its owing) itself; or it unmuted
+                // first, in which case this tells as usual. The table
+                // lock decides, exactly once.
+                let mut notice = Some(notice);
+                let mut owed = owed;
+                let mut settled = false;
+                {
+                    let mut jobs = self.lock_jobs();
+                    match jobs.get_mut(&job.id) {
+                        Some(e) if e.settled_inline => settled = true,
+                        Some(e) if e.muted => {
+                            e.pending = Some((notice.take().unwrap(), owed.take()));
+                        }
+                        // Unmuted first (or the entry is already gone):
+                        // tell below, owing intact, as an unmuted end does.
+                        Some(_) | None => {}
+                    }
+                }
+                if settled {
+                    // The foreground call returned this end inline: note
+                    // the owing told, tell nothing.
+                    if let Some(o) = owed.take() {
+                        let _ = o.recorder.note(&JobRecord::Told);
+                    }
+                } else if let Some(n) = notice.take() {
+                    self.tell(owner.as_deref(), n, owed);
+                }
+            } else {
+                self.tell(owner.as_deref(), notice, owed);
+            }
         }
     }
 }

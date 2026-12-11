@@ -29,6 +29,7 @@ pub struct BashOptions {
     pub(super) default_timeout: Duration,
     pub(super) max_timeout: Duration,
     pub(super) jobs: Option<JobHub>,
+    pub(super) yield_time: Duration,
     pub(super) guidance: bool,
     pub(super) monitor: bool,
 }
@@ -39,6 +40,7 @@ impl Default for BashOptions {
             default_timeout: BASH_TIMEOUT,
             max_timeout: BASH_MAX_TIMEOUT,
             jobs: None,
+            yield_time: Duration::ZERO,
             guidance: false,
             monitor: false,
         }
@@ -71,6 +73,18 @@ impl BashOptions {
         self
     }
 
+    /// The yield (T93): a foreground call still running after this long
+    /// keeps running as a background job and returns its start message,
+    /// instead of holding the turn. Only with [`with_jobs`](Self::with_jobs),
+    /// and never for a program's calls. Zero (the default) is off:
+    /// foreground as always. haest-runtime sets it from `[timeouts]
+    /// bash_yield` (default `BASH_YIELD`).
+    #[must_use]
+    pub fn with_yield(mut self, yield_time: Duration) -> Self {
+        self.yield_time = yield_time;
+        self
+    }
+
     /// The job hub, if any.
     pub fn jobs(&self) -> Option<&JobHub> {
         self.jobs.as_ref()
@@ -87,7 +101,7 @@ impl BashOptions {
     }
 
     /// Whether, with a job hub, [`builtin_tools`](crate::builtin_tools)
-    /// adds Monitor after KillShell: a background command whose every
+    /// adds Monitor after Bash: a background command whose every
     /// output line reaches the agent that started it as a message. Off by
     /// default; haest-runtime sets it from haest's `monitor`.
     #[must_use]

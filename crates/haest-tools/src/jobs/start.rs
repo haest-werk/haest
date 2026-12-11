@@ -55,7 +55,7 @@ impl JobHub {
         ctx: &ToolContext,
         monitor: Option<Monitor>,
     ) -> Result<Job, JobError> {
-        let (command, description) = job.into_parts();
+        let (command, description, muted) = job.into_parts();
         let timeout = monitor.as_ref().map(|m| m.timeout);
         let rt =
             tokio::runtime::Handle::try_current().map_err(|_no_runtime| JobError::NoRuntime)?;
@@ -67,7 +67,7 @@ impl JobHub {
                 return Err(JobError::TooMany { max: MAX_JOBS });
             }
             let owner = ctx.subagent().map(String::from);
-            let job = jobs.add(command, description, stop.clone(), owner, monitor);
+            let job = jobs.add(command, description, stop.clone(), owner, monitor, muted);
             shared.running.put(jobs.running());
             job
         };

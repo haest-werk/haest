@@ -14,6 +14,17 @@ below).
 
 ### Added
 
+- haest-settings, haest-config, haest-tools, haest-runtime: a foreground
+  Bash call yields into a background job after `bash_yield` (T93), a new
+  `[timeouts]` setting (default 10s; `bash_yield = "off"` turns it off).
+  A command still running at the yield comes back at once with its
+  background start message and runs on as a job: its exit is announced
+  when it ends. A command finishing inside the window returns inline
+  exactly as before, with no exit notice behind it. Program-initiated
+  calls (`--strict-tool` batches) never yield. `haest-settings`:
+  the `bash_yield` key of `TimeoutSettings`. `haest-tools`:
+  `BASH_YIELD` and `BashOptions::with_yield`.
+
 - haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
   (T3). The wire's `status` frame gains `waiting` (additive, absent while
   none): the texts of the first few inputs waiting for a turn (at most 5,

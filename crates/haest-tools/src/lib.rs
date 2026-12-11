@@ -190,7 +190,7 @@ pub use agents::{
     SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools,
     subagent_note, task_stop_tool,
 };
-pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
+pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BASH_YIELD, BashOptions, BashTool};
 pub use builtins::{
     BuiltinOptions, BuiltinTool, MissingOption, ParseBuiltinToolError, builtin_tools,
     builtin_tools_where,
