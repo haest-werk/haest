@@ -360,3 +360,43 @@ fn ctrl_c_while_attach_waits_for_the_snapshot_neither_kills_it_nor_leaves_echo_o
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
     assert!(echo(&end), "ECHO was left off:\n{}", pty.screen());
 }
+
+/// A Ctrl+C typed (not sent) while `haest attach` waits for its
+/// snapshot: with ISIG held off it is a byte in the terminal's queue,
+/// read by the prompt when the wait ends: attach neither dies nor
+/// sends the session a control for it (T36 review round 7, S7). The
+/// signal path is the test above.
+#[test]
+fn ctrl_c_typed_during_the_wait_is_read_by_the_prompt_after_it() {
+    let home = Home::new("attach-byte");
+    let dir = ControlDir::new("atbyte");
+    let stub = Stub::start(&dir, "stub-byte");
+
+    let (mut pty, end) = Pty::open();
+    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
+    command.env("NO_COLOR", "1");
+    let mut child = Reaped(command.spawn().unwrap());
+    assert!(
+        echo_held_off(&end),
+        "ECHO was never held off at attach's start:\n{}",
+        pty.screen()
+    );
+    pty.type_keys("\x03");
+    // Negative check as above: time enough for a kill to land.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "the Ctrl+C byte killed attach while it waited:\n{}",
+        pty.screen()
+    );
+    assert!(
+        !stub.seen().iter().any(|t| t == "control"),
+        "a control reached the session: {:?}",
+        stub.seen()
+    );
+    stub.open_snapshot();
+    stub.open_events();
+    prompt_after(&pty, "the earlier answer");
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}

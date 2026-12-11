@@ -25,10 +25,12 @@ async fn a_socket_that_never_says_hello_times_out() {
         detached: false,
     };
     std::fs::write(dir.0.join("s1.json"), serde_json::to_vec(&silent).unwrap()).unwrap();
-    // Accept, hold, say nothing.
+    // Accept, hold until this test ends, say nothing.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let _release = &release;
     std::thread::spawn(move || {
         let _accepted = listener.accept();
-        std::thread::sleep(Duration::from_secs(30));
+        let _ = held.recv();
     });
     let connected =
         tokio::time::timeout(Duration::from_secs(5), connect_session(&dir.0, "s1")).await;

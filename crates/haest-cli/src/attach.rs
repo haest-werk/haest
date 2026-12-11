@@ -78,10 +78,12 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let drawing = tui::choose(loaded.config.ui, false, None, tui::terminal());
     // Ctrl+C is haest's from here, before the prompt first opens (a
     // read puts back the handler it found, so ours must be in place
-    // first): a press during the waits below is queued until the
-    // prompt's handler starts, asking nothing while no turn runs
-    // later, and stopping a turn that has started by then. Left to
-    // the terminal it would kill haest during the snapshot wait,
+    // first): a signal during the waits below is buffered by the
+    // stream until `Pressed` (spawned in `attached`) polls it, asking
+    // nothing while no turn runs, and stopping a turn that has
+    // started by then; a Ctrl+C key pressed meanwhile is a byte the
+    // prompt reads after the hold (ISIG held off below). Left to the
+    // terminal a signal would kill haest during the snapshot wait,
     // ECHO held off. Failing to take it fails the attach outright:
     // the hold below it must never stand without it.
     let ctrl_c = match signal(SignalKind::interrupt()) {
@@ -247,10 +249,10 @@ async fn attached(
     // wait, as it bounds an unanswered snapshot: a session answering
     // neither holds the terminal up to twice that long, and its
     // Ctrl+C asks nothing before the first frame says a turn runs.
-    if unheard.is_some() {
+    if let Some(hold) = unheard {
         let _ = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown)).await;
+        drop(hold);
     }
-    drop(unheard);
     let said = loop {
         if *ended.borrow() {
             break ended_text;

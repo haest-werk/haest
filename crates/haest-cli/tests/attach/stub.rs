@@ -18,6 +18,7 @@ use super::ControlDir;
 pub(crate) struct Stub {
     pub(crate) sid: String,
     gates: Arc<(Mutex<Gates>, Condvar)>,
+    seen: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Default)]
@@ -45,12 +46,15 @@ impl Stub {
         .unwrap();
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let gates = Arc::new((Mutex::new(Gates::default()), Condvar::new()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
         let served = gates.clone();
+        let heard = seen.clone();
         let named = sid.to_string();
-        std::thread::spawn(move || serve(listener, &named, &served));
+        std::thread::spawn(move || serve(listener, &named, &served, &heard));
         Self {
             sid: sid.to_string(),
             gates,
+            seen,
         }
     }
 
@@ -67,6 +71,11 @@ impl Stub {
         f(&mut lock.lock().unwrap());
         cvar.notify_all();
     }
+
+    /// The `type` of every request line come in, in order.
+    pub(crate) fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
 }
 
 /// One connection of `sid`'s socket until it closes.
@@ -74,6 +83,7 @@ fn serve(
     listener: std::os::unix::net::UnixListener,
     sid: &str,
     gates: &Arc<(Mutex<Gates>, Condvar)>,
+    seen: &Arc<Mutex<Vec<String>>>,
 ) {
     let Ok((stream, _)) = listener.accept() else {
         return;
@@ -103,6 +113,9 @@ fn serve(
         let Ok(request) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        seen.lock()
+            .unwrap()
+            .push(request["type"].as_str().unwrap_or_default().to_string());
         let id = request["id"].as_str().unwrap_or_default().to_string();
         let result = match request["type"].as_str().unwrap_or_default() {
             "snapshot" => {

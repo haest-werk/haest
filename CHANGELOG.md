@@ -14,11 +14,12 @@ below).
 
 ### Added
 
-- haest-transport: `TransportError::HelloTimeout`, new: a peer that
-  accepts a connection and never says hello fails a dial after
-  `HELLO_WAIT` (2 s) with it, where `connect_session` waited forever
-  (`running_sessions` already skipped such a socket). `haest attach`
-  and `haest ctl` to a wedged session now fail in 2 s, not hang.
+- haest-transport: `TransportError::HelloTimeout`, new: a dial that
+  gets no hello within two seconds fails with it, where
+  `connect_session` waited forever (`running_sessions` already
+  skipped such a socket). A session writes its hello as it accepts a
+  connection, so a working session is unaffected; `haest attach` and
+  `haest ctl` to a wedged session now fail in 2 s, not hang.
 - haest-settings, haest-config, haest-tools, haest-runtime: a foreground
   Bash call yields into a background job after `bash_yield` (T93), a new
   `[timeouts]` setting (default 10s; `bash_yield = "off"` turns it off).
@@ -714,6 +715,10 @@ below).
 
 ### Breaking changes
 
+- haest-transport: `connect_session` no longer waits forever for a
+  peer's hello: past two seconds the dial fails with
+  `TransportError::HelloTimeout`. A peer slower than that to say
+  hello (a wedged one) now fails the dial where it connected before.
 - haest-tools, haest-core, haest-settings: tool shapes now match Claude
   Code's (T94), breaking the old ones. `StopAgent` and `KillShell` are
   gone: one `TaskStop {task_id}` stops a subagent or a background job
@@ -1076,9 +1081,9 @@ below).
   history it was typed against, never above it. Ctrl+C pressed in
   that wait does not end attach: the prompt reads it when the wait
   ends. The wait ends at the first frame, at the session's end, or
-  after ANSWER_WAIT (10 s) for a session that never answers its
-  stream; a session answering neither its snapshot nor its stream
-  holds the keys about twice that long.
+  after ANSWER_WAIT (10 s), whichever comes first; a session
+  answering neither its snapshot nor its stream holds the keys about
+  twice that long.
 - haest-cli: `haest ctl logs --follow` and a `--bg` start's readiness
   wait end on their bounds against a session that accepts and never
   says hello, where `connect_session` hung them forever (the dial's
