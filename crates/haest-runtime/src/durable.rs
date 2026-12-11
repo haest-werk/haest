@@ -23,6 +23,17 @@ use crate::{RuntimeHooks, WakeError, hooks::begin_turn, main_input::MainInput};
 
 mod alarm;
 
+/// A failed [`DurableSession::wake`] in this crate's words: the two
+/// states keep their variants, never disguised as a disk failure.
+fn wake_failed(error: haest_durable::Wake) -> WakeError {
+    match error {
+        haest_durable::Wake::AlreadyWoken => WakeError::Woken,
+        haest_durable::Wake::NotWaiting => WakeError::NotWaiting,
+        haest_durable::Wake::Unknown => WakeError::Unknown,
+        haest_durable::Wake::Write(error) => WakeError::Record(error),
+    }
+}
+
 /// The conversation's durable turns over its session file.
 #[derive(Debug)]
 pub(crate) struct Durable {
@@ -268,8 +279,7 @@ impl Durable {
             event: event.to_string(),
             payload,
         };
-        let waiting = waiting.clone();
-        self.session.wake(&waiting, woken).await?;
+        self.session.wake(woken).await.map_err(wake_failed)?;
         Ok(())
     }
 
@@ -375,7 +385,10 @@ impl Durable {
     /// or does not show it read back) ends nothing: gone on, the turn would read only the records that
     /// landed, answer its Wait call "waiting" again and never read the
     /// input. The turn still waits, armed, and ends `Error`, saying why
-    /// and what it waits for, with `input` unread.
+    /// and what it waits for, with `input` unread. When the write
+    /// reported failure and the file cannot be read to tell whether it
+    /// landed, the end is unknown rather than unwritten; nothing ends
+    /// either way.
     async fn ends_the_wait(
         &mut self,
         agent: &mut Agent,
@@ -385,18 +398,30 @@ impl Durable {
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
-        if let Err(e) = self.session.wake(waiting, Woken::Message).await {
-            // One string for the human here and the turn's end, which is
-            // all a peer sees of it.
-            let why = format!(
-                "The input did not run: the wait's end could not be written to the session file, so the turn still waits: {}",
-                report(&e)
-            );
-            self.hooks.error(&why);
-            self.says_it_waits();
-            let mut end = TurnOutcome::error(StopReason::Error, why);
-            end.input_unread = true;
-            return end;
+        // An earlier wake already in the file ends the wait the same
+        // way: `input` steers in and the turn goes on.
+        match self.session.wake(Woken::Message).await {
+            Ok(()) | Err(haest_durable::Wake::AlreadyWoken) => {}
+            Err(error) => {
+                let error = wake_failed(error);
+                // One string for the human here and the turn's end, which is
+                // all a peer sees of it.
+                let why = match &error {
+                    WakeError::Unknown => format!(
+                        "The input did not run: the wait's end may or may not be recorded, and the session file cannot be read to tell, so the turn still waits: {}",
+                        report(&error)
+                    ),
+                    _ => format!(
+                        "The input did not run: the wait's end could not be written to the session file, so the turn still waits: {}",
+                        report(&error)
+                    ),
+                };
+                self.hooks.error(&why);
+                self.says_it_waits();
+                let mut end = TurnOutcome::error(StopReason::Error, why);
+                end.input_unread = true;
+                return end;
+            }
         }
         self.session.take_waiting();
         self.disarm();

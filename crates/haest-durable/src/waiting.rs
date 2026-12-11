@@ -187,7 +187,7 @@ impl Waiting {
     /// # Errors
     ///
     /// [`RecordError::Encode`] for a payload that is not JSON.
-    pub async fn wake(&self, store: &RunStoreRef, by: Woken) -> Result<(), RecordError> {
+    pub(crate) async fn wake(&self, store: &RunStoreRef, by: Woken) -> Result<(), RecordError> {
         let state = match by {
             Woken::Event { event, payload } => WaitState::Event { event, payload },
             Woken::Message => WaitState::Message,

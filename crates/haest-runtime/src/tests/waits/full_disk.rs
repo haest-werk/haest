@@ -280,9 +280,11 @@ async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back(
     session.close().await;
 }
 
-/// T91: the wake record lands but reading it back fails once. The
-/// retry reads it, the turn wakes, and no second wake record is
-/// written (a second wake is refused as already woken).
+/// T91: the wake record lands but the first read-back read fails.
+/// The retry reads it, the turn wakes, and no second wake record is
+/// written (a second wake is refused as already woken). Two failed
+/// reads are armed: the wake's sync read takes the first, read-back
+/// attempt 1 the second; attempt 2 succeeds.
 #[tokio::test]
 async fn a_wake_whose_read_back_fails_once_still_wakes() {
     let full = Arc::new(AtomicBool::new(false));
@@ -297,7 +299,7 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
         .unwrap();
     turn_that_waits(&mut rt).await;
 
-    fail_reads.store(1, Ordering::SeqCst);
+    fail_reads.store(2, Ordering::SeqCst);
     rt.wake("go", json!({"build": 7})).await.unwrap();
     assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
     let again = rt.wake("go", json!({"build": 8})).await;
@@ -312,6 +314,37 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+}
+
+/// T91: the wake record is lost (its write reported success but it
+/// never landed) and the first read-back read fails. Two failed
+/// reads are armed: the wake's sync read takes the first, read-back
+/// attempt 1 the second; the retry reads the file and shows the
+/// wait not woken, so the wake is refused as unwritten and the turn
+/// still waits. Without the retry the unreadable first attempt
+/// would take the write as truth and wake on a record that is not
+/// there.
+#[tokio::test]
+async fn a_wake_whose_record_is_lost_and_read_back_fails_once_is_refused() {
+    let full = Arc::new(AtomicBool::new(false));
+    let mut fs = Fills::new(&full);
+    fs.loses = Some(r#""wait":"event""#);
+    let fail_reads = fs.fail_reads.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("never"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+
+    fail_reads.store(2, Ordering::SeqCst);
+    let woke = rt.wake("go", json!({"build": 7})).await;
+    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(
+        rt.waiting().is_some_and(|w| !w.woken),
+        "it still waits: the write was taken as truth on one failed read"
+    );
 }
 
 /// T91: reading the wake back keeps failing (every attempt).
@@ -382,9 +415,10 @@ async fn a_wake_whose_append_failed_after_landing_still_wakes() {
 
 /// T91 reverse, reads also failing: the append lands but reports
 /// failure and no read-back can show it, so the wake is refused as
-/// unwritten (the landed record is unknown, not taken). Once reads
-/// work, memory syncs from the file: the wait shows woken, a second
-/// wake writes nothing more, and the turn goes on with the first.
+/// unknown (`WakeError::Unknown`): whether it was taken cannot be
+/// told. Once reads work, memory syncs from the file: the wait
+/// shows woken, a second wake answers `Woken` and writes nothing
+/// more, and the turn goes on with the first.
 #[tokio::test]
 async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_until_read() {
     let full = Arc::new(AtomicBool::new(false));
@@ -403,12 +437,12 @@ async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_unti
     misfires.store(true, Ordering::SeqCst);
     fail_reads.store(usize::MAX, Ordering::SeqCst);
     let woke = rt.wake("go", json!({"build": 7})).await;
-    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(matches!(woke, Err(WakeError::Unknown)), "{woke:?}");
     assert!(rt.waiting().is_some_and(|w| !w.woken), "still waiting");
 
     fail_reads.store(0, Ordering::SeqCst);
     let again = rt.wake("go", json!({"build": 8})).await;
-    assert!(matches!(again, Err(WakeError::Record(_))), "{again:?}");
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
     assert!(
         rt.waiting().is_some_and(|w| w.woken),
         "synced from the file"
@@ -424,11 +458,12 @@ async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_unti
     assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
 }
 
-/// T91 S1: a wake record is already in the file while memory still
-/// waits (another writer landed it). A new wake whose own write
-/// fails must not claim that older record as its landing.
+/// T91: a wake record is already in the file while memory still
+/// waits (another writer landed it). The wake's sync finds it: no
+/// write is attempted, the answer is `Woken`, and the turn goes on
+/// with the earlier record.
 #[tokio::test]
-async fn a_wake_already_in_the_file_is_not_claimed_by_a_failed_write() {
+async fn an_earlier_wake_in_the_file_is_found_by_the_sync_and_answered_woken() {
     let full = Arc::new(AtomicBool::new(false));
     let fs = Fills::new(&full);
     let mem = fs.fs.clone();
@@ -455,9 +490,11 @@ async fn a_wake_already_in_the_file_is_not_claimed_by_a_failed_write() {
     );
     mem.append(&path, earlier.as_bytes()).await.unwrap();
 
-    full.store(true, Ordering::SeqCst);
+    // The sync in the wake finds the earlier record: no write is
+    // attempted, and the answer is the state (`Woken`), not a disk
+    // failure.
     let woke = rt.wake("go", json!({"build": 8})).await;
-    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(matches!(woke, Err(WakeError::Woken)), "{woke:?}");
     assert!(
         rt.waiting().is_some_and(|w| w.woken),
         "synced from the file"
@@ -466,7 +503,6 @@ async fn a_wake_already_in_the_file_is_not_claimed_by_a_failed_write() {
     assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
     assert!(!file.contains("\"build\":8"), "{file}");
 
-    full.store(false, Ordering::SeqCst);
     let input = rt.next_agent_turn().expect("goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);

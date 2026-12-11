@@ -265,9 +265,13 @@ Sessions:
   ACP has no waiting stop: a turn that waits ends there as `end_turn`. A
   keep-warm ping answers the open Wait as interrupted, in the ping's
   request only (the history keeps it open). `Runtime::wake` says
-  `WakeError::Record` when the wake could not be written or the file
-  does not show it after; a record that landed whole is taken even
-  when its write reported failure. A host's own waker
+  `WakeError::Record` when the wake is known not to be in the file
+  (it could not be written, or the file does not show it after); a
+  record that landed whole is taken when the file shows it, even
+  when its write reported failure. When the write reported failure
+  and the file cannot be read to tell, the wake is refused as
+  unknown (`WakeError::Unknown`): do not send it again until the
+  file can be read. A host's own waker
   that rings early prints "The wait is over" on each early ring.
 - Durable runs, as built: a run whose input never landed (killed right
   after its `run` record) that plain turns then went past (durable turns

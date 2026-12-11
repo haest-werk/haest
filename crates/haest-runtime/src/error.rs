@@ -141,13 +141,24 @@ pub enum WakeError {
         /// The most a wait takes.
         max: usize,
     },
-    /// The wait's end could not be written to the session file (a full
-    /// disk), or the file does not show it after a write that reported
-    /// success: it was not taken, and the turn still waits for it. A
-    /// write that reported failure but landed whole is taken when the
-    /// file shows it.
+    /// The wait's end is known not to be in the session file: it
+    /// could not be written (a full disk), or the file does not show
+    /// it after a write that reported success. It was not taken, and
+    /// the turn still waits for it. A write that reported failure
+    /// but landed whole is taken when the file shows it; when the
+    /// file cannot be read to tell, the outcome is
+    /// [`WakeError::Unknown`].
     #[error("the wait's end could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
+    /// The write reported failure and the session file cannot be
+    /// read to tell whether the wait's end landed: whether it was
+    /// taken is unknown. Do not send it again until the file can be
+    /// read.
+    #[error(
+        "the wake may or may not be recorded: the session file cannot be read; do not send it \
+         again until the file can be read"
+    )]
+    Unknown,
 }
 
 /// A tool name [`Runtime::set_tool_refused`](crate::Runtime::set_tool_refused)

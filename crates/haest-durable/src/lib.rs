@@ -187,7 +187,7 @@ mod timer;
 mod wait;
 mod waiting;
 
-pub use session::DurableSession;
+pub use session::{DurableSession, Wake};
 pub use store::SessionRunStore;
 pub use timer::{MAX_SLEEP, TimerWaker};
 pub use wait::{WAIT_TOOL_NAME, WaitTool};
