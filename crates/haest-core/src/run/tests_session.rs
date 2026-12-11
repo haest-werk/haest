@@ -283,3 +283,35 @@ fn a_run_a_turn_outside_any_run_went_past_ended_where_it_stopped() {
     let file = [run("s/1", 0), user("first"), call, result, user("steer")].join("\n");
     assert!(last_session_run(&file).unwrap().end.is_none());
 }
+
+/// A run gone past by a rewind ends on the answer the human was shown,
+/// never the reply to the quiet nudge the loop kept from them.
+#[test]
+fn a_run_gone_past_ends_on_the_answer_shown() {
+    use crate::messages::{Nudge, UserMessage};
+
+    let mut kept = text_answer("<!-- empty -->");
+    kept.hidden = true;
+    let messages = [
+        Message::user("first"),
+        Message::Assistant(text_answer("Here is the answer.")),
+        Message::User(UserMessage::nudged("Act.", Nudge::Quiet)),
+        Message::Assistant(kept),
+    ];
+    let numbered = (messages.into_iter().zip(1..)).map(|(message, n)| {
+        line(&SessionRecord::Message {
+            t: 1,
+            n: Some(n),
+            message,
+        })
+    });
+    // The rewind keeps every message: the run, still open, was gone past.
+    let file = std::iter::once(run("s/1", 0))
+        .chain(numbered)
+        .chain([line(&SessionRecord::Rewind { t: 1, to: 4 })])
+        .collect::<Vec<_>>()
+        .join("\n");
+    let last = last_session_run(&file).unwrap();
+    let end = last.end.as_ref().expect("it ended where it stopped");
+    assert_eq!(end.text, "Here is the answer.");
+}

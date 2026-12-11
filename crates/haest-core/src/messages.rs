@@ -38,6 +38,7 @@ pub(crate) mod usage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(crate) use from_loop::last_shown_text;
 pub use from_loop::{Nudge, last_answer};
 use known::known_types;
 pub(crate) use known::{has_variant, known_media};

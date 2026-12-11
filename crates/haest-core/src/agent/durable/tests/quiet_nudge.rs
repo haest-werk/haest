@@ -165,3 +165,31 @@ async fn a_failed_reply_to_the_nudge_leaves_the_resumed_call_its_reply() {
         .any(|e| matches!(e, LoopEvent::TextDelta { .. } | LoopEvent::Assistant { .. }));
     assert!(!shown, "the reply to the nudge was shown");
 }
+
+/// A nudged durable turn's text is the answer the human was shown, not the
+/// reply to the nudge the loop kept from them: in the run's outcome, and in
+/// its stored end, which a second run of the same key serves again.
+#[tokio::test]
+async fn a_nudged_runs_text_is_the_answer_shown() {
+    let key = RunKey::new("job");
+    let store = MemoryRunStore::new();
+    let p = ScriptedProvider::new([
+        text_answer("Here is the answer."),
+        text_answer("<!-- empty -->"),
+        text_answer("unused"),
+    ]);
+    let mut agent = nudged(&p, &store, Vec::new());
+
+    let first = agent
+        .run_durable(&key, "go", &mut Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(p.requests().len(), 2, "the nudge went out");
+    assert_eq!(first.text, "Here is the answer.");
+    let again = agent
+        .run_durable(&key, "go", &mut Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(again.text, "Here is the answer.", "the stored end");
+    assert_eq!(p.requests().len(), 2, "served from the store");
+}

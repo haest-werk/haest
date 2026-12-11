@@ -10,7 +10,7 @@ use crate::{
         turn::{Turn, stopped_before_input},
     },
     events::{EventSink, Forward},
-    messages::{Message, StopReason, Usage},
+    messages::{StopReason, Usage, last_shown_text},
     run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, input_hash},
 };
 
@@ -288,17 +288,11 @@ impl Agent {
         })
     }
 
-    /// The text of the run's last answer. The run's messages start at `base`
-    /// unless a compaction since cut the history shorter.
+    /// The text of the run's last answer the human was shown. The run's
+    /// messages start at `base` unless a compaction since cut the history
+    /// shorter.
     fn run_text(&self, base: usize) -> String {
-        let run = self.history.get(base..).unwrap_or(&self.history);
-        run.iter()
-            .rev()
-            .find_map(|m| match m {
-                Message::Assistant(a) => Some(a.text()),
-                _ => None,
-            })
-            .unwrap_or_default()
+        last_shown_text(self.history.get(base..).unwrap_or(&self.history))
     }
 }
 

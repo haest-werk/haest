@@ -79,3 +79,15 @@ pub fn last_answer(history: &[Message]) -> Option<&AssistantMessage> {
         _ => None,
     }
 }
+
+/// The text of the last answer in `messages` the human was shown, wherever
+/// it stands (a run stopped in its tools ends on their results); empty
+/// with none. A reply the loop kept from them is never it.
+pub(crate) fn last_shown_text(messages: &[Message]) -> String {
+    (messages.iter().rev())
+        .find_map(|m| match m {
+            Message::Assistant(a) if !a.hidden => Some(a.text()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}

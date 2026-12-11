@@ -4,7 +4,7 @@
 use super::{ReplayedRun, RunEnd, RunKey};
 use crate::{
     TurnOutcome,
-    messages::{Message, StopReason},
+    messages::{Message, StopReason, last_shown_text},
     session::{Line, SessionRecord, answer_interrupted, compact, live_lines, split_pending},
 };
 
@@ -171,12 +171,7 @@ impl Found {
     fn gone_past(&mut self) {
         self.close();
         if let Some(run) = self.run.as_mut() {
-            let text = (run.messages.iter().rev())
-                .find_map(|m| match m {
-                    Message::Assistant(a) => Some(a.text()),
-                    _ => None,
-                })
-                .unwrap_or_default();
+            let text = last_shown_text(&run.messages);
             let usage = (run.turn.as_ref()).map(|t| t.usage.clone());
             let aborted = TurnOutcome::new(StopReason::Aborted);
             run.end = Some(RunEnd::new(aborted, text, usage.unwrap_or_default()));
