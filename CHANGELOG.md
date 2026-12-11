@@ -1086,8 +1086,9 @@ below).
   pane opens, which is once the snapshot is in.
 - haest-cli: Ctrl+C while `haest attach` waits (to find the session,
   for its hello, for the terminal's colours, for its snapshot, and in
-  line mode for the first frame) ends attach at once with exit 130,
-  the terminal's modes put back. Without it, a session that answers
+  line mode for the first frame) ends attach with exit 130, the
+  terminal's modes put back: at once, or during the colour query as
+  its read ends. Without it, a session that answers
   nothing holds the terminal at most for the dial (2 s, and 2 s more
   for each wedged session dialed to find the one when no id is given),
   the colour query (1 s, 2 s for an answer begun late), the snapshot
