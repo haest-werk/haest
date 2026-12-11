@@ -152,7 +152,8 @@ impl AgentView {
     /// Nothing reaches the conversation's history: no message is added, and
     /// its hooks hear nothing (media the model cannot take is withheld
     /// silently, a cache plan the model's cache cannot take is fixed
-    /// silently). What the call cost, answered or not, goes on the
+    /// silently), except that a call the provider sent again at a lower
+    /// output cap is a warning, as a turn's is. What the call cost, answered or not, goes on the
     /// conversation's ledger ([`SharedDeps::ledger`](crate::SharedDeps::ledger)),
     /// as every model call of the conversation does, so its caps count it;
     /// [`SideAnswer::usage`] and [`SideQuestionError::usage`] say what it
@@ -229,13 +230,9 @@ impl AgentView {
         let mut req = built.await.req;
         // What the check fixes, the turn's own calls tell.
         basis.plan(&mut req);
-        let reply = ask_text(
-            &resolved,
-            req,
-            ToolCalls::KeepText,
-            deps.shared().hooks().as_ref(),
-        )
-        .await;
+        // The conversation's own hooks: a clamped call is said, as a turn's is.
+        let hooks = self.deps().shared().hooks();
+        let reply = ask_text(&resolved, req, ToolCalls::KeepText, hooks.as_ref()).await;
         let usage = reply.usage;
         // The ledger every model call of the conversation is charged to,
         // the turn's own calls' included: so its caps count this one too.

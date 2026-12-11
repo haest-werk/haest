@@ -286,9 +286,9 @@ below).
   other message, an amount of 0 or not below the cap asked for, or a second
   such 402, is the refusal as before. Off by default.
 - haest-core: `ProviderEvent::MaxTokensClamped { from, to }`, which such a
-  provider streams before the answer. The loop (and a compaction summary)
-  tells the human through `AgentHooks::on_warning`, naming both caps; a
-  side question, which tells the conversation's hooks nothing, does not.
+  provider streams before the answer. The loop, a compaction summary and a
+  side question tell the human through `AgentHooks::on_warning`, naming
+  both caps: a side question tells the conversation's hooks nothing else.
 - haest-config: the setting `clamp_max_tokens` (`HAEST_CLAMP_MAX_TOKENS`,
   `--clamp-max-tokens`), which turns that clamp on for every provider. Off
   by default and in every built-in profile, `claude` and `full` included.
