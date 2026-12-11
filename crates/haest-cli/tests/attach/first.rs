@@ -3,8 +3,9 @@
 //! terminal attaches, its open approval ask included.
 
 use std::{
+    io::{BufRead, BufReader, Write},
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Instant,
@@ -278,93 +279,281 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
-/// Keys typed the moment `haest attach` starts, before its first frame is
-/// drawn, wait for that frame: the line they make is read below the
-/// history it was typed against, never above it (T36). The wait is
-/// staged by typing while ECHO is held off; a history that comes late
-/// (the deadline path) draws through the same `show_taken`.
+/// Keys typed before `haest attach`'s first frame is drawn wait for
+/// that frame: the line they make is read below the history it was
+/// typed against, never above it, and never echoed above it either
+/// (T36). The stub session holds its events reply until the keys are
+/// typed, so the wait is as long as the test needs: no race.
 #[test]
 fn keys_typed_at_attach_wait_for_the_first_frame() {
     let home = Home::new("attach-early");
     let dir = ControlDir::new("atearly");
-    // Twenty turns in the history: the first frame's round trips take
-    // long enough (measured 17 ms solo, hold to frame) that the hold
-    // before it is observable under load.
-    let mut replies = vec![Reply::Text("the earlier answer".into())];
-    for n in 2..=20 {
-        replies.push(Reply::Text(format!("filler answer {n}")));
-    }
-    replies.push(Reply::Text("the marker answer".into()));
-    let model = FakeModel::new(replies);
-    home.serve(&model);
-    let (bg, _) = Background::start(&home, &dir, &["question one"]);
-    let mut peer = Peer::connect(&dir, &bg.sid);
-    for n in 2..=20 {
-        let id = peer.send(json!({"type": "turn", "text": format!("filler {n}")}));
-        peer.reply(&id);
-    }
-    drop(peer);
-    idle_with(&dir, &bg.sid, 40);
+    let stub = Stub::start(&dir, "stub-early");
+    stub.open_snapshot();
 
     let (mut pty, end) = Pty::open();
     // NO_COLOR: the colour query at startup puts the terminal raw for a
-    // moment, which is not the wait this test times.
-    let mut command = terminal_command(&home, &dir, &["attach", bg.id()], &end);
+    // moment, which is not the hold this test times.
+    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
     command.env("NO_COLOR", "1");
     let mut child = Reaped(command.spawn().unwrap());
-    // Typed while the wait for the first frame is observable: ECHO held
-    // off before anything was drawn. A build that reads at once (or
-    // waits without holding ECHO off) never shows that state, and the
-    // keys land above the history instead.
     assert!(
-        typed_before_first_frame(&pty, &end),
+        echo_held_off(&end),
         "ECHO was never held off before the first frame:\n{}",
         pty.screen()
     );
     pty.type_keys("marker line\n");
-    prompt_after(&pty, "the marker answer");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !pty.screen().contains("marker line"),
+        "the line was echoed or read before the first frame:\n{}",
+        pty.screen()
+    );
+    stub.open_events();
+    prompt_after(&pty, "the earlier answer");
     let screen = without_styles(&pty.screen());
     let earlier = screen.find("the earlier answer").unwrap();
     let marker = screen.find("marker line").unwrap();
-    let answer = screen.find("the marker answer").unwrap();
     assert!(
-        earlier < marker && marker < answer,
+        earlier < marker,
         "the line typed at attach did not wait for the first frame:\n{screen}"
     );
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
-/// Types-ready state: `end` stops echoing while `pty` still shows
-/// nothing of the history, up to 5 s. Only the wait for the first
-/// frame holds ECHO off then; a read that starts at once turns ECHO
-/// off only after the frame is drawn. The hold-to-frame window
-/// measured 17 ms solo (spawn to hold as much again); the poll below
-/// runs every 1 ms, and under extreme suite load a descheduled poll
-/// can still miss the window: that fails this test loudly, never
-/// silently passes a build without the hold.
+/// Ctrl+C while `haest attach` still waits for the session's snapshot:
+/// the signal is taken by haest's own watch (queued for the prompt's
+/// handler, where it asks nothing: no turn runs), never the terminal's
+/// default kill, so attach goes on and its exit leaves ECHO as it
+/// found it (T36 review round 3, M1).
+#[test]
+fn ctrl_c_while_attach_waits_for_the_snapshot_neither_kills_it_nor_leaves_echo_off() {
+    let home = Home::new("attach-sigint");
+    let dir = ControlDir::new("atsigint");
+    let stub = Stub::start(&dir, "stub-sigint");
+
+    let (mut pty, end) = Pty::open();
+    let mut command = terminal_command(&home, &dir, &["attach", stub.sid.as_str()], &end);
+    command.env("NO_COLOR", "1");
+    let mut child = Reaped(command.spawn().unwrap());
+    assert!(
+        echo_held_off(&end),
+        "ECHO was never held off at attach's start:\n{}",
+        pty.screen()
+    );
+    interrupt(child.0.id());
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "Ctrl+C killed attach while it waited for the snapshot:\n{}",
+        pty.screen()
+    );
+    stub.open_snapshot();
+    stub.open_events();
+    prompt_after(&pty, "the earlier answer");
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+    assert!(echo(&end), "ECHO was left off:\n{}", pty.screen());
+}
+
+/// A control socket answering `haest attach` on the test's say-so:
+/// hello at once, the snapshot and events replies when their gate
+/// opens, anything else (inventory, a typed turn) at once. Its
+/// history is one finished exchange.
+struct Stub {
+    sid: String,
+    gates: Arc<(Mutex<Gates>, Condvar)>,
+}
+
+#[derive(Default)]
+struct Gates {
+    snapshot: bool,
+    events: bool,
+}
+
+impl Stub {
+    fn start(dir: &ControlDir, sid: &str) -> Self {
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let socket = dir.0.join(format!("{sid}.sock"));
+        std::fs::write(
+            dir.0.join(format!("{sid}.json")),
+            json!({
+                "sid": sid,
+                "pid": std::process::id(),
+                "startedMs": 0,
+                "access": "command",
+                "socket": socket,
+                "detached": true,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let gates = Arc::new((Mutex::new(Gates::default()), Condvar::new()));
+        let served = gates.clone();
+        let named = sid.to_string();
+        std::thread::spawn(move || serve(listener, &named, &served));
+        Self {
+            sid: sid.to_string(),
+            gates,
+        }
+    }
+
+    fn open_snapshot(&self) {
+        self.open(|gates| gates.snapshot = true);
+    }
+
+    fn open_events(&self) {
+        self.open(|gates| gates.events = true);
+    }
+
+    fn open(&self, f: impl FnOnce(&mut Gates)) {
+        let (lock, cvar) = &*self.gates;
+        f(&mut lock.lock().unwrap());
+        cvar.notify_all();
+    }
+}
+
+/// One connection of `sid`'s socket until it closes.
+fn serve(
+    listener: std::os::unix::net::UnixListener,
+    sid: &str,
+    gates: &Arc<(Mutex<Gates>, Condvar)>,
+) {
+    let Ok((stream, _)) = listener.accept() else {
+        return;
+    };
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(stream);
+    send(
+        &mut writer,
+        &envelope(
+            sid,
+            json!({
+                "type": "hello",
+                "session": "stub-session",
+                "model": "local:m",
+                "pid": std::process::id(),
+                "access": "command",
+            }),
+        ),
+    );
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let Ok(request) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let id = request["id"].as_str().unwrap_or_default().to_string();
+        let result = match request["type"].as_str().unwrap_or_default() {
+            "snapshot" => {
+                wait(gates, |gates| gates.snapshot);
+                json!({
+                    "state": "idle",
+                    "session": "stub-session",
+                    "model": "local:m",
+                    "queued": 0,
+                    "messages": 2,
+                    "lastSeq": 0,
+                })
+            }
+            "history" => json!({
+                "seq": 0,
+                "messages": [
+                    {"role": "user", "content": "question one"},
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "the earlier answer"}],
+                        "provider": "local",
+                        "model": "m",
+                        "usage": {
+                            "input": 0, "output": 0, "reasoning": 0,
+                            "cacheRead": 0, "cacheWrite": 0,
+                            "cache_read": 0, "cache_write": 0,
+                        },
+                        "stopReason": "end_turn",
+                    },
+                ],
+            }),
+            "events" => {
+                wait(gates, |gates| gates.events);
+                Value::Null
+            }
+            _ => Value::Null,
+        };
+        send(
+            &mut writer,
+            &envelope(
+                sid,
+                json!({"type": "reply", "id": id, "ok": true, "result": result}),
+            ),
+        );
+    }
+}
+
+/// Until `open` of `gates` holds.
+fn wait(gates: &Arc<(Mutex<Gates>, Condvar)>, open: impl Fn(&Gates) -> bool) {
+    let (lock, cvar) = &**gates;
+    let mut state = lock.lock().unwrap();
+    while !open(&state) {
+        state = cvar.wait(state).unwrap();
+    }
+}
+
+/// One envelope line for `sid`, its body `extra` flattened in.
+fn envelope(sid: &str, extra: Value) -> Value {
+    let mut frame = json!({"v": 1, "sid": sid, "seq": 0, "ts": 0, "path": ["main"]});
+    frame
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    frame
+}
+
+/// `frame` as one line on `writer`.
+fn send(writer: &mut std::os::unix::net::UnixStream, frame: &Value) {
+    let _ = writeln!(writer, "{frame}");
+}
+
+/// Whether `end`'s ECHO bit is on, as its modes stand.
 #[expect(
     unsafe_code,
     reason = "tcgetattr(3) reads the pty slave's modes back off its own descriptor"
 )]
-fn typed_before_first_frame(pty: &Pty, end: &OwnedFd) -> bool {
+fn echo(end: &OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
 
+    // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
+    let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: `modes` is a valid out-pointer for the call.
+    let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
+    assert_eq!(got, 0);
+    modes.c_lflag & libc::ECHO != 0
+}
+
+/// Waits until `end` stops echoing, up to 5 s.
+fn echo_held_off(end: &OwnedFd) -> bool {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
-        // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
-        let mut modes: libc::termios = unsafe { std::mem::zeroed() };
-        // SAFETY: `modes` is a valid out-pointer for the call.
-        let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
-        assert_eq!(got, 0);
-        if modes.c_lflag & libc::ECHO == 0 && !pty.screen().contains("the earlier answer") {
+        if !echo(end) {
             return true;
         }
-        // Screen only once ECHO is off: copying it every poll would
-        // miss the very window this waits for.
         if Instant::now() >= until {
             return false;
         }
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+/// SIGINT to `pid`.
+#[expect(unsafe_code, reason = "kill(2) sends the one signal")]
+fn interrupt(pid: u32) {
+    // SAFETY: `pid` is the attach child this test just spawned.
+    let sent = unsafe { libc::kill(pid as libc::pid_t, libc::SIGINT) };
+    assert_eq!(sent, 0);
 }
