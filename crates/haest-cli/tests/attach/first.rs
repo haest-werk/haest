@@ -286,8 +286,8 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
 /// typed, so the wait is as long as the test needs: no race.
 #[test]
 fn keys_typed_at_attach_wait_for_the_first_frame() {
-    let home = Home::new("attach-early");
-    let dir = ControlDir::new("atearly");
+    let home = Home::new("attach-first-frame");
+    let dir = ControlDir::new("atfirstframe");
     let stub = Stub::start(&dir, "stub-early");
     stub.open_snapshot();
 
