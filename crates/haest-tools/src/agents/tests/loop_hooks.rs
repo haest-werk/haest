@@ -78,7 +78,7 @@ struct Wakes;
 
 #[async_trait]
 impl AgentHooks for Wakes {
-    fn can_wake(&self, _turn_started: std::time::Instant) -> bool {
+    fn can_wake(&self) -> bool {
         true
     }
 }

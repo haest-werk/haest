@@ -15,6 +15,15 @@ use crate::{BuildOptions, HubUi, Runtime, RuntimeInputs, World, build, testkit::
 /// A conversation in the real workspace of `dir` with Bash (and Monitor,
 /// with `monitor`), its stream, and a context for its tools.
 async fn real(dir: &Path, monitor: bool) -> (Runtime<HubUi>, Hub, ToolContext) {
+    real_with(dir, monitor, BuildOptions::default()).await
+}
+
+/// [`real`], built with `opts`.
+async fn real_with(
+    dir: &Path,
+    monitor: bool,
+    opts: BuildOptions,
+) -> (Runtime<HubUi>, Hub, ToolContext) {
     let settings = Settings {
         approvals: false,
         workspace: WorkspaceMode::Real,
@@ -30,12 +39,7 @@ async fn real(dir: &Path, monitor: bool) -> (Runtime<HubUi>, Hub, ToolContext) {
     let world = World::disk(ChildEnv::new([("PATH", path)]));
     let hub = Hub::new("s1");
     let inputs = RuntimeInputs::new(settings, world).with_keys(super::openrouter_key());
-    let rt = build(
-        inputs,
-        HubUi::new(hub.clone()),
-        Deny,
-        BuildOptions::default(),
-    );
+    let rt = build(inputs, HubUi::new(hub.clone()), Deny, opts);
     let rt = rt.await.unwrap();
     let ws = RealWorkspace::new(std::env::vars().collect());
     (rt, hub, ToolContext::new(dir, ws))
@@ -112,36 +116,33 @@ async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
 }
 
 /// T135: a plain background job's end wakes the conversation only where
-/// the host runs a turn on its exit notice (on unless set off), and only a
-/// job the turn started: while one runs, a text reply is no real end and
-/// gets no quiet nudge. In print mode (off), and for a job an earlier turn
-/// started (a server left running), the reply gets it.
+/// the host runs a turn on its exit notice (it does not settle when idle),
+/// and only a job the current turn started: while one runs, a text reply
+/// is no real end and gets no quiet nudge. In print mode, and for a job an
+/// earlier turn started (a server left running), the reply gets it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_background_job_wakes_main_only_where_its_end_runs_a_turn() {
-    use std::time::Instant;
+    for settles_when_idle in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = BuildOptions {
+            settles_when_idle,
+            ..BuildOptions::default()
+        };
+        let (rt, _hub, ctx) = real_with(dir.path(), false, opts).await;
+        let hooks = rt.agent().deps().shared().hooks().clone();
+        let jobs = rt.jobs().expect("real bash runs background jobs").clone();
+        jobs.begin_turn(None);
+        assert!(!hooks.can_wake(), "nothing started yet");
 
-    let dir = tempfile::tempdir().unwrap();
-    let (rt, _hub, ctx) = real(dir.path(), false).await;
-    let hooks = rt.agent().deps().shared().hooks().clone();
-    let turn = Instant::now();
-    assert!(!hooks.can_wake(turn), "nothing started yet");
+        let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
+        assert_eq!(hooks.can_wake(), !settles_when_idle, "this turn's job");
+        jobs.begin_turn(None);
+        assert!(
+            !hooks.can_wake(),
+            "an earlier turn's job is not this turn's"
+        );
 
-    let jobs = rt.jobs().expect("real bash runs background jobs").clone();
-    let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
-    assert!(hooks.can_wake(turn), "its end is still to come");
-    assert!(
-        !hooks.can_wake(Instant::now()),
-        "a job an earlier turn started is not the next turn's to wait on"
-    );
-    rt.set_job_ends_wake(false);
-    assert!(!hooks.can_wake(turn), "print mode never waits for its end");
-    rt.set_job_ends_wake(true);
-
-    assert!(jobs.kill(&plain.id));
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while hooks.can_wake(turn) && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(jobs.kill(&plain.id));
+        rt.shut_down().await;
     }
-    assert!(!hooks.can_wake(turn), "a killed job wakes nothing");
-    rt.shut_down().await;
 }

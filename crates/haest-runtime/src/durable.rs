@@ -21,7 +21,7 @@ use haest_tools::{DurableJobs, JobHub, SubagentHub};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{RuntimeHooks, WakeError, main_input::MainInput};
+use crate::{RuntimeHooks, WakeError, hooks::begin_turn, main_input::MainInput};
 
 mod alarm;
 
@@ -323,6 +323,7 @@ impl Durable {
         &mut self,
         agent: &mut Agent,
         input: &MainInput,
+        jobs: Option<&JobHub>,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
@@ -337,7 +338,7 @@ impl Durable {
                 return TurnOutcome::new(StopReason::Waiting);
             }
             if !due {
-                return self.ends_the_wait(agent, input, &waiting, sink).await;
+                return self.ends_the_wait(agent, input, &waiting, jobs, sink).await;
             }
             self.session.take_waiting();
             self.disarm();
@@ -346,6 +347,7 @@ impl Durable {
             self.session.take_unfinished()
         };
         if let Some(key) = goes_on {
+            begin_turn(jobs, Some(&key));
             let run = agent.resume_durable(&key, sink).await;
             // Waiting again, it is told only once `input` does not end it.
             let resumed = self.ended(&key, run, &control, false).await;
@@ -357,7 +359,7 @@ impl Durable {
                 && !text.is_empty()
                 && let Some(waiting) = self.session.waiting().cloned()
             {
-                return self.ends_the_wait(agent, input, &waiting, sink).await;
+                return self.ends_the_wait(agent, input, &waiting, jobs, sink).await;
             }
             if resumed.stop_reason == StopReason::Waiting {
                 self.says_it_waits();
@@ -374,6 +376,7 @@ impl Durable {
         // ends at once, journaling nothing, its input unread; the key it
         // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
+        begin_turn(jobs, Some(&key));
         let run = agent.run_durable(&key, &text, sink).await;
         self.ended(&key, run, &control, true).await
     }
@@ -394,6 +397,7 @@ impl Durable {
         agent: &mut Agent,
         input: &MainInput,
         waiting: &Waiting,
+        jobs: Option<&JobHub>,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
@@ -413,6 +417,7 @@ impl Durable {
         self.session.take_waiting();
         self.disarm();
         let steered = input.steer(&control);
+        begin_turn(jobs, Some(&waiting.run));
         let run = agent.resume_durable(&waiting.run, sink).await;
         let mut end = self.ended(&waiting.run, run, &control, true).await;
         // A turn takes what is queued at its next step, all of it as one
@@ -531,11 +536,15 @@ pub(crate) async fn main_turn(
     agent: &mut Agent,
     durable: Option<&mut Durable>,
     input: &MainInput,
+    jobs: Option<&JobHub>,
     sink: &mut dyn EventSink,
 ) -> TurnOutcome {
     match durable {
-        Some(durable) => durable.turn(agent, input, sink).await,
-        None => agent.run(&input.text(), sink).await,
+        Some(durable) => durable.turn(agent, input, jobs, sink).await,
+        None => {
+            begin_turn(jobs, None);
+            agent.run(&input.text(), sink).await
+        }
     }
 }
 

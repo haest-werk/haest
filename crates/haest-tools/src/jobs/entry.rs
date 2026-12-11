@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use haest_core::{
-    run::Recorder,
+    run::{Recorder, RunKey},
     workspace::{DetachRef, JobFiles},
 };
 use tokio_util::sync::CancellationToken;
@@ -21,6 +21,12 @@ pub(super) struct Entry {
     pub stop: CancellationToken,
     /// A durable run's job ([`super::durable`]); None for one on pipes.
     pub detached: Option<Detached>,
+    /// The turn that started it, as the hub counts the conversation's
+    /// turns ([`Jobs::begin_turn`]); 0: none this process ran.
+    pub turn: u64,
+    /// The durable run that started it: a turn of that run (its resume)
+    /// takes it as its own.
+    pub run: Option<RunKey>,
     /// The subagent that started it, by id ([`ToolContext::subagent`](haest_core::ToolContext::subagent)):
     /// its notices go to that subagent while it runs. None: main's.
     pub owner: Option<String>,
@@ -146,9 +152,32 @@ pub(super) struct Jobs {
     /// Start order, so the first finished ones are the oldest.
     entries: Vec<Entry>,
     next: u64,
+    /// The conversation's turn now, counted from 1 ([`Self::begin_turn`]);
+    /// 0 before the first.
+    turn: u64,
 }
 
 impl Jobs {
+    /// One of the conversation's turns begins: a job started from now on is
+    /// its own, and with `run` (a durable run's turn, a resume of it
+    /// included) so is every job that run started before, in this process
+    /// or one before it.
+    pub(super) fn begin_turn(&mut self, run: Option<&RunKey>) {
+        self.turn += 1;
+        let turn = self.turn;
+        let ours = |e: &&mut Entry| run.is_some() && e.run.as_ref() == run;
+        self.entries
+            .iter_mut()
+            .filter(ours)
+            .for_each(|e| e.turn = turn);
+    }
+
+    /// Whether a job the current turn started still runs.
+    pub(super) fn running_this_turn(&self) -> bool {
+        let this_turn = |e: &Entry| e.turn == self.turn && e.job.status == JobStatus::Running;
+        self.turn > 0 && self.entries.iter().any(this_turn)
+    }
+
     pub(super) fn running(&self) -> Vec<Job> {
         self.entries
             .iter()
@@ -196,6 +225,8 @@ impl Jobs {
             dropped: 0,
             stop,
             detached: None,
+            turn: self.turn,
+            run: None,
             owner,
             monitor,
             muted,
@@ -217,6 +248,9 @@ impl Jobs {
             dropped: missed,
             stop: entry.stop,
             detached: entry.detached,
+            // Not a turn of this process's, until its run's turn begins.
+            turn: 0,
+            run: Some(entry.run),
             // The process that started it is gone, and its subagents too.
             owner: None,
             monitor: None,
@@ -263,4 +297,6 @@ impl Jobs {
 pub(super) struct AdoptedEntry {
     pub stop: CancellationToken,
     pub detached: Option<Detached>,
+    /// The durable run that started it.
+    pub run: RunKey,
 }

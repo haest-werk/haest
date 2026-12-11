@@ -191,17 +191,6 @@ impl<U> Runtime<U> {
         self.jobs.as_ref()
     }
 
-    /// Whether this host runs a turn on a background job's exit notice: on
-    /// unless set off. A session serves each notice as a turn; a host that
-    /// stops once nothing is due (print mode, which waits for a subagent's
-    /// answer but never for a plain job's end) turns it off. It decides
-    /// whether a job still running keeps a text reply from being the turn's
-    /// real end (the quiet nudge, PLAN D101): only where its end wakes the
-    /// conversation, and only a job started in that turn.
-    pub fn set_job_ends_wake(&self, wake: bool) {
-        self.hooks.set_job_ends_wake(wake);
-    }
-
     /// Main's Code programs running in the background (`run_in_background`);
     /// None unless the `code_background` setting is on. What each printed
     /// arrives in the [`inbox`](Self::inbox) when it ends;
@@ -334,9 +323,11 @@ impl<U> Runtime<U> {
             // A durable run when the `durable` setting is on (a resumed
             // session's unfinished turn first), else a plain one.
             #[cfg(feature = "durable")]
-            let run = crate::durable::main_turn(agent, durable.as_mut(), &input, sink);
+            let run = crate::durable::main_turn(agent, durable.as_mut(), &input, jobs, sink);
             #[cfg(not(feature = "durable"))]
             let text = input.text();
+            #[cfg(not(feature = "durable"))]
+            crate::hooks::begin_turn(jobs, None);
             #[cfg(not(feature = "durable"))]
             let run = agent.run(&text, sink);
             tokio::pin!(run);

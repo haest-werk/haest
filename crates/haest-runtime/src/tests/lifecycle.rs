@@ -121,6 +121,7 @@ async fn a_resume_onto_a_model_it_cannot_use_leaves_the_session_as_it_was() {
             model: Prefer::Settings,
             ..OnResume::default()
         },
+        ..BuildOptions::default()
     };
     let built = try_keyed(&fs, keyless, opts).await;
     if let Ok(rt) = &built {
@@ -180,6 +181,7 @@ async fn a_model_or_effort_given_for_a_resume_wins_over_the_saved_one() {
     let opts = |model, effort| BuildOptions {
         resume: Resume::Id(id.clone()),
         on_resume: OnResume { model, effort },
+        ..BuildOptions::default()
     };
     let model_only = opts(Prefer::Settings, Prefer::Saved);
     let model_only = keyed_with(&fs, given.clone(), model_only).await;

@@ -482,3 +482,49 @@ async fn a_subagents_job_runs_on_and_the_resumed_session_takes_it_on() {
     let started = records(&dir, &id).iter().filter(starting).count();
     assert_eq!(started, 1, "the subagent, gone on, starts it once");
 }
+
+/// T135: a resumed durable turn whose run started a background job that
+/// still runs is not at a real end on a text reply: the job's end will
+/// wake the conversation, so a model opted into the quiet nudge is not
+/// nudged. (The job is the resumed turn's own, though another process
+/// started it, and longer ago than the resume.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_turns_own_job_still_running_keeps_the_nudge_away() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    // Every Muse row opts in (PLAN D101); the scripted model answers it.
+    let muse = || Settings {
+        model_spec: "openrouter:meta/muse-ember".into(),
+        ..settings(&dir)
+    };
+    let first = Stops::new(ScriptedProvider::new([start("sleep 20")]), 1);
+    let (mut rt, _) = built_with(muse(), first.resolver(), Resume::New).await;
+    let id = rt.session_id();
+    let _reap = Reap {
+        dir: dir.clone(),
+        id: id.clone(),
+    };
+    suspended(&mut rt, &first).await;
+    assert_eq!(rt.shut_down().await.released, 1);
+    drop(rt);
+    assert!(alive(job_pid(&dir, &id)), "the job runs on with haest gone");
+    // haest is gone a while: the resume comes later than the job's start.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let second = ScriptedProvider::new([text_answer("Waiting on the job."), text_answer("")]);
+    let (mut rt, _) = built_with(muse(), second.resolver(), Resume::Id(id)).await;
+    let input = rt.next_agent_turn().expect("the suspended turn goes on");
+    let mut guards = Vec::new();
+    let end = rt
+        .run(&input, &mut |ev: LoopEvent| {
+            if let LoopEvent::Guard { text } = ev {
+                guards.push(text);
+            }
+        })
+        .await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert_eq!(second.requests().len(), 1, "nudged: {guards:?}");
+    assert!(guards.is_empty(), "{guards:?}");
+    rt.jobs().unwrap().kill_all();
+    rt.shut_down().await;
+}

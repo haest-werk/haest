@@ -55,7 +55,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use haest_core::{newest::Newest, tool::ToolContext};
+use haest_core::{newest::Newest, run::RunKey, tool::ToolContext};
 
 use crate::inbox::InboxRef;
 use task::Shared;
@@ -183,6 +183,22 @@ impl JobHub {
     /// The jobs still running, in start order.
     pub fn running(&self) -> Vec<Job> {
         self.shared().running()
+    }
+
+    /// One of the conversation's turns begins (the host calls it as each
+    /// starts): a job started from now on is that turn's. With `run`, the
+    /// key of a durable run's turn (a resumed one included), every job that
+    /// run started before is the turn's too, one another process started
+    /// and this hub took on ([`adopt`](Self::adopt)) included.
+    pub fn begin_turn(&self, run: Option<&RunKey>) {
+        self.shared().lock_jobs().begin_turn(run);
+    }
+
+    /// Whether a job the current turn ([`begin_turn`](Self::begin_turn))
+    /// started still runs: its end, still to come, is that turn's to wait
+    /// on. False before the first turn.
+    pub fn running_this_turn(&self) -> bool {
+        self.shared().lock_jobs().running_this_turn()
     }
 
     /// Whether a Monitor still runs: its lines and its end are messages

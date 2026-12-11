@@ -9,7 +9,7 @@ use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
     config::{ControlSocket, Loaded, WakeOnArrival},
-    runtime::Sandbox,
+    runtime::{BuildOptions, Sandbox},
     session::{Hold, start},
 };
 use tokio::task::JoinHandle;
@@ -44,6 +44,20 @@ struct How {
     /// What arrives while the pane's prompt reads starts its turn by
     /// itself (`wake_on_arrival = auto`, PLAN D93).
     wake_on_arrival: bool,
+}
+
+impl How {
+    /// `base` (what the flags ask of the build), with how this host serves
+    /// the conversation: print mode ends it once nothing is due, so a
+    /// background job's end wakes nothing there
+    /// ([`BuildOptions::settles_when_idle`]); the REPL, stdio and the
+    /// background serve it on.
+    fn build_options(&self, base: BuildOptions) -> BuildOptions {
+        BuildOptions {
+            settles_when_idle: self.input.is_some(),
+            ..base
+        }
+    }
 }
 
 /// The conversation's run: what the flags ask is checked, then it is built,
@@ -155,7 +169,8 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     // A parent over stdio types no slash command.
     let remedies = crate::remedy::remedies(!how.stdio, loaded.resolved.clone());
     let inputs = haest::runtime_inputs(loaded).with_remedies(remedies);
-    let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, cli.build_options());
+    let opts = how.build_options(cli.build_options());
+    let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, opts);
     let mut rt = match built.await {
         Ok(rt) => rt,
         Err(e) => return stream.ended(2, build_failed(e)).await,
@@ -165,9 +180,6 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
         Ok(watch) => watch,
         Err((code, why)) => return stream.ended(code, why).await,
     };
-    // Print mode ends once nothing is due: a plain job's end, still to
-    // come then, wakes nothing (`Runtime::set_job_ends_wake`).
-    rt.set_job_ends_wake(how.input.is_none());
     let brakes = Arc::new(Brakes::of(&rt, durable));
     // Held here, the sandbox lives until haest exits, also when a peer
     // closes the conversation first.
@@ -262,3 +274,6 @@ impl Drop for Exiting {
 fn peers_answer(control: ControlSocket, broker: Option<&BrokerLink>) -> bool {
     matches!(control, ControlSocket::Command) || broker.is_some_and(BrokerLink::answers_asks)
 }
+
+#[cfg(test)]
+mod tests;

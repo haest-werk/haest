@@ -276,6 +276,7 @@ impl JobHub {
                 muted,
             );
             if let Some(e) = jobs.get_mut(&job.id) {
+                e.run = Some(how.run.clone());
                 e.detached = Some(Detached {
                     recorder: how.recorder.clone(),
                     file_end: 0,
@@ -440,6 +441,7 @@ impl JobHub {
                 (job.status, job.exit_code) = (status, Some(code));
                 let detached = kept(&detach, &start.files, &recorder, &unread).await;
                 let entry = AdoptedEntry {
+                    run: start.run.clone(),
                     stop: CancellationToken::new(),
                     detached: Some(detached),
                 };
@@ -472,6 +474,7 @@ impl JobHub {
                     leftover: None,
                 };
                 let entry = AdoptedEntry {
+                    run: start.run.clone(),
                     stop: stop.clone(),
                     detached: Some(detached),
                 };
@@ -515,6 +518,7 @@ impl JobHub {
             let (missed, text) = (unread.missed, unread.all());
             let (notice, whole) = while_away(&job, cut_off, &text, missed);
             let entry = AdoptedEntry {
+                run: start.run.clone(),
                 stop: CancellationToken::new(),
                 detached,
             };

@@ -64,9 +64,6 @@ pub(super) struct Turn<'s> {
     pub(super) empty_reprompted: bool,
     /// Where this turn is with its one quiet nudge (ending.rs).
     pub(super) quiet_nudge: QuietNudge,
-    /// When the turn began: work started since may wake the conversation
-    /// ([`AgentHooks::can_wake`]).
-    pub(super) started: Instant,
 }
 
 impl<'s> Turn<'s> {
@@ -87,7 +84,6 @@ impl<'s> Turn<'s> {
             waiting: false,
             empty_reprompted: false,
             quiet_nudge: QuietNudge::Unsent,
-            started: Instant::now(),
         }
     }
 

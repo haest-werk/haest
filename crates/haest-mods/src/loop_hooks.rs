@@ -169,8 +169,8 @@ impl AgentHooks for ModLoopHooks {
         Ok(self.mods.turn_end(agent, outcome, cancel).await)
     }
 
-    fn can_wake(&self, turn_started: std::time::Instant) -> bool {
-        self.inner.can_wake(turn_started)
+    fn can_wake(&self) -> bool {
+        self.inner.can_wake()
     }
 
     async fn attach_media(

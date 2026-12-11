@@ -200,7 +200,7 @@ impl Agent {
     fn real_end(&self, answer: &AssistantMessage, t: &Turn<'_>) -> bool {
         ends_on_its_own(answer, t)
             && self.deps.subagent().is_none()
-            && !self.deps.shared().hooks().can_wake(t.started)
+            && !self.deps.shared().hooks().can_wake()
     }
 }
 

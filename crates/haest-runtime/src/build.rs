@@ -393,6 +393,7 @@ where
         subagents: subagents.clone(),
         jobs: jobs.clone(),
         background_code: background_code.clone(),
+        settles_when_idle: opts.settles_when_idle,
     });
     let main_prompt = AgentPrompt {
         prompt,

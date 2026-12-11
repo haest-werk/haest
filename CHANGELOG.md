@@ -59,9 +59,12 @@ terminal's question apart from an approval (Fixes, below).
   read past the loop's own messages: a nudge is drawn as its notice, a
   hidden reply not at all. New: `ModelInfo::nudge_text_end` and
   `with_nudge_text_end`, `ModelFacts::nudge_text_end` (default: the
-  row's, else false), `AgentHooks::can_wake(turn_started)` (default
-  false; the runtime's main hooks answer it), `Runtime::set_job_ends_wake`
-  (on unless set; haest's print mode sets it off), `messages::Nudge`
+  row's, else false), `AgentHooks::can_wake` (default false; the
+  runtime's main hooks answer it), `BuildOptions::settles_when_idle`
+  (haest's print mode sets it: a job's end wakes nothing there),
+  haest-tools' `JobHub::begin_turn` and `JobHub::running_this_turn` (a
+  job is its turn's, by turn: a durable run's resume takes the jobs that
+  run started, in another process too, as its own), `messages::Nudge`
   (`guard`, `empty_reprompt`, `quiet`), `UserMessage::nudged`,
   `Message::from_loop`, `messages::last_answer` (the answer that ended
   the turn, past the loop's own messages), a providers.json key
@@ -817,6 +820,8 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-runtime: `BuildOptions` gains `settles_when_idle` (T135): a
+  struct literal names it or ends with `..BuildOptions::default()`.
 - haest-core: `UserMessage` gains `nudge: Option<Nudge>` and
   `AssistantMessage` gains `hidden: bool` (T135, PLAN D101): the loop
   marks the user messages it writes itself (the turn guard's reminder

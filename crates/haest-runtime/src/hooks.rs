@@ -19,10 +19,7 @@ mod wakers;
 use std::{
     collections::HashSet,
     fmt,
-    sync::{
-        Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
 };
 
 use async_trait::async_trait;
@@ -43,9 +40,9 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use self::before_call::MainHooks;
 pub(crate) use self::compact::Compact;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
-pub(crate) use self::wakers::Wakers;
 #[cfg(feature = "session")]
 pub(crate) use self::wakers::due;
+pub(crate) use self::wakers::{Wakers, begin_turn};
 use self::{history::HistoryFile, meter::Meter, numbering::Numbering};
 use crate::Ui;
 
@@ -93,9 +90,6 @@ struct Shared {
     /// The human's /compact is running ([`Compact::Manual`]): the compaction
     /// it makes is theirs, every other one is haest's own.
     manual_compaction: AtomicBool,
-    /// The host runs a turn on a background job's exit notice
-    /// ([`Runtime::set_job_ends_wake`](crate::Runtime::set_job_ends_wake)).
-    job_ends_wake: AtomicBool,
     /// What a peer changed about compaction while it runs.
     compact_overrides: Arc<CompactOverrides>,
     /// The numbers of the session file's messages.
@@ -146,23 +140,11 @@ impl RuntimeHooks {
             effort_notes: Mutex::default(),
             facts,
             manual_compaction: AtomicBool::new(false),
-            job_ends_wake: AtomicBool::new(true),
             compact_overrides: Arc::default(),
             numbering: Mutex::default(),
             history,
             meter,
         }))
-    }
-
-    /// Whether the host runs a turn on a background job's exit notice
-    /// ([`Runtime::set_job_ends_wake`](crate::Runtime::set_job_ends_wake)).
-    pub(crate) fn job_ends_wake(&self) -> bool {
-        self.0.job_ends_wake.load(Ordering::Relaxed)
-    }
-
-    /// Set [`job_ends_wake`](Self::job_ends_wake).
-    pub(crate) fn set_job_ends_wake(&self, wake: bool) {
-        self.0.job_ends_wake.store(wake, Ordering::Relaxed);
     }
 
     /// What a peer changed about compaction while the conversation runs.

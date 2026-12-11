@@ -5,8 +5,6 @@
 //!
 //! [`ModelFacts::nudge_text_end`]: crate::catalog::ModelFacts::nudge_text_end
 
-use std::time::Instant;
-
 use super::*;
 use crate::{
     agent::turn::{EMPTY_REPROMPT, QUIET_NUDGE as NUDGE},
@@ -20,7 +18,7 @@ struct Wakes;
 
 #[async_trait::async_trait]
 impl AgentHooks for Wakes {
-    fn can_wake(&self, _turn_started: Instant) -> bool {
+    fn can_wake(&self) -> bool {
         true
     }
 }

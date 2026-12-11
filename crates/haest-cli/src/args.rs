@@ -201,6 +201,7 @@ impl Cli {
                 model: prefer("model"),
                 effort: prefer("effort"),
             },
+            ..BuildOptions::default()
         }
     }
 }

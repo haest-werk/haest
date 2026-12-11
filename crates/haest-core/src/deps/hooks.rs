@@ -281,14 +281,13 @@ pub trait AgentHooks: Send + Sync {
     /// Whether work the conversation started can still bring it input
     /// once the turn ends, as THIS host wakes the conversation: a subagent
     /// still out, a watch whose lines are still to come, or (for a host
-    /// that runs a turn on a background job's end) a job the turn that
-    /// began at `turn_started` started. Asked when a reply with no tool
-    /// call would end the turn, for a model whose replies get the quiet
-    /// nudge
+    /// that runs a turn on a background job's end) a job the current turn
+    /// started. Asked when a reply with no tool call would end the turn,
+    /// for a model whose replies get the quiet nudge
     /// ([`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end)):
     /// an end the host will be woken from is not a real end, and the loop
     /// does not ask the model to go on there. Default: nothing can.
-    fn can_wake(&self, _turn_started: std::time::Instant) -> bool {
+    fn can_wake(&self) -> bool {
         false
     }
 
