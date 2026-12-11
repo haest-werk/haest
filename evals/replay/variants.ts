@@ -271,6 +271,17 @@ const nudgeUnlessFinal: Policy = (reply, stop) =>
 const TEXT_NUDGE =
 	"Your last message made no tool call. If you described a step you have not taken, take it now with a tool call. If the task is finished or you need the user, reply with your final answer.";
 
+/**
+ * T135: the nudge that asks for nothing visible back when the turn is really
+ * over, so a finished answer or a question is not answered twice. An empty
+ * reply after it ends the turn (the user already has the last message).
+ */
+const QUIET_TEXT_NUDGE =
+	"Your last message made no tool call, so the turn ends here unless you act. If you described a step you have not taken, take it now with a tool call. If you asked the user something, are waiting on them, or are finished, reply with an empty message: they already have your last message.";
+
+const quietNudgeOnText: Policy = (reply, stop) =>
+	cutOff(stop) || reply.some((b) => b.type === "tool_use") || !reply.some(isText) ? null : [{ type: "text", text: QUIET_TEXT_NUDGE }];
+
 /** A nudge with no phase to gate it: every text-only reply gets it (Chat Completions has nothing better). */
 const nudgeOnText: Policy = (reply, stop) =>
 	cutOff(stop) || reply.some((b) => b.type === "tool_use") || !reply.some(isText) ? null : [{ type: "text", text: TEXT_NUDGE }];
@@ -548,6 +559,20 @@ export const VARIANTS: Record<string, Variant> = {
 		apply: implicitWithPhases,
 		policy: nudgeUnlessFinal,
 		maxSteps: 3,
+	},
+	"phase-text-nudge": {
+		name: "phase-text-nudge",
+		about: "T135: phase-history, and every text-only reply gets the neutral nudge once (ember labels no final answer, so phase cannot gate it)",
+		apply: implicitWithPhases,
+		policy: nudgeOnText,
+		maxSteps: 2,
+	},
+	"phase-quiet-nudge": {
+		name: "phase-quiet-nudge",
+		about: "T135: phase-history, and every text-only reply gets the quiet nudge once: act if a step is untaken, else reply empty",
+		apply: implicitWithPhases,
+		policy: quietNudgeOnText,
+		maxSteps: 2,
 	},
 	"text-nudge": {
 		name: "text-nudge",
