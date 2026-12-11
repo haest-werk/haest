@@ -66,7 +66,7 @@ pub(super) async fn handle(
     sent: &AtomicU64,
 ) -> anyhow::Result<bool> {
     let at = sent.fetch_add(1, Ordering::SeqCst);
-    let interrupt = tokio::signal::ctrl_c();
+    let interrupt = run::ctrl_c();
     let give_back = |text: &str| prompt.give_back(at, text);
     handle_on(session, ui, (line, stops), give_back, interrupt).await
 }

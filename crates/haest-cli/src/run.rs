@@ -123,14 +123,19 @@ pub(crate) async fn unless_interrupted<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    // Listening before the work starts: a Ctrl+C sent while it takes its
-    // first steps is heard too.
+    stop_on(ctrl_c(), cancel, STOP_GRACE, work).await
+}
+
+/// The next Ctrl+C, listened for from this call on, not from the first
+/// poll as `tokio::signal::ctrl_c` does: a Ctrl+C sent while the work it
+/// races takes its first steps is heard too. Err when there is no Ctrl+C
+/// to be had.
+pub(crate) fn ctrl_c() -> impl Future<Output = std::io::Result<()>> {
     let interrupts = signal(SignalKind::interrupt());
-    let interrupted = async move {
+    async move {
         interrupts?.recv().await;
         Ok(())
-    };
-    stop_on(interrupted, cancel, STOP_GRACE, work).await
+    }
 }
 
 /// [`unless_interrupted`] with its interrupt and grace given.
