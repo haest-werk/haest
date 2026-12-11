@@ -7,6 +7,8 @@
 mod first;
 #[path = "attach/pane.rs"]
 mod pane;
+#[path = "attach/stub.rs"]
+mod stub;
 mod support;
 
 use std::{os::fd::OwnedFd, process::Command, time::Duration};
