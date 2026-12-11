@@ -37,8 +37,8 @@ pub(super) fn rows<'a>(
         .iter()
         .map(|text| {
             // A multi-line input shows its first line, cut like a long one,
-            // then made inert: before the cut, a CR of a CRLF break would
-            // be escaped onto the row.
+            // then made inert: made inert before taking the first line, a
+            // CR of a CRLF break would be escaped onto the row.
             let row = cut_end(&format!("{QUEUED}{}", inert(&first_line(text))), width);
             Line::from(Span::styled(row, dim()))
         })

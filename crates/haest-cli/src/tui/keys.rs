@@ -74,8 +74,9 @@ impl<S: Screen> App<S> {
             }
             KeyCode::Enter if !newline => {
                 let line = self.composer.take();
-                // An empty line is news only to a prompt that waits.
-                if !line.is_empty() || self.reading() {
+                // A blank line is news only to a prompt that waits: kept,
+                // it would hold back every line typed after it.
+                if !line.trim().is_empty() || self.reading() {
                     self.typed(Typed::Line(line))?;
                 }
             }

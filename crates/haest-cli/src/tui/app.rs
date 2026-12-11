@@ -77,8 +77,8 @@ pub(super) struct App<S: Screen> {
     /// What was typed while it did not and was not sent at once
     /// ([`Request::SendAtOnce`]): a slash command, Ctrl+D, a line while
     /// no turn runs or when nothing takes lines at once (`haest attach`,
-    /// whose prompt reads through its turns), oldest first. The prompt's
-    /// next reads get it.
+    /// whose prompt reads through its turns), and every line typed behind
+    /// one of those, oldest first. The prompt's next reads get it.
     pub(super) typed: VecDeque<Typed>,
     /// Where a line typed while no read waits goes at once, once the REPL
     /// asked ([`Request::SendAtOnce`]).

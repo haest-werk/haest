@@ -18,10 +18,9 @@ below).
   (T3). The wire's `status` frame gains `waiting` (additive, absent while
   none): the texts of the first few inputs waiting for a turn (at most 5,
   each cut to 200 chars, a cut one ending in `…`): what was steered into
-  the running turn and
-  has not landed yet first (as rewritten), then the session's queue
-  and deferred submits (`Snapshot::waiting`); `Snapshot::queued`
-  still counts them all.
+  the running turn and has not landed yet first (as rewritten), then the
+  session's queue and deferred submits (`Snapshot::waiting`);
+  `Snapshot::queued` still counts them all.
   haest-core: `AgentControl::queued_texts()` reads the steered-unlanded
   texts. The TUI's pane lists them above the activity row, one row each
   (`queued  <text>`, a `+N more queued` tail past three), instead of the
@@ -982,7 +981,9 @@ below).
   command typed during it (`/clear`, `/model`, `/rewind`) was sent into
   the running turn at once, ahead of the command: the model read it in the
   context the command then changed or wiped. It now waits behind the
-  command and runs after it, in the order typed (T96).
+  command and runs after it, in the order typed (T96). A line of only
+  spaces typed then is dropped, as an empty one is, where it was kept as
+  an empty `queued` row.
 - haest-session: input sent while a host's job ran (the human's
   `/compact`) waited for the job's end without a `status` frame saying so,
   so `waiting` never listed it until the job was over and the line prompt

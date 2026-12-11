@@ -65,6 +65,24 @@ fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
 }
 
+/// A blank line (spaces only) typed while a turn runs is nothing: never
+/// kept, so no empty `queued` row shows and the next line still goes at
+/// once (T96 review R1).
+#[test]
+fn a_blank_line_typed_while_a_turn_runs_is_dropped() {
+    let mut app = app(40, 10);
+    let (tx, mut sent) = mpsc::unbounded_channel();
+    app.request(Request::SendAtOnce(tx)).unwrap();
+    running(&mut app);
+    typed(&mut app, "   ");
+    enter(&mut app);
+    assert!(app.typed.is_empty(), "kept: {:?}", app.typed);
+    assert!(!pane(&app).contains("queued"), "{}", pane(&app));
+    typed(&mut app, "next");
+    enter(&mut app);
+    assert_eq!(sent.try_recv().unwrap(), "next");
+}
+
 /// A line typed after a kept slash command waits behind it, never sent
 /// ahead of it (T96 F11): `/clear` then `now do X` mid-turn run in that
 /// order once the turn ends, so the model never reads X in the context
