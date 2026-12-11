@@ -107,7 +107,7 @@ fn our_effort_scale_clamps_onto_the_values_the_api_accepts() {
 #[test]
 fn user_text_assistant_text_tool_calls_and_tool_results_map_to_input_items_in_order() {
     assert_eq!(
-        Value::Array(to_responses_input(&history("openai"), "openai")),
+        Value::Array(to_responses_input(&history("openai"), "openai", "gpt-5.5")),
         json!([
             {"role": "user", "content": "go"},
             {"type": "reasoning", "summary": [{"type": "summary_text", "text": "plan"}], "encrypted_content": "ENC1"},
@@ -121,7 +121,7 @@ fn user_text_assistant_text_tool_calls_and_tool_results_map_to_input_items_in_or
 
 #[test]
 fn reasoning_replays_only_to_the_provider_that_produced_it_and_only_with_encrypted_content() {
-    let foreign = to_responses_input(&history("openrouter"), "openai");
+    let foreign = to_responses_input(&history("openrouter"), "openai", "gpt-5.5");
     assert!(!foreign.iter().any(|i| i["type"] == json!("reasoning")));
     let mut bare = assistant("openai");
     bare.content = vec![AssistantPart::Thinking {
@@ -129,7 +129,7 @@ fn reasoning_replays_only_to_the_provider_that_produced_it_and_only_with_encrypt
         signature: None,
         redacted: None,
     }];
-    assert!(to_responses_input(&[Message::Assistant(bare)], "openai").is_empty());
+    assert!(to_responses_input(&[Message::Assistant(bare)], "openai", "gpt-5.5").is_empty());
 }
 
 #[test]
@@ -141,7 +141,11 @@ fn an_empty_reasoning_summary_replays_as_an_empty_summary_list() {
         redacted: None,
     }];
     assert_eq!(
-        Value::Array(to_responses_input(&[Message::Assistant(msg)], "openai")),
+        Value::Array(to_responses_input(
+            &[Message::Assistant(msg)],
+            "openai",
+            "gpt-5.5"
+        )),
         json!([{"type": "reasoning", "summary": [], "encrypted_content": "ENC2"}])
     );
 }

@@ -15,6 +15,8 @@ mod tests_cache;
 #[cfg(test)]
 mod tests_convert;
 #[cfg(test)]
+mod tests_phase;
+#[cfg(test)]
 mod tests_thinking;
 
 use haest_core::{

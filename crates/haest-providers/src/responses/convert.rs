@@ -7,7 +7,7 @@
 //! keep in the thinking part's `signature` and replay to the SAME provider.
 
 use haest_core::{
-    messages::{AssistantMessage, AssistantPart, Message},
+    messages::{AssistantMessage, AssistantPart, Message, TextPhase},
     provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec},
 };
 use serde_json::{Map, Value, json};
@@ -67,9 +67,31 @@ fn to_responses_tools(tools: &[ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
-/// Parts keep their stream order: a reasoning item must precede the item it produced.
-fn assistant_items(msg: &AssistantMessage, provider_id: &str, out: &mut Vec<Value>) {
+/// Whether `model`, served by the provider `provider_id`, refuses a
+/// commentary item replayed while a call of the same answer waits for its
+/// output, as Meta's Muse models do, directly or through a gateway. The test
+/// is OpenCode's (`rejectsPendingCommentary`): the provider `meta`, or a
+/// model id with a `/`-separated segment that starts `muse-`, in any case.
+fn refuses_pending_commentary(provider_id: &str, model: &str) -> bool {
+    provider_id == "meta"
+        || model.split('/').any(|segment| {
+            segment
+                .get(..5)
+                .is_some_and(|s| s.eq_ignore_ascii_case("muse-"))
+        })
+}
+
+/// Parts keep their stream order: a reasoning item must precede the item it
+/// produced. A text keeps its phase, except a commentary after a call of
+/// the same answer when `pending_commentary_refused`: it goes without one.
+fn assistant_items(
+    msg: &AssistantMessage,
+    provider_id: &str,
+    pending_commentary_refused: bool,
+    out: &mut Vec<Value>,
+) {
     let replay = msg.provider == provider_id;
+    let mut called = false;
     for part in &msg.content {
         match part {
             AssistantPart::Thinking {
@@ -89,17 +111,23 @@ fn assistant_items(msg: &AssistantMessage, provider_id: &str, out: &mut Vec<Valu
                     json!({"type": "reasoning", "summary": summary, "encrypted_content": sig}),
                 );
             }
-            AssistantPart::Text { text, .. } => {
-                if !text.is_empty() {
-                    out.push(json!({"role": "assistant", "content": text}));
+            AssistantPart::Text { text, phase, .. } if !text.is_empty() => {
+                let mut item = json!({"role": "assistant", "content": text});
+                let pending = called && pending_commentary_refused;
+                if let Some(phase) = phase.filter(|p| !(pending && *p == TextPhase::Commentary)) {
+                    item["phase"] = json!(phase.as_str());
                 }
+                out.push(item);
             }
-            AssistantPart::ToolCall(c) => out.push(json!({
-                "type": "function_call",
-                "call_id": c.id,
-                "name": c.name,
-                "arguments": Value::Object(c.input.clone()).to_string(),
-            })),
+            AssistantPart::ToolCall(c) => {
+                called = true;
+                out.push(json!({
+                    "type": "function_call",
+                    "call_id": c.id,
+                    "name": c.name,
+                    "arguments": Value::Object(c.input.clone()).to_string(),
+                }));
+            }
             // A kind of part the Responses API has no item for is not replayed.
             _ => {}
         }
@@ -109,10 +137,18 @@ fn assistant_items(msg: &AssistantMessage, provider_id: &str, out: &mut Vec<Valu
 /// `messages` as the Responses API's `input` items, in order.
 ///
 /// Reasoning replays, as its encrypted content, only from a message whose
-/// provider is `provider_id`. A tool's media rides a user item after the run of
+/// provider is `provider_id`. A text's phase goes back with it (on the easy
+/// input item, which takes one), except a commentary after a call of the
+/// same answer to a model that refuses one ([`refuses_pending_commentary`]).
+/// A tool's media rides a user item after the run of
 /// function_call_outputs (same rule as Chat Completions). A
 /// [`Message::ToolChange`] is left out: the request carries the current tools.
-pub(crate) fn to_responses_input(messages: &[Message], provider_id: &str) -> Vec<Value> {
+pub(crate) fn to_responses_input(
+    messages: &[Message],
+    provider_id: &str,
+    model: &str,
+) -> Vec<Value> {
+    let refused = refuses_pending_commentary(provider_id, model);
     let mut out = Vec::new();
     with_tool_media(messages, &RESPONSES, &mut out, |m, out| {
         match m {
@@ -122,7 +158,7 @@ pub(crate) fn to_responses_input(messages: &[Message], provider_id: &str) -> Vec
         Message::Tool(t) => out.push(
             json!({"type": "function_call_output", "call_id": t.tool_call_id, "output": result_text(t)}),
         ),
-        Message::Assistant(a) => assistant_items(a, provider_id, out),
+        Message::Assistant(a) => assistant_items(a, provider_id, refused, out),
         // The request carries the current tools instead.
         Message::ToolChange(_) => {}
     }
@@ -149,7 +185,7 @@ pub(crate) fn build_responses_body(opts: &ResponsesOptions, req: &ProviderReques
     body.insert("instructions".into(), json!(req.system));
     body.insert(
         "input".into(),
-        Value::Array(to_responses_input(&req.messages, provider_id)),
+        Value::Array(to_responses_input(&req.messages, provider_id, &req.model)),
     );
     if !req.tools.is_empty() {
         body.insert("tools".into(), Value::Array(to_responses_tools(&req.tools)));

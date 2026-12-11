@@ -189,7 +189,7 @@ fn chat_tool_media_lands_in_one_user_message_after_the_whole_run_of_tool_results
 
 #[test]
 fn responses_images_and_pdfs_become_input_image_and_input_file() {
-    let items = to_responses_input(&[user("look", vec![img(), pdf()])], "openai");
+    let items = to_responses_input(&[user("look", vec![img(), pdf()])], "openai", "gpt-5.5");
     assert_eq!(
         types(&items[0]["content"]),
         ["input_text", "input_image", "input_file"]
@@ -198,7 +198,7 @@ fn responses_images_and_pdfs_become_input_image_and_input_file() {
 
 #[test]
 fn responses_tool_media_lands_in_one_user_item_after_the_function_call_outputs() {
-    let out = to_responses_input(&parallel_tools(), "openai");
+    let out = to_responses_input(&parallel_tools(), "openai", "gpt-5.5");
     let kinds: Vec<_> = out
         .iter()
         .map(|i| {
