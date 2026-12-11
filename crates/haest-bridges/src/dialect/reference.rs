@@ -661,7 +661,7 @@ fn model_before() -> Section<ModelBeforePayload> {
                 &AGENT_FIELDS,
                 &[(
                     "lastMessage",
-                    "the last message in the history, as the session file writes it less media bytes, thinking signatures and provider state; `null` in an empty history",
+                    "the last message in the history, as the session file writes it less media bytes, thinking signatures and provider state; `null` in an empty history. A user message haest wrote itself carries `nudge`: `\"guard\"` (the turn guard's reminder, the wind-down notice), `\"empty_reprompt\"` (the one re-prompt after a reply with nothing visible) or `\"quiet\"` (the quiet nudge at a real end); a person's message has none",
                 )],
                 &SESSION_FIELDS,
             ],
@@ -707,7 +707,7 @@ fn model_after() -> Section<ModelAfterPayload> {
                 &AGENT_FIELDS,
                 &[(
                     "answer",
-                    "the answer, as the session file writes it less media bytes, thinking signatures and provider state",
+                    "the answer, as the session file writes it less media bytes, thinking signatures and provider state. The reply to the quiet nudge that calls no tool carries `\"hidden\": true`: haest keeps it from the human, and it is never the answer `turn.end` hands",
                 )],
                 &SESSION_FIELDS,
             ],

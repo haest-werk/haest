@@ -498,7 +498,7 @@ Fires before every model call, after the host's own `before_model_call`. The fir
 | `historyLength` | how many messages the history holds |
 | `contextTokens` | what the last model call put in the context window, in tokens; 0 before any. The number to compact on |
 | `contextWindow` | the model's context window in tokens, from the host's turn caps or the catalog; `null` when neither knows it |
-| `lastMessage` | the last message in the history, as the session file writes it less media bytes, thinking signatures and provider state; `null` in an empty history |
+| `lastMessage` | the last message in the history, as the session file writes it less media bytes, thinking signatures and provider state; `null` in an empty history. A user message haest wrote itself carries `nudge`: `"guard"` (the turn guard's reminder, the wind-down notice), `"empty_reprompt"` (the one re-prompt after a reply with nothing visible) or `"quiet"` (the quiet nudge at a real end); a person's message has none |
 | `session.id` | the session's id, as the host names it. `session` is left out when the host names none |
 | `session.transcriptPath` | the host's transcript of the session; left out when it keeps none |
 
@@ -562,7 +562,7 @@ Fires when an answer lands, before its tool calls run. The first stop wins, and 
 | `historyLength` | how many messages the history holds |
 | `contextTokens` | what the last model call put in the context window, in tokens; 0 before any. The number to compact on |
 | `contextWindow` | the model's context window in tokens, from the host's turn caps or the catalog; `null` when neither knows it |
-| `answer` | the answer, as the session file writes it less media bytes, thinking signatures and provider state |
+| `answer` | the answer, as the session file writes it less media bytes, thinking signatures and provider state. The reply to the quiet nudge that calls no tool carries `"hidden": true`: haest keeps it from the human, and it is never the answer `turn.end` hands |
 | `session.id` | the session's id, as the host names it. `session` is left out when the host names none |
 | `session.transcriptPath` | the host's transcript of the session; left out when it keeps none |
 

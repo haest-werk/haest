@@ -5,7 +5,7 @@
 
 use haest_core::{
     Agent, AgentDeps, AgentOptions, Message, SharedDeps, Tools, TurnCaps, Usage,
-    messages::{AssistantPart, MediaKind, MediaPart, UserMessage},
+    messages::{AssistantPart, MediaKind, MediaPart, Nudge, UserMessage},
     testing::{ScriptedProvider, text_answer},
     workspace::ShutWorkspace,
 };
@@ -127,4 +127,25 @@ fn a_message_crosses_without_media_bytes_signatures_or_provider_state() {
     ] {
         assert!(gone.is_null(), "{v}");
     }
+}
+
+/// What the loop wrote itself crosses marked, as docs/hooks.md says: its
+/// nudge as `"nudge": "quiet"` on `model.before`'s `lastMessage`, a reply
+/// it kept from the human as `"hidden": true` on `model.after`'s answer.
+/// A person's message and a shown answer carry neither key.
+#[test]
+fn the_loops_own_messages_cross_marked() {
+    let mut nudge = UserMessage::new("Act, or reply with nothing.");
+    nudge.nudge = Some(Nudge::Quiet);
+    let before = ModelBeforePayload::new(&agent_with(vec![Message::User(nudge)]));
+    assert_eq!(before.last_message.unwrap()["nudge"], "quiet");
+    let person = ModelBeforePayload::new(&agent_with(vec![Message::user("go")]));
+    assert!(person.last_message.unwrap().get("nudge").is_none());
+
+    let mut kept = text_answer("<!-- empty -->");
+    kept.hidden = true;
+    let after = ModelAfterPayload::new(&agent_with(Vec::new()), &kept);
+    assert_eq!(after.answer["hidden"], true);
+    let shown = ModelAfterPayload::new(&agent_with(Vec::new()), &text_answer("done"));
+    assert!(shown.answer.get("hidden").is_none());
 }
