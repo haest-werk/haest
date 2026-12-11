@@ -39,7 +39,8 @@ struct Waiting {
 /// that is not a turn and gets no reply in
 /// [`ANSWER_WAIT`] is answered so; a turn's reply has no deadline once it
 /// is written. Requests are taken one at a time: those asked while a
-/// connection opens wait up to [`ANSWER_WAIT`] for it. Ends once `asked`
+/// connection opens wait for it, at most the dial's own bound
+/// ([`connect_session`]). Ends once `asked`
 /// does.
 pub(super) async fn commands(
     dir: Arc<PathBuf>,

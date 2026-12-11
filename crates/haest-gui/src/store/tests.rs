@@ -1,5 +1,6 @@
 use super::*;
 use crate::{link::Unsent, model::approval_queue};
+use haest::transport::TransportError;
 
 fn frame(line: &str) -> Event {
     let frame: haest::session::Frame = serde_json::from_str(line).unwrap();
@@ -120,7 +121,9 @@ fn texts_given_back_survive_a_reconnect_and_go_with_a_detach() {
 #[test]
 fn a_turn_that_never_reached_its_haest_comes_back_for_the_composer() {
     let mut store = store_with_an_ask();
-    let source = Unsent::NoHello { secs: 10 };
+    let source = Unsent::Connect {
+        source: TransportError::HelloTimeout,
+    };
     turn_replied(&mut store, 1, Err(LinkError::NotSent { source }));
     assert_eq!(store.take_given_back(), [(1, "typed 1".to_owned())]);
     let main = store
@@ -151,7 +154,9 @@ fn an_answer_that_was_not_sent_leaves_its_ask_open() {
     if let Some(s) = store.session_mut("s1") {
         s.answering(ask, answer);
     }
-    let source = Unsent::NoHello { secs: 10 };
+    let source = Unsent::Connect {
+        source: TransportError::HelloTimeout,
+    };
     store.apply(Event::Reply {
         sid: "s1".into(),
         tag: Tag::Answer(ask, answer),

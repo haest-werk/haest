@@ -299,7 +299,8 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
         let Ok(socket) = socket_of(&file) else {
             continue;
         };
-        match tokio::time::timeout(HELLO_WAIT, UnixStream::connect(&socket)).await {
+        let deadline = tokio::time::Instant::now() + HELLO_WAIT;
+        match tokio::time::timeout_at(deadline, UnixStream::connect(&socket)).await {
             Err(_) => {}
             Ok(Err(e)) => {
                 let dead = matches!(
@@ -314,7 +315,7 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
             Ok(Ok(stream)) => {
                 let (read, write) = stream.into_split();
                 let hello = Peer::start(NdjsonSource::new(read), NdjsonSink::new(write));
-                if let Ok(Ok(peer)) = tokio::time::timeout(HELLO_WAIT, hello).await {
+                if let Ok(Ok(peer)) = tokio::time::timeout_at(deadline, hello).await {
                     let hello = peer.hello().clone();
                     found.push(RunningSession { discovery, hello });
                 }
@@ -350,18 +351,20 @@ pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, Transport
         }
     };
     let socket = socket_of(file).map_err(|e| at("find the socket of", file, e))?;
-    let stream = match tokio::time::timeout(HELLO_WAIT, UnixStream::connect(&socket)).await {
+    let deadline = tokio::time::Instant::now() + HELLO_WAIT;
+    let stream = match tokio::time::timeout_at(deadline, UnixStream::connect(&socket)).await {
         Ok(connected) => connected.map_err(|e| at("connect to", &socket, e))?,
         Err(_) => {
-            return Err(TransportError::Io(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "connecting timed out",
-            )));
+            return Err(at(
+                "connect to",
+                &socket,
+                std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"),
+            ));
         }
     };
     let (read, write) = stream.into_split();
     let hello = Peer::start(NdjsonSource::new(read), NdjsonSink::new(write));
-    match tokio::time::timeout(HELLO_WAIT, hello).await {
+    match tokio::time::timeout_at(deadline, hello).await {
         Ok(peer) => peer,
         Err(_) => Err(TransportError::HelloTimeout),
     }

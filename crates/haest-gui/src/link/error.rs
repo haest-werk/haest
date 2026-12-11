@@ -67,12 +67,6 @@ pub enum Unsent {
         #[source]
         source: TransportError,
     },
-    /// The connection it opened took no `hello` in time.
-    #[error("no hello in {secs} s")]
-    NoHello {
-        /// How long it waited.
-        secs: u64,
-    },
     /// Asked while a connection failed to open: it waited behind the
     /// request that opened it, which says why.
     #[error("asked while the connection failed to open")]

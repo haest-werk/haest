@@ -1071,12 +1071,14 @@ below).
 ### Fixes
 
 - haest-cli: `haest attach` holds keys typed before its first frame
-  until the frame is drawn (ECHO held off meanwhile in line mode), so
-  a line typed as the terminal attaches is read below the history it
-  was typed against, never above it. The wait ends at the first
-  frame, at the session's end, or after ANSWER_WAIT (10 s) for a
-  session that never answers its stream; a session answering neither
-  its snapshot nor its stream holds the keys about twice that long.
+  until the frame is drawn (ECHO and ISIG held off meanwhile in line
+  mode), so a line typed as the terminal attaches is read below the
+  history it was typed against, never above it. Ctrl+C pressed in
+  that wait does not end attach: the prompt reads it when the wait
+  ends. The wait ends at the first frame, at the session's end, or
+  after ANSWER_WAIT (10 s) for a session that never answers its
+  stream; a session answering neither its snapshot nor its stream
+  holds the keys about twice that long.
 - haest-cli: `haest ctl logs --follow` and a `--bg` start's readiness
   wait end on their bounds against a session that accepts and never
   says hello, where `connect_session` hung them forever (the dial's
