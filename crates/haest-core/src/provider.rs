@@ -145,8 +145,10 @@ pub enum ProviderEvent {
     /// told to clamp does this (haest-providers' `with_max_tokens_clamp`);
     /// the human must hear it, since the answer may now be cut off sooner.
     MaxTokensClamped {
-        /// The cap the first try asked for. A request that named none is
-        /// never sent again: there was no cap of its own to lower.
+        /// The cap the first try asked for: the caller's
+        /// ([`ProviderRequest::max_tokens`]), never a dialect's default
+        /// (the Messages API's 32,000). A request that set none is never
+        /// sent again: there was no cap of its own to lower.
         from: u32,
         /// The cap the call was sent again with.
         to: u32,
