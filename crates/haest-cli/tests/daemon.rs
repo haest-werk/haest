@@ -4,6 +4,8 @@
 #![cfg(feature = "daemon")]
 
 mod support;
+#[path = "daemon/tether.rs"]
+mod tether;
 
 use std::{
     io::{BufRead, BufReader},
