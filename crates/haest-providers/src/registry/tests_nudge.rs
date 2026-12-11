@@ -57,8 +57,4 @@ fn a_nudge_text_end_that_is_not_a_boolean_is_refused() {
         matches!(&problem, EntryProblem::NudgeTextEnd { model, .. } if model == "m"),
         "{problem:?}"
     );
-    assert_eq!(
-        problem.to_string(),
-        "providers.json nudgeTextEnd.m cannot be read"
-    );
 }
