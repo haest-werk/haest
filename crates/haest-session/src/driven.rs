@@ -221,6 +221,15 @@ pub trait Driven: Send + 'static {
         0
     }
 
+    /// Whether input sent while a turn runs joins it at its next step
+    /// (true), or waits for the turn to end and runs as a turn of its own
+    /// after it, in the order sent (false). A person's goes through the
+    /// [`rewriter`](Self::rewriter) either way. The driver asks as each
+    /// turn begins. Default: true, it joins.
+    fn steers_input(&self) -> bool {
+        true
+    }
+
     /// The gate another program's input passes: the text to run it with, or
     /// None when it is held until a person writes. A gate that holds texts
     /// reports them in [`waiting`](Self::waiting) and in

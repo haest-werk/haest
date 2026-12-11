@@ -11,6 +11,7 @@
 
 mod draw;
 mod fit;
+mod queued;
 
 use std::collections::HashSet;
 
@@ -53,6 +54,8 @@ pub(crate) struct StatusRow {
     priced_estimate: bool,
     /// Inputs that wait for a turn, as the last status said.
     queued: usize,
+    /// The first of their texts, made inert, as the last status said.
+    waiting: Vec<String>,
     jobs: usize,
     /// The subagents running, by their path in the stream.
     agents: HashSet<Path>,
@@ -112,8 +115,11 @@ impl StatusRow {
                     self.effort.take(),
                     self.context,
                 );
-                let changed = was != next;
+                let waiting: Vec<String> =
+                    s.waiting.iter().map(|t| inert(t).into_owned()).collect();
+                let changed = was != next || waiting != self.waiting;
                 (self.queued, self.usd, self.model, self.effort, self.context) = next;
+                self.waiting = waiting;
                 changed
             }
             Body::Wire(Outbound::Jobs { running }) => {

@@ -37,6 +37,23 @@ fn withdraw_takes_back_one_unread_steer() {
     assert_eq!(control.withdraw(second), None, "a host took it");
 }
 
+/// The queued texts, oldest first, duplicates apart: what a host lists
+/// as waiting (T3). Taking them out (a withdraw, `take_queued`) drops
+/// them from the list; nothing appears twice for one entry.
+#[test]
+fn queued_texts_are_the_queued_inputs_oldest_first() {
+    let control = AgentControl::new();
+    assert!(control.queued_texts().is_empty());
+    let first = control.steer("first");
+    control.steer("again");
+    control.steer("again");
+    assert_eq!(control.queued_texts(), ["first", "again", "again"]);
+    assert_eq!(control.withdraw(first).as_deref(), Some("first"));
+    assert_eq!(control.queued_texts(), ["again", "again"]);
+    assert_eq!(control.take_queued().as_deref(), Some("again\n\nagain"));
+    assert!(control.queued_texts().is_empty());
+}
+
 /// T57 round 2 N1: receipts are unique in the process, so one control's
 /// receipt never takes back another control's input.
 #[test]

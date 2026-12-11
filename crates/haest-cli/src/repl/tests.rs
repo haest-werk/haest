@@ -16,10 +16,10 @@ use haest::{
 use tokio::sync::Notify;
 
 use super::handle::handle_on;
-use crate::{prompt::Prompt, run::Session, term::TermUi};
+use crate::{run::Session, term::TermUi};
 
-/// A conversation on a bare runtime, its terminal UI, and a line prompt.
-async fn conversation() -> (Arc<TermUi>, Session, Prompt) {
+/// A conversation on a bare runtime, and its terminal UI.
+async fn conversation() -> (Arc<TermUi>, Session) {
     let settings = Settings {
         data_dir: "/data".into(),
         ..Settings::bare("/w", "/h")
@@ -32,8 +32,7 @@ async fn conversation() -> (Arc<TermUi>, Session, Prompt) {
         .await
         .unwrap();
     let session = start(rt, Hub::new("t"));
-    let prompt = Prompt::open(&ui.term, None, false, None).unwrap();
-    (ui, session, prompt)
+    (ui, session)
 }
 
 /// Round 3 UI N2, round 4 UI N1/N2: Ctrl+C catches a line on its way to
@@ -44,7 +43,7 @@ async fn conversation() -> (Arc<TermUi>, Session, Prompt) {
 /// its slash.
 #[tokio::test]
 async fn a_line_stopped_on_its_way_comes_back_unless_a_command_began() {
-    let (ui, session, prompt) = conversation().await;
+    let (ui, session) = conversation().await;
     for (line, back) in [
         ("fix the build", true),
         ("/no-such-command now", true),
@@ -53,8 +52,8 @@ async fn a_line_stopped_on_its_way_comes_back_unless_a_command_began() {
         let mut given = 0;
         let stops = ui.stops_asked();
         let at_once = async { Ok(()) };
-        let line_given = (line, stops, &mut given);
-        let go_on = handle_on(&session, &ui, &prompt, line_given, at_once).await;
+        let give_back = |_: &str| given += 1;
+        let go_on = handle_on(&session, &ui, (line, stops), give_back, at_once).await;
         assert!(go_on.unwrap(), "{line}");
         assert_eq!(given, u64::from(back), "{line}: given back");
     }
@@ -67,7 +66,7 @@ async fn a_line_stopped_on_its_way_comes_back_unless_a_command_began() {
 /// (`Reached::Nothing`).
 #[tokio::test]
 async fn a_line_stopped_before_its_job_started_comes_back() {
-    let (ui, session, prompt) = conversation().await;
+    let (ui, session) = conversation().await;
     let (first, second) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let busy = |go: Arc<Notify>, running: Arc<AtomicBool>| {
         session.with(move |_| {
@@ -91,9 +90,10 @@ async fn a_line_stopped_before_its_job_started_comes_back() {
     let mut given = 0;
     {
         let stops = ui.stops_asked();
-        let line_given = ("fix the build", stops, &mut given);
+        let give_back = |_: &str| given += 1;
         let at_once = async { Ok(()) };
-        let mut line = pin!(handle_on(&session, &ui, &prompt, line_given, at_once));
+        let typed = ("fix the build", stops);
+        let mut line = pin!(handle_on(&session, &ui, typed, give_back, at_once));
         // Its hold is asked, behind the job ahead; a second job is asked
         // after the hold and before the line's own job.
         let mut behind = pin!(busy(second.clone(), Arc::default()));

@@ -15,7 +15,7 @@ use haest_core::{
 use haest_mods::HookSettings;
 use haest_settings::{
     AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
-    SkillSources, TimeoutSettings,
+    QueuedInput, SkillSources, TimeoutSettings,
 };
 
 use super::{
@@ -113,6 +113,7 @@ word!(
     BrokerAccess,
     WebSearchEngine,
     ModReload,
+    QueuedInput,
     CodeCatalog,
     SubagentBudgets,
     Markdown,

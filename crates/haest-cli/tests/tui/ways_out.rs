@@ -66,26 +66,18 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     left_as_it_was(&end, &pty);
 }
 
-/// What a terminal of 80 by 24, the pane's in these tests, shows of
-/// `screen`, row by row.
-fn shown(screen: &str) -> String {
-    let size = |n| std::num::NonZeroU16::new(n).unwrap();
-    let mut terminal = vt100::Parser::new(size(24), size(80), 0);
-    terminal.process(screen.as_bytes());
-    terminal.screen().contents()
-}
-
 /// A line typed in the pane while a turn runs, and one half typed, then
-/// Ctrl+C: the turn stops, and the composer opens on both, the line first,
-/// unrun (T57). Without the Ctrl+C, the line runs as the next turn once
-/// the first ends.
+/// Ctrl+C or Esc: the turn stops, and the composer opens on both, the line
+/// first, unrun (T57; the line went at once, and the conversation gave it
+/// back unread, T68). Without the stop, the line joins the running turn at
+/// its next step (T68): the model's next call reads it, in the same turn.
 #[test]
 fn ctrl_c_mid_turn_puts_the_lines_typed_back_in_the_composer_unrun() {
-    for stop in [true, false] {
-        let home = Home::new(&format!("tui-typed-back-{stop}"));
+    for (n, key) in [Some("\x03"), Some("\x1b"), None].into_iter().enumerate() {
+        let stop = key.is_some();
+        let home = Home::new(&format!("tui-typed-back-{n}"));
         let model = FakeModel::new([
             bash("until [ -e go ]; do sleep 0.05; done"),
-            Reply::Text("first done".into()),
             Reply::Text("the typed line ran".into()),
         ]);
         home.serve(&model);
@@ -96,8 +88,8 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_back_in_the_composer_unrun() {
         let _tool = tool_running(&child, "until");
         pty.type_keys("typed ahead\r");
         pty.type_keys("half");
-        if stop {
-            pty.type_keys("\x03");
+        if let Some(key) = key {
+            pty.type_keys(key);
         } else {
             std::fs::File::create(home.0.join("w/go")).unwrap();
         }
@@ -112,10 +104,13 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_back_in_the_composer_unrun() {
             }
         };
         let seen = pty.wait_for(Duration::from_secs(30), done);
-        assert!(seen, "stop {stop}:\n{}", shown(&pty.screen()));
+        assert!(seen, "stop {key:?}:\n{}", shown(&pty.screen()));
         let asked = model.requests();
         let ran = asked.iter().any(|r| r.to_string().contains("typed ahead"));
-        assert_eq!(ran, !stop, "stop {stop}: {asked:?}");
+        assert_eq!(ran, !stop, "stop {key:?}: {asked:?}");
+        if !stop {
+            assert_eq!(asked.len(), 2, "one turn, two steps: {asked:?}");
+        }
     }
 }
 

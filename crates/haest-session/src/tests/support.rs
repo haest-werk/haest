@@ -222,6 +222,8 @@ pub(super) struct Recorded {
     /// What arrived for the conversation (an inbox): it runs as a turn
     /// nobody asked for, or with what the last turn left unread.
     pub arrived: Arc<Mutex<Vec<String>>>,
+    /// Input sent while a turn runs joins it ([`Driven::steers_input`]).
+    pub steers: bool,
 }
 
 impl Recorded {
@@ -235,6 +237,7 @@ impl Recorded {
             resumes: false,
             leaves_unread: 0,
             arrived: Arc::default(),
+            steers: true,
         }
     }
 
@@ -276,6 +279,9 @@ impl Driven for Recorded {
     }
     fn rewriter(&self) -> Option<RewritePromptRef> {
         self.rewriter.clone()
+    }
+    fn steers_input(&self) -> bool {
+        self.steers
     }
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Human(text.to_string()));

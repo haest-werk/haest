@@ -14,6 +14,32 @@ below).
 
 ### Added
 
+- haest-wire, haest-session, haest-core, haest-cli: what waits, by its text
+  (T3). The wire's `status` frame gains `waiting` (additive, absent while
+  none): the texts of the first few inputs waiting for a turn (at most 5,
+  each cut to 200 chars): what was steered into the running turn and
+  has not landed yet first (as rewritten), then the session's queue
+  and deferred submits (`Snapshot::waiting`); `Snapshot::queued`
+  still counts them all.
+  haest-core: `AgentControl::queued_texts()` reads the steered-unlanded
+  texts. The TUI's pane lists them above the activity row, one row each
+  (`queued  <text>`, a `+N more queued` tail past three), instead of the
+  activity row's `N waiting` count; at the line prompt a peer's mid-turn
+  input is one dim `queued: <text>` line when it arrives.
+- haest-settings, haest-config, haest-session, haest-runtime: the
+  `queued_input` setting, what becomes of a message sent while a turn runs:
+  `steer` (the default, as before for every wire peer; the TUI's pane held a
+  line typed mid-turn until the turn ended, and now sends it at once, drawn
+  as the human's turn where it lands) joins it to the turn at its next step,
+  `after_turn` has it wait for the turn's end and run as a turn of its own,
+  in the order sent. It covers every front end alike (the TUI, `haest
+  attach`, `haest ctl send`, a peer over `--stdio`): the session decides.
+  A slash command sent during a turn is never steered as text; it runs as a
+  command once the turn ends. haest-settings: `QueuedInput` and
+  `Settings::queued_input`. haest-session: `Driven::steers_input` (default
+  `true`), asked as each turn begins; haest-runtime's `Runtime` answers it
+  from the setting. The `claude` and `full` profiles need no change:
+  `steer` is the default.
 - haest-core: a skill may name the harnesses it is for (`agents: [claude]` in
   its frontmatter, a list or one comma-separated string). Absent means every
   harness; haest's skill scan keeps a named skill only when the list names
@@ -693,6 +719,8 @@ below).
   (`Option<Value>`, a JSON object or none): downstream struct literals
   naming every field must name it.
 
+- haest-settings: `Settings` gains `queued_input` (`QueuedInput::Steer` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-core: `SkillMeta`, as `parse_skill_file` returns it, is now
   `#[non_exhaustive]` and gains an `agents: Option<Vec<String>>` field (the
   frontmatter's `agents` list, see Added); a downstream struct literal

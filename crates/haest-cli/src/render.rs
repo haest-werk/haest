@@ -39,6 +39,7 @@ mod program_status;
 mod screen;
 mod spinner;
 mod status;
+mod steered;
 mod stream;
 mod themes;
 mod thinking;
@@ -61,7 +62,7 @@ pub(crate) use event::{EndText, Ending};
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
-pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
+pub(crate) use inert::{TerminalOptions, file_type, first_line, inert, is_a_file};
 pub(crate) use lead::Lead;
 pub(crate) use plural::count;
 pub(crate) use program_status::{Asked, Exit, under_screen};
@@ -146,6 +147,14 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// it, until it enters or its request is answered: the prompt shows
     /// them already, so their input is not written again ([`Self::sent`]).
     own: VecDeque<(String, String)>,
+    /// Lines the TUI's pane sent during a turn, oldest first, until each
+    /// enters the conversation: drawn as the human's turn then
+    /// ([`Self::steering`]).
+    steered: VecDeque<String>,
+    /// What waited, by its text (`Snapshot::waiting`), as the last status
+    /// said: at the line prompt a text that newly waits mid-turn is
+    /// announced once (`queued: <text>`, stream.rs).
+    waiting: Vec<String>,
     /// The answer is shown [`inert`](fn@inert) too: stdout is not a regular
     /// file, so it may end on this terminal (a pipe into `tee`). Into a file
     /// it goes byte for byte.
@@ -211,6 +220,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             answered: false,
             watching: false,
             own: VecDeque::new(),
+            steered: VecDeque::new(),
+            waiting: Vec::new(),
             inert_answer: false,
             question: None,
             ended: false,

@@ -31,7 +31,7 @@ impl<D: Driven> Driver<D> {
                     () = &mut run => break,
                     cmd = self.rx.recv(), if !self.orphaned => match cmd {
                         Some(Command::Snapshot(tx)) => {
-                            let waits = waits(&self.queue, &self.deferred, self.inside);
+                            let waits = waits(&self.queue, &self.deferred, &self.inside);
                             let _ = tx.send(last_said(&self.status, waits, &self.hub));
                         }
                         Some(cmd) => {

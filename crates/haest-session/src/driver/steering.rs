@@ -33,13 +33,16 @@ pub(super) struct Steer {
 
 /// Input on its way into the running turn: a person's through the rewriter
 /// first. They go in in the order they came.
-#[derive(Default)]
 pub(super) struct Steering {
     /// Each input as the turn should read it; None for one given back,
     /// whose rewrite was dropped where it waited.
     inputs: FuturesOrdered<BoxFuture<'static, Option<Input>>>,
     /// Each one's sender, in the same order.
     entries: VecDeque<Entry>,
+    /// The conversation takes input sent during the turn into it
+    /// ([`Driven::steers_input`](crate::Driven::steers_input)), as it said
+    /// when the turn began; else that input waits for the turn's end.
+    on: bool,
 }
 
 /// Who sent an input on its way in, and who waits for it.
@@ -52,6 +55,20 @@ struct Entry {
 }
 
 impl Steering {
+    /// Nothing on its way in yet; `on`: input sent during the turn joins it.
+    pub(super) fn new(on: bool) -> Self {
+        Self {
+            inputs: FuturesOrdered::new(),
+            entries: VecDeque::new(),
+            on,
+        }
+    }
+
+    /// Input sent during the turn joins it.
+    pub(super) fn on(&self) -> bool {
+        self.on
+    }
+
     /// `input` on its way in: a person's through `rewriter`.
     pub(super) fn push(
         &mut self,
@@ -89,7 +106,12 @@ impl Steering {
 
     /// Nothing more goes in.
     pub(super) fn is_empty(&self) -> bool {
-        self.entries.iter().all(|e| e.given_back)
+        self.len() == 0
+    }
+
+    /// How many inputs are still on their way in.
+    pub(super) fn len(&self) -> usize {
+        self.entries.iter().filter(|e| !e.given_back).count()
     }
 
     /// The person stopped: their input still being rewritten never goes

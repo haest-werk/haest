@@ -33,7 +33,7 @@ fn a_turn_under_the_open_composer_keeps_what_was_typed() {
     assert!(pane(&app).contains("half typed"), "{}", pane(&app));
 
     enter(&mut app);
-    assert!(pane(&app).contains("1 waiting"), "{}", pane(&app));
+    assert!(pane(&app).contains("queued  half typed"), "{}", pane(&app));
     let mut next = read(&mut app);
     assert_eq!(next.try_recv().unwrap(), Typed::Line("half typed".into()));
 }

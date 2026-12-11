@@ -18,6 +18,7 @@ use haest_core::{
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
+use haest_settings::QueuedInput;
 use haest_tools::{Job, JobHub, JobStatus, SubagentEvent};
 use haest_wire::{
     CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound, Path,
@@ -115,6 +116,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// What the inbox's gate holds until the human posts (`max_agent_turns`).
     fn held(&self) -> usize {
         self.inbox.held()
+    }
+
+    /// As the `queued_input` setting says: `steer` takes input sent during
+    /// a turn into it, `after_turn` has it wait for a turn of its own.
+    fn steers_input(&self) -> bool {
+        matches!(self.hooks().settings().queued_input, QueuedInput::Steer)
     }
 
     /// The inbox's gate (the `max_agent_turns` setting).

@@ -6,6 +6,8 @@
 mod lines;
 #[path = "tui/size.rs"]
 mod size;
+#[path = "tui/steered.rs"]
+mod steered;
 mod support;
 #[path = "tui/wake.rs"]
 mod wake;
@@ -70,6 +72,15 @@ fn answer_the_panes_questions(pty: &mut Pty) {
         pty.screen()
     );
     pty.type_keys("\x1b[3;1R");
+}
+
+/// What a terminal of 80 by 24, the pane's in these tests, shows of
+/// `screen`, row by row.
+fn shown(screen: &str) -> String {
+    let size = |n| std::num::NonZeroU16::new(n).unwrap();
+    let mut terminal = vt100::Parser::new(size(24), size(80), 0);
+    terminal.process(screen.as_bytes());
+    terminal.screen().contents()
 }
 
 /// Waits up to 20 s for `child` to exit; its code.

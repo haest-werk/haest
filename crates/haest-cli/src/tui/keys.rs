@@ -1,5 +1,6 @@
 //! What a key does in the pane. Enter gives the composer's text to the
-//! prompt (or keeps it until the prompt reads, while a turn runs); Ctrl+C
+//! prompt (while a turn runs, sends it to the conversation at once, or
+//! keeps a slash command until the prompt reads, `App::typed`); Ctrl+C
 //! and Ctrl+D mean what they mean at the line prompt, and Esc stops a turn
 //! as Ctrl+C does; an approval asked
 //! takes its answer as the line prompt does, a word and Enter. Ctrl+O

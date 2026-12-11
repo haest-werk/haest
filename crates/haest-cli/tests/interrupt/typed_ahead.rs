@@ -64,7 +64,10 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_ahead_back_at_the_prompt_unrun() {
             if stop {
                 drawn.contains("typed ahead") && drawn.contains("half")
             } else {
-                before.contains("the typed line ran")
+                // The keys typed after the line's Enter are still at the
+                // prompt once that line ran (T76): rustyline must not
+                // drop the bytes it read past the Enter.
+                before.contains("the typed line ran") && drawn.contains("half")
             }
         };
         let opened = pty.wait_for(Duration::from_secs(30), reopened);
@@ -74,6 +77,61 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_ahead_back_at_the_prompt_unrun() {
         assert_eq!(ran, !stop, "stop {stop}: {asked:?}\n{:?}", pty.screen());
         let _ = pty.hang_up();
     }
+}
+
+/// T76/T57: two lines typed ahead during a turn; the first runs as the
+/// next turn, and Ctrl+C lands during that turn. The second line was
+/// typed and no turn read it: it comes back at the prompt, unrun. A
+/// reader that drained both lines from the terminal in one read must
+/// not lose it (pre-`buffer-redux`), nor submit it on the reopened
+/// prompt (`buffer-redux` keeps it where the Ctrl+C take cannot see).
+#[test]
+fn ctrl_c_after_a_typed_ahead_line_ran_gives_back_the_next_line_unrun() {
+    let home = Home::new("interrupt-typed-ahead-next");
+    let (go, go2) = (home.0.join("w/go"), home.0.join("w/go2"));
+    let model = FakeModel::new([
+        bash("until [ -e go ]; do sleep 0.05; done"),
+        Reply::Text("first done".into()),
+        bash("until [ -e go2 ]; do sleep 0.05; done"),
+        Reply::Text("one ran".into()),
+        Reply::Text("two ran".into()),
+    ]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let on = || Stdio::from(end.try_clone().unwrap());
+    let args = ["-w", "real", "--approvals=false", "--tools", "bash"];
+    let mut command = home.command(&[&args[..], &["-m", "local:m"]].concat());
+    command
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(on())
+        .stdout(on())
+        .stderr(on());
+    in_the_foreground(&mut command);
+    let haest = Reaped(command.spawn().unwrap());
+    drop(end);
+
+    let prompt = pty.at_prompt(0, Duration::from_secs(30), "wait for go\r");
+    assert!(prompt, "no prompt:\n{:?}", pty.screen());
+    let _tool = tool_running(&haest, "until");
+    pty.type_keys("one\rtwo\r");
+    File::create(&go).unwrap();
+    // The first typed-ahead line runs as the next turn, gated again.
+    let _tool = tool_running(&haest, "until");
+    let since = pty.screen().len();
+    pty.type_keys("\x03");
+    let reopened = |s: &str| {
+        let Some(at) = s.get(since..).and_then(|s| s.rfind(PROMPT_OPEN)) else {
+            return false;
+        };
+        s[since + at..].contains("two")
+    };
+    let opened = pty.wait_for(Duration::from_secs(30), reopened);
+    assert!(opened, "no prompt on the second line:\n{:?}", pty.screen());
+    let asked = model.requests();
+    let ran = asked.iter().any(|r| r.to_string().contains("two"));
+    assert!(!ran, "the second line ran after Ctrl+C: {asked:?}");
+    File::create(&go2).unwrap();
+    let _ = pty.hang_up();
 }
 
 /// T57 B6: Ctrl+C while the human's line is still with a `prompt.submit`

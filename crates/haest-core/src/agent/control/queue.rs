@@ -43,6 +43,10 @@ impl Queue {
         self.entries.len()
     }
 
+    pub(super) fn texts(&self) -> Vec<String> {
+        self.entries.iter().map(|q| q.text.clone()).collect()
+    }
+
     pub(super) fn contains(&self, id: SteerId) -> bool {
         self.entries.iter().any(|q| q.id == id)
     }

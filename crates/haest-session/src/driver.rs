@@ -9,6 +9,7 @@ mod settle;
 mod sink;
 mod steering;
 mod turn;
+mod waits;
 
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
@@ -18,7 +19,10 @@ use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use self::next::{Leftover, Next};
+use self::{
+    next::{Leftover, Next},
+    waits::{Inside, Waits, waits},
+};
 use crate::{BoxFuture, Control, Driven, DrivenStatus, History, Hub, Input, SessionError};
 
 /// How often the driver looks again while work it waits for is still out
@@ -290,7 +294,7 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let waits = waits(&self.queue, &self.deferred, self.inside);
+                        let waits = waits(&self.queue, &self.deferred, &self.inside);
                         let _ = tx.send(last_said(&self.status, waits, &self.hub));
                     }
                     Some(cmd) => {
@@ -322,7 +326,7 @@ impl<D: Driven> Driver<D> {
     /// asked anew.
     fn snapshot(&mut self, state: State) -> Snapshot {
         self.inside = Inside::of(&self.driven);
-        let waits = waits(&self.queue, &self.deferred, self.inside);
+        let waits = waits(&self.queue, &self.deferred, &self.inside);
         snapshot(&self.status, state, waits, self.hub.last_seq())
     }
 
@@ -391,9 +395,10 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
-    now.queued = waits.inputs + waits.inside.waiting;
+    now.queued = waits.inputs + waits.waiting;
     now.inputs = waits.inputs;
-    now.held = waits.inside.held;
+    now.held = waits.held;
+    now.waiting = waits.texts;
     now.messages = *messages;
     now.context = *context;
     now.window = *window;
@@ -414,45 +419,9 @@ fn last_said(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
     snapshot(status, hub.last_state(), waits, hub.last_seq())
 }
 
-/// What waits for a turn, read at once: together everything a snapshot
-/// counts (`Snapshot::queued`), what the conversation would drop if it
-/// closed now.
-#[derive(Debug, Clone, Copy)]
-struct Waits {
-    /// The inputs sent for a turn (`Snapshot::inputs`): those queued, and
-    /// those sent while a host's job ran (they wait for its end).
-    inputs: usize,
-    /// What waits inside the conversation.
-    inside: Inside,
-}
-
-/// What waits inside the conversation, read at once: everything
-/// ([`Driven::waiting`]), and of it what a gate holds for a person's next
-/// turn ([`Driven::held`], `Snapshot::held`).
-#[derive(Debug, Clone, Copy)]
-struct Inside {
-    waiting: usize,
-    held: usize,
-}
-
-impl Inside {
-    fn of(driven: &impl Driven) -> Self {
-        Self {
-            waiting: driven.waiting(),
-            held: driven.held(),
-        }
-    }
-}
-
-/// What waits: the inputs in `queue` and `deferred`, and `inside`.
-fn waits<D>(
-    queue: &VecDeque<(Input, Vec<Waiter>)>,
-    deferred: &VecDeque<Command<D>>,
-    inside: Inside,
-) -> Waits {
-    let sent = (deferred.iter()).filter(|cmd| matches!(cmd, Command::Submit { .. }));
-    let inputs = queue.len() + sent.count();
-    Waits { inputs, inside }
+/// The running turn as a peer reads it, with what waits as `waits` says.
+fn running(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
+    snapshot(status, State::Running, waits, hub.last_seq())
 }
 
 /// Everyone waiting here is told.

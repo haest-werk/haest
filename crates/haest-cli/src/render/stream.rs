@@ -10,7 +10,7 @@ use haest::{
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
-use super::{Level, Renderer, Tone};
+use super::{Level, Renderer, Tone, first_line};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -85,6 +85,29 @@ impl<O: Write, E: Write> Renderer<O, E> {
                         "Input from another program waits: haest runs it when you press Enter.",
                     );
                 }
+                // At the line prompt nothing lists what waits (the pane
+                // has rows for it): a peer's text that newly waits while
+                // a turn (or a /compact) runs is said once, dim, as its
+                // own line. Between turns nothing is said, a line this
+                // terminal sent itself (`own`) is drawn as sent already,
+                // and a watcher (`attach`) never announces: a text a
+                // stop gives back unread was never shown there.
+                if self.pane.is_none() && !self.watching && status.state != State::Idle {
+                    let mut seen = self.waiting.clone();
+                    seen.extend(self.own.iter().map(|(_, line)| line.clone()));
+                    let mut fresh: Vec<&str> = Vec::new();
+                    for text in &status.waiting {
+                        if let Some(at) = seen.iter().position(|t| t == text) {
+                            seen.remove(at);
+                        } else {
+                            fresh.push(text);
+                        }
+                    }
+                    for text in fresh {
+                        self.note(Tone::Dim, &format!("queued: {}", first_line(text)));
+                    }
+                }
+                self.waiting.clone_from(&status.waiting);
                 self.inputs = status.inputs;
                 self.on_state(ran);
                 if status.state == State::Idle

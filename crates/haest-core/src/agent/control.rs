@@ -236,6 +236,14 @@ impl AgentControl {
         self.inner.queue().len()
     }
 
+    /// The texts of the inputs queued ([`steer`](Self::steer)) and not yet
+    /// read, oldest first: what a host lists as waiting to be read. An
+    /// input the loop took and has not landed yet is not among them (it
+    /// is out of the queue until it lands or goes back).
+    pub fn queued_texts(&self) -> Vec<String> {
+        self.inner.queue().texts()
+    }
+
     /// Drain queued steering input, joined by blank lines; the caller runs it
     /// as the next turn. None when nothing is queued.
     pub fn take_queued(&self) -> Option<String> {

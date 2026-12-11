@@ -105,7 +105,7 @@ fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     message.usage.input = 1200;
     message.usage.output = 34;
     assert!(fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now));
-    let running = text(&fed.row.activity(now, 0, 200));
+    let running = text(&fed.row.activity(now, 200));
     assert!(running.contains("cargo test"), "{running}");
     let spent = text(&fed.row.footer(200)[1]);
     assert!(spent.contains("1.2k in / 34 out"), "spent so far: {spent}");
@@ -114,7 +114,7 @@ fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     assert!(fed.on(&loop_frame(4, end), now));
     assert!(!fed.row.ticking());
-    assert_eq!(text(&fed.row.activity(now, 0, 200)), "", "nothing runs");
+    assert_eq!(text(&fed.row.activity(now, 200)), "", "nothing runs");
     let [place, spent] = fed.row.footer(200).map(|l| text(&l));
     assert!(spent.contains("5.0k in / 60 out"), "{spent}");
     assert!(place.contains(MODEL), "{place}");
@@ -172,7 +172,7 @@ fn narrow_rows_fit_and_keep_what_matters() {
     };
     fed.on(&loop_frame(2, start), now);
     for width in [20, 30, 60] {
-        let shown = text(&fed.row.activity(now, 0, width));
+        let shown = text(&fed.row.activity(now, width));
         assert!(shown.width() <= usize::from(width), "{width}: {shown}");
         assert!(shown.contains("Bash"), "{width}: {shown}");
         let [place, spent] = fed.row.footer(width).map(|l| text(&l));
@@ -180,8 +180,13 @@ fn narrow_rows_fit_and_keep_what_matters() {
         assert!(spent.width() <= usize::from(width), "{width}: {spent}");
         assert!(place.ends_with("work (main)"), "{width}: {place}");
     }
-    let wide = text(&fed.row.activity(now, 0, 200));
-    assert!(counts(&wide).contains(&4), "{wide}");
+    let queued: Vec<String> = fed
+        .row
+        .queued(std::iter::empty(), 20)
+        .iter()
+        .map(text)
+        .collect();
+    assert!(counts(&queued.concat()).contains(&4), "{queued:?}");
 }
 
 /// What waits (the stream's queue and the lines typed meanwhile), the jobs
@@ -205,14 +210,14 @@ fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
     };
     assert!(fed.on(&started(3, "a1"), now));
     assert!(fed.on(&started(4, "a2"), now));
-    // 2 queued + 1 typed, 1 job, 2 subagents.
-    assert_eq!(counts(&text(&fed.row.activity(now, 1, 200))), [3, 1, 2]);
+    // 1 job, 2 subagents: what waits has its own rows.
+    assert_eq!(counts(&text(&fed.row.activity(now, 200))), [1, 2]);
 
     let stopped = subagent(5, "a1", Outbound::SubagentStopped { ok: true });
     assert!(fed.on(&stopped, now));
     assert!(fed.on(&wire_frame(6, Outbound::Jobs { running: vec![] }), now));
     assert!(fed.on(&wire_frame(7, status(0)), now));
-    assert_eq!(counts(&text(&fed.row.activity(now, 0, 200))), [1]);
+    assert_eq!(counts(&text(&fed.row.activity(now, 200))), [1]);
     // The same again changes nothing.
     assert!(!fed.on(&wire_frame(8, status(0)), now));
 }
@@ -264,4 +269,57 @@ fn the_sessions_spend_includes_the_running_turns() {
     let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(5, end), now);
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "at the end");
+}
+
+/// What the conversation queued is listed by its text, one row each,
+/// control characters inert, past a few counted in one more row, never
+/// wider than the pane; the human's typed lines come after it.
+#[test]
+fn queued_inputs_are_listed_by_their_text_then_counted() {
+    let now = Instant::now();
+    let mut fed = Fed::default();
+    let mut status = status_of(State::Running, "m");
+    status.queued = 7;
+    status.waiting = vec![
+        "first \u{1b}[31mred".into(),
+        "x".repeat(300),
+        "third".into(),
+        "fourth".into(),
+        "fifth".into(),
+    ];
+    assert!(fed.on(&wire_frame(1, Outbound::Status(status)), now));
+    let rows: Vec<String> = fed
+        .row
+        .queued(["typed"].into_iter(), 30)
+        .iter()
+        .map(text)
+        .collect();
+    assert!(rows.len() < 7, "a few listed, the rest counted: {rows:?}");
+    assert!(
+        rows[0].contains("first") && !rows[0].contains('\u{1b}'),
+        "{rows:?}"
+    );
+    assert!(rows.iter().all(|r| r.width() <= 30), "{rows:?}");
+    assert!(counts(rows.last().unwrap()).contains(&5), "{rows:?}");
+    assert!(
+        !rows.iter().any(|r| r.contains("typed")),
+        "listed in order: {rows:?}"
+    );
+
+    let mut few = status_of(State::Running, "m");
+    few.queued = 1;
+    few.waiting = vec!["one".into()];
+    fed.on(&wire_frame(2, Outbound::Status(few)), now);
+    let rows: Vec<String> = fed
+        .row
+        .queued(["typed"].into_iter(), 30)
+        .iter()
+        .map(text)
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows[0].contains("one") && rows[1].contains("typed"),
+        "{rows:?}"
+    );
+    assert!(fed.row.queued(std::iter::empty(), 30).len() == 1);
 }
