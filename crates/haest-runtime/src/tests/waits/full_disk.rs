@@ -4,7 +4,7 @@
 use std::{
     io,
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use async_trait::async_trait;
@@ -22,6 +22,9 @@ struct Fills {
     /// A record holding this is lost, though its append says it was
     /// written.
     loses: Option<&'static str>,
+    /// Reads still forced to fail, one per read (T91): armed by a
+    /// test after its turn waits, so only the reads that follow pay.
+    fail_reads: Arc<AtomicUsize>,
 }
 
 impl Fills {
@@ -31,6 +34,7 @@ impl Fills {
             full: full.clone(),
             fills_after: &[],
             loses: None,
+            fail_reads: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -45,6 +49,10 @@ impl Fills {
 #[async_trait]
 impl Fs for Fills {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if self.fail_reads.load(Ordering::SeqCst) > 0 {
+            self.fail_reads.fetch_sub(1, Ordering::SeqCst);
+            return Err(io::Error::other("read failed (injected)"));
+        }
         self.fs.read(path).await
     }
     async fn stat(&self, path: &Path) -> io::Result<FsStat> {
@@ -261,4 +269,70 @@ async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back(
     assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
     assert_eq!(model.requests().len(), 2, "the input was read");
     session.close().await;
+}
+
+/// T91: the wake record lands but reading it back fails once. The
+/// retry reads it, the turn wakes, and no second wake record is
+/// written (a second wake is refused as already woken).
+#[tokio::test]
+async fn a_wake_whose_read_back_fails_once_still_wakes() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let fail_reads = fs.fail_reads.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+
+    fail_reads.store(1, Ordering::SeqCst);
+    rt.wake("go", json!({"build": 7})).await.unwrap();
+    assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
+    let again = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+}
+
+/// T91: reading the wake back keeps failing (every retry). Memory
+/// takes the written record as the truth: the human's input ends
+/// the wait and is read, where before it reported the end unwritten
+/// while the file already showed it, and a second end followed.
+#[tokio::test]
+async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let fail_reads = fs.fail_reads.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("read it"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    let asked = model.requests().len();
+
+    // As many failures as the read-back retries (3): each retry's
+    // read fails, memory notes the write, later reads succeed.
+    fail_reads.store(3, Ordering::SeqCst);
+    let end = rt
+        .human_turn("never mind the go", &mut |_: LoopEvent| {})
+        .await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+    assert!(!end.input_unread, "{end:?}");
+    assert!(rt.waiting().is_none(), "the wait is over");
+    assert_eq!(model.requests().len(), asked + 1, "the input was read");
+    let requests = model.requests();
+    let last = requests.last().unwrap();
+    let read = last.messages.iter().any(|m| {
+        serde_json::to_string(m)
+            .unwrap_or_default()
+            .contains("never mind the go")
+    });
+    assert!(read, "the input was read: {:?}", last.messages);
 }

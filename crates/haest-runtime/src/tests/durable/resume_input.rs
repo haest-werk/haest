@@ -298,11 +298,13 @@ async fn what_the_gate_held_is_held_again_when_the_input_goes_back() {
     }
 }
 
-/// Round 3 C1: a turn waits, and the human types before its wait is over:
-/// the input is steered in and the turn goes on, but its resume fails
-/// before the turn reads anything (the session file cannot be read), with
-/// no stop. The input comes back unread and nothing of it is left on the
-/// control to run later as a turn the human did not start.
+/// Round 3 C1, adjusted for T91: a turn waits, and the human types before
+/// its wait is over: the input is steered in and the turn goes on, but
+/// its resume fails before the turn reads anything (the session file
+/// cannot be read), with no stop. The input comes back unread and
+/// nothing of it is left on the control to run later as a turn the human
+/// did not start. (A single read failure at the wake's read-back is
+/// retried since T91; this failure lands on the resume's read.)
 #[tokio::test]
 async fn a_resume_that_fails_before_reading_the_input_leaves_it_unread() {
     let disk = Faulty::new();
@@ -323,9 +325,14 @@ async fn a_resume_that_fails_before_reading_the_input_leaves_it_unread() {
     );
     let mut rt = built.await.unwrap();
     waits::turn_that_waits(&mut rt).await;
-    // The wait's end is written, then the resume's first read fails.
-    let refuses = disk.clone();
-    disk.on_next_append(move || refuses.refuse_next_read());
+    // The wait's end is written and read back, then the resume's
+    // first read fails: the append arms a hook on the read-back
+    // read, which refuses the read after it.
+    let armed = disk.clone();
+    disk.on_next_append(move || {
+        let refusing = armed.clone();
+        armed.on_next_read(move || refusing.refuse_reads(1));
+    });
     let end = rt.human_turn(INPUT, &mut |_: LoopEvent| {}).await;
     assert!(!reached(&model, INPUT), "{end:?}");
     assert!(end.input_unread, "{end:?}");

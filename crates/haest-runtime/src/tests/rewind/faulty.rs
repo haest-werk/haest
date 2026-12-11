@@ -7,7 +7,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -31,6 +31,10 @@ pub(in crate::tests) struct Faulty {
     on_append: Mutex<Option<OnRead>>,
     /// The next read fails ([`Faulty::refuse_next_read`]).
     refuses_a_read: AtomicBool,
+    /// Reads still forced to fail, one per read, checked before
+    /// [`Faulty::on_read`] runs: an `on_next_read` hook can arm the
+    /// failure for the read after its own.
+    fail_reads: AtomicUsize,
 }
 
 impl Faulty {
@@ -42,6 +46,7 @@ impl Faulty {
             on_read: Mutex::default(),
             on_append: Mutex::default(),
             refuses_a_read: AtomicBool::new(false),
+            fail_reads: AtomicUsize::new(0),
         })
     }
 
@@ -49,6 +54,12 @@ impl Faulty {
     #[cfg(feature = "durable")]
     pub(in crate::tests) fn refuse_next_read(&self) {
         self.refuses_a_read.store(true, Ordering::SeqCst);
+    }
+
+    /// The next `n` reads fail, as a disk that went away does.
+    #[cfg(feature = "durable")]
+    pub(in crate::tests) fn refuse_reads(&self, n: usize) {
+        self.fail_reads.store(n, Ordering::SeqCst);
     }
 
     /// `then` runs once, just before the next append: what another task
@@ -90,6 +101,10 @@ impl Faulty {
 #[async_trait]
 impl Fs for Faulty {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if self.fail_reads.load(Ordering::SeqCst) > 0 {
+            self.fail_reads.fetch_sub(1, Ordering::SeqCst);
+            return Err(io::Error::other("Input/output error"));
+        }
         let then = self.on_read.lock().unwrap().take();
         if let Some(then) = then {
             then();

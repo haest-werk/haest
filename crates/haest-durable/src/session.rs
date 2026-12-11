@@ -122,6 +122,20 @@ impl DurableSession {
         Ok(self.waiting.as_ref())
     }
 
+    /// The waiting run's end was recorded and reading the file back
+    /// keeps failing: memory notes the write as the truth, so the
+    /// turn goes on with it instead of waiting on against the file.
+    /// Whether anything waits.
+    pub fn note_woken(&mut self) -> bool {
+        match &mut self.waiting {
+            Some(waiting) => {
+                waiting.woken = true;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The key the next turn runs under: `<session id>/<n>`.
     pub fn next_key(&mut self) -> RunKey {
         self.turns += 1;

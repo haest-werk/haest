@@ -141,12 +141,14 @@ pub enum WakeError {
         /// The most a wait takes.
         max: usize,
     },
-    /// The event could not be written to the session file (a full disk),
-    /// or the file does not show it after: it was not taken, and the turn
-    /// still waits for it.
-    #[error("the event could not be recorded")]
+    /// The wait's end could not be written to the session file (a full
+    /// disk), or the file does not show it after: it was not taken, and
+    /// the turn still waits for it.
+    #[error("the wait's end could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
-    /// The session file could not be read back.
+    /// The session file could not be read back after the wait's end was
+    /// written, and nothing waits in memory to take that write as the
+    /// truth.
     #[error("the session file cannot be read")]
     Read(#[source] io::Error),
 }
