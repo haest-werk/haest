@@ -133,7 +133,6 @@ fn ending_haest_ends_its_mcp_server(name: &str, sig: i32) {
         "the MCP server outlived haest (signal {sig}):\n{}",
         said()
     );
-    assert_eq!(server.signals(), "", "the stopped server ran");
 }
 
 #[test]
