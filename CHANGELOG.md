@@ -1076,22 +1076,32 @@ below).
 
 ### Fixes
 
-- haest-cli: `haest attach` holds keys typed before its first frame
-  until the frame is drawn (ECHO and ISIG held off meanwhile in line
-  mode), so a line typed as the terminal attaches is read below the
-  history it was typed against, never above it. Ctrl+C pressed in
-  that wait does not end attach: the prompt reads it when the wait
-  ends. The wait ends at the first frame, at the session's end, or
-  after ANSWER_WAIT (10 s), whichever comes first; a session
-  answering neither its snapshot nor its stream holds the keys about
-  twice that long.
+- haest-cli: `haest attach` in line mode holds keys typed before its
+  first frame until the frame is drawn (ECHO held off meanwhile, and
+  Ctrl+Z, which the prompt reads after), so a line typed as the
+  terminal attaches is read below the history it was typed against,
+  never above it. The hold ends at the first frame, at the session's
+  end, or after ANSWER_WAIT (10 s), whichever comes first. The TUI's
+  pane has no such hold: its composer reads keys from the moment the
+  pane opens, which is once the snapshot is in.
+- haest-cli: Ctrl+C while `haest attach` waits (to find the session,
+  for its hello, for the terminal's colours, for its snapshot, and in
+  line mode for the first frame) ends attach at once with exit 130,
+  the terminal's modes put back. Without it, a session that answers
+  nothing holds the terminal at most for the dial (2 s, and 2 s more
+  for each wedged session dialed to find the one when no id is given),
+  the colour query (1 s, 2 s for an answer begun late), the snapshot
+  (10 s) and the first frame (10 s more). Once the first
+  frame is drawn, Ctrl+C stops the turn that runs, as before.
 - haest-cli: `haest ctl logs --follow` and a `--bg` start's readiness
   wait end on their bounds against a session that accepts and never
   says hello, where `connect_session` hung them forever (the dial's
   new two-second hello bound, above).
 - haest-gui: a session that never says hello is now answered with the
   dial's `TransportError::HelloTimeout` after two seconds, instead of
-  the window's own ten-second no-hello wait around the dial.
+  the window's own ten-second no-hello wait around the dial. A request
+  whose connection fails so (or does not open) now says "could not
+  connect to the haest", where it said the socket did not open.
 - haest-cli: in the TUI's pane, a line typed during a turn after a slash
   command typed during it (`/clear`, `/model`, `/rewind`) was sent into
   the running turn at once, ahead of the command: the model read it in the

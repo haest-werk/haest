@@ -10,6 +10,8 @@ mod pane;
 #[path = "attach/stub.rs"]
 mod stub;
 mod support;
+#[path = "attach/wait.rs"]
+mod wait;
 
 use std::{os::fd::OwnedFd, process::Command, time::Duration};
 
