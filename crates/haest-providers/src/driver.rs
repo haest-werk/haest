@@ -223,7 +223,7 @@ impl PartAcc {
     /// tool's name and the input streamed so far.
     pub(crate) fn written(&self) -> usize {
         let part = match &self.part {
-            AssistantPart::Text { text } => text.chars().count(),
+            AssistantPart::Text { text, .. } => text.chars().count(),
             AssistantPart::Thinking { thinking, .. } => thinking.chars().count(),
             AssistantPart::ToolCall(call) => call.name.chars().count(),
             _ => 0,

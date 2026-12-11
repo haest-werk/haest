@@ -181,7 +181,7 @@ impl Provider for ScriptedProvider {
         });
         let mut events: Vec<ProviderEvent> = (msg.content.iter())
             .map(|part| match part {
-                AssistantPart::Text { text } => ProviderEvent::TextDelta(text.clone()),
+                AssistantPart::Text { text, .. } => ProviderEvent::TextDelta(text.clone()),
                 AssistantPart::Thinking { thinking, .. } => {
                     ProviderEvent::ThinkingDelta(thinking.clone())
                 }
@@ -206,7 +206,7 @@ impl Provider for ScriptedProvider {
 /// reason `end_turn`, usage 10 tokens in and 5 out.
 pub fn text_answer(text: &str) -> AssistantMessage {
     let mut m = AssistantMessage::start("scripted", "m");
-    m.content.push(AssistantPart::Text { text: text.into() });
+    m.content.push(AssistantPart::text(text));
     m.usage = Usage {
         input: 10,
         output: 5,

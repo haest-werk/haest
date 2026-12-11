@@ -70,7 +70,7 @@ fn answer(parts: Vec<AssistantPart>, usage: Usage) -> LoopEvent {
 }
 
 fn text(t: &str) -> AssistantPart {
-    AssistantPart::Text { text: t.into() }
+    AssistantPart::text(t)
 }
 
 fn thinking(t: &str) -> AssistantPart {

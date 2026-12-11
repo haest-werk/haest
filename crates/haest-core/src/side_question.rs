@@ -26,9 +26,7 @@ fn asked(question: &str) -> Message {
 /// An earlier answer of the side thread, as the model `resolved` gave it.
 fn answered(resolved: &ResolvedModel, response: &str) -> Message {
     let mut answer = AssistantMessage::start(resolved.provider().id(), resolved.model());
-    answer.content.push(AssistantPart::Text {
-        text: response.to_string(),
-    });
+    answer.content.push(AssistantPart::text(response));
     Message::Assistant(answer)
 }
 

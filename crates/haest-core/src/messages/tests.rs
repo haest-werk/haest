@@ -158,3 +158,82 @@ fn an_error_kind_round_trips_and_an_unknown_one_reads_as_other() {
     let read = serde_json::from_str::<AssistantMessage>(&newer).unwrap();
     assert_eq!(read.error_kind, Some(ErrorKind::Other));
 }
+
+/// `text` marked `phase`.
+fn phased(text: &str, phase: TextPhase) -> AssistantPart {
+    AssistantPart::Text {
+        text: text.into(),
+        phase: Some(phase),
+    }
+}
+
+/// A text's phase is stored with it and read back; a text with none writes
+/// no `phase` key (a session from before phases replays byte for byte); a
+/// phase a newer haest wrote reads as none, the answer kept.
+#[test]
+fn a_text_phase_round_trips_and_an_unknown_one_reads_as_none() {
+    let mut m = AssistantMessage::start("p", "m");
+    m.content = vec![
+        phased("Looking.", TextPhase::Commentary),
+        AssistantPart::text("plain"),
+        phased("Done.", TextPhase::FinalAnswer),
+    ];
+    let json = serde_json::to_value(&m).unwrap();
+    assert_eq!(
+        json["content"],
+        json!([
+            {"type": "text", "text": "Looking.", "phase": "commentary"},
+            {"type": "text", "text": "plain"},
+            {"type": "text", "text": "Done.", "phase": "final_answer"},
+        ])
+    );
+    assert_eq!(
+        serde_json::from_value::<AssistantMessage>(json.clone()).unwrap(),
+        m
+    );
+    let mut newer = json;
+    newer["content"][0]["phase"] = json!("partial_answer");
+    let read = serde_json::from_value::<AssistantMessage>(newer).unwrap();
+    assert_eq!(read.content[0], AssistantPart::text("Looking."));
+    assert_eq!(read.content[1..], m.content[1..]);
+}
+
+/// Only an answer that calls nothing and whose visible text is all marked
+/// commentary is a bare progress note; whitespace-only text does not count,
+/// and text without a phase never makes one.
+#[test]
+fn only_visible_commentary_without_a_call_is_commentary_only() {
+    let answer = |parts: Vec<AssistantPart>| AssistantMessage {
+        content: parts,
+        ..AssistantMessage::start("p", "m")
+    };
+    let note = || phased("Checking the tests.", TextPhase::Commentary);
+    let call = || {
+        AssistantPart::ToolCall(ToolCall {
+            id: "c1".into(),
+            name: "Read".into(),
+            input: serde_json::Map::new(),
+        })
+    };
+    let thinking = AssistantPart::Thinking {
+        thinking: "hm".into(),
+        signature: None,
+        redacted: None,
+    };
+    assert!(answer(vec![note()]).is_commentary_only());
+    assert!(
+        answer(vec![
+            thinking,
+            note(),
+            phased(" \n", TextPhase::FinalAnswer)
+        ])
+        .is_commentary_only()
+    );
+    assert!(answer(vec![note(), AssistantPart::text("  ")]).is_commentary_only());
+    assert!(!answer(vec![]).is_commentary_only());
+    assert!(!answer(vec![phased("  ", TextPhase::Commentary)]).is_commentary_only());
+    assert!(!answer(vec![note(), call()]).is_commentary_only());
+    assert!(!answer(vec![note(), AssistantPart::text("Done.")]).is_commentary_only());
+    assert!(!answer(vec![note(), phased("Done.", TextPhase::FinalAnswer)]).is_commentary_only());
+    assert!(!answer(vec![AssistantPart::text("Done.")]).is_commentary_only());
+}

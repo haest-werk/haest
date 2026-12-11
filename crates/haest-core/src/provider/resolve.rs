@@ -61,7 +61,7 @@ impl ResolvedModel {
     ///     fn stream(&self, req: ProviderRequest) -> ProviderStream {
     ///         let mut answer = AssistantMessage::start(self.id(), &req.model);
     ///         answer_stream(|_deltas| async move {
-    ///             answer.content.push(AssistantPart::Text { text: "Tides".into() });
+    ///             answer.content.push(AssistantPart::text("Tides"));
     ///             answer
     ///         })
     ///     }

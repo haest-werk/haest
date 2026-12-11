@@ -619,9 +619,7 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
         ```sh\ncargo test --profile fast 2>&1 | tee test.log | tail -5\n```\n\n\
         | Stage | Time |\n|---|---|\n| Resolve | 0.4 s |\n| Compile | 38.9 s |\n| Link | 1.9 s |\n";
     let mut done = AssistantMessage::start("openrouter", "anthropic/claude-haiku-5.5");
-    done.content = vec![AssistantPart::Text {
-        text: answer_text.into(),
-    }];
+    done.content = vec![AssistantPart::text(answer_text)];
     done.usage = Usage::default()
         .with_input(410)
         .with_output(260)

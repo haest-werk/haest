@@ -84,7 +84,7 @@ async fn a_content_array_streams_its_text_as_the_answer_and_its_thinking_as_thin
         .iter()
         .map(|p| match p {
             AssistantPart::Thinking { thinking, .. } => ("thinking", thinking.as_str()),
-            AssistantPart::Text { text } => ("text", text.as_str()),
+            AssistantPart::Text { text, .. } => ("text", text.as_str()),
             other => panic!("{other:?}"),
         })
         .collect();

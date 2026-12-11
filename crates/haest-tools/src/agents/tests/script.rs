@@ -25,7 +25,7 @@ pub(super) fn now(
 }
 
 pub(super) fn say(text: &str) -> Vec<AssistantPart> {
-    vec![AssistantPart::Text { text: text.into() }]
+    vec![AssistantPart::text(text)]
 }
 
 pub(super) fn call(id: &str, name: &str, input: Value) -> AssistantPart {

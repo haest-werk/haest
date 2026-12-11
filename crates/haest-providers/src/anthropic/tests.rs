@@ -74,7 +74,7 @@ async fn thinking_with_signature_text_and_a_streamed_tool_call_fold_into_one_mes
                 signature: Some("SIG".into()),
                 redacted: None
             },
-            AssistantPart::Text { text: "ok".into() },
+            AssistantPart::text("ok"),
             AssistantPart::ToolCall(ToolCall {
                 id: "tu_1".into(),
                 name: "Read".into(),
@@ -119,12 +119,7 @@ async fn a_stream_that_dies_keeps_text_but_not_the_half_built_tool_call() {
         let (_, msg) = collect(provider(&t).stream(request("claude-sonnet-5"))).await;
         assert_eq!(msg.stop_reason, StopReason::Error);
         assert!(msg.error_message.as_ref().unwrap().contains(why));
-        assert_eq!(
-            msg.content,
-            vec![AssistantPart::Text {
-                text: "part".into()
-            }]
-        );
+        assert_eq!(msg.content, vec![AssistantPart::text("part")]);
     }
 }
 

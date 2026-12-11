@@ -78,7 +78,7 @@ impl Stream {
                         live: false,
                     });
                 }
-                AssistantPart::Text { text } if !text.trim().is_empty() => {
+                AssistantPart::Text { text, .. } if !text.trim().is_empty() => {
                     self.push(ItemKind::Answer {
                         text: text.clone(),
                         live: false,

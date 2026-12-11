@@ -73,7 +73,7 @@ impl Deltas {
 ///     for word in ["hello ", "there"] {
 ///         deltas.text(word);
 ///     }
-///     answer.content.push(AssistantPart::Text { text: "hello there".into() });
+///     answer.content.push(AssistantPart::text("hello there"));
 ///     answer
 /// });
 /// let events: Vec<ProviderEvent> = stream.collect().await;
@@ -140,8 +140,7 @@ mod tests {
 
     fn answer(text: &str) -> AssistantMessage {
         let mut m = AssistantMessage::start("test", "m");
-        m.content
-            .push(crate::messages::AssistantPart::Text { text: text.into() });
+        m.content.push(crate::messages::AssistantPart::text(text));
         m
     }
 

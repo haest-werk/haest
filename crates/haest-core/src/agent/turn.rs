@@ -381,7 +381,7 @@ fn has_visible_text(answer: &AssistantMessage) -> bool {
     answer
         .content
         .iter()
-        .any(|p| matches!(p, AssistantPart::Text { text } if !text.trim().is_empty()))
+        .any(|p| matches!(p, AssistantPart::Text { text, .. } if !text.trim().is_empty()))
 }
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,

@@ -216,9 +216,7 @@ fn the_request_estimate_counts_the_baseline_once_as_the_tools() {
 fn an_empty_answer_says_nothing_and_a_signed_thought_or_a_call_does() {
     let mut empty = AssistantMessage::start("anthropic", "m");
     assert!(!says_something(&empty));
-    empty.content.push(AssistantPart::Text {
-        text: String::new(),
-    });
+    empty.content.push(AssistantPart::text(""));
     assert!(!says_something(&empty));
     let mut thought = AssistantMessage::start("anthropic", "m");
     thought.content.push(AssistantPart::Thinking {

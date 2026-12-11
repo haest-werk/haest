@@ -202,9 +202,8 @@ mod tests {
     async fn a_cut_model_call_says_so_with_its_partial_text() {
         let mut cut = haest_core::AssistantMessage::start("scripted", "m");
         cut.stop_reason = haest_core::StopReason::MaxTokens;
-        cut.content.push(haest_core::AssistantPart::Text {
-            text: "half an ans".into(),
-        });
+        cut.content
+            .push(haest_core::AssistantPart::text("half an ans"));
         let provider = ScriptedProvider::new([cut]);
         let shared = SharedDeps::new(provider.resolver(), "/", ShutWorkspace);
         let model = scripted(shared.models().clone(), "scripted:m");

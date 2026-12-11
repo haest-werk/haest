@@ -22,7 +22,7 @@ fn assistant(provider: &str) -> AssistantMessage {
             signature: Some("ENC1".into()),
             redacted: None,
         },
-        AssistantPart::Text { text: "ok".into() },
+        AssistantPart::text("ok"),
         AssistantPart::ToolCall(ToolCall {
             id: "call_1".into(),
             name: "Read".into(),

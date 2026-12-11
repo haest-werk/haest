@@ -89,7 +89,7 @@ fn assistant_items(msg: &AssistantMessage, provider_id: &str, out: &mut Vec<Valu
                     json!({"type": "reasoning", "summary": summary, "encrypted_content": sig}),
                 );
             }
-            AssistantPart::Text { text } => {
+            AssistantPart::Text { text, .. } => {
                 if !text.is_empty() {
                     out.push(json!({"role": "assistant", "content": text}));
                 }

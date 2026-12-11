@@ -36,8 +36,7 @@ impl haest::core::Provider for Behind {
                 }));
                 m.stop_reason = StopReason::ToolUse;
             } else {
-                let text = "carry on".into();
-                m.content.push(AssistantPart::Text { text });
+                m.content.push(AssistantPart::text("carry on"));
             }
             m
         })

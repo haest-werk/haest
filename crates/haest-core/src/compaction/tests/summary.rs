@@ -90,12 +90,8 @@ async fn a_summary_cut_off_at_its_token_limit_is_not_a_summary() {
 #[tokio::test]
 async fn a_warm_reply_that_calls_a_tool_is_not_a_summary() {
     let mut warm = tool_answer(&[("x", "Echo", json!({}))]);
-    warm.content.insert(
-        0,
-        AssistantPart::Text {
-            text: "Let me check X first.".into(),
-        },
-    );
+    warm.content
+        .insert(0, AssistantPart::text("Let me check X first."));
     let (res, _) = compact_on(warm.clone(), text_answer("COLD")).await;
     let res = res.unwrap().unwrap();
     assert_eq!(

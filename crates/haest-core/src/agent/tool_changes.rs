@@ -80,7 +80,7 @@ pub(crate) fn tool_change(
 /// later request of the conversation would be refused.
 pub(crate) fn says_something(answer: &AssistantMessage) -> bool {
     answer.content.iter().any(|part| match part {
-        AssistantPart::Text { text } => !text.is_empty(),
+        AssistantPart::Text { text, .. } => !text.is_empty(),
         AssistantPart::Thinking {
             signature,
             redacted,

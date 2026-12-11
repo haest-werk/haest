@@ -762,6 +762,18 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-core: `AssistantPart::Text` gains `phase: Option<TextPhase>`
+  (T135), what the provider marked the text as: a progress note
+  (`TextPhase::Commentary`, new) or the answer (`TextPhase::FinalAnswer`).
+  The variant is `#[non_exhaustive]` now, so a field it gains later breaks
+  no host: build one with the new `AssistantPart::text(text)` (where
+  `AssistantPart::Text { text: ... }` was) and match it with `..`
+  (`AssistantPart::Text { text, .. }`). The session file and `--json`
+  keep their shape: a text with no phase writes no `phase` key, so a
+  session from before replays byte for byte, and a phase word a newer
+  haest wrote reads as none. New: `AssistantMessage::is_commentary_only`,
+  an answer that calls no tool and whose visible text is all commentary
+  (a progress note that ended a call; the loop does not read it yet).
 - haest-transport: `connect_session` no longer waits forever for a
   peer's hello: past two seconds the dial fails with
   `TransportError::HelloTimeout`. A peer slower than that to say

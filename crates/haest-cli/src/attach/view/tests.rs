@@ -105,9 +105,7 @@ const ASKS: &str = "```anvil\n@choice id=env\n? Where?\n- a | A\n- b | B\n```\n"
 /// Main's answer `text`, as frame `seq`.
 fn answer(seq: u64, text: &str) -> Frame {
     let mut message = haest::AssistantMessage::start("p", "m");
-    message
-        .content
-        .push(haest::AssistantPart::Text { text: text.into() });
+    message.content.push(haest::AssistantPart::text(text));
     loop_frame(seq, LoopEvent::Assistant { message })
 }
 

@@ -10,9 +10,9 @@ use super::*;
 #[test]
 fn an_earlier_message_is_drawn_as_it_went_by_and_runs_no_turn() {
     let mut message = AssistantMessage::start("p", "m");
-    message.content.push(haest::AssistantPart::Text {
-        text: "the answer".into(),
-    });
+    message
+        .content
+        .push(haest::AssistantPart::text("the answer"));
     let evs = [LoopEvent::Assistant { message }, read_result(false)];
     let drawn = |earlier: bool| {
         let (mut out, mut err) = (Vec::new(), Vec::new());

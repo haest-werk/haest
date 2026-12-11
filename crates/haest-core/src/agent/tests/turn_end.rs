@@ -122,7 +122,7 @@ async fn each_turn_re_prompts_its_own_empty_reply_once() {
 /// would not change why it said nothing.
 #[tokio::test]
 async fn only_a_finished_reply_without_visible_text_is_re_prompted() {
-    let text = |t: &str| AssistantPart::Text { text: t.into() };
+    let text = |t: &str| AssistantPart::text(t);
     let mut cut_off = empty_reply();
     cut_off.stop_reason = StopReason::MaxTokens;
     let mut refused = empty_reply();

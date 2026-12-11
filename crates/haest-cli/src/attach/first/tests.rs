@@ -23,9 +23,7 @@ fn said(text: &str) -> Message {
 
 fn answered(text: &str) -> Message {
     let mut message = AssistantMessage::start("p", "m");
-    message
-        .content
-        .push(AssistantPart::Text { text: text.into() });
+    message.content.push(AssistantPart::text(text));
     Message::Assistant(message)
 }
 

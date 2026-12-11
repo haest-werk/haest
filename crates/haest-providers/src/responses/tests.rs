@@ -71,7 +71,7 @@ fn reasoning_turn() -> Vec<Value> {
 }
 
 fn text(t: &str) -> AssistantPart {
-    AssistantPart::Text { text: t.into() }
+    AssistantPart::text(t)
 }
 
 #[tokio::test]

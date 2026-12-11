@@ -276,7 +276,7 @@ pub(crate) fn finish_message(msg: &mut AssistantMessage, st: StreamState, failed
         });
     }
     if !st.text.is_empty() {
-        msg.content.push(AssistantPart::Text { text: st.text });
+        msg.content.push(AssistantPart::text(st.text));
     }
     let mut data = Map::new();
     if !st.reasoning_details.is_empty() {

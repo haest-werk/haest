@@ -90,9 +90,7 @@ fn stop_reason(reason: Option<&str>) -> StopReason {
 /// The part a `content_block_start` opens, or None for a block haest does not keep.
 fn start_part(block: &Value) -> Option<AssistantPart> {
     Some(match block.get("type").and_then(Value::as_str)? {
-        "text" => AssistantPart::Text {
-            text: str_field(block, "text"),
-        },
+        "text" => AssistantPart::text(str_field(block, "text")),
         "thinking" => AssistantPart::Thinking {
             thinking: str_field(block, "thinking"),
             signature: block
@@ -124,7 +122,7 @@ fn apply_delta(acc: &mut PartAcc, delta: &Value) -> Option<ProviderEvent> {
     match (delta.get("type").and_then(Value::as_str)?, &mut acc.part) {
         ("text_delta", part) => {
             let text = str_field(delta, "text");
-            if let AssistantPart::Text { text: t } = part {
+            if let AssistantPart::Text { text: t, .. } = part {
                 t.push_str(&text);
             }
             Some(ProviderEvent::TextDelta(text))

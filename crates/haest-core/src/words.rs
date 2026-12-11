@@ -67,6 +67,18 @@ where
     Ok(word.map(|w| w.parse().unwrap_or(T::UNKNOWN)))
 }
 
+/// An optional word whose absence already means "not known": a word this
+/// haest does not know (a newer haest's) reads as None, as an absent or
+/// null one does. Only a value that is not a string is refused.
+pub(crate) fn known_opt<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    let word = <Option<String> as serde::Deserialize>::deserialize(d)?;
+    Ok(word.and_then(|w| w.parse().ok()))
+}
+
 /// A set of switches named by words, in one fixed order.
 ///
 /// [`word_set!`](crate::word_set) implements it; read a list setting with
@@ -334,7 +346,7 @@ mod tests {
         catalog::{InputModality, OpenRouterEffort},
         compaction::SummaryPath,
         deferred_tools::DeferMode,
-        messages::{MediaKind, StopReason},
+        messages::{MediaKind, StopReason, TextPhase},
         provider::{Effort, WebSearchEngine},
         skills::SkillSource,
         task_board::TaskStatus,
@@ -365,6 +377,7 @@ mod tests {
         assert_eq!(words, TaskStatus::WORDS);
         round_trips(MediaKind::ALL, |v| v.as_str());
         round_trips(StopReason::ALL, |v| v.as_str());
+        round_trips(TextPhase::ALL, |v| v.as_str());
         round_trips(InputModality::ALL, |v| v.as_str());
         round_trips(OpenRouterEffort::ALL, |v| v.as_str());
         round_trips(SummaryPath::ALL, |v| v.as_str());

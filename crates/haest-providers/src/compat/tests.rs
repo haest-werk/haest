@@ -84,9 +84,7 @@ async fn text_reasoning_fragmented_tool_calls_usage_and_cost_fold_into_one_messa
                 signature: None,
                 redacted: None
             },
-            AssistantPart::Text {
-                text: "Hello".into()
-            },
+            AssistantPart::text("Hello"),
             AssistantPart::ToolCall(ToolCall {
                 id: "call_1".into(),
                 name: "Read".into(),
@@ -114,12 +112,7 @@ async fn a_mid_stream_error_keeps_the_text_drops_half_built_tool_calls_and_ends_
     .await;
     assert_eq!(msg.stop_reason, StopReason::Error);
     assert_eq!(msg.error_message.as_deref(), Some("upstream overloaded"));
-    assert_eq!(
-        msg.content,
-        vec![AssistantPart::Text {
-            text: "partial".into()
-        }]
-    );
+    assert_eq!(msg.content, vec![AssistantPart::text("partial")]);
 }
 
 #[tokio::test]
@@ -222,7 +215,7 @@ fn generic_servers_get_plain_strings_and_no_vendor_fields() {
 fn assistant_tool_calls_and_tool_results_round_trip_into_chat_format() {
     let mut assistant = AssistantMessage::start("openrouter", "m");
     assistant.content = vec![
-        AssistantPart::Text { text: "ok".into() },
+        AssistantPart::text("ok"),
         AssistantPart::ToolCall(ToolCall {
             id: "t1".into(),
             name: "Read".into(),

@@ -40,12 +40,9 @@ fn with_look(answer: crate::messages::AssistantMessage) -> (crate::agent::Agent,
 #[tokio::test]
 async fn a_tool_called_beside_text_is_not_run_and_the_text_is_the_answer() {
     let mut answer = tool_answer(&[("c1", "Look", json!({}))]);
-    answer.content.insert(
-        0,
-        AssistantPart::Text {
-            text: "The word is PELICAN.".into(),
-        },
-    );
+    answer
+        .content
+        .insert(0, AssistantPart::text("The word is PELICAN."));
     let (agent, ran) = with_look(answer);
 
     let answered = ask(&agent.view(), "which word?").await.unwrap();

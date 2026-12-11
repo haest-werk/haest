@@ -194,9 +194,7 @@ fn an_image_counts_as_its_token_cost_not_its_base64() {
     let estimate = estimate_request_tokens("", &with_image, &[]);
     assert!(estimate > 1600 && estimate < 2000, "{estimate}");
     let text_only = [Message::Assistant(AssistantMessage {
-        content: vec![AssistantPart::Text {
-            text: "x".repeat(4000),
-        }],
+        content: vec![AssistantPart::text("x".repeat(4000))],
         ..AssistantMessage::start("p", "m")
     })];
     assert!(estimate_request_tokens("", &text_only, &[]) >= 1000);

@@ -11,9 +11,7 @@ use crate::anvil::tests::{picked, sent};
 
 fn answer(text: &str, stop_reason: StopReason) -> Message {
     let mut answer = AssistantMessage::start("p", "m");
-    answer
-        .content
-        .push(AssistantPart::Text { text: text.into() });
+    answer.content.push(AssistantPart::text(text));
     answer.stop_reason = stop_reason;
     Message::Assistant(answer)
 }

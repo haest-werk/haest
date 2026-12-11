@@ -248,9 +248,7 @@ fn main_frame(seq: u64, body: Body) -> Frame {
 
 pub(crate) fn answer(text: &str) -> LoopEvent {
     let mut message = AssistantMessage::start("p", "m");
-    message
-        .content
-        .push(haest::AssistantPart::Text { text: text.into() });
+    message.content.push(haest::AssistantPart::text(text));
     LoopEvent::Assistant { message }
 }
 
@@ -317,8 +315,7 @@ fn a_watcher_sees_an_anvil_answer_as_the_block_it_answered() {
 fn two_answers_in_one_turn_are_two_lines() {
     let answer = |text: &str| {
         let mut m = AssistantMessage::start("p", "m");
-        m.content
-            .push(haest::AssistantPart::Text { text: text.into() });
+        m.content.push(haest::AssistantPart::text(text));
         m
     };
     let evs = [

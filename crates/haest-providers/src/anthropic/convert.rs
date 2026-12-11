@@ -59,7 +59,7 @@ fn assistant_blocks(msg: &AssistantMessage, provider_id: &str) -> Vec<Value> {
                     out.push(json!({"type": "thinking", "thinking": thinking, "signature": sig}));
                 }
             }
-            AssistantPart::Text { text } => {
+            AssistantPart::Text { text, .. } => {
                 // Whitespace-only text is dropped: Anthropic refuses it
                 // (400, "text content blocks must contain non-whitespace
                 // text"), verified live T92 review F1. A reply the loop

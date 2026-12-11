@@ -85,7 +85,7 @@ impl ResponsesFold {
 
     fn append_to(&mut self, index: u64, thinking: bool, delta: &str) -> Option<ProviderEvent> {
         match (&mut self.items.get_mut(&index)?.part, thinking) {
-            (AssistantPart::Text { text }, false) => {
+            (AssistantPart::Text { text, .. }, false) => {
                 text.push_str(delta);
                 Some(ProviderEvent::TextDelta(delta.to_string()))
             }
@@ -104,9 +104,7 @@ impl ResponsesFold {
                 signature: None,
                 redacted: None,
             },
-            "message" => AssistantPart::Text {
-                text: String::new(),
-            },
+            "message" => AssistantPart::text(""),
             // The id the start streams under is the call's for good: one
             // the item does not name is given here.
             "function_call" => AssistantPart::ToolCall(ToolCall {
@@ -157,7 +155,7 @@ impl ResponsesFold {
                     *signature = Some(enc.to_string());
                 }
             }
-            (Some("message"), AssistantPart::Text { text }) => {
+            (Some("message"), AssistantPart::Text { text, .. }) => {
                 let content = item.get("content").and_then(Value::as_array);
                 let Some(content) = content.filter(|c| !c.is_empty()) else {
                     return;
@@ -188,7 +186,7 @@ impl ResponsesFold {
 
 fn keep(p: &AssistantPart) -> bool {
     match p {
-        AssistantPart::Text { text } => !text.is_empty(),
+        AssistantPart::Text { text, .. } => !text.is_empty(),
         AssistantPart::Thinking {
             thinking,
             signature,

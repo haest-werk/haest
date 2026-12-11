@@ -34,7 +34,7 @@ pub(crate) fn replay(
             Message::Assistant(m) => {
                 for part in &m.content {
                     match part {
-                        AssistantPart::Text { text } if !text.is_empty() => {
+                        AssistantPart::Text { text, .. } if !text.is_empty() => {
                             tell.tell(agent_text(text.clone()));
                         }
                         AssistantPart::Thinking { thinking, .. } if !thinking.is_empty() => {

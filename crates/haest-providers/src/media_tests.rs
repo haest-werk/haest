@@ -117,12 +117,8 @@ fn anthropic_tool_media_rides_inside_the_tool_result() {
 fn anthropic_drops_whitespace_only_text_parts() {
     let mut answer = AssistantMessage::start("anthropic", "m");
     answer.content = vec![
-        AssistantPart::Text {
-            text: " \n\t".into(),
-        },
-        AssistantPart::Text {
-            text: "the answer".into(),
-        },
+        AssistantPart::text(" \n\t"),
+        AssistantPart::text("the answer"),
     ];
     let msgs = to_anthropic_messages(&[Message::Assistant(answer)], "anthropic", FIVE, false);
     let blocks = msgs[0]["content"].as_array().unwrap();

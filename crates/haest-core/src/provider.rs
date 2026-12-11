@@ -232,7 +232,7 @@ pub(crate) async fn final_message(
 ///         answer_stream(|deltas| async move {
 ///             // A real provider sends each piece as its API streams it.
 ///             deltas.text(said.as_str());
-///             answer.content.push(AssistantPart::Text { text: said });
+///             answer.content.push(AssistantPart::text(said));
 ///             answer
 ///         })
 ///     }

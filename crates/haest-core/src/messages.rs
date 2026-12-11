@@ -18,7 +18,7 @@
 //! use haest_core::{AssistantMessage, AssistantPart, Message};
 //!
 //! let mut answer = AssistantMessage::start("anthropic", "claude-x");
-//! answer.content.push(AssistantPart::Text { text: "hi".into() });
+//! answer.content.push(AssistantPart::text("hi"));
 //! let history = vec![Message::user("say hi"), Message::Assistant(answer)];
 //!
 //! let line = serde_json::to_string(&history[0])?;
@@ -30,65 +30,19 @@
 //! [`Provider`]: crate::Provider
 
 mod known;
+mod part;
 mod tool_change;
 pub(crate) mod usage;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use known::known_types;
 pub(crate) use known::{has_variant, known_media};
+pub use part::{AssistantPart, TextPhase, ToolCall};
 pub use tool_change::{ToolChange, ToolChangeMessage};
 pub use usage::Usage;
 pub(crate) use usage::{add_cost, dollars, is_false, real_cost};
-
-/// One block of an [`AssistantMessage`], in the order the model produced it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum AssistantPart {
-    /// Text the model wrote for the human.
-    Text {
-        /// The text.
-        text: String,
-    },
-    /// The model's reasoning, where the provider exposes it.
-    Thinking {
-        /// The reasoning as streamed; empty when the provider only sent a
-        /// signature or a redacted payload.
-        thinking: String,
-        /// Opaque token that replays thinking on the next request to the SAME
-        /// provider: Anthropic's signature, or OpenAI Responses' `encrypted_content`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        signature: Option<String>,
-        /// Anthropic redacted thinking payload (replayed verbatim, never shown).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        redacted: Option<String>,
-    },
-    /// A tool the model asked to run.
-    ToolCall(ToolCall),
-}
-
-/// A tool call the model asked for.
-///
-/// The loop answers each one with exactly one [`ToolResultMessage`] carrying
-/// the same `id`, even when the turn is aborted.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ToolCall {
-    /// The call's id, its own in the conversation; [`ToolResultMessage::tool_call_id`]
-    /// repeats it. It is the provider's, unless the provider repeats an id
-    /// an earlier call of the conversation had (one that numbers its calls
-    /// per answer, `call_0` in every one): then the loop renames it with a
-    /// suffix (`call_0-2`) as the call starts streaming, and the model
-    /// reads that id from then on.
-    pub id: String,
-    /// The tool's name as the model wrote it; it may name no tool at all.
-    pub name: String,
-    /// The arguments. Arguments that were not valid JSON arrive as their raw
-    /// text under the key `_unparsed`, and the loop answers the call with an
-    /// error instead of running the tool.
-    pub input: Map<String, Value>,
-}
 
 crate::word_enum! {
     /// Why a model call ended ([`AssistantMessage::stop_reason`]), or a whole
@@ -306,13 +260,37 @@ impl AssistantMessage {
         })
     }
 
+    /// Whether this answer is only a progress note: it calls no tool, it
+    /// has visible text (not only whitespace), and every text part with
+    /// visible text is marked [`TextPhase::Commentary`]. Such an answer
+    /// meant to go on, so it ends a turn without the turn being done. An
+    /// answer whose text carries no phase (every provider but the
+    /// Responses API's) is never one.
+    ///
+    /// ```
+    /// use haest_core::{AssistantMessage, AssistantPart};
+    ///
+    /// let mut answer = AssistantMessage::start("openai", "gpt-x");
+    /// answer.content.push(AssistantPart::text("Done."));
+    /// assert!(!answer.is_commentary_only());
+    /// ```
+    pub fn is_commentary_only(&self) -> bool {
+        let mut visible = self.content.iter().filter_map(|p| match p {
+            AssistantPart::Text { text, phase } if !text.trim().is_empty() => Some(*phase),
+            _ => None,
+        });
+        self.tool_calls().next().is_none()
+            && visible.next() == Some(Some(TextPhase::Commentary))
+            && visible.all(|phase| phase == Some(TextPhase::Commentary))
+    }
+
     /// All text parts joined with nothing between them; thinking and tool
     /// calls are left out.
     pub fn text(&self) -> String {
         self.content
             .iter()
             .filter_map(|p| match p {
-                AssistantPart::Text { text } => Some(text.as_str()),
+                AssistantPart::Text { text, .. } => Some(text.as_str()),
                 _ => None,
             })
             .collect::<Vec<_>>()

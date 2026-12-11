@@ -87,7 +87,7 @@ impl Provider for Scripted {
 }
 
 pub(crate) fn say(text: &str) -> Vec<AssistantPart> {
-    vec![AssistantPart::Text { text: text.into() }]
+    vec![AssistantPart::text(text)]
 }
 
 pub(crate) fn call(id: &str, name: &str, input: Value) -> AssistantPart {
