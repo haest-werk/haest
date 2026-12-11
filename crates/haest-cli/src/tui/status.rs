@@ -54,7 +54,8 @@ pub(crate) struct StatusRow {
     priced_estimate: bool,
     /// Inputs that wait for a turn, as the last status said.
     queued: usize,
-    /// The first of their texts, made inert, as the last status said.
+    /// The first of their texts, as the last status said (made inert as
+    /// they are drawn, once cut to their first line).
     waiting: Vec<String>,
     jobs: usize,
     /// The subagents running, by their path in the stream.
@@ -115,11 +116,9 @@ impl StatusRow {
                     self.effort.take(),
                     self.context,
                 );
-                let waiting: Vec<String> =
-                    s.waiting.iter().map(|t| inert(t).into_owned()).collect();
-                let changed = was != next || waiting != self.waiting;
+                let changed = was != next || s.waiting != self.waiting;
                 (self.queued, self.usd, self.model, self.effort, self.context) = next;
-                self.waiting = waiting;
+                self.waiting.clone_from(&s.waiting);
                 changed
             }
             Body::Wire(Outbound::Jobs { running }) => {

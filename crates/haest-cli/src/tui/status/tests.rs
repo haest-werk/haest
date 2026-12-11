@@ -1,5 +1,6 @@
 mod compact;
 mod estimated;
+mod queued;
 mod sandbox;
 mod stop;
 
@@ -269,57 +270,4 @@ fn the_sessions_spend_includes_the_running_turns() {
     let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(5, end), now);
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "at the end");
-}
-
-/// What the conversation queued is listed by its text, one row each,
-/// control characters inert, past a few counted in one more row, never
-/// wider than the pane; the human's typed lines come after it.
-#[test]
-fn queued_inputs_are_listed_by_their_text_then_counted() {
-    let now = Instant::now();
-    let mut fed = Fed::default();
-    let mut status = status_of(State::Running, "m");
-    status.queued = 7;
-    status.waiting = vec![
-        "first \u{1b}[31mred".into(),
-        "x".repeat(300),
-        "third".into(),
-        "fourth".into(),
-        "fifth".into(),
-    ];
-    assert!(fed.on(&wire_frame(1, Outbound::Status(status)), now));
-    let rows: Vec<String> = fed
-        .row
-        .queued(["typed"].into_iter(), 30)
-        .iter()
-        .map(text)
-        .collect();
-    assert!(rows.len() < 7, "a few listed, the rest counted: {rows:?}");
-    assert!(
-        rows[0].contains("first") && !rows[0].contains('\u{1b}'),
-        "{rows:?}"
-    );
-    assert!(rows.iter().all(|r| r.width() <= 30), "{rows:?}");
-    assert!(counts(rows.last().unwrap()).contains(&5), "{rows:?}");
-    assert!(
-        !rows.iter().any(|r| r.contains("typed")),
-        "listed in order: {rows:?}"
-    );
-
-    let mut few = status_of(State::Running, "m");
-    few.queued = 1;
-    few.waiting = vec!["one".into()];
-    fed.on(&wire_frame(2, Outbound::Status(few)), now);
-    let rows: Vec<String> = fed
-        .row
-        .queued(["typed"].into_iter(), 30)
-        .iter()
-        .map(text)
-        .collect();
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(
-        rows[0].contains("one") && rows[1].contains("typed"),
-        "{rows:?}"
-    );
-    assert!(fed.row.queued(std::iter::empty(), 30).len() == 1);
 }

@@ -987,6 +987,11 @@ below).
   so `waiting` never listed it until the job was over and the line prompt
   never announced it. The session now publishes a status as such an input
   arrives (T96).
+- haest-cli: the TUI's pane listed a queued text written with a CRLF line
+  break as its first line plus a literal `\r` (`queued  a\r`), and drew a
+  line the human typed there with its control characters as they were.
+  Each row now cuts to the first line first and then escapes what a
+  terminal acts on, as the line prompt does (T96).
 - haest-acp: a subagent's name and description, and a saved session's
   preview in the session list, reach the editor escaped and squeezed
   like a call's title (`shown`), where they went raw: a bidi override
