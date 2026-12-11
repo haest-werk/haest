@@ -12,12 +12,17 @@ use crate::{
 };
 
 fn cannot_afford(n: &str) -> FakeReply {
+    says_cannot_afford(402, n)
+}
+
+/// OpenRouter's "can only afford" message, under any `status`.
+fn says_cannot_afford(status: u16, n: &str) -> FakeReply {
     let message = format!(
         "This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford {n}. To increase, visit https://openrouter.ai/settings/keys"
     );
     FakeReply::status(
-        402,
-        serde_json::json!({"error": {"code": 402, "message": message}}).to_string(),
+        status,
+        serde_json::json!({"error": {"code": status, "message": message}}).to_string(),
     )
 }
 
@@ -115,4 +120,18 @@ async fn a_fractional_amount_is_floored() {
     let (events, _) = collect(p.stream(request("m").with_max_tokens(4096))).await;
     assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
     assert_eq!(clamps(&events), [(4096, 1234)]);
+}
+
+/// Only a 402 is the key's credit: the same words under another refusal
+/// lower nothing.
+#[tokio::test]
+async fn the_phrase_under_another_status_is_not_clamped() {
+    for status in [400, 403, 413] {
+        let t = FakeHttp::new([says_cannot_afford(status, "1234"), hello()]);
+        let p = provider(&t).with_max_tokens_clamp(true);
+        let (events, msg) = collect(p.stream(request("m").with_max_tokens(4096))).await;
+        assert_eq!(msg.stop_reason, StopReason::Error, "{status}");
+        assert_eq!(t.requests().len(), 1, "{status}");
+        assert!(clamps(&events).is_empty(), "{status}");
+    }
 }

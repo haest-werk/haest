@@ -110,3 +110,36 @@ async fn a_warm_reply_that_calls_a_tool_is_not_a_summary() {
     );
     assert_eq!(agent.history(), history());
 }
+
+/// Says each call was sent again at a lower output cap, then answers as
+/// the scripted provider it wraps.
+struct Clamped(ScriptedProvider);
+
+impl Provider for Clamped {
+    fn id(&self) -> &str {
+        "clamped"
+    }
+
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        use futures::StreamExt;
+        let clamp = crate::provider::ProviderEvent::MaxTokensClamped {
+            from: 4096,
+            to: 1234,
+        };
+        Box::pin(futures::stream::iter([clamp]).chain(self.0.stream(req)))
+    }
+}
+
+/// Both summary calls, the warm one and the cold one after it, tell the
+/// human through the conversation's hooks that they were clamped.
+#[tokio::test]
+async fn a_clamped_summary_call_warns_warm_and_cold() {
+    let p = ScriptedProvider::new([died("The user wa"), text_answer("COLD")]);
+    let (mut agent, hooks) = test_support::agent_with(&p, Opts::default());
+    agent.replace_history(history());
+    let clamped = Arc::new(Clamped(p.clone()));
+    agent.map_deps(|d| d.with_models(ResolvedModel::new(clamped, "m")));
+    let res = compact(&mut agent, &CancellationToken::new(), &CFG).await;
+    assert_eq!(res.unwrap().unwrap().path, SummaryPath::Cold);
+    assert_eq!(hooks.warnings.lock().unwrap().len(), 2);
+}

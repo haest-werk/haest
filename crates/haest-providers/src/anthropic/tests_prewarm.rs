@@ -127,3 +127,39 @@ async fn budget_thinking_is_refused_before_anything_is_sent() {
     no_effort.effort = None;
     assert_eq!(p.check_prewarm(&no_effort), Ok(()));
 }
+
+/// A call answered with one JSON body ([`drive_json`](crate::driver::drive_json))
+/// streams the clamp's notice before its `Done`, as a streamed call does.
+#[tokio::test]
+async fn a_json_answer_says_it_was_clamped() {
+    use haest_core::provider::ProviderEvent;
+    let afford = json!({"error": {"code": 402, "message": "but can only afford 1234."}});
+    let t = FakeHttp::new([
+        FakeReply::status(402, afford.to_string()),
+        FakeReply::json(&prewarmed()),
+    ]);
+    let mut sender = crate::send::Sender::new(t.clone().into(), "max_tokens");
+    sender.clamp_max_tokens = true;
+    let req = haest_http::Request::post("https://api.anthropic.com/v1/messages")
+        .with_json(&json!({"max_tokens": 4096}));
+    let fold = stream::AnthropicFold::new("anthropic", "m", None);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (events, msg) = collect(crate::driver::drive_json(&sender, req, cancel, fold)).await;
+    assert_ne!(
+        msg.stop_reason,
+        StopReason::Error,
+        "{:?}",
+        msg.error_message
+    );
+    assert_eq!(t.requests().len(), 2);
+    assert!(
+        matches!(
+            events.first(),
+            Some(ProviderEvent::MaxTokensClamped {
+                from: 4096,
+                to: 1234
+            })
+        ),
+        "{events:?}"
+    );
+}
