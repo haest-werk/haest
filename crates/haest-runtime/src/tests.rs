@@ -344,6 +344,7 @@ mod kept_subagents;
 mod lifecycle;
 mod lock;
 mod mods;
+mod nudge;
 #[cfg(feature = "session")]
 mod queued_input;
 mod refused;
