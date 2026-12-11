@@ -283,17 +283,21 @@ impl Pty {
 
     /// Waits up to `timeout` until the screen shows `text` (its last time)
     /// with the prompt after it, and the prompt has the terminal, so a key
-    /// typed from then on is the prompt's. The TUI's pane keeps bracketed
-    /// paste on while it is up; the line editor turns it off as it lets go
-    /// (`ESC [?2004l`, haest then puts it back on between prompts), so after
-    /// any such off the editor must have opened a prompt again
-    /// ([`PROMPT_OPEN`]). A line shown while the prompt is open is drawn
-    /// above it, the prompt drawn again below. False when it did not in
-    /// time.
+    /// typed from then on is the prompt's. Something must have turned
+    /// bracketed paste on: the line editor as it opens a prompt
+    /// ([`PROMPT_OPEN`]), or the TUI's pane as it comes up (its own
+    /// `ESC [?2004h`, with a query between it and its first frame), which
+    /// keeps it on while it is up. The line editor turns it off as it lets
+    /// go (`ESC [?2004l`, haest then puts it back on between prompts), so
+    /// after any such off only the editor's [`PROMPT_OPEN`] counts. A line
+    /// shown while the prompt is open is drawn above it, the prompt drawn
+    /// again below. False when it did not in time.
     pub(crate) fn prompt_after(&self, text: &str, timeout: Duration) -> bool {
         self.wait_for(timeout, |s| {
-            let off = s.rfind("\x1b[?2004l");
-            let editing = off.is_none_or(|off| s.rfind(PROMPT_OPEN).is_some_and(|on| on > off));
+            let editing = match s.rfind("\x1b[?2004l") {
+                None => s.contains("\x1b[?2004h"),
+                Some(off) => s.rfind(PROMPT_OPEN).is_some_and(|on| on > off),
+            };
             editing && s.rfind(text).is_some_and(|at| s[at..].contains('❯'))
         })
     }
