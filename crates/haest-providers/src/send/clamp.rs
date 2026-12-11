@@ -43,12 +43,12 @@ pub(super) fn affordable(message: &str) -> Option<u32> {
 
 /// `req` with its JSON body's `field` lowered to `to`, and the cap it had;
 /// None when there is nothing to lower: the body is not a JSON object whose
-/// `field` is a whole number (a request that set no cap is not given one),
-/// or `to` is 0 or not below that cap.
+/// `field` is a whole number that fits a `u32` (a request that set no cap is
+/// not given one), or `to` is 0 or not below that cap.
 pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Option<(Request, u32)> {
     let mut body: Value = serde_json::from_slice(&req.body).ok()?;
     let map = body.as_object_mut()?;
-    let from = map.get(field)?.as_u64()?.try_into().unwrap_or(u32::MAX);
+    let from = u32::try_from(map.get(field)?.as_u64()?).ok()?;
     if to == 0 || to >= from {
         return None;
     }
@@ -84,6 +84,7 @@ mod tests {
             (r#"{"max_tokens":100}"#, 100),
             (r#"{"max_tokens":100}"#, 0),
             (r#"{"max_tokens":"100"}"#, 40),
+            (r#"{"max_tokens":4294967296}"#, 40),
             ("[]", 40),
             ("not json", 40),
         ] {
