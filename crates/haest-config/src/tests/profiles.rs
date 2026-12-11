@@ -88,6 +88,8 @@ async fn the_full_profile_is_claude_with_anvil_and_the_thinking_text() {
     let s = &full.config.settings;
     assert_eq!(s.anvil, AnvilKinds::ALL);
     assert_eq!(s.thinking_display, ThinkingDisplay::Summarized);
+    // An opt-in switch, so on here too (D22's exception for this profile).
+    assert!(s.clamp_max_tokens);
     assert_eq!(full.config.ui, UiMode::Tui);
     for key in [
         "model",
