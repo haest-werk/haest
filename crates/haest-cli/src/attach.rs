@@ -50,8 +50,8 @@ use self::{
     view::{CtrlC, Line, View},
 };
 use crate::{
-    ctl::connect,
-    palette,
+    ctl::{ANSWER_WAIT, connect},
+    modes, palette,
     place::Place,
     prompt::Prompt,
     render::{Renderer, TerminalOptions, inert},
@@ -215,14 +215,19 @@ async fn attached(
     );
     let ended_text = "The background session has ended.".to_string();
     // Keys typed before the first frame wait for it, so a line is read
-    // below the history it was typed against, never above it. The session
-    // ending and a Ctrl+C detach also start the read, so a session that
-    // dies before its first frame cannot hang the terminal here.
+    // below the history it was typed against, never above it. ECHO is
+    // held off meanwhile, or line mode's cooked terminal echoes them
+    // above the frame before any read starts; the terminal buffers the
+    // keys unheard. ANSWER_WAIT bounds the wait, as it bounds an
+    // unanswered snapshot: a session that never answers cannot hold
+    // the terminal, whose Ctrl+C asks nothing before the first frame
+    // says a turn runs.
+    let held = modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag &= !libc::ECHO);
     tokio::select! {
         shown = first_shown.wait_for(|shown| *shown) => { let _ = shown; }
-        over = ended.wait_for(|over| *over) => { let _ = over; }
-        () = detaching.cancelled() => {}
+        () = tokio::time::sleep(ANSWER_WAIT) => {}
     }
+    drop(held);
     let said = loop {
         if *ended.borrow() {
             break ended_text;

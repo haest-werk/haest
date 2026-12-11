@@ -280,24 +280,43 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
 
 /// Keys typed the moment `haest attach` starts, before its first frame is
 /// drawn, wait for that frame: the line they make is read below the
-/// history it was typed against, never above it (T36).
+/// history it was typed against, never above it (T36). The wait is
+/// staged by typing while ECHO is held off; a history that comes late
+/// (the deadline path) draws through the same `show_taken`.
 #[test]
 fn keys_typed_at_attach_wait_for_the_first_frame() {
     let home = Home::new("attach-early");
     let dir = ControlDir::new("atearly");
-    let model = FakeModel::new([
-        Reply::Text("the earlier answer".into()),
-        Reply::Text("the marker answer".into()),
-    ]);
+    let mut replies = vec![Reply::Text("the earlier answer".into())];
+    for n in 2..=20 {
+        replies.push(Reply::Text(format!("filler answer {n}")));
+    }
+    replies.push(Reply::Text("the marker answer".into()));
+    let model = FakeModel::new(replies);
     home.serve(&model);
     let (bg, _) = Background::start(&home, &dir, &["question one"]);
-    idle_with(&dir, &bg.sid, 2);
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    for n in 2..=20 {
+        let id = peer.send(json!({"type": "turn", "text": format!("filler {n}")}));
+        peer.reply(&id);
+    }
+    idle_with(&dir, &bg.sid, 40);
 
     let (mut pty, end) = Pty::open();
-    // Raw before haest starts, so the keys sit unread in the terminal
-    // instead of being echoed by it in cooked mode.
-    raw_before(&end);
-    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    // NO_COLOR: the colour query at startup puts the terminal raw for a
+    // moment, which is not the wait this test times.
+    let mut command = terminal_command(&home, &dir, &["attach", bg.id()], &end);
+    command.env("NO_COLOR", "1");
+    let mut child = Reaped(command.spawn().unwrap());
+    // Typed while the wait for the first frame is observable: ECHO held
+    // off before anything was drawn. A build that reads at once (or
+    // waits without holding ECHO off) never shows that state, and the
+    // keys land above the history instead.
+    assert!(
+        typed_before_first_frame(&pty, &end),
+        "ECHO was never held off before the first frame:\n{}",
+        pty.screen()
+    );
     pty.type_keys("marker line\n");
     prompt_after(&pty, "the marker answer");
     let screen = without_styles(&pty.screen());
@@ -312,22 +331,33 @@ fn keys_typed_at_attach_wait_for_the_first_frame() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
-/// `end` in raw mode, as a line editor leaves a terminal.
+/// Types-ready state: `end` stops echoing while `pty` still shows
+/// nothing of the history, up to 5 s. Only the wait for the first
+/// frame holds ECHO off then; a read that starts at once turns ECHO
+/// off only after the frame is drawn.
 #[expect(
     unsafe_code,
-    reason = "tcsetattr(3) puts the pty slave in raw mode before haest starts"
+    reason = "tcgetattr(3) reads the pty slave's modes back off its own descriptor"
 )]
-fn raw_before(end: &OwnedFd) {
+fn typed_before_first_frame(pty: &Pty, end: &OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
 
-    // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
-    let mut modes: libc::termios = unsafe { std::mem::zeroed() };
-    // SAFETY: `modes` is a valid out-pointer for the call.
-    let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
-    assert_eq!(got, 0);
-    // SAFETY: `modes` holds the slave's settings just read.
-    unsafe { libc::cfmakeraw(&raw mut modes) };
-    // SAFETY: `modes` holds the slave's settings just read.
-    let set = unsafe { libc::tcsetattr(end.as_raw_fd(), libc::TCSANOW, &raw const modes) };
-    assert_eq!(set, 0);
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
+        let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+        // SAFETY: `modes` is a valid out-pointer for the call.
+        let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
+        assert_eq!(got, 0);
+        if modes.c_lflag & libc::ECHO == 0 && !pty.screen().contains("the earlier answer") {
+            return true;
+        }
+        // Screen only once ECHO is off: copying it every poll would
+        // miss the very window this waits for.
+        if Instant::now() >= until {
+            return false;
+        }
+        // No sleep: the window between the hold and the frame is
+        // milliseconds, and a sleeping poll sleeps through it.
+    }
 }
