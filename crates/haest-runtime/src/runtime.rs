@@ -33,10 +33,11 @@ use crate::{
 };
 
 mod durable;
+mod main_turn;
 mod rewind;
 mod taken_in;
 
-use self::taken_in::TakenIn;
+use self::{main_turn::main_turn, taken_in::TakenIn};
 
 /// How long a shutdown waits for the subagents it suspended to stop: each
 /// one's run records what it did up to there.
@@ -320,16 +321,14 @@ impl<U> Runtime<U> {
                 sink,
             };
             let sink = &mut sink;
-            // A durable run when the `durable` setting is on (a resumed
-            // session's unfinished turn first), else a plain one.
-            #[cfg(feature = "durable")]
-            let run = crate::durable::main_turn(agent, durable.as_mut(), &input, jobs, sink);
-            #[cfg(not(feature = "durable"))]
-            let text = input.text();
-            #[cfg(not(feature = "durable"))]
-            crate::hooks::begin_turn(jobs, None);
-            #[cfg(not(feature = "durable"))]
-            let run = agent.run(&text, sink);
+            let run = main_turn(
+                agent,
+                #[cfg(feature = "durable")]
+                durable.as_mut(),
+                &input,
+                jobs,
+                sink,
+            );
             tokio::pin!(run);
             loop {
                 tokio::select! {

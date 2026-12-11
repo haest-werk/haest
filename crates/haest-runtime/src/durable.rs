@@ -530,24 +530,6 @@ pub(crate) fn reopened(history: &[Message], open: &[String]) -> Vec<Message> {
     kept
 }
 
-/// One turn of main on `input`: through `durable` when the conversation's
-/// turns are durable, else a plain [`Agent::run`].
-pub(crate) async fn main_turn(
-    agent: &mut Agent,
-    durable: Option<&mut Durable>,
-    input: &MainInput,
-    jobs: Option<&JobHub>,
-    sink: &mut dyn EventSink,
-) -> TurnOutcome {
-    match durable {
-        Some(durable) => durable.turn(agent, input, jobs, sink).await,
-        None => {
-            begin_turn(jobs, None);
-            agent.run(&input.text(), sink).await
-        }
-    }
-}
-
 /// A durable run's ending as a turn's; a run that could not start is said
 /// to the human and ends as an error.
 fn outcome(run: Result<RunOutcome, RunError>, hooks: &RuntimeHooks) -> TurnOutcome {
