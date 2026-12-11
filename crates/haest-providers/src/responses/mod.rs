@@ -125,7 +125,8 @@ impl ResponsesProvider {
         if let Some(Err(refused)) = req.prewarm.then(|| self.check_prewarm(&req)) {
             return not_sent(fold, &refused.to_string(), &req.cancel);
         }
-        drive(&self.sender, self.http_request(&req), req.cancel, fold)
+        let sender = self.sender.for_call(req.max_tokens);
+        drive(sender, self.http_request(&req), req.cancel, fold)
     }
 
     /// The same provider adding the host's `remedies` (its setting, its

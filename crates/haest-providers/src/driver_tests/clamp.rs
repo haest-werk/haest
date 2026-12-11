@@ -7,8 +7,9 @@ use serde_json::Value;
 
 use super::{hello, provider};
 use crate::{
+    anthropic::{AnthropicOptions, AnthropicProvider},
     responses::{ResponsesOptions, ResponsesProvider},
-    testing::{FakeHttp, FakeReply, collect, request},
+    testing::{FakeHttp, FakeReply, collect, request, typed_sse},
 };
 
 fn cannot_afford(n: &str) -> FakeReply {
@@ -134,4 +135,32 @@ async fn the_phrase_under_another_status_is_not_clamped() {
         assert_eq!(t.requests().len(), 1, "{status}");
         assert!(clamps(&events).is_empty(), "{status}");
     }
+}
+
+fn anthropic(t: &FakeHttp) -> AnthropicProvider {
+    AnthropicProvider::new(AnthropicOptions::new("anthropic", "k"), t.clone())
+        .with_retry(super::quick())
+        .with_max_tokens_clamp(true)
+}
+
+/// The Messages API always sends `max_tokens` (32,000 when the request set
+/// none), but that default is the dialect's, not the caller's: it is never
+/// lowered (R1, every dialect).
+#[tokio::test]
+async fn the_anthropic_default_cap_is_not_clamped() {
+    let t = FakeHttp::new([cannot_afford("1234"), hello()]);
+    let (events, msg) = collect(anthropic(&t).stream(request("m"))).await;
+    assert_eq!(msg.stop_reason, StopReason::Error);
+    assert_eq!(t.requests().len(), 1);
+    assert!(clamps(&events).is_empty());
+}
+
+#[tokio::test]
+async fn an_anthropic_cap_the_caller_set_is_clamped() {
+    let answer = FakeReply::sse(typed_sse(&[serde_json::json!({"type": "message_stop"})]));
+    let t = FakeHttp::new([cannot_afford("1234"), answer]);
+    let (events, _) = collect(anthropic(&t).stream(request("m").with_max_tokens(4096))).await;
+    assert_eq!(t.requests().len(), 2);
+    assert_eq!(cap_sent(&t, 1, "max_tokens"), Some(1234));
+    assert_eq!(clamps(&events), [(4096, 1234)]);
 }

@@ -59,14 +59,14 @@ fn why_failed<F: StreamFold>(fold: &F, e: SendError) -> String {
     }
 }
 
-/// Send `request` with `sender` and fold its stream; `cancel` is the request's.
+/// Send `request` with `sender` (the provider's, for this call:
+/// [`Sender::for_call`]) and fold its stream; `cancel` is the request's.
 pub(crate) fn drive<F: StreamFold>(
-    sender: &Sender,
+    sender: Sender,
     request: Request,
     cancel: CancellationToken,
     mut fold: F,
 ) -> ProviderStream {
-    let sender = sender.clone();
     Box::pin(async_stream::stream! {
         let mut failure: Option<String> = None;
         let mut kind: Option<ErrorKind> = None;
@@ -152,12 +152,11 @@ const JSON_BODY_CAP: usize = 16 * 1024 * 1024;
 /// send `request` with `sender`, read its whole body, hand it to `fold`, and
 /// end with exactly one `Done`.
 pub(crate) fn drive_json<F: JsonFold>(
-    sender: &Sender,
+    sender: Sender,
     request: Request,
     cancel: CancellationToken,
     mut fold: F,
 ) -> ProviderStream {
-    let sender = sender.clone();
     Box::pin(async_stream::stream! {
         let (sent, clamped) = sender.send(&request, &cancel).await;
         if let Some(notice) = clamped {

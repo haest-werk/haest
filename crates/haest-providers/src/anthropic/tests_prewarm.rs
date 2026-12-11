@@ -144,7 +144,7 @@ async fn a_json_answer_says_it_was_clamped() {
         .with_json(&json!({"max_tokens": 4096}));
     let fold = stream::AnthropicFold::new("anthropic", "m", None);
     let cancel = tokio_util::sync::CancellationToken::new();
-    let (events, msg) = collect(crate::driver::drive_json(&sender, req, cancel, fold)).await;
+    let (events, msg) = collect(crate::driver::drive_json(sender, req, cancel, fold)).await;
     assert_ne!(
         msg.stop_reason,
         StopReason::Error,

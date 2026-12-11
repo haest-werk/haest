@@ -174,11 +174,13 @@ impl AnthropicProvider {
     pub fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let price = self.opts.pricing.get(&req.model).cloned();
         let fold = stream::AnthropicFold::new(&self.opts.id, &req.model, price);
+        // `max_tokens` always goes out; only the caller's may be clamped.
+        let sender = self.sender.for_call(req.max_tokens);
         if !req.prewarm {
-            return drive(&self.sender, self.http_request(&req), req.cancel, fold);
+            return drive(sender, self.http_request(&req), req.cancel, fold);
         }
         match self.check_prewarm(&req) {
-            Ok(()) => drive_json(&self.sender, self.http_request(&req), req.cancel, fold),
+            Ok(()) => drive_json(sender, self.http_request(&req), req.cancel, fold),
             Err(refused) => not_sent(fold, &refused.to_string(), &req.cancel),
         }
     }

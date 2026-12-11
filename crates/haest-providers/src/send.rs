@@ -78,6 +78,16 @@ impl Sender {
         }
     }
 
+    /// This sender for one call whose caller set the output cap `cap`
+    /// (`ProviderRequest::max_tokens`): the clamp lowers only a cap the
+    /// caller set, never one the dialect filled in (the Messages API's
+    /// 32,000 default), so with none it is off for this call.
+    pub(crate) fn for_call(&self, cap: Option<u32>) -> Self {
+        let mut sender = self.clone();
+        sender.clamp_max_tokens &= cap.is_some_and(|cap| cap > 0);
+        sender
+    }
+
     /// POST until the server answers 2xx, a refusal is final, or the retries
     /// run out; beside the result, the [`ProviderEvent::MaxTokensClamped`]
     /// to stream before the answer, when the call was sent again lowered.

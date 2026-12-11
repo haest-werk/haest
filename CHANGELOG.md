@@ -280,9 +280,10 @@ below).
   `with_max_tokens_clamp(true)` (new on `ProviderRegistry`,
   `CompatProvider`, `AnthropicProvider` and `ResponsesProvider`) the call is
   sent once more with its output cap (`max_tokens`, or the Responses API's
-  `max_output_tokens`) lowered to N, rounded down. Only a cap the request
-  sent is lowered: a request that sent none is not given one, and its 402 is
-  the refusal. Only "can only afford" followed by a plain number is read: any
+  `max_output_tokens`) lowered to N, rounded down. Only a cap the caller
+  set (`ProviderRequest::max_tokens`) is lowered, in every dialect: a
+  request with none is not given one, and a default the dialect fills in
+  (the Messages API's 32,000) is not lowered; its 402 is the refusal. Only "can only afford" followed by a plain number is read: any
   other message, an amount of 0 or not below the cap asked for, or a second
   such 402, is the refusal as before. Off by default.
 - haest-core: `ProviderEvent::MaxTokensClamped { from, to }`, which such a
@@ -292,8 +293,8 @@ below).
 - haest-config: the setting `clamp_max_tokens` (`HAEST_CLAMP_MAX_TOKENS`,
   `--clamp-max-tokens`), which turns that clamp on for every provider. Off
   by default; on in the built-in `claude` and `full` profiles.
-  Over OpenRouter a call sends an output cap only when `max_output_tokens`
-  is set, so there the clamp acts only with it.
+  It acts only on an output cap you set (`max_output_tokens`), in every
+  dialect, Anthropic's default of 32,000 included.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
