@@ -158,6 +158,18 @@ pub trait Driven: Send + 'static {
 
     /// One turn on `input` as it is, every event to `sink` in order; what
     /// it holds is saved when the turn ends.
+    ///
+    /// An ending that says [`input_unread`](TurnOutcome::input_unread)
+    /// hands `input` back: the turn never read it, and nothing of the
+    /// conversation keeps it. After the person's stop
+    /// ([`Control::Interrupt`](crate::Control::Interrupt)) a person's input
+    /// goes back to its sender ([`SessionError::Unread`](crate::SessionError::Unread));
+    /// otherwise the driver runs it next, a person's as theirs, rewritten
+    /// once, another program's as it is (it passed the gate once), and its
+    /// callers hear the turn that read it. It runs again once only: left
+    /// unread a second time, a person's goes back to its sender
+    /// ([`SessionError::Unreadable`](crate::SessionError::Unreadable)), and
+    /// another program's callers hear that turn's end.
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome;
 
     /// What every person's input goes through before the model reads it,
@@ -170,7 +182,8 @@ pub trait Driven: Send + 'static {
 
     /// A turn a person started, on `text` the [`rewriter`](Self::rewriter)
     /// already ran on: made ready (held turns ride in ahead of it), then
-    /// [`run`](Self::run). Default: run as it is.
+    /// [`run`](Self::run). An ending that says `text` went unread hands it
+    /// back as [`run`](Self::run)'s does. Default: run as it is.
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.run(text, sink).await
     }
@@ -189,8 +202,39 @@ pub trait Driven: Send + 'static {
         self.control().take_queued()
     }
 
+    /// How many arrivals wait for a turn nobody asked for, not yet taken:
+    /// what [`next_agent_turn`](Self::next_agent_turn) would take, as one
+    /// turn, and what a gate holds for a person's next turn (closing drops
+    /// both). Every snapshot counts them in its `queued`, beside the inputs
+    /// the driver queues itself (asked between turns; while a turn, a
+    /// host's job or an idle tick runs, as they were when it began).
+    /// Default: the control's unread steering ([`AgentControl::queued`]).
+    fn waiting(&self) -> usize {
+        self.control().queued()
+    }
+
+    /// Of [`waiting`](Self::waiting), what a gate holds for a person's next
+    /// turn: it runs only with that turn, never on its own. Asked with
+    /// `waiting`; every snapshot carries it as its `held`. Default: 0,
+    /// nothing held.
+    fn held(&self) -> usize {
+        0
+    }
+
+    /// Whether input sent while a turn runs joins it at its next step
+    /// (true), or waits for the turn to end and runs as a turn of its own
+    /// after it, in the order sent (false). A person's goes through the
+    /// [`rewriter`](Self::rewriter) either way. The driver asks as each
+    /// turn begins. Default: true, it joins.
+    fn steers_input(&self) -> bool {
+        true
+    }
+
     /// The gate another program's input passes: the text to run it with, or
-    /// None when it is held until a person writes. Default: never held.
+    /// None when it is held until a person writes. A gate that holds texts
+    /// reports them in [`waiting`](Self::waiting) and in
+    /// [`held`](Self::held), so every snapshot counts them. Default: never
+    /// held.
     fn gate_agent(&mut self, text: String) -> Option<String> {
         Some(text)
     }

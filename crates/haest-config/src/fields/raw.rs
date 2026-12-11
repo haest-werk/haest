@@ -6,6 +6,7 @@ use std::{path::PathBuf, time::Duration};
 use haest_core::{
     __private::{TimeUnit, duration_in},
     Effort, ThinkingDisplay, WorkspaceMode,
+    caps::SubagentBudgets,
     deferred_tools::DeferMode,
     provider::WebSearchEngine,
     wind_down::WindDown,
@@ -14,10 +15,13 @@ use haest_core::{
 use haest_mods::HookSettings;
 use haest_settings::{
     AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
-    SkillSources, TimeoutSettings,
+    QueuedInput, SkillSources, TimeoutSettings,
 };
 
-use super::{BrokerAccess, ControlSocket, EnvPassthrough, Markdown, Spinner, TermStatus, UiMode};
+use super::{
+    BrokerAccess, ControlSocket, EnvPassthrough, Markdown, Spinner, TermStatus, UiMode,
+    WakeOnArrival,
+};
 use crate::value::{number, parse_bool, split_list};
 
 /// A value in the checked spelling, and back. None = unset.
@@ -109,11 +113,14 @@ word!(
     BrokerAccess,
     WebSearchEngine,
     ModReload,
+    QueuedInput,
     CodeCatalog,
+    SubagentBudgets,
     Markdown,
     Spinner,
     TermStatus,
-    UiMode
+    UiMode,
+    WakeOnArrival
 );
 
 impl Raw for f64 {

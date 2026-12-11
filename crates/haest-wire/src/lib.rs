@@ -39,7 +39,7 @@
 //! Each has its own `seq`, and a [`Ring`] keeps it for a peer that catches up:
 //!
 //! - the conversation's events: `user`, `model_start`, `text_delta`,
-//!   `thinking_delta`, `tool_call_start`, `assistant`, `tool_result`, `guard`,
+//!   `thinking_delta`, `tool_call_start`, `tool_call_shown`, `assistant`, `tool_result`, `guard`,
 //!   `turn_end` (haest-core's `LoopEvent`; a subagent's carry its path);
 //! - every [`Outbound`] frame but the three below: [`Outbound::Notice`],
 //!   [`Outbound::Status`], [`Outbound::Compacted`], [`Outbound::Rewound`],
@@ -145,6 +145,7 @@ mod ask;
 mod codes;
 mod envelope;
 mod frames;
+mod given_back;
 mod inbound;
 mod inventory;
 mod lines;
@@ -157,13 +158,14 @@ mod work;
 pub use ask::{AskKind, Question};
 pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
-    RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,
+    RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{
     Access, Answerer, ApprovalAsk, ApprovalAuto, CompactTrigger, Compacted, Hello, Level, Origin,
     Outbound, Refusal, Reply, SubagentStarted,
 };
+pub use given_back::GivenBack;
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use inventory::{Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};

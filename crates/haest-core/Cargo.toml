@@ -21,7 +21,8 @@ testing = []
 
 [dependencies]
 # The session file's writer task and its channels; no runtime of its own.
-tokio = { workspace = true, features = ["rt", "sync"] }
+# time: a turn's time cap cuts the step that runs across it (agent/turn/in_time.rs).
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util = { workspace = true }
 futures = { workspace = true }
 async-trait = { workspace = true }

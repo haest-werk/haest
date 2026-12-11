@@ -128,10 +128,10 @@ impl ProviderRegistry {
 
     /// This registry's providers ending an answer whose started stream
     /// sends nothing for `stall` ([`AnthropicProvider::with_stall_timeout`]).
-    /// By default there is none.
+    /// Default [`STALL_TIMEOUT`](crate::STALL_TIMEOUT); None: none.
     #[must_use]
-    pub fn with_stall_timeout(mut self, stall: Duration) -> Self {
-        self.shared_mut().stall_timeout = Some(stall);
+    pub fn with_stall_timeout(mut self, stall: Option<Duration>) -> Self {
+        self.shared_mut().stall_timeout = stall;
         self
     }
 

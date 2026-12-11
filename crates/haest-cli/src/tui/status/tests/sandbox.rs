@@ -3,8 +3,8 @@
 //! holds it: the banner that said it has scrolled away, and a test run
 //! on the disk tests none of those edits until /apply.
 
-use super::*;
-use crate::{markdown::Style, palette};
+use super::{super::draw::SANDBOX, *};
+use crate::{markdown::Style, palette, tui::transcript::ratatui_style};
 
 /// A pane's rows at `~/p/work (main)`, talking to [`MODEL`] at low effort.
 fn rows(home: &std::path::Path) -> StatusRow {

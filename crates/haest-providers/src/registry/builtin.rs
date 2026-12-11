@@ -15,6 +15,7 @@ use crate::{
     catalog::Catalog,
     compat::{CompatFlavor, CompatOptions},
     responses::ResponsesOptions,
+    send::AuthScheme,
 };
 
 /// `provider` cannot be used: the host could not read a value it set, for
@@ -53,15 +54,43 @@ fn need(keys: &dyn KeySource, key: &str, provider: &str) -> Result<String, Model
 }
 
 /// `anthropic`: the Messages API at `ANTHROPIC_BASE_URL` (else Anthropic's),
-/// with the key `ANTHROPIC_API_KEY` and the catalog's prices (the API
-/// reports no cost).
+/// with the catalog's prices (the API reports no cost). The credential is the
+/// first set of `ANTHROPIC_AUTH_TOKEN` (a gateway's bearer token),
+/// `CLAUDE_CODE_OAUTH_TOKEN` (a Claude.ai subscription's token) and
+/// `ANTHROPIC_API_KEY`: an explicit token wins over an ambient API key.
 pub(super) fn anthropic_options(keys: &dyn KeySource) -> Result<AnthropicOptions, ModelError> {
     let base_url = base_url(keys, "ANTHROPIC_BASE_URL", "anthropic")?;
-    let mut opts =
-        AnthropicOptions::new("anthropic", need(keys, "ANTHROPIC_API_KEY", "anthropic")?);
+    let (credential, auth_scheme) = anthropic_credential(keys)?;
+    let mut opts = AnthropicOptions::new("anthropic", credential);
+    opts.auth_scheme = auth_scheme;
+    if auth_scheme == AuthScheme::OAuthBearer {
+        // Claude Code's own session header, which its OAuth requests carry.
+        opts.session_header = Some("x-claude-code-session-id".into());
+    }
     opts.base_url = base_url;
     opts.pricing = Catalog::builtin().provider_pricing("anthropic");
     Ok(opts)
+}
+
+/// Anthropic's credential and how it authenticates, in Claude Code's order:
+/// a gateway's bearer token, a Claude.ai subscription's OAuth token, then
+/// an API key. A source that is set but unreadable fails closed, so an API
+/// key never stands in for a token the host meant to use.
+fn anthropic_credential(keys: &dyn KeySource) -> Result<(String, AuthScheme), ModelError> {
+    let bearer =
+        read_key(keys, "ANTHROPIC_AUTH_TOKEN").map_err(|why| unavailable("anthropic", why))?;
+    if let Some(bearer) = bearer {
+        return Ok((bearer, AuthScheme::Bearer));
+    }
+    let oauth =
+        read_key(keys, "CLAUDE_CODE_OAUTH_TOKEN").map_err(|why| unavailable("anthropic", why))?;
+    if let Some(oauth) = oauth {
+        return Ok((oauth, AuthScheme::OAuthBearer));
+    }
+    Ok((
+        need(keys, "ANTHROPIC_API_KEY", "anthropic")?,
+        AuthScheme::ApiKey,
+    ))
 }
 
 /// `openai`: the Responses API at `OPENAI_BASE_URL` (else OpenAI's), with the

@@ -16,7 +16,7 @@ use haest_core::{
     Provider, ProviderEvent, ProviderRef, ProviderRequest, ResolvedModel, ShutWorkspace,
     StopReason, Tools, TurnOutcome, Usage,
     caps::ConversationCaps,
-    compaction::needs_compaction,
+    compaction::{compact, needs_compaction},
     ledger::Ledger,
     provider::ProviderStream,
     testing::{ScriptedProvider, text_answer},
@@ -133,14 +133,14 @@ async fn a_manual_compaction_says_it_started_while_the_summary_is_still_written(
     let (hooks, ui) = hooks(settings());
     let (mut agent, _) = full(&hooks, stuck.clone());
     let cancel = CancellationToken::new();
-    let compacting = hooks.compact_now(&mut agent, &cancel, Compact::Manual);
+    let mut compacting = Box::pin(hooks.compact_now(&mut agent, &cancel, Compact::Manual));
     let call_is_out = async {
         while stuck.calls.load(Ordering::SeqCst) < 1 {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     };
     tokio::select! {
-        done = compacting => panic!("the summary never finishes: {done:?}"),
+        done = &mut compacting => panic!("the summary never finishes: {done:?}"),
         () = call_is_out => {}
     }
     let said = ui.infos();
@@ -148,6 +148,40 @@ async fn a_manual_compaction_says_it_started_while_the_summary_is_still_written(
         matches!(said.as_slice(), [one] if one.contains("Compacting")),
         "{said:?}"
     );
+    assert_eq!(ui.compacting(), [true], "a host shows it runs");
+    // Given up where it waits (the terminal's Ctrl+C after its grace): it
+    // still says it ended, or a host would show it running for good.
+    drop(compacting);
+    assert_eq!(ui.compacting(), [true, false]);
+}
+
+/// A /compact given up where it waits leaves nothing marked the human's:
+/// the next compaction that does not come through /compact (a mod's, core's
+/// `compact` on the same hooks) is haest's own.
+#[tokio::test]
+async fn a_compaction_given_up_leaves_the_next_one_haests() {
+    let stuck = Arc::new(FirstThenStuck {
+        first: priced_nothing(0.25),
+        calls: AtomicUsize::new(0),
+    });
+    let (hooks, ui) = hooks(settings());
+    let (mut agent, _) = full(&hooks, stuck.clone());
+    let cancel = CancellationToken::new();
+    let compacting = hooks.compact_now(&mut agent, &cancel, Compact::Manual);
+    let cold_is_out = async {
+        while stuck.calls.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        done = compacting => panic!("the cold call never answers: {done:?}"),
+        () = cold_is_out => {}
+    }
+    let (mut agent, _) = full(&hooks, ScriptedProvider::new([text_answer("SUMMARY")]));
+    let cfg = hooks.compaction_for(agent.model_spec());
+    compact(&mut agent, &cancel, &cfg).await.unwrap();
+    let manual: Vec<bool> = ui.compactions().iter().map(|(manual, _)| *manual).collect();
+    assert_eq!(manual, [false], "a mod's compaction is not the human's");
 }
 
 /// The loop's own compaction is a part of a turn, which shows its own activity.
@@ -162,6 +196,11 @@ async fn the_loops_own_compaction_says_nothing_of_starting() {
         .await
         .unwrap();
     assert_eq!(ui.infos(), Vec::<String>::new(), "the loop's own is quiet");
+    assert_eq!(
+        ui.compacting(),
+        Vec::<bool>::new(),
+        "its turn shows it runs"
+    );
 }
 
 /// The human presses Esc as each request goes out, once `control` is set.

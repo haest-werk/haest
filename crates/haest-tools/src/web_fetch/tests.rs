@@ -14,7 +14,31 @@ use haest_core::{
 use haest_http::{Body, BoxError, Bytes, HttpClient, HttpError, Request, Response};
 use serde_json::{Value, json};
 
-use super::{WebFetchNet, WebFetchTool, markdown_of};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    WEB_FETCH_PROMPT_CHARS, WebFetchAnswer, WebFetchModel, WebFetchNet, WebFetchTool, markdown_of,
+};
+
+/// Answers every prompt by handing the slice it was given back, so a test
+/// sees exactly what the prompt model would have read.
+struct Echo;
+
+#[async_trait]
+impl WebFetchModel for Echo {
+    async fn answer(
+        &self,
+        prompt: &str,
+        content: &str,
+        _cancel: &CancellationToken,
+    ) -> Result<WebFetchAnswer, haest_core::error::BoxError> {
+        Ok(WebFetchAnswer {
+            text: format!("Q: {prompt}\n{content}"),
+            usage: haest_core::Usage::default(),
+        })
+    }
+}
+
 use crate::{
     net_guard::Resolve,
     testkit::{TestWorkspace, ctx, input},
@@ -77,10 +101,18 @@ impl HttpClient for FakeWeb {
 }
 
 async fn fetch(web: &Arc<FakeWeb>, url: &str) -> Result<ToolOutput, ToolError> {
+    fetch_at(web, url, 0).await
+}
+
+async fn fetch_at(web: &Arc<FakeWeb>, url: &str, offset: usize) -> Result<ToolOutput, ToolError> {
     let net = WebFetchNet::unguarded(web.clone(), web.clone());
     let ws = TestWorkspace::from_files([("/p/.keep", "")]);
     WebFetchTool::new(net)
-        .execute(input(json!({"url": url})), &ctx(ws))
+        .with_model(Echo)
+        .execute(
+            input(json!({"url": url, "prompt": "what is here?", "offset": offset})),
+            &ctx(ws),
+        )
         .await
 }
 
@@ -241,7 +273,10 @@ async fn an_interrupted_fetch_returns_at_once() {
     let c = ctx(TestWorkspace::from_files([("/p/.keep", "")]));
     c.cancel().cancel();
     let r = WebFetchTool::new(net)
-        .execute(input(json!({"url": "https://slow.test/"})), &c)
+        .execute(
+            input(json!({"url": "https://slow.test/", "prompt": "what?"})),
+            &c,
+        )
         .await;
     assert!(matches!(r, Err(ToolError::Input(_))));
 }
@@ -269,9 +304,85 @@ async fn the_default_client_builds_and_reports_a_refused_connection() {
 }
 
 #[test]
-fn the_canonical_input_is_the_url() {
-    let c = WebFetchTool::default().canonical_input(&input(json!({"url": "https://a.test/"})));
-    assert_eq!(Value::Object(c), json!({"url": "https://a.test/"}));
+fn the_canonical_input_is_the_url_prompt_and_offset() {
+    let c = WebFetchTool::default().canonical_input(&input(json!({
+        "url": "https://a.test/", "prompt": "what?", "offset": 12, "extra": true
+    })));
+    assert_eq!(
+        Value::Object(c),
+        json!({"url": "https://a.test/", "prompt": "what?", "offset": 12})
+    );
+}
+
+#[tokio::test]
+async fn a_missing_prompt_is_refused_before_any_fetch() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "hello")
+    }));
+    let net = WebFetchNet::unguarded(web.clone(), web.clone());
+    let ws = TestWorkspace::from_files([("/p/.keep", "")]);
+    let r = WebFetchTool::new(net)
+        .with_model(Echo)
+        .execute(input(json!({"url": "https://site.test/"})), &ctx(ws))
+        .await;
+    assert!(matches!(r, Err(ToolError::Input(_))));
+    assert!(web.hits().is_empty(), "nothing was fetched");
+}
+
+#[tokio::test]
+async fn a_text_page_without_a_model_is_refused_not_returned_raw() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "hello")
+    }));
+    let net = WebFetchNet::unguarded(web.clone(), web.clone());
+    let ws = TestWorkspace::from_files([("/p/.keep", "")]);
+    let r = WebFetchTool::new(net)
+        .execute(
+            input(json!({"url": "https://site.test/", "prompt": "what?"})),
+            &ctx(ws),
+        )
+        .await;
+    assert!(
+        matches!(&r, Err(ToolError::Failed(m)) if m.contains("with_model")),
+        "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn offset_reads_later_characters_and_past_the_end_says_so() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "0123456789")
+    }));
+    let out = fetch_at(&web, "https://site.test/", 4).await.unwrap();
+    assert!(out.content.contains("456789"), "{}", out.content);
+    assert!(!out.content.contains("0123"), "{}", out.content);
+    let past = fetch_at(&web, "https://site.test/", 10).await.unwrap();
+    assert!(!past.is_error);
+    assert!(past.content.contains("past the end"), "{}", past.content);
+    assert!(past.content.contains("10 characters"), "{}", past.content);
+}
+
+#[tokio::test]
+async fn a_page_longer_than_one_slice_names_the_next_offset() {
+    let body = "x".repeat(WEB_FETCH_PROMPT_CHARS + 5);
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", move || {
+        answer(200, &[("content-type", "text/plain")], body.clone())
+    }));
+    let out = fetch(&web, "https://site.test/").await.unwrap();
+    assert!(
+        out.content
+            .contains(&format!("offset {WEB_FETCH_PROMPT_CHARS}")),
+        "{}",
+        &out.content[out.content.len() - 200..]
+    );
+    let rest = fetch_at(&web, "https://site.test/", WEB_FETCH_PROMPT_CHARS)
+        .await
+        .unwrap();
+    assert!(
+        !rest.content.contains("call again"),
+        "{}",
+        &rest.content[rest.content.len() - 200..]
+    );
 }
 
 /// A server that never answers.
@@ -296,11 +407,151 @@ async fn a_fetch_that_never_answers_times_out_at_the_nets_timeout() {
     let ws = TestWorkspace::from_files([("/p/.keep", "")]);
     let started = std::time::Instant::now();
     let res = WebFetchTool::new(default.with_timeout(short))
-        .execute(input(json!({"url": "https://slow.test/"})), &ctx(ws))
+        .execute(
+            input(json!({"url": "https://slow.test/", "prompt": "what?"})),
+            &ctx(ws),
+        )
         .await;
     assert!(started.elapsed() >= short);
     match res {
         Err(ToolError::Input(why)) => assert_eq!(why, "the fetch timed out after 50ms"),
         other => panic!("not a timeout: {other:?}"),
     }
+}
+
+/// M1 regression: headers that arrive followed by a body that never
+/// comes are still the fetch's timeout to cut (and the turn's cancel),
+/// not an unbounded wait outside it.
+#[tokio::test]
+async fn a_body_that_never_arrives_times_out_at_the_nets_timeout() {
+    let web = Arc::new(FakeWeb::default().route("https://slow.test/", || {
+        answer(
+            200,
+            &[("content-type", "text/plain")],
+            Body::from_stream(futures::stream::pending()),
+        )
+    }));
+    let net = WebFetchNet::unguarded(web.clone(), web.clone());
+    let short = std::time::Duration::from_millis(50);
+    let ws = TestWorkspace::from_files([("/p/.keep", "")]);
+    let started = std::time::Instant::now();
+    let res = WebFetchTool::new(net.with_timeout(short))
+        .with_model(Echo)
+        .execute(
+            input(json!({"url": "https://slow.test/", "prompt": "what?"})),
+            &ctx(ws),
+        )
+        .await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "cut at the timeout"
+    );
+    match res {
+        Err(ToolError::Input(why)) => assert_eq!(why, "the fetch timed out after 50ms"),
+        other => panic!("not a timeout: {other:?}"),
+    }
+}
+
+/// A model that counts its calls and can be told to fail.
+struct Counting {
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+    fail: bool,
+}
+
+#[async_trait]
+impl WebFetchModel for Counting {
+    async fn answer(
+        &self,
+        _prompt: &str,
+        content: &str,
+        _cancel: &CancellationToken,
+    ) -> Result<WebFetchAnswer, haest_core::error::BoxError> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.fail {
+            return Err("401 Unauthorized".into());
+        }
+        Ok(WebFetchAnswer {
+            text: format!("read: {content}"),
+            usage: haest_core::Usage::default(),
+        })
+    }
+}
+
+fn counting() -> (Counting, Arc<std::sync::atomic::AtomicUsize>) {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    (
+        Counting {
+            calls: calls.clone(),
+            fail: false,
+        },
+        calls,
+    )
+}
+
+async fn fetch_counting(
+    web: &Arc<FakeWeb>,
+    url: &str,
+    model: Counting,
+    offset: usize,
+) -> Result<ToolOutput, ToolError> {
+    let net = WebFetchNet::unguarded(web.clone(), web.clone());
+    let ws = TestWorkspace::from_files([("/p/.keep", "")]);
+    WebFetchTool::new(net)
+        .with_model(model)
+        .execute(
+            input(json!({"url": url, "prompt": "what?", "offset": offset})),
+            &ctx(ws),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn offset_counts_characters_not_bytes() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "héllo")
+    }));
+    let (model, _) = counting();
+    let out = fetch_counting(&web, "https://site.test/", model, 2)
+        .await
+        .unwrap();
+    assert!(out.content.contains("read: llo"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn an_empty_page_runs_no_model() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "")
+    }));
+    let (model, calls) = counting();
+    let out = fetch_counting(&web, "https://site.test/", model, 0)
+        .await
+        .unwrap();
+    assert!(out.content.contains("came back empty"), "{}", out.content);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn an_http_error_runs_no_model_and_shows_the_body() {
+    let web = Arc::new(FakeWeb::default());
+    let (model, calls) = counting();
+    let out = fetch_counting(&web, "https://gone.test/", model, 0)
+        .await
+        .unwrap();
+    assert!(out.is_error);
+    assert!(out.content.contains("not found"), "{}", out.content);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_model_failure_is_a_failed_result_not_an_answer() {
+    let web = Arc::new(FakeWeb::default().route("https://site.test/", || {
+        answer(200, &[("content-type", "text/plain")], "hello")
+    }));
+    let (mut model, _) = counting();
+    model.fail = true;
+    let r = fetch_counting(&web, "https://site.test/", model, 0).await;
+    assert!(
+        matches!(&r, Err(ToolError::Failed(m)) if m.contains("401")),
+        "{r:?}"
+    );
 }

@@ -3,9 +3,40 @@
 - **Keep the behaviour, don't reinvent it.** What haest does is defined by
   its tests and doc comments: read the code's tests and docs first, and keep
   their intent.
+- **Use the extension points and paradigms haest already has; never invent a
+  new one where one fits** (Jonas, 2026-12-07, a standing rule). Before a
+  design adds a hook, a setting shape, a config table, an alias mechanism, a
+  verdict type or a wire field, find what does that job today (a mod's
+  `tool.before`/`tool.after`, `[[hooks.<event>]]`, a registry key and its
+  generated flag, a mod command, a `Snapshot` field) and extend it. Name
+  in the design what it reuses; a new mechanism needs a written reason why
+  nothing that exists fits.
+- **A tool or loop protocol with a Claude Code counterpart takes Claude
+  Code's shape** (Jonas, 2026-12-10, a standing rule). That means the same tool name,
+  the same base parameters (names, types, required set, enum values), and
+  the same behavior, including how a turn or a subagent ends and what the
+  loop sends back. haest may add an optional parameter or widen an
+  enum. It never renames, retypes or drops a base parameter, and never
+  invents a tool where Claude Code has one. The reason: haest runs the
+  labs' paid models (Anthropic direct, OpenRouter), and they are trained on
+  their lab's own harness. A familiar shape gets called right by habit and
+  an unfamiliar one gets called wrong: T78's invented `EndTurn` is what
+  Claude 5 models misused (T92). Before a design adds or changes a tool,
+  read the counterpart's schema in a live Claude Code session and name it
+  in the design. Record every deviation and its reason in the commit
+  message. Other labs' models probably carry the same habit for their own
+  harness (Codex for OpenAI). A per-family shape needs a measurement
+  first.
 - **The contract is in `haest-core`** (`messages`, `provider`, `tool`, `fs`,
   `workspace`, `events`, `deps`, `agent`). Change it only when a change truly
   needs it, and say so in the commit message.
+- **The wire is the line between a front end and the conversation** (PLAN
+  D94). A front end (the line mode, the TUI, `attach`, haest-gui) or an
+  adapter (`-p`, `--json`, `--stdio`, ACP, the broker link) reads haest-wire
+  frames and sends haest-wire requests, nothing else: no `Runtime` and no
+  `SessionHandle::with` in a front end, no terminal in a session's `Ui`. A
+  feature a front end needs that the wire lacks goes onto the wire first,
+  then into the front end. The gaps still open are PLAN G17.
 - **Agnostic.** haest ships to anyone: no person's name, no host-specific path or
   product name in code, prompts, defaults or fixtures. A host injects what it needs.
 - **One name per concept**, across every crate. "Host" means only the app that
@@ -110,7 +141,11 @@
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps`.
   That run alone catches a public doc linking to a private item
   (`rustdoc::private_intra_doc_links` fires only when private items are not
-  documented). The private items' docs get a run of their own, with the same
+  documented). Neither run builds a crate without its features, and
+  haest-session's docs name its `approvals`-only items, so they also get a
+  no-feature run:
+  `RUSTDOCFLAGS="-D warnings" cargo +nightly doc -p haest-session --no-deps`.
+  The private items' docs get a run of their own, with the same
   flags and `--document-private-items`; docs.rs never builds them, so only
   this run checks their links.
   Neither run documents the CLI: its binary is `doc = false`, since it shares the

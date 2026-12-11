@@ -57,13 +57,11 @@ fn result(call: &ToolCall, text: &str) -> LoopEvent {
 
 /// The turn's end, for `stop_reason`.
 fn turn_end(stop_reason: StopReason) -> LoopEvent {
-    LoopEvent::TurnEnd {
-        stop_reason,
-        usage: Usage::default(),
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    }
+    LoopEvent::turn_end(
+        haest_core::TurnOutcome::new(stop_reason),
+        Usage::default(),
+        1,
+    )
 }
 
 /// What the forwarder keeps of the main agent's calls, and what it does:
@@ -120,6 +118,33 @@ async fn a_call_a_turn_waits_on_ends_on_the_call_the_client_holds() {
     assert_eq!(about_c(&told, "tool_call").len(), 1, "{told:#?}");
     let ended = about_c(&told, "tool_call_update");
     assert_eq!(ended.last().unwrap()["status"], "completed", "{told:#?}");
+}
+
+/// A turn a turn cap stopped tells the human why and how to go on (haest's
+/// stop text says only why: an agent reads it too); a turn the request cap
+/// stopped says why alone.
+#[tokio::test]
+async fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
+    use haest_core::remedy::Limit;
+    let stopped = |limit| {
+        let mut end =
+            haest_core::TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
+        end.limit = Some(limit);
+        LoopEvent::turn_end(end, Usage::default(), 1)
+    };
+    let hint = "Post a message to continue; the turn caps reset each turn.";
+    for (limit, hinted) in [
+        (Limit::TurnSteps(3), true),
+        (Limit::RequestTokens(9), false),
+    ] {
+        let told = forwarded(&[], &Announced::default(), async |forward| {
+            say(forward, [stopped(limit)]);
+        })
+        .await;
+        let text = serde_json::to_string(&told).unwrap();
+        assert!(text.contains("Turn stopped: capped."), "{told:#?}");
+        assert_eq!(text.contains(hint), hinted, "{limit:?}: {told:#?}");
+    }
 }
 
 /// A turn's end lets go of the calls of it that never got a result (a
@@ -211,4 +236,34 @@ async fn a_writes_diff_is_told_again_only_after_an_ask() {
             assert!(content.is_null(), "told again: {told:#?}");
         }
     }
+}
+
+/// A subagent's name and description are a model's words, like a call's
+/// title: what the editor is told of them is shown escaped, so a bidi
+/// override in them cannot make what the human reads differ from what
+/// is there.
+#[tokio::test]
+async fn a_subagents_name_and_description_are_shown_escaped() {
+    let frame = SubagentStarted::new("reader\u{202e}evil", "main", "read\u{200e}docs");
+    let told = forwarded(&[], &Announced::default(), async |forward| {
+        forward.subagent("reader", &Body::Wire(Outbound::SubagentStarted(frame)));
+    })
+    .await;
+    let update = &told[0];
+    let title = update["title"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no title in {told:#?}"));
+    let description = update["description"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no description in {told:#?}"));
+    assert!(!title.contains('\u{202e}'), "{title:?}");
+    assert!(
+        title.contains("reader") && title.contains("evil"),
+        "{title}"
+    );
+    assert!(!description.contains('\u{200e}'), "{description:?}");
+    assert!(
+        description.contains("read") && description.contains("docs"),
+        "{description}"
+    );
 }

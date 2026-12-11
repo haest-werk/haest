@@ -2,20 +2,23 @@
 //! session's stream (a `notice`, an `ask`, a subagent's frames), and the
 //! terminal shows that stream ([`show()`]): lines on stderr, or every frame as
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
-//! REPL prompt, or one approval ask).
+//! REPL prompt, or one approval ask: [`Reader`]).
 
 mod question;
+mod reader;
 mod show;
 
 use std::{
     io::{Stderr, Stdout},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
 use haest::{
-    config::{Resolved, Source},
-    core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
+    core::{compaction::CompactionResult, task_board::Task},
     runtime::{HubUi, Ui},
     session::{Frame, Hub},
     tools::{Job, SubagentEvent},
@@ -23,7 +26,7 @@ use haest::{
 };
 use tokio::sync::watch;
 
-pub(crate) use self::show::show;
+pub(crate) use self::{question::Answering, reader::Reader, show::show};
 use crate::{
     agents::AgentLog,
     render::{Exit, Renderer},
@@ -40,20 +43,17 @@ pub(crate) type Runtime = haest::runtime::Runtime<Arc<TermUi>>;
 
 pub(crate) struct TermUi {
     pub term: Arc<Mutex<Term>>,
-    /// Who reads the terminal: the REPL prompt, or one approval ask at a time.
-    pub stdin: tokio::sync::Mutex<()>,
+    /// Who reads the terminal: the REPL prompt, or one approval ask at a
+    /// time; an open prompt that wakes gives way to an ask.
+    pub reader: Reader,
     /// The runtime's lines into the stream the terminal shows: notices and
     /// subagent frames, as any session's.
     lines: HubUi,
     log: Mutex<AgentLog>,
-    /// The human types slash commands here (not when a parent drives haest
-    /// over stdio): a remedy may name one.
-    slash: bool,
-    /// Where each setting got its value, for a remedy that says how to
-    /// change one; None: every one at its default.
-    sources: Option<Resolved>,
     /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
+    /// How many times the human asked for a stop here ([`Self::stop_asked`]).
+    stops_asked: AtomicU64,
 }
 
 /// How far the terminal has shown the stream ([`show()`]). Declared in this
@@ -86,35 +86,30 @@ impl TermUi {
     pub(crate) fn with_hub(term: Term, hub: Hub) -> Self {
         Self {
             term: Arc::new(Mutex::new(term)),
-            stdin: tokio::sync::Mutex::new(()),
+            reader: Reader::default(),
             lines: HubUi::new(hub),
             log: Mutex::default(),
-            slash: true,
-            sources: None,
             shown: watch::Sender::new(ShownUpTo::Through(0)),
+            stops_asked: AtomicU64::new(0),
         }
     }
 
-    /// No terminal: a parent process drives haest over stdio, and reads
-    /// every line as a frame.
-    pub(crate) fn over_stdio(mut self) -> Self {
-        self.slash = false;
-        self
+    /// The human asked for a stop: a SIGINT reached the watch (Ctrl+C at
+    /// the line prompt's terminal, the pane's Ctrl+C or Esc in a turn),
+    /// whether or not a turn ran, as each one is the session's stop. A line
+    /// they gave the prompt before it and the conversation has not taken
+    /// yet goes back to them unsent. The TUI's pane counts its own stops
+    /// too (`App::typed_back`): it compares them with its reads on its own
+    /// thread, before the signal it raises reaches the watch.
+    pub(crate) fn stop_asked(&self) {
+        self.stops_asked.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// The settings came from these layers ([`Loaded::resolved`]): a remedy
-    /// names the line that changes one where it holds.
-    ///
-    /// [`Loaded::resolved`]: haest::config::Loaded::resolved
-    pub(crate) fn with_sources(mut self, sources: Resolved) -> Self {
-        self.sources = Some(sources);
-        self
-    }
-
-    /// The REPL prompt is open (a line printed now lands above it): an
-    /// arrival waits for Enter, an approval asks above the prompt.
-    pub(crate) fn prompting(&self) -> bool {
-        self.term.lock().unwrap().prompting()
+    /// How many stops the human asked for so far ([`Self::stop_asked`]): a
+    /// line read when it said one number is the human's again once it says
+    /// another.
+    pub(crate) fn stops_asked(&self) -> u64 {
+        self.stops_asked.load(Ordering::SeqCst)
     }
 
     /// An approval refused, since nobody could answer it here: a warning in
@@ -190,8 +185,8 @@ impl TermUi {
     }
 }
 
-/// The runtime's lines as any session's ([`HubUi`]); the terminal adds the
-/// remedies, where an arrival waits, and what the subagents are doing.
+/// The runtime's lines as any session's ([`HubUi`]); the terminal adds
+/// where an arrival waits, and what the subagents are doing.
 /// Every method is written out: a new one left to its default would drop
 /// that frame on `--stdio` and the daemon, which run on this UI.
 #[warn(clippy::missing_trait_methods)]
@@ -212,13 +207,9 @@ impl Ui for TermUi {
         self.lines.debug(text);
     }
 
-    fn remedy(&self, limit: Limit) -> Option<String> {
-        let from = (self.sources.as_ref()).map_or(Source::Default, |s| s.source(limit.setting()));
-        crate::remedy::remedy(limit, self.slash, &from)
-    }
-
     fn arrival(&self, headline: &str) {
-        if self.prompting() {
+        let waits = self.term.lock().unwrap().arrival_waits();
+        if waits {
             self.info(&format!("{headline}\nhaest takes it when you press Enter."));
         } else {
             self.info(headline);
@@ -227,6 +218,10 @@ impl Ui for TermUi {
 
     fn compacted(&self, result: &CompactionResult, manual: bool) {
         self.lines.compacted(result, manual);
+    }
+
+    fn compacting(&self, on: bool) {
+        self.lines.compacting(on);
     }
 
     fn subagent(&self, id: &str, event: &SubagentEvent) {

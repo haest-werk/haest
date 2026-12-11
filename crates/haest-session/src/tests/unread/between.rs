@@ -1,0 +1,272 @@
+//! The person's stop between the turn's own work: their input waiting for
+//! a turn of its own (behind the running one, behind a change, held back
+//! between turns), and what a turn left to run next. The turn's own input
+//! a turn left unread with no stop: again.rs.
+
+use std::{pin::pin, sync::Arc};
+
+use futures::FutureExt as _;
+use haest_core::{
+    StopReason, ToolRef, Tools,
+    testing::{ScriptedProvider, text_answer, tool_answer},
+};
+use serde_json::json;
+use tokio::sync::Notify;
+
+use super::{BOTH, Esc, Running, SlowMarks, given_back, press, read};
+use crate::{
+    Control, Input, start,
+    tests::{hub, support::*, waits_then},
+};
+
+/// The person's input waits for a turn of its own behind the running one:
+/// the stop gives it back. Without it, it runs next.
+#[tokio::test]
+async fn a_persons_input_queued_behind_the_turn_is_given_back() {
+    for esc in BOTH {
+        let go = Arc::new(Notify::new());
+        let model = waits_then(&["first done", "next done"]);
+        let wait = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+        let session = start(Recorded::new(agent(&model, wait), 5), hub());
+        let hold = within(session.hold()).await.unwrap();
+        let first = session.send_input(Input::human("wait")).unwrap();
+        let next = session.send_input(Input::human("next")).unwrap();
+        drop(hold);
+        eventually(|| model.requests().len() == 1).await;
+        press(&session, &go, esc).await;
+        let _ = within(first).await.unwrap();
+        let next = within(next).await;
+        assert!(given_back(esc, &next), "{esc:?}: {next:?}");
+        assert_eq!(read(&model, "next"), esc == Esc::Not, "{esc:?}");
+        session.close().await;
+    }
+}
+
+/// The person's input waits behind a change that waits for the turn's end
+/// (a clear): the stop gives it back, and the clear is still made.
+#[tokio::test]
+async fn a_persons_input_behind_a_waiting_change_is_given_back() {
+    for esc in BOTH {
+        let r = Running::start(&["first done", "after done"], |_| {}).await;
+        let mut clear = pin!(r.session.control(Control::Clear));
+        assert!((&mut clear).now_or_never().is_none(), "the clear waits");
+        let after = r
+            .session
+            .send_input(Input::human("after the clear"))
+            .unwrap();
+        let _ = within(r.session.snapshot()).await.unwrap();
+        r.esc(esc).await;
+        let _ = within(r.first).await.unwrap();
+        within(clear).await.unwrap();
+        let after = within(after).await;
+        assert!(given_back(esc, &after), "{esc:?}: {after:?}");
+        assert_eq!(read(&r.model, "after the clear"), esc == Esc::Not);
+        let now = within(r.session.snapshot()).await.unwrap();
+        assert!(now.waiting.is_empty(), "{esc:?}: nothing listed");
+        r.session.close().await;
+    }
+}
+
+/// The turn ended with two of the person's steers still being rewritten;
+/// the first goes in as the turn hands them on, then the stop comes: both
+/// are given back, the one on the control and the one still being
+/// rewritten. Without the stop they run next, together.
+#[tokio::test]
+async fn a_stop_while_the_turn_hands_on_its_steers_gives_them_all_back() {
+    for esc in BOTH {
+        let gate = Arc::new(Notify::new());
+        let rewriter = SlowMarks(gate.clone());
+        let r = Running::start(&["first done", "both answered"], |d| {
+            d.rewriter = Some(rewriter.into());
+        })
+        .await;
+        let one = r.session.send_input(Input::human("slow one")).unwrap();
+        let two = r.session.send_input(Input::human("slow two")).unwrap();
+        let _ = within(r.session.snapshot()).await.unwrap();
+        r.go.notify_one();
+        assert_eq!(
+            within(r.first).await.unwrap().stop_reason,
+            StopReason::EndTurn
+        );
+        gate.notify_one();
+        eventually(|| r.control.queued() == 1).await;
+        match esc {
+            Esc::Pressed => within(r.session.control(Control::Interrupt)).await.unwrap(),
+            Esc::Not => gate.notify_one(),
+        }
+        for (text, end) in [("one", within(one).await), ("two", within(two).await)] {
+            assert!(given_back(esc, &end), "{esc:?} {text}: {end:?}");
+            assert_eq!(read(&r.model, text), esc == Esc::Not, "{esc:?} {text}");
+        }
+        assert_eq!(
+            r.control.queued(),
+            0,
+            "{esc:?}: nothing left on the control"
+        );
+        r.session.close().await;
+    }
+}
+
+/// A hold keeps the person's input waiting between turns, and the stop
+/// comes then: it is given back. Without the stop it runs once the hold
+/// goes.
+#[tokio::test]
+async fn a_persons_input_held_back_is_given_back_at_a_stop_between_turns() {
+    for esc in BOTH {
+        let model = answers(&["held answered"]);
+        let session = start(Recorded::new(agent(&model, Tools::new()), 5), hub());
+        let hold = within(session.hold()).await.unwrap();
+        let held = session.send_input(Input::human("held")).unwrap();
+        let now = within(session.snapshot()).await.unwrap();
+        assert_eq!(now.queued, 1, "it waits");
+        match esc {
+            Esc::Pressed => within(session.control(Control::Interrupt)).await.unwrap(),
+            Esc::Not => drop(hold),
+        }
+        let held = within(held).await;
+        assert!(given_back(esc, &held), "{esc:?}: {held:?}");
+        assert_eq!(read(&model, "held"), esc == Esc::Not, "{esc:?}");
+        let now = within(session.snapshot()).await.unwrap();
+        assert_eq!(now.queued, 0, "{esc:?}: nothing waits");
+        session.close().await;
+    }
+}
+
+/// The person's steer was still being rewritten when the turn ended, so it
+/// waits to run next; a hold keeps it waiting, and the stop comes then: it
+/// is given back. Without the stop it runs once the hold goes, as the
+/// person's, rewritten once.
+#[tokio::test]
+async fn a_persons_input_left_for_the_next_turn_is_given_back_at_a_stop_between_turns() {
+    for esc in BOTH {
+        let gate = Arc::new(Notify::new());
+        let rewriter = SlowMarks(gate.clone());
+        let r = Running::start(&["first done", "slow answered"], |d| {
+            d.rewriter = Some(rewriter.into());
+        })
+        .await;
+        let steered = r.session.send_input(Input::human("slow")).unwrap();
+        let mut hold = Box::pin(r.session.hold());
+        assert!((&mut hold).now_or_never().is_none(), "the hold waits");
+        let _ = within(r.session.snapshot()).await.unwrap();
+        r.go.notify_one();
+        assert_eq!(
+            within(r.first).await.unwrap().stop_reason,
+            StopReason::EndTurn
+        );
+        gate.notify_one();
+        eventually(|| r.control.queued() == 1).await;
+        let hold = within(hold).await.unwrap();
+        match esc {
+            Esc::Pressed => press(&r.session, &r.go, esc).await,
+            Esc::Not => drop(hold),
+        }
+        let steered = within(steered).await;
+        assert!(given_back(esc, &steered), "{esc:?}: {steered:?}");
+        assert_eq!(read(&r.model, "slow"), esc == Esc::Not, "{esc:?}");
+        let log = r.log.lock().unwrap().clone();
+        let ran = log.contains(&Asked::Human("[R] slow".into()));
+        assert_eq!(
+            ran,
+            esc == Esc::Not,
+            "{esc:?}: the person's, rewritten once: {log:?}"
+        );
+        assert!(!log.iter().any(|a| matches!(a, Asked::Gate(_))), "{log:?}");
+        r.session.close().await;
+    }
+}
+
+/// How the person stops the turn the conversation goes on with first.
+#[derive(Debug, Clone, Copy)]
+enum StopsIt {
+    /// Through the session ([`Control::Interrupt`]).
+    Session,
+    /// On the control itself, as a host's own Ctrl+C does.
+    Control,
+    /// Not at all: the Wait call is let go.
+    No,
+}
+
+/// The person's input starts a turn the conversation goes on with first
+/// (a durable resume); the person stops that one, so the conversation puts
+/// their input back on the control unread: it is given back, stopped
+/// through the session or on the control. Without the stop it runs next.
+#[tokio::test]
+async fn the_turns_own_input_the_conversation_put_back_unread_is_given_back() {
+    for stops in [StopsIt::Session, StopsIt::Control, StopsIt::No] {
+        let go = Arc::new(Notify::new());
+        let model = waits_then(&["went on", "typed answered"]);
+        let wait = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+        let mut driven = Recorded::new(agent(&model, wait), 5);
+        driven.resumes = true;
+        let control = driven.agent.control();
+        let session = start(driven, hub());
+        let typed = session.send_input(Input::human("typed")).unwrap();
+        eventually(|| model.requests().len() == 1).await;
+        match stops {
+            StopsIt::Session => within(session.control(Control::Interrupt)).await.unwrap(),
+            StopsIt::Control => control.abort(),
+            StopsIt::No => go.notify_one(),
+        }
+        let typed = within(typed).await;
+        let esc = match stops {
+            StopsIt::No => Esc::Not,
+            StopsIt::Session | StopsIt::Control => Esc::Pressed,
+        };
+        assert!(given_back(esc, &typed), "{stops:?}: {typed:?}");
+        assert_eq!(read(&model, "typed"), esc == Esc::Not, "{stops:?}");
+        assert_eq!(
+            control.queued(),
+            0,
+            "{stops:?}: nothing left on the control"
+        );
+        session.close().await;
+    }
+}
+
+/// Round 2 C-B2: what the last turn left unread holds the person's steer,
+/// another program's input after it, and an arrival waits too. The next
+/// turn is the person's, and its conversation goes on with a resumed turn
+/// first; the person stops that one. Only the person's is given back: the
+/// program's and the arrival run next. Without the stop all three are read.
+#[tokio::test]
+async fn a_stop_in_the_persons_leftover_turn_gives_back_only_theirs() {
+    for esc in BOTH {
+        let (go, gate) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let wait = |id: &str| tool_answer(&[(id, "Wait", json!({}))]);
+        let model = ScriptedProvider::new([
+            wait("c1"),
+            text_answer("first done"),
+            wait("c2"),
+            text_answer("went on"),
+            text_answer("next"),
+            text_answer("and next"),
+        ]);
+        let tools = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+        let mut driven = Recorded::new(agent(&model, tools), 5);
+        driven.rewriter = Some(SlowMarks(gate.clone()).into());
+        driven.resumes = true;
+        let arrived = driven.arrived.clone();
+        let session = start(driven, hub());
+        let first = session.send_input(Input::agent("wait")).unwrap();
+        eventually(|| model.requests().len() == 1).await;
+        let mine = session.send_input(Input::human("slow mine")).unwrap();
+        let theirs = session.send_input(Input::agent("theirs")).unwrap();
+        let _ = within(session.snapshot()).await.unwrap();
+        arrived.lock().unwrap().push("an arrival".into());
+        go.notify_one();
+        let _ = within(first).await.unwrap();
+        gate.notify_one();
+        // The person's turn goes on with its resumed one first: in its Wait.
+        eventually(|| model.requests().len() == 3).await;
+        press(&session, &go, esc).await;
+        let mine = within(mine).await;
+        assert!(given_back(esc, &mine), "{esc:?}: {mine:?}");
+        let theirs = within(theirs).await;
+        assert!(theirs.is_ok(), "{esc:?}: {theirs:?}");
+        eventually(|| read(&model, "an arrival")).await;
+        assert!(read(&model, "theirs"), "{esc:?}");
+        assert_eq!(read(&model, "slow mine"), esc == Esc::Not, "{esc:?}");
+        session.close().await;
+    }
+}

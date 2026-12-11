@@ -114,3 +114,29 @@ fn a_failed_answer_runs_nothing() {
     status.on(&LoopEvent::Assistant { message }, now);
     assert_eq!(status.phase(), working_since(now).as_ref());
 }
+
+/// The human's /compact: a `compacting` status starts a phase timed from
+/// the frame's arrival (a repeat keeps that start), and the next status
+/// that says anything else ends it. A status never ends a turn's own
+/// phase: those follow the turn's events.
+#[test]
+fn a_compacting_status_is_a_phase_until_a_status_says_otherwise() {
+    use haest::wire::State;
+    let t0 = Instant::now();
+    let at = |s: u64| t0 + Duration::from_secs(s);
+    let mut status = TurnStatus::default();
+    status.on_state(State::Compacting, at(0));
+    status.on_state(State::Compacting, at(3));
+    let compacting = Phase {
+        doing: Doing::Compacting,
+        since: at(0),
+    };
+    assert_eq!(status.phase(), Some(&compacting));
+    status.on_state(State::Idle, at(9));
+    assert_eq!(status.phase(), None);
+
+    status.on(&model_start(), at(10));
+    status.on_state(State::Running, at(11));
+    status.on_state(State::Idle, at(12));
+    assert_eq!(status.phase().map(|p| &p.doing), Some(&Doing::Thinking));
+}

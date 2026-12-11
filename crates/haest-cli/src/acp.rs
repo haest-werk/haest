@@ -63,7 +63,9 @@ impl Conversations for HaestFiles {
         let mut loaded = self.load(setup.cwd.clone()).await?;
         note(&loaded);
         Front::Acp.anvil(&mut loaded.config.settings);
-        Ok(haest::runtime_inputs(loaded))
+        // The client offers haest's slash commands (haest-acp's list).
+        let remedies = crate::remedy::remedies(true, loaded.resolved.clone());
+        Ok(haest::runtime_inputs(loaded).with_remedies(remedies))
     }
 }
 

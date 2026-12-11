@@ -2,11 +2,14 @@
 //! `plug_points`; the hooks around a model call's answer in `loop_hooks`.
 
 mod call_ids;
+mod call_shown;
 mod clamped;
 mod loop_hooks;
 mod plug_points;
 mod prefix;
+mod stops;
 mod thinking_display;
+mod turn_end;
 
 use std::sync::Arc;
 
@@ -32,6 +35,7 @@ fn kind(e: &LoopEvent) -> &'static str {
         LoopEvent::TextDelta { .. } => "text_delta",
         LoopEvent::ThinkingDelta { .. } => "thinking_delta",
         LoopEvent::ToolCallStart { .. } => "tool_call_start",
+        LoopEvent::ToolCallShown { .. } => "tool_call_shown",
         LoopEvent::Assistant { .. } => "assistant",
         LoopEvent::ToolResult { .. } => "tool_result",
         LoopEvent::Guard { .. } => "guard",
@@ -183,6 +187,31 @@ async fn input_steered_mid_turn_lands_after_the_tool_results_in_the_same_turn() 
     );
     assert_eq!(count(&events, |e| matches!(e, LoopEvent::User { .. })), 2);
     assert_eq!(agent.control().take_queued(), None);
+}
+
+#[tokio::test]
+async fn steering_whose_event_panics_the_sink_has_landed_once() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("a", "Echo", json!({"v": "1"}))]),
+        text_answer("x"),
+    ]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    let control = agent.control();
+    let mut sink = |ev: LoopEvent| match ev {
+        LoopEvent::Assistant { .. } => {
+            control.steer("second");
+        }
+        LoopEvent::User { message } if message.content == "second" => panic!("the sink broke"),
+        _ => {}
+    };
+    let run = std::panic::AssertUnwindSafe(agent.run("first", &mut sink));
+    assert!(futures::FutureExt::catch_unwind(run).await.is_err());
+    let last = agent.history().last().unwrap();
+    assert!(
+        matches!(last, Message::User(u) if u.content == "second"),
+        "{last:?}"
+    );
+    assert_eq!(agent.control().take_queued(), None, "nothing queued again");
 }
 
 #[tokio::test]

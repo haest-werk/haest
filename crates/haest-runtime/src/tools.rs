@@ -3,26 +3,26 @@
 use std::sync::Arc;
 
 use haest_code::{BackgroundCode, CodeTool, code_tool_names};
-use haest_core::{
-    ToolRef, ToolSourceRef, Tools, skills::Skills, task_board::TaskBoard, tool::ToolSource,
-};
+use haest_core::{ToolRef, Tools, skills::Skills, task_board::TaskBoard, tool::ToolSource};
 use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
 use haest_settings::BuiltinTools;
 use haest_tools::{
     AgentRef, BuiltinOptions, GenerateImageOptions, GenerateImageTool, SkillToolOptions,
-    SubagentHub, builtin_tools_where,
+    SubagentHub, WebSearchTool, builtin_tools_where,
 };
 
-use crate::code::CodeSetup;
+use crate::{code::CodeSetup, refused::RefusedTools};
 
 /// Everything but MCP: the built-ins, task tools, Skill (over the host's Fs:
-/// a user skill lives outside any sandbox mount) and GenerateImage.
+/// a user skill lives outside any sandbox mount), GenerateImage and
+/// WebSearch.
 ///
 /// The first part of the tools a conversation offers, each only when its
 /// setting turns it on: the built-ins `tools` names (Bash with background
 /// jobs in the real workspace), the task list, Skill, GenerateImage
-/// (`image`), and every connected MCP server's tools (`mcp`); the Code tool
+/// (`image`), WebSearch (`web_search = "exa"` with an Exa key), and every
+/// connected MCP server's tools (`mcp`); the Code tool
 /// over them (`code`); all of it inside the mods' `tool.before` /
 /// `tool.after` hooks -- [`WrappedTools`], the list every subagent starts
 /// from. Main's list ([`MainTools`]) adds main's agent tools (`agents`), NOT
@@ -32,15 +32,17 @@ use crate::code::CodeSetup;
 /// `picked` is the `tools` setting: only the built-ins it names are made.
 /// They are built on `base` ([`builtin_options`](crate::caps::builtin_options):
 /// Bash's and WebFetch's timeouts, Bash's jobs hub), the task tools work on
-/// `board`, Skill offers what `skills` holds when it is called, and
+/// `board`, Skill offers what `skills` holds when it is called,
 /// GenerateImage is there when `image` is
-/// ([`image_options`](crate::image::image_options)).
+/// ([`image_options`](crate::image::image_options)), and WebSearch when
+/// `search` is ([`web_search`](crate::web_search::web_search)).
 pub(crate) fn own_tools(
     picked: &BuiltinTools,
     base: BuiltinOptions,
     board: TaskBoard,
     skills: Skills,
     image: Option<GenerateImageOptions>,
+    search: Option<WebSearchTool>,
 ) -> Tools {
     let opts = base
         .with_tasks(board)
@@ -49,6 +51,9 @@ pub(crate) fn own_tools(
         .expect("every option a built-in needs is given");
     if let Some(opts) = image {
         tools.push(GenerateImageTool::new(opts));
+    }
+    if let Some(search) = search {
+        tools.push(search);
     }
     tools
 }
@@ -85,17 +90,29 @@ pub(crate) struct WrappedTools {
     mods: Mods,
     /// The Code tool's setup; None = no Code tool.
     code: Option<CodeSetup>,
+    /// The tools refused for the session: every agent's list and every
+    /// Code program answers a call of one as refused.
+    pub(crate) refused: RefusedTools,
 }
 
 impl WrappedTools {
     /// `own` and `mcp`'s tools inside `mods`' hooks. `code`: None = no Code
     /// tool; Some = a Code tool as its setup says, which may call the
-    /// read-only MCP tools and what its `allowed` names.
-    pub(crate) fn new(own: Tools, mcp: McpHub, mods: Mods, code: Option<CodeSetup>) -> Self {
+    /// read-only MCP tools and what its `allowed` names. A call of a tool
+    /// in `refused` is answered as refused ([`RefusedTools::guard`]) by
+    /// whoever hands an agent its list, and by Code here.
+    pub(crate) fn new(
+        own: Tools,
+        mcp: McpHub,
+        mods: Mods,
+        code: Option<CodeSetup>,
+        refused: RefusedTools,
+    ) -> Self {
         Self {
             base: Arc::new(BaseTools { own, mcp }),
             mods,
             code,
+            refused,
         }
     }
 
@@ -130,15 +147,10 @@ impl WrappedTools {
         let mut names = code_tool_names(tools, &code.allowed);
         names.extend(code_tool_names(agents, &code.allowed));
         names.retain(|name| !hidden.contains(name));
-        let wrapped = ModTools::new(self.base.clone(), self.mods.clone());
-        let callable = if agents.is_empty() {
-            ToolSourceRef::new(wrapped)
-        } else {
-            ToolSourceRef::new(WithAgents {
-                wrapped,
-                agents: agents.clone(),
-            })
-        };
+        let callable = self.refused.source(CodeReach {
+            wrapped: ModTools::new(self.base.clone(), self.mods.clone()),
+            agents: agents.clone(),
+        });
         let tool = code.tool(names, callable);
         Some(match background {
             Some(background) => tool.with_background(background.clone()),
@@ -184,22 +196,21 @@ impl ToolSource for WrappedTools {
     }
 }
 
-/// What a Code tool that may call an agent's agent tools reaches: the
-/// wrapped tools as they are at each run, then those agent tools.
-struct WithAgents {
+/// What a Code tool reaches: the wrapped tools as they are at each run,
+/// then the agent tools it may call. [`WrappedTools::code_tool`] puts it
+/// behind the refused set ([`RefusedTools::source`]).
+struct CodeReach {
     wrapped: ModTools,
     agents: Tools,
 }
 
 #[warn(clippy::missing_trait_methods)]
-impl ToolSource for WithAgents {
+impl ToolSource for CodeReach {
     fn tools(&self) -> Tools {
         self.wrapped.tools().with_all(self.agents.iter().cloned())
     }
     fn callable(&self) -> Tools {
-        self.wrapped
-            .callable()
-            .with_all(self.agents.iter().cloned())
+        (self.wrapped.callable()).with_all(self.agents.iter().cloned())
     }
 }
 
@@ -239,7 +250,8 @@ impl MainTools {
     /// ([`ModTools::wrap_main`]) and its agent tools, less those a
     /// mod hides (the agent tools are not inside the mods' hooks, but a mod
     /// hides any tool). Code calls main's agent tools `code_tools` allows,
-    /// and runs its programs in the background when main's may.
+    /// and runs its programs in the background when main's may. The list is
+    /// not guarded here: the build guards it ([`RefusedTools::deferred`]).
     fn with_agents(&self, callable: bool) -> Tools {
         let mut wrapped = if callable {
             self.wrapped.callable()

@@ -59,6 +59,12 @@ haest runs it the first time it needs the key. Every provider's key and endpoint
 variable is in
 [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md#provider-keys).
 
+A Claude Pro, Max, Ultra, Team or Enterprise subscription can be used with a
+one-year token from `claude setup-token`: set it as `CLAUDE_CODE_OAUTH_TOKEN`
+and pick an `anthropic:` model. haest sends it as a bearer token with Claude
+Code's OAuth headers. `ANTHROPIC_AUTH_TOKEN` (a gateway's bearer token) takes
+precedence when set, then the OAuth token, then `ANTHROPIC_API_KEY`.
+
 From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ## Use the CLI
@@ -140,6 +146,8 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | `/clear` | Start a fresh session |
 | `/skills` | Look for skills again and list them |
 | `/changes`, `/apply` | List the sandbox's edits, write them to your real files |
+| `/disable-tool [name]` | Refuse every call of a tool until `/enable-tool`, subagents included, kept across `/clear` and resume; the model still sees the tool, so the prompt cache holds. No name: list the refused ones |
+| `/enable-tool <name>` | Take back a `/disable-tool` |
 | `/plan [topic]` | Plan without changing anything: tools that are not read-only are refused until `/plan off` |
 | `/<skill> [args]` | Run a skill |
 | `/expand` | Show the full output of the last tool call that was cut short |
@@ -338,9 +346,16 @@ setting (`dialect = "claude"`).
 At an interactive terminal it also draws a turn as Claude Code does: the
 pane at the bottom of the terminal (`ui = "tui"`). `-p`, `--json` and
 `--stdio` draw lines whatever `ui` says, so a program that drives haest
-with this profile sees no change. A profile's values win over your config
+with this profile draws no pane. A profile's values win over your config
 file's own, so to keep `ui = "line"` with it, put that under
 `[profiles.claude]` in the file, or pass it as a variable or a flag.
+
+The `claude` and `full` profiles turn on every new setting that is off by
+default, so a program that drives haest with one gets each new behavior as
+it lands, the CHANGELOG naming it. Among them is `tool_guidance`: the Agent
+and Bash descriptions teach when to start a subagent, how to brief one, and
+how to wait for a condition. To keep one off, set it under
+`[profiles.claude]`.
 
 That context costs tokens on every call. One "reply ok" turn on this machine
 (2026-11-10, claude-sonnet-5.5): bare sent 179 input tokens ($0.0004),
@@ -377,8 +392,10 @@ own. A kill (`kill -9`) or a crash leaves it no chance: a job, or a command
 still running in the foreground, runs on, unwatched. A job that
 exits, a subagent's message for main or a background subagent's answer is a
 turn you did not start: during a turn it is read at the turn's next step; at
-the prompt it is announced above the line you are typing and runs when you
-press Enter. `haest -p` waits for background subagents before it exits.
+the prompt it runs at once, and the prompt comes back after it with what you
+had typed (`wake_on_arrival = off` announces it above the prompt and runs it
+when you press Enter). `haest -p` waits for background subagents before it
+exits.
 
 More providers go in `<config dir>/providers.json`
 ([an example](https://github.com/haest-werk/haest/blob/main/docs/examples/providers.json)), your mods in

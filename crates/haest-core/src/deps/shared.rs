@@ -43,6 +43,7 @@ pub struct SharedDeps {
     clock: ClockRef,
     ledger: Option<Ledger>,
     thinking_display: ThinkingDisplay,
+    max_output_tokens: Option<u32>,
     web_search: Option<WebSearchOptions>,
     remedies: Remedies,
     run_store: Option<RunStoreRef>,
@@ -53,8 +54,8 @@ impl SharedDeps {
     /// The minimum: models, a working directory and a workspace. Everything
     /// else off: no spill directory, [`NoHooks`], [`NoServices`],
     /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no thinking
-    /// text asked for, no web search, no remedies, no run store; the guard's
-    /// nudges are the only thresholds.
+    /// text asked for, no output cap, no web search, no remedies, no run store;
+    /// the guard's nudges are the only thresholds.
     pub fn new(
         models: impl Into<ModelResolverRef>,
         cwd: impl Into<PathBuf>,
@@ -72,6 +73,7 @@ impl SharedDeps {
             clock: WallClock.into(),
             ledger: None,
             thinking_display: ThinkingDisplay::Omitted,
+            max_output_tokens: None,
             web_search: None,
             remedies: Remedies::default(),
             run_store: None,
@@ -142,6 +144,13 @@ impl SharedDeps {
     /// [`ThinkingDisplay::Omitted`] unless set.
     pub fn thinking_display(&self) -> ThinkingDisplay {
         self.thinking_display
+    }
+
+    /// Output token cap sent on every normal model call
+    /// ([`ProviderRequest::max_tokens`](crate::ProviderRequest::max_tokens));
+    /// None = the adapter's or model's default.
+    pub fn max_output_tokens(&self) -> Option<u32> {
+        self.max_output_tokens
     }
 
     /// Provider-side web search for every model call; None = off.

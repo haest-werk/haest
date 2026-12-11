@@ -134,7 +134,7 @@ fn above(evs: &[LoopEvent]) -> Vec<String> {
         let mut r = Renderer::new(&mut out, &mut err, false, false)
             .inert_answer()
             .markdown(|| 80, false);
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         evs.iter().for_each(|ev| r.event(ev, Instant::now()));
     }
     assert!(out.is_empty() && err.is_empty());

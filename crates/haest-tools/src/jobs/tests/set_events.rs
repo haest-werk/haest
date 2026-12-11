@@ -5,6 +5,7 @@ use std::{sync::mpsc, time::Duration};
 
 use tokio::sync::mpsc::unbounded_channel;
 
+use super::HANG_MS;
 use crate::jobs::{JobEvents, JobHub, NoJobEvents};
 
 /// A listener whose drop hands the hub a listener of its own (a host
@@ -33,7 +34,7 @@ fn a_listener_set_events_lets_go_of_may_call_the_hub_back() {
         replacing.set_events(NoJobEvents);
         let _ = done.send(());
     });
-    let returned = finished.recv_timeout(Duration::from_secs(5));
+    let returned = finished.recv_timeout(Duration::from_millis(HANG_MS));
     assert!(
         returned.is_ok(),
         "set_events never returned: the old listener's drop ran under the hub's lock"

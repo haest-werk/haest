@@ -136,6 +136,8 @@ impl KeySource for BaseUrlKeys {
         let key = self.1.key(name);
         if name.ends_with("_BASE_URL") {
             Some(self.0.into())
+        } else if matches!(name, "ANTHROPIC_AUTH_TOKEN" | "CLAUDE_CODE_OAUTH_TOKEN") {
+            None
         } else {
             key
         }
@@ -176,5 +178,6 @@ fn a_builtin_base_url_that_cannot_be_used_fails_before_the_key_is_asked_for() {
     let keys = BaseUrlKeys("http://gw/v1", AskedKeys::default());
     let reg = registry(keys.clone(), entries(json!({})));
     assert!(reg.resolve("anthropic:m").is_ok());
-    assert!(keys.1.take().contains(&"ANTHROPIC_API_KEY".to_owned()));
+    let asked = keys.1.take();
+    assert!(asked.contains(&"ANTHROPIC_API_KEY".to_owned()), "{asked:?}");
 }

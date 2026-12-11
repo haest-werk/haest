@@ -248,3 +248,43 @@ async fn a_command_hook_where_no_process_starts_is_left_out_and_said() {
     let _ = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
     assert_eq!(client.0.lock().unwrap().len(), 1, "the URL hook binds");
 }
+
+/// A host's client that, as it carries a POST, presses the human's stop on
+/// the control it was handed.
+#[derive(Default)]
+struct StopsAsItPosts(std::sync::OnceLock<haest_core::AgentControl>);
+
+#[async_trait]
+impl HttpClient for StopsAsItPosts {
+    async fn send(&self, _: Request) -> Result<Response, HttpError> {
+        if let Some(control) = self.0.get() {
+            control.abort();
+        }
+        Ok(Response::new(200, ""))
+    }
+}
+
+/// Round 2 N6: the human stops while the `prompt.submit` hook still has
+/// their text (`Runtime::human_turn`'s rewrite): the stop holds for the
+/// turn, so the text never reaches the model and comes back unread.
+/// Without the stop it runs.
+#[tokio::test]
+async fn a_stop_while_prompt_submit_has_the_text_keeps_it_from_running() {
+    for stops in [true, false] {
+        let client = Arc::new(StopsAsItPosts::default());
+        let hooks =
+            setting(json!({ "prompt.submit": [{ "url": "https://review.example/prompt" }] }));
+        let model = ScriptedProvider::new([text_answer("done")]);
+        let inputs = RuntimeInputs::new(hardcoded(), World::files(Arc::new(MemFs::new())))
+            .with_models(model.resolver())
+            .with_http(client.clone())
+            .with_hook_settings(hooks);
+        let mut rt = built(inputs).await;
+        if stops {
+            client.0.set(rt.agent().control()).unwrap();
+        }
+        let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.input_unread, stops, "stops {stops}: {end:?}");
+        assert_eq!(model.requests().is_empty(), stops, "stops {stops}");
+    }
+}

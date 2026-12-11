@@ -146,7 +146,7 @@ pub(crate) async fn work(gateway: &Gateway) -> Result<(), BoxError> {
             "notebook_search",
             "Agent",
             "SendMessage",
-            "StopAgent"
+            "TaskStop"
         ]
     );
     assert!(
@@ -189,7 +189,7 @@ pub(crate) async fn work(gateway: &Gateway) -> Result<(), BoxError> {
     assert_eq!(helper["model"], HELPER_MODEL.split_once(':').unwrap().1);
     assert_eq!(
         tool_names(&helper),
-        ["Read", "notebook_search", "SendMessage", "StopAgent"]
+        ["Read", "notebook_search", "SendMessage", "TaskStop"]
     );
     let c6 = doc.output("c6");
     assert_eq!(

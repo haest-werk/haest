@@ -70,6 +70,8 @@ impl Classify for Body {
             // kept, so a chatty job neither grows a running turn nor pushes
             // the last turn out. Its job hub keeps what the model reads.
             Body::Wire(Outbound::JobOutput { .. }) => FrameKind::Live,
+            // `tool_call_shown` is `Other`: a peer that catches up is told how
+            // each call is drawn, before the answer that holds it.
             Body::Loop(LoopEvent::Assistant { .. }) => FrameKind::Answer,
             Body::Loop(LoopEvent::TurnEnd { .. }) => FrameKind::TurnEnd,
             Body::Wire(Outbound::Status(s)) if s.state == State::Running => FrameKind::TurnStart,
@@ -80,7 +82,7 @@ impl Classify for Body {
 
 #[cfg(test)]
 mod tests {
-    use haest_core::{StopReason, Usage, testing::text_answer};
+    use haest_core::{StopReason, TurnOutcome, Usage, testing::text_answer};
     use haest_wire::{Framer, Path};
 
     use super::*;
@@ -113,13 +115,8 @@ mod tests {
     /// that skipped it would wait on that turn for good.
     #[test]
     fn a_turn_end_with_a_stop_reason_this_haest_does_not_know_is_kept() {
-        let end = LoopEvent::TurnEnd {
-            stop_reason: StopReason::EndTurn,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: None,
-            limit: None,
-        };
+        let end = TurnOutcome::new(StopReason::EndTurn);
+        let end = LoopEvent::turn_end(end, Usage::default(), 9);
         let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(end));
         let mut line = serde_json::to_value(&frame).unwrap();
         line["stopReason"] = "paused".into();
@@ -134,5 +131,19 @@ mod tests {
             ),
             "{back:?}"
         );
+    }
+
+    /// Only a `running` status starts the turn the ring keeps whole: a
+    /// compaction between turns is no turn, and must not push the last
+    /// one out of the ring.
+    #[test]
+    fn a_compacting_status_starts_no_turn() {
+        let status = |state| {
+            let mut s = haest_wire::Snapshot::default();
+            s.state = state;
+            Body::Wire(Outbound::Status(s)).kind()
+        };
+        assert_eq!(status(State::Running), FrameKind::TurnStart);
+        assert_eq!(status(State::Compacting), FrameKind::Other);
     }
 }

@@ -10,7 +10,7 @@ use std::io;
 
 use haest_code::{BackgroundCode, CodeTool};
 use haest_core::{
-    Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
+    Agent, AgentControl, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
     run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
@@ -21,7 +21,7 @@ use haest_tools::{DurableJobs, JobHub, SubagentHub};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{RuntimeHooks, WakeError};
+use crate::{RuntimeHooks, WakeError, main_input::MainInput};
 
 mod alarm;
 
@@ -270,13 +270,20 @@ impl Durable {
             event: event.to_string(),
             payload,
         };
-        waiting.wake(&self.run_store(), woken).await?;
-        // Its records say so now: read it back as woken, due at once. One
-        // the file does not show was not taken, whatever the write said.
         let run = waiting.run.clone();
-        self.session.waits(&run).await.map_err(WakeError::Read)?;
+        self.woken(&run, woken).await
+    }
+
+    /// The wait of `run` ended so, recorded and read back as woken. One the
+    /// file does not show was not taken, whatever the write said.
+    async fn woken(&mut self, run: &RunKey, woken: Woken) -> Result<(), WakeError> {
+        let Some(waiting) = self.session.waiting() else {
+            return Err(WakeError::NotWaiting);
+        };
+        waiting.wake(&self.run_store(), woken).await?;
+        self.session.waits(run).await.map_err(WakeError::Read)?;
         if !self.session.waiting().is_some_and(|w| w.woken) {
-            let lost = io::Error::other("the event is not in the session file");
+            let lost = io::Error::other("the wait's end is not in the session file");
             return Err(WakeError::Record(RecordError::Write(lost)));
         }
         Ok(())
@@ -294,83 +301,175 @@ impl Durable {
         self.session.switch(path, file, &id);
     }
 
-    /// One turn of main on `input`. A turn that waits: once its wait is
-    /// over it goes on first, then `input` as a turn of its own; before
-    /// then, a non-empty `input` ends the wait early and goes on with it as
-    /// the next thing the model reads, and an empty one runs nothing (the
-    /// turn still waits). Else the turn that stopped part way goes on first,
-    /// then `input` as a turn of its own (none when it is empty, or the
-    /// resumed turn was interrupted).
+    /// One turn of main on `input`.
+    ///
+    /// A turn that waits, before its wait is over: a non-empty `input` ends
+    /// the wait early and goes on with it as the next thing the model reads
+    /// (steered in, each part on its own); an empty one runs nothing (the
+    /// turn still waits). A turn whose wait is over, or that a resumed
+    /// session stopped part way in, goes on first; then `input` runs as a
+    /// turn of its own, or, when that turn waits again, ends its wait as
+    /// above. It does not run, and the ending returned is the resumed
+    /// turn's, when `input` is empty, when the resumed turn ended aborted,
+    /// or when the human stopped it
+    /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
+    /// whatever it ended on: one stopped as it ended keeps its own ending.
+    /// A stop before `input` began, after the resumed turn or with none to
+    /// go on with, keeps it from running too. However it did not run, a
+    /// non-empty `input` comes back unread ([`TurnOutcome::input_unread`]):
+    /// steered into a turn that went on and ended before reading it,
+    /// stopped or not, it is taken off the control again.
     pub(crate) async fn turn(
         &mut self,
         agent: &mut Agent,
-        input: &str,
+        input: &MainInput,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
-        if let Some(waiting) = self.session.waiting().cloned() {
+        let control = agent.control();
+        let text = input.text();
+        let unread = |mut end: TurnOutcome| {
+            end.input_unread = !text.is_empty();
+            end
+        };
+        let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
-            if !due && input.is_empty() {
+            if !due && text.is_empty() {
                 return TurnOutcome::new(StopReason::Waiting);
+            }
+            if !due {
+                return self.ends_the_wait(agent, input, &waiting, sink).await;
             }
             self.session.take_waiting();
             self.disarm();
-            if !due {
-                if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
-                    self.hooks
-                        .warn(&format!("The wait's end was not recorded: {}", report(&e)));
-                }
-                agent.control().steer(input);
-                let run = agent.resume_durable(&waiting.run, sink).await;
-                return self.ended(&waiting.run, run).await;
-            }
-            let run = agent.resume_durable(&waiting.run, sink).await;
-            let resumed = self.ended(&waiting.run, run).await;
-            if input.is_empty()
-                || matches!(
-                    resumed.stop_reason,
-                    StopReason::Aborted | StopReason::Waiting
-                )
-            {
-                return resumed;
-            }
-        } else if let Some(key) = self.session.take_unfinished() {
+            Some(waiting.run)
+        } else {
+            self.session.take_unfinished()
+        };
+        if let Some(key) = goes_on {
             let run = agent.resume_durable(&key, sink).await;
-            let resumed = self.ended(&key, run).await;
-            if input.is_empty()
-                || matches!(
-                    resumed.stop_reason,
-                    StopReason::Aborted | StopReason::Waiting
-                )
+            // Waiting again, it is told only once `input` does not end it.
+            let resumed = self.ended(&key, run, &control, false).await;
+            // It waits again: `input` ends that wait, as any wait not over.
+            // Handed back to run next instead, a wait already due again
+            // then would go on and wait again, each turn, for good.
+            if resumed.stop_reason == StopReason::Waiting
+                && !control.interrupted()
+                && !text.is_empty()
+                && let Some(waiting) = self.session.waiting().cloned()
             {
-                return resumed;
+                return self.ends_the_wait(agent, input, &waiting, sink).await;
+            }
+            if resumed.stop_reason == StopReason::Waiting {
+                self.says_it_waits();
+            }
+            let stops = matches!(
+                resumed.stop_reason,
+                StopReason::Aborted | StopReason::Waiting
+            );
+            if control.interrupted() || text.is_empty() || stops {
+                return unread(resumed);
             }
         }
+        // Stopped in the busy period before anything ran, `run_durable`
+        // ends at once, journaling nothing, its input unread; the key it
+        // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
-        let run = agent.run_durable(&key, input, sink).await;
-        self.ended(&key, run).await
+        let run = agent.run_durable(&key, &text, sink).await;
+        self.ended(&key, run, &control, true).await
+    }
+
+    /// `waiting`'s wait ended early by `input` (non-empty): its end
+    /// recorded, `input` steered in, and the turn goes on with it as the
+    /// next thing the model reads. A turn that ends before it reads it, for
+    /// any reason (the human's stop, a failure, a cap), leaves it queued:
+    /// it is taken off again and comes back unread.
+    ///
+    /// An end that cannot be recorded (the session file refuses the write,
+    /// or does not show it read back) ends nothing: gone on, the turn would read only the records that
+    /// landed, answer its Wait call "waiting" again and never read the
+    /// input. The turn still waits, armed, and ends `Error`, saying why
+    /// and what it waits for, with `input` unread.
+    async fn ends_the_wait(
+        &mut self,
+        agent: &mut Agent,
+        input: &MainInput,
+        waiting: &Waiting,
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
+        let control = agent.control();
+        if let Err(e) = self.woken(&waiting.run, Woken::Message).await {
+            // One string for the human here and the turn's end, which is
+            // all a peer sees of it.
+            let why = format!(
+                "The input did not run: the wait's end could not be written to the session file, so the turn still waits: {}",
+                report(&e)
+            );
+            self.hooks.error(&why);
+            self.says_it_waits();
+            let mut end = TurnOutcome::error(StopReason::Error, why);
+            end.input_unread = true;
+            return end;
+        }
+        self.session.take_waiting();
+        self.disarm();
+        let steered = input.steer(&control);
+        let run = agent.resume_durable(&waiting.run, sink).await;
+        let mut end = self.ended(&waiting.run, run, &control, true).await;
+        // A turn takes what is queued at its next step, all of it as one
+        // message: still queued, none of it was read.
+        if steered.withdraw(&control) {
+            end.input_unread = true;
+        }
+        end
+    }
+
+    /// The human told what the turn waits for, if it waits.
+    fn says_it_waits(&self) {
+        if let Some(waiting) = self.session.waiting() {
+            let says = waiting.says(now_ms());
+            self.hooks.info(&format!("Waiting {says}."));
+        }
     }
 
     /// The run `key` ended so: as a turn's ending. One that waits is
-    /// armed, and the human told what it waits for.
-    async fn ended(&mut self, key: &RunKey, run: Result<RunOutcome, RunError>) -> TurnOutcome {
+    /// armed, and the human told what it waits for when `tell`.
+    async fn ended(
+        &mut self,
+        key: &RunKey,
+        run: Result<RunOutcome, RunError>,
+        control: &AgentControl,
+        tell: bool,
+    ) -> TurnOutcome {
         let end = outcome(run, &self.hooks);
         self.stopped_open = match end.stop_reason {
             StopReason::Waiting => true,
             // Stopped by a host, or failed: the file says whether it ended.
-            StopReason::Aborted | StopReason::Error => {
-                let run = self.session.store().load(key).await;
-                run.is_ok_and(|run| run.is_some_and(|run| run.end.is_none()))
-            }
+            StopReason::Aborted | StopReason::Error => match self.session.store().load(key).await {
+                Ok(run) => run.is_some_and(|run| run.end.is_none()),
+                // Unknown: taken as open, so what a resume would go on with
+                // (its jobs, its subagents) is let go of, never ended.
+                Err(e) => {
+                    self.hooks.warn(&format!(
+                        "Whether the stopped turn ended cannot be read from the session file, so it is kept for a resume: {}",
+                        report(&e)
+                    ));
+                    true
+                }
+            },
             _ => false,
         };
-        self.suspended = end.stop_reason == StopReason::Aborted && self.stopped_open;
+        // The human's stop is no suspend, even of a run kept open because
+        // its end could not be read back.
+        self.suspended =
+            end.stop_reason == StopReason::Aborted && self.stopped_open && !control.interrupted();
         if end.stop_reason != StopReason::Waiting {
             return end;
         }
         match self.session.waits(key).await {
-            Ok(Some(waiting)) => {
-                let says = waiting.says(now_ms());
-                self.hooks.info(&format!("Waiting {says}."));
+            Ok(Some(_)) => {
+                if tell {
+                    self.says_it_waits();
+                }
                 self.arm(false);
             }
             Ok(None) => {}
@@ -431,12 +530,12 @@ pub(crate) fn reopened(history: &[Message], open: &[String]) -> Vec<Message> {
 pub(crate) async fn main_turn(
     agent: &mut Agent,
     durable: Option<&mut Durable>,
-    input: &str,
+    input: &MainInput,
     sink: &mut dyn EventSink,
 ) -> TurnOutcome {
     match durable {
         Some(durable) => durable.turn(agent, input, sink).await,
-        None => agent.run(input, sink).await,
+        None => agent.run(&input.text(), sink).await,
     }
 }
 
@@ -444,12 +543,7 @@ pub(crate) async fn main_turn(
 /// to the human and ends as an error.
 fn outcome(run: Result<RunOutcome, RunError>, hooks: &RuntimeHooks) -> TurnOutcome {
     match run {
-        Ok(run) => {
-            let mut end = TurnOutcome::new(run.stop_reason);
-            end.error = run.error;
-            end.limit = run.limit;
-            end
-        }
+        Ok(run) => run.to_turn_outcome(),
         Err(e) => {
             let why = report(&e);
             hooks.error(&format!("The turn did not run: {why}"));

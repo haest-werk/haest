@@ -226,6 +226,10 @@ pub mod __private {
     /// How a refusal says the USD asked and what is left: haest-tools'
     /// subagent budgets say it as the ledger does.
     pub use crate::ledger::hold::{budget_left, usd_asked};
+    /// The one form of media held by name, as the session file's `history`
+    /// record holds it: haest-runtime writes the model's history file so,
+    /// and puts the data back into the model's edit of it.
+    pub use crate::media::placeholder::{UnheldMedia, placeheld, put_back};
     /// The one rule for what a cost is: a tool that sums its inner calls'
     /// costs (haest-code's Code) adds only these, with `add_cost`.
     pub use crate::messages::usage::{add_cost, real_cost};
@@ -249,6 +253,10 @@ pub mod __private {
     pub use crate::schema_fit::{
         TYPE_NAMES, UnknownType, VALUE_DEPTH, VALUE_VISITS, fit_input, fit_value, unknown_type,
     };
+    /// The one check that a history pairs every tool call with its result,
+    /// as replay's repair has it: haest-runtime refuses a history file the
+    /// model edited into one no provider takes.
+    pub use crate::session::repair::{Unpaired, check_pairs};
     /// The one way a duration setting is spelled as a number of a unit:
     /// haest-settings' minutes (`keep_warm_minutes`), haest-config's
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's
@@ -274,7 +282,9 @@ pub use prelude::*;
 /// `CancellationToken`) comes from those crates; the `haest` facade's
 /// prelude has both.
 pub mod prelude {
-    pub use crate::agent::{Agent, AgentControl, AgentOptions, AgentView, PrefixTokens};
+    pub use crate::agent::{
+        Agent, AgentControl, AgentOptions, AgentView, Busy, PrefixTokens, SteerId,
+    };
     pub use crate::cache::{
         CachePlan, CachePolicy, CachePolicyRef, CacheTtl, IdleAction, IdleState, PrewarmRefused,
         RequestShape,

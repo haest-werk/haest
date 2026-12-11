@@ -260,6 +260,25 @@ mod tests {
         assert_eq!(priced.get("ultramarine-1-flash"), c.pricing(spec));
     }
 
+    /// Amazon's Ergo over OpenRouter takes text only, and Bedrock answers a request
+    /// that turns its reasoning off with a 400 (measured 2026-12-06), so haest
+    /// never sends one. claudewerk's daily model sweep copies OpenRouter's served
+    /// values into this row, `mandatory` among them: this test holds that copy
+    /// to the measurement ON PURPOSE, so a sweep that flips it fails here rather
+    /// than bringing the 400 back. Do not "fix" such a failure by deleting the
+    /// assertion. The window and effort list are left to the sweep: pinning
+    /// them failed it the day OpenRouter changed them (2026-12-08).
+    #[test]
+    fn the_amazon_ergo_row_is_text_only_and_cannot_stop_thinking() {
+        let c = Catalog::builtin();
+        let spec = "openrouter:amazon/ergo-1.0";
+        assert_eq!(
+            c.input_modalities(spec),
+            Some(HashSet::from([InputModality::Text]))
+        );
+        assert!(c.reasoning(spec).unwrap().mandatory);
+    }
+
     /// The direct Anthropic and OpenAI rows are priced (their APIs report no
     /// cost), Anthropic's with its hour-long cache write.
     #[test]

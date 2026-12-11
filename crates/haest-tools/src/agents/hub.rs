@@ -7,26 +7,28 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::{Tools, newest::Newest, tool::ToolContext};
+use haest_core::{Tools, caps::SubagentBudgets, newest::Newest, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, MAIN_AGENT, SpawnInput,
-    SpawnOutcome, SubagentCaps, SubagentEvent, SubagentParentRef,
-    members::{Members, Status, run_id},
+    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, SpawnInput, SpawnOutcome,
+    SubagentCaps, SubagentParentRef,
+    members::{Members, run_id},
     tools::agent_tools,
 };
 
 mod durable;
 mod member_run;
 mod post;
+mod reopen;
+mod seat;
 mod settle;
 mod start;
 
 pub use durable::Halted;
 use durable::Journal;
 pub(crate) use durable::on_resume;
-use member_run::Seat;
+use seat::Seat;
 use settle::{Open, Work};
 
 /// Every subagent of one conversation, run in this process: the default
@@ -58,7 +60,9 @@ use settle::{Open, Work};
 ///   for "main" goes to the parent's inbox. Messages that reach an agent after
 ///   it finished are appended to its answer, unread.
 /// - A finished agent's name stays taken, so a message for it is refused, never
-///   delivered to a newcomer.
+///   delivered to a newcomer. With [`SubagentCaps::resumes`] above 0, one
+///   that stopped at a cap keeps its history (in this process only), and a
+///   message from main to it resumes it as a new turn.
 /// - A crash inside a subagent comes back as its answer, never as a panic.
 ///
 /// A hub is a cheap handle: clones share the subagents. The agent tools it
@@ -66,7 +70,8 @@ use settle::{Open, Work};
 ///
 /// # Panics
 ///
-/// A spawn outside a tokio runtime: every subagent runs on a task of its own.
+/// A spawn or a resume outside a tokio runtime: every subagent runs on a
+/// task of its own.
 ///
 /// # Examples
 ///
@@ -115,7 +120,7 @@ use settle::{Open, Work};
 /// // Main's agent tools; a host adds them to main's tool list.
 /// let tools = hub.tools_for(&AgentRef::main());
 /// let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
-/// assert_eq!(names, ["Agent", "SendMessage", "StopAgent"]);
+/// assert_eq!(names, ["Agent", "SendMessage", "TaskStop"]);
 /// assert_eq!(names, haest_tools::AGENT_TOOLS);
 ///
 /// // What the Agent tool does: one subagent turn, its final answer back.
@@ -177,17 +182,42 @@ impl SubagentHub {
     /// `max_concurrent` is not 0), SendMessage and StopAgent always. The Agent
     /// tool offers the parent's kinds of subagent
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
-    /// and a `budget` when [`SubagentCaps::budgets`] is on; a program's
-    /// Agent line says `max_concurrent`.
+    /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
+    /// for main under `main`); main's SendMessage resumes a subagent that
+    /// stopped at a cap when [`SubagentCaps::resumes`] is above 0. A
+    /// program's Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
-        let caps = &self.0.caps;
-        let opts = AgentToolOptions {
+        let mut tools = agent_tools(self.clone(), me.clone(), self.tool_options(me));
+        // TaskStop over this hub and the parent's jobs: always there for
+        // a hub's agents, so stopping never depends on the agent tools'
+        // options carrying a service handle.
+        if let Some(stop) = super::task_stop_tool(Some(self.clone()), self.0.parent.jobs()) {
+            tools.push(stop);
+        }
+        tools
+    }
+
+    /// What [`tools_for`](Self::tools_for) changes about `me`'s agent tools.
+    pub(super) fn tool_options(&self, me: &AgentRef) -> AgentToolOptions {
+        let (caps, main) = (&self.0.caps, me.depth == 0);
+        AgentToolOptions {
             can_spawn: me.depth < caps.max_depth && caps.max_concurrent > 0,
-            budget_caps: caps.budgets.then(|| self.budget_caps()),
+            budget_caps: (caps.budgets != SubagentBudgets::Off).then(|| self.budget_caps()),
+            budget_reach: self.reach(main),
+            reopen: caps.resumes > 0 && main,
             max_concurrent: Some(caps.max_concurrent),
+            caps: Some(*caps),
             ..self.0.parent.agent_tool_options()
-        };
-        agent_tools(self.clone(), me.clone(), opts)
+        }
+    }
+
+    /// A fresh conversation (the human's /clear): the subagents kept after
+    /// a cap to be resumed ([`SubagentCaps::resumes`]) are let go with the
+    /// history that started them, and one running now (resumed or not) is
+    /// not kept when it stops at a cap later; a message to any of them is
+    /// refused as finished.
+    pub fn clear_kept(&self) {
+        self.lock_members().clear_kept();
     }
 
     /// Stop every running subagent, as StopAgent does for one. A background
@@ -198,19 +228,18 @@ impl SubagentHub {
         }
     }
 
-    /// A handle that does not keep the hub alive, for a test's parent that
+    /// A handle that does not keep the hub alive: what a [`JobHub`](crate::JobHub)
+    /// routes its notices through ([`JobHub::set_subagents`](crate::JobHub::set_subagents)),
+    /// since the hub's own tools hold the job hub; and a test's parent that
     /// looks at its own hub.
-    #[cfg(test)]
     pub(crate) fn downgrade(&self) -> WeakHub {
         WeakHub(Arc::downgrade(&self.0))
     }
 }
 
 /// A [`SubagentHub`] that does not keep it alive ([`SubagentHub::downgrade`]).
-#[cfg(test)]
 pub(crate) struct WeakHub(std::sync::Weak<Inner>);
 
-#[cfg(test)]
 impl WeakHub {
     pub(crate) fn upgrade(&self) -> Option<SubagentHub> {
         self.0.upgrade().map(SubagentHub)
@@ -275,38 +304,33 @@ impl AgentDirectory for SubagentHub {
     /// [`Sender::Agent`](super::Sender::Agent), and a host lets the person
     /// write with [`Sender::Person`](super::Sender::Person).
     ///
-    /// Every delivery tells the parent ([`SubagentEvent::Message`]); a
+    /// With [`SubagentCaps::resumes`] above 0, a message from main (or the
+    /// person, who writes for main) to a subagent that stopped at a cap
+    /// resumes it instead: a new turn on its history, in the background,
+    /// under a fresh round of the per-agent caps, or the message's
+    /// [`budget`](AgentMessage::budget) fitted as main's spawn's is; its
+    /// answer reaches main as a background answer does. One that ran before
+    /// a restart is never resumed, and at most eight are kept at once (the
+    /// oldest leaves first).
+    ///
+    /// Every delivery tells the parent
+    /// ([`SubagentEvent::Message`](super::SubagentEvent::Message)); a
     /// subagent that has finished, or never ran here, refuses the message and
     /// nothing is told.
     ///
     /// # Errors
     ///
     /// [`AgentError::Finished`] or [`AgentError::UnknownAgent`], with who a
-    /// message can reach now.
+    /// message can reach now; for a resume, [`AgentError::ResumesUsedUp`],
+    /// [`AgentError::TooMany`] or [`AgentError::OverBudget`], and
+    /// [`AgentError::Refused`] when the sender is another subagent (only
+    /// main may resume one).
+    ///
+    /// # Panics
+    ///
+    /// A resume outside a tokio runtime: its turn runs on a task of its own.
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError> {
-        let AgentMessage { from, to, text } = &message;
-        let body = format!("{}\n\n{text}", from.header());
-        let (id, said) = if to == MAIN_AGENT {
-            self.0.parent.submit(body);
-            (self.id_of(from), "Delivered to main.".to_string())
-        } else {
-            let mut members = self.lock_members();
-            let Some(m) = members.get_mut(to).filter(|m| m.status == Status::Running) else {
-                let (name, running) = (to.to_string(), members.reachable());
-                return Err(if members.known(to) {
-                    AgentError::Finished { name, running }
-                } else {
-                    AgentError::UnknownAgent { name, running }
-                });
-            };
-            m.steer(body);
-            let said = format!("Delivered to \"{to}\"; it reads it at its next step.");
-            (m.id.clone(), said)
-        };
-        self.0
-            .parent
-            .on_subagent(&id, SubagentEvent::Message(message));
-        Ok(said)
+        self.post(message)
     }
 
     /// StopAgent: stop the subagent `name`; false when it is not running.

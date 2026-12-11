@@ -9,11 +9,13 @@ use crate::Settings;
 
 /// The caps on one turn (one human message) and on the whole conversation.
 ///
-/// 0 means no cap, for every field. A token cap left `None` follows the
-/// model's context window instead; [`Settings::turn_caps_for`] turns these into
-/// the loop's per-turn [`TurnCaps`] and [`Settings::conversation_caps`] into the
-/// conversation's [`ConversationCaps`]. The loop checks them before each model call;
-/// the human goes past a turn cap by sending another message.
+/// 0 means no cap, except `max_output_tokens` (where `None` or `0` keeps the
+/// provider's default) and `context_window` (1000 or less follows the catalog).
+/// `max_turn_tokens` and `max_request_tokens` left `None` follow the model's
+/// context window; [`Settings::turn_caps_for`] turns the per-turn fields into
+/// the loop's [`TurnCaps`] and [`Settings::conversation_caps`] turns the
+/// conversation fields into [`ConversationCaps`]. The loop checks them before
+/// each model call; the human goes past a turn cap by sending another message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CapSettings {
     /// One turn's spend in USD; only calls whose cost is known count. Bare: 2.
@@ -22,6 +24,9 @@ pub struct CapSettings {
     pub max_turn_tokens: Option<u64>,
     /// One model call's estimated input tokens; None = 90% of the window.
     pub max_request_tokens: Option<u64>,
+    /// One model response's output cap in tokens; None (or 0) = the adapter's
+    /// or model's default.
+    pub max_output_tokens: Option<u32>,
     /// Model calls in one turn. Bare: 100.
     pub max_turn_steps: u32,
     /// One turn's wall clock (the `max_turn_minutes` setting); zero = no
@@ -57,6 +62,7 @@ impl Default for CapSettings {
             max_turn_usd: 2.0,
             max_turn_tokens: None,
             max_request_tokens: None,
+            max_output_tokens: None,
             max_turn_steps: 100,
             max_turn_time: Duration::from_secs(60 * 60),
             max_repeats: 6,

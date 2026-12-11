@@ -187,8 +187,9 @@ pub enum WorkspaceError {
 }
 
 /// The spill dir on the disk, made private (0700) as the session dir is:
-/// spilled output is file contents and command output.
-async fn private_spill_dir(fs: &dyn Fs, spill: &Path) -> Result<(), WorkspaceError> {
+/// spilled output is file contents and command output, and the model's
+/// history file is the conversation.
+pub(crate) async fn private_spill_dir(fs: &dyn Fs, spill: &Path) -> Result<(), WorkspaceError> {
     let made = async {
         ensure_dir(fs, spill).await?;
         fs.chmod(spill, 0o700).await

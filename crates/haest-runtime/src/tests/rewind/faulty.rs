@@ -1,5 +1,6 @@
 //! A disk that refuses some writes, and lets a test slip a record in as
-//! the session file is read: the faults a rewind has to tell apart.
+//! the session file is read: the faults a rewind has to tell apart. The
+//! durable tests slip the human's stop in as a resumed turn's end is read.
 
 use std::{
     io,
@@ -13,30 +14,48 @@ use std::{
 use async_trait::async_trait;
 use haest_core::fs::{DirEntry, Fs, FsStat, MemFs};
 
-/// What runs just before the next read.
+/// What runs just before the next read, or the next append.
 type OnRead = Box<dyn FnOnce() + Send>;
 
 /// A disk over a [`MemFs`] that refuses the writes [`Faulty::refuse`]
 /// names, as a full one does, and runs [`Faulty::on_next_read`] before
 /// its next read.
-pub(super) struct Faulty {
+pub(in crate::tests) struct Faulty {
     /// What landed.
-    pub(super) mem: MemFs,
+    pub(in crate::tests) mem: MemFs,
     /// Writes whose bytes hold this fail; "" = every write.
     refused: Mutex<Option<&'static str>>,
     /// A refused append leaves its first half ([`Faulty::tear`]).
     tears: AtomicBool,
     on_read: Mutex<Option<OnRead>>,
+    on_append: Mutex<Option<OnRead>>,
+    /// The next read fails ([`Faulty::refuse_next_read`]).
+    refuses_a_read: AtomicBool,
 }
 
 impl Faulty {
-    pub(super) fn new() -> Arc<Self> {
+    pub(in crate::tests) fn new() -> Arc<Self> {
         Arc::new(Self {
             mem: MemFs::new(),
             refused: Mutex::default(),
             tears: AtomicBool::new(false),
             on_read: Mutex::default(),
+            on_append: Mutex::default(),
+            refuses_a_read: AtomicBool::new(false),
         })
+    }
+
+    /// The next read fails, as a disk that went away does.
+    #[cfg(feature = "durable")]
+    pub(in crate::tests) fn refuse_next_read(&self) {
+        self.refuses_a_read.store(true, Ordering::SeqCst);
+    }
+
+    /// `then` runs once, just before the next append: what another task
+    /// does while a record is written.
+    #[cfg(feature = "durable")]
+    pub(in crate::tests) fn on_next_append(&self, then: impl FnOnce() + Send + 'static) {
+        *self.on_append.lock().unwrap() = Some(Box::new(then));
     }
 
     /// From now on a refused append leaves the first half of its bytes, as
@@ -53,7 +72,7 @@ impl Faulty {
 
     /// `then` runs once, just before the next read: what another task
     /// does while the reader waits.
-    pub(super) fn on_next_read(&self, then: impl FnOnce() + Send + 'static) {
+    pub(in crate::tests) fn on_next_read(&self, then: impl FnOnce() + Send + 'static) {
         *self.on_read.lock().unwrap() = Some(Box::new(then));
     }
 
@@ -75,6 +94,9 @@ impl Fs for Faulty {
         if let Some(then) = then {
             then();
         }
+        if self.refuses_a_read.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("Input/output error"));
+        }
         self.mem.read(path).await
     }
     async fn stat(&self, path: &Path) -> io::Result<FsStat> {
@@ -88,6 +110,10 @@ impl Fs for Faulty {
         self.mem.write(path, data).await
     }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        let then = self.on_append.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
         if let Err(full) = self.check(data) {
             if self.tears.load(Ordering::SeqCst) {
                 self.mem.append(path, &data[..data.len() / 2]).await?;

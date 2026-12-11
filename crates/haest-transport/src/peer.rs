@@ -3,7 +3,7 @@
 //! or a test can use it over any line source and sink.
 
 use haest_session::{Body, Frame};
-use haest_wire::{Access, Inbound, Outbound, RETRY_LATER, Request};
+use haest_wire::{Access, Inbound, Outbound, RETRY_LATER, Reply, Request, UNREAD};
 use serde_json::Value;
 
 use crate::{LineSink, LineSource, TransportError};
@@ -96,7 +96,9 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
     /// # Errors
     ///
     /// [`TransportError::Refused`] with the other end's reason
-    /// ([`TransportError::RetryLater`] when it may take it later),
+    /// ([`TransportError::RetryLater`] when it may take it later,
+    /// [`TransportError::Unread`] when a turn came back unread because no
+    /// turn read it),
     /// [`TransportError::Ended`] when the connection ended first, or a read
     /// or write error.
     pub async fn call(
@@ -112,17 +114,29 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
                 Err(e) => return Err(e),
             };
             match &frame.body {
-                Body::Wire(Outbound::Reply(reply)) if reply.id == id => {
-                    let why = || reply.error.clone().unwrap_or_default();
-                    return match (reply.ok, reply.code.as_deref()) {
-                        (true, _) => Ok(reply.result.clone()),
-                        (false, Some(RETRY_LATER)) => Err(TransportError::RetryLater(why())),
-                        (false, _) => Err(TransportError::Refused(why())),
-                    };
-                }
+                Body::Wire(Outbound::Reply(reply)) if reply.id == id => return reply_result(reply),
                 _ => each(&frame),
             }
         }
+    }
+}
+
+/// What `reply` says of its request, as [`Peer::call`] returns it: its
+/// result when it was done, else the refusal it is. For a peer that reads
+/// its replies itself ([`Peer::send`], [`Peer::recv`]): several requests in
+/// flight on one connection.
+///
+/// # Errors
+///
+/// [`TransportError::RetryLater`], [`TransportError::Unread`] or
+/// [`TransportError::Refused`], with the other end's reason.
+pub fn reply_result(reply: &Reply) -> Result<Option<Value>, TransportError> {
+    let why = || reply.error.clone().unwrap_or_default();
+    match (reply.ok, reply.code.as_deref()) {
+        (true, _) => Ok(reply.result.clone()),
+        (false, Some(RETRY_LATER)) => Err(TransportError::RetryLater(why())),
+        (false, Some(UNREAD)) => Err(TransportError::Unread(why())),
+        (false, _) => Err(TransportError::Refused(why())),
     }
 }
 

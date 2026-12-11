@@ -1,0 +1,8 @@
+{
+	"name": "sub-question",
+	"session": "sessions/sub-question.jsonl",
+	"at": 6,
+	"request": "fixtures/subagent.request.json",
+	"issue": "T95: a sub-agent whose brief says ask main instead of guessing ends on a question for its parent; under an implicit end that question text is the Agent result, and under a handback it must ride in the report",
+	"note": "Synthetic session (committed in sessions/): haest stores no sub-agent transcripts, so the work steps are invented and consistent, including tests exercising both shapes (the condition the brief names); the ending category is from T92's m4 count of 53 real sub-agent endings. The request fixture is a real captured sub-agent request (fake-provider capture, --profile claude). at=6 is the recorded question reply."
+}

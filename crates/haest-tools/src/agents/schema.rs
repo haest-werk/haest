@@ -196,7 +196,9 @@ impl AgentHooks for SchemaHooks {
         self.hooks.after_model_call(agent, answer, cancel).await
     }
     /// The host's check first; then, for a turn that ends with an answer,
-    /// whether it matches the schema.
+    /// whether it matches the schema. A turn that wound down is not asked
+    /// again: its answer comes back to the parent as stopped early whatever
+    /// it holds, so a try-again call would be paid for nothing.
     async fn before_turn_end(
         &self,
         agent: &mut Agent,
@@ -206,7 +208,10 @@ impl AgentHooks for SchemaHooks {
         if let Some(go_on) = self.hooks.before_turn_end(agent, outcome, cancel).await? {
             return Ok(Some(go_on));
         }
-        if outcome.stop_reason != StopReason::EndTurn || outcome.error.is_some() {
+        if outcome.stop_reason != StopReason::EndTurn
+            || outcome.error.is_some()
+            || outcome.wound_down.is_some()
+        {
             return Ok(None);
         }
         let Some(Message::Assistant(answer)) = agent.history().last() else {

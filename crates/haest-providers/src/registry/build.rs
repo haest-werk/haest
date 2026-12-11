@@ -1,8 +1,6 @@
 //! A provider built for a name: its options, from its providers.json entry
 //! or the built-in, and where its base URL was set.
 
-use std::time::Duration;
-
 use haest_core::{KeySource, ProviderRef, error::BoxError, provider::ModelError};
 
 use super::{
@@ -33,39 +31,29 @@ impl ProviderRegistry {
             o.clamp_max_tokens,
         );
         let options = self.provider_options(name, keys)?;
-        // `with` applied when `stall` is set: each dialect is its own type.
-        fn stalled<P>(p: P, stall: Option<Duration>, with: fn(P, Duration) -> P) -> P {
-            match stall {
-                Some(s) => with(p, s),
-                None => p,
-            }
-        }
         Ok(match options {
-            Options::Anthropic(o) => ProviderRef::new(stalled(
+            Options::Anthropic(o) => ProviderRef::new(
                 AnthropicProvider::new(o, http)
                     .with_retry(retry)
                     .with_max_tokens_clamp(clamp)
-                    .with_headers_timeout(wait),
-                stall,
-                AnthropicProvider::with_stall_timeout,
-            )),
-            Options::Compat(o) => ProviderRef::new(stalled(
+                    .with_headers_timeout(wait)
+                    .with_stall_timeout(stall),
+            ),
+            Options::Compat(o) => ProviderRef::new(
                 CompatProvider::new(*o, http)
                     .with_retry(retry)
                     .with_max_tokens_clamp(clamp)
-                    .with_headers_timeout(wait),
-                stall,
-                CompatProvider::with_stall_timeout,
-            )),
-            Options::Responses(o) => ProviderRef::new(stalled(
+                    .with_headers_timeout(wait)
+                    .with_stall_timeout(stall),
+            ),
+            Options::Responses(o) => ProviderRef::new(
                 ResponsesProvider::new(o, http)
                     .with_retry(retry)
                     .with_max_tokens_clamp(clamp)
                     .with_headers_timeout(wait)
+                    .with_stall_timeout(stall)
                     .with_remedies(self.setup.shared.remedies.clone()),
-                stall,
-                ResponsesProvider::with_stall_timeout,
-            )),
+            ),
         })
     }
 

@@ -5,7 +5,10 @@
 //! typed ahead (`tcflush`): a question at the terminal takes only what is
 //! typed after that ([`Pty::flushes`]). A test waits for that, for the
 //! prompt to open ([`Pty::at_prompt`]) or, in the TUI's pane, for the frame
-//! that draws a question to end ([`Pty::drawn`]), instead of sleeping.
+//! that draws a question to end ([`Pty::drawn`]), instead of sleeping. The
+//! one wait by the clock: the pane gives no sign when a question it drew
+//! starts taking keys, a fixed time after it showed
+//! ([`Pty::answer_in_the_pane`]).
 
 use std::{
     fs::File,
@@ -19,6 +22,30 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+
+// By path: the binary's own tests take this file by path too, where a
+// bare `mod` would look beside it.
+#[path = "pty/answers.rs"]
+mod answers;
+
+pub(crate) use self::answers::Answer;
+
+/// Synchronized output on, then off: what is drawn between them shows at
+/// once, as one frame (the pane's, the line editor's).
+pub(crate) const FRAME_BEGIN: &str = "\x1b[?2026h";
+pub(crate) const FRAME_END: &str = "\x1b[?2026l";
+
+/// The line editor has the terminal: it turned bracketed paste on and
+/// started drawing. haest itself keeps bracketed paste on between
+/// prompts, so that alone says nothing.
+pub(crate) const PROMPT_OPEN: &str = "\x1b[?2004h\x1b[?2026h";
+
+/// How long a question that gives no sign when it takes keys (the TUI's
+/// pane, an approval at `haest attach`'s prompt) takes none: haest-cli's
+/// `ask::GRACE` (a key read sooner was on its way to what was there
+/// before), and a margin for haest to time it from just after the frame
+/// the test saw.
+pub(crate) const SILENT_GRACE: Duration = Duration::from_millis(400 + 200);
 
 /// The terminal's keyboard and screen. Its other end, for a child's stdin,
 /// stdout or stderr, is what [`Pty::open`] returns with it.
@@ -36,21 +63,21 @@ impl Pty {
     /// A new terminal (canonical mode, echo on, as a shell leaves it), and
     /// the end a child runs on. Drop that end once the child has it.
     pub(crate) fn open() -> (Self, OwnedFd) {
-        Self::answering_with(None)
+        Self::answering(&[])
     }
 
-    /// [`Pty::open`], a terminal that answers a query itself, as one
-    /// answers OSC 11 or DA1: the first time it shows `question`, it sends
-    /// `answer` back at once (from its reader, not a test's poll).
-    pub(crate) fn answering(question: &'static str, answer: &'static str) -> (Self, OwnedFd) {
-        Self::answering_with(Some((question, answer)))
-    }
-
+    /// [`Pty::open`], a terminal that answers queries itself, as one
+    /// answers OSC 11, DA1 or a cursor report: each time it shows a
+    /// `question` of `answers`, it sends that one's answer back at once
+    /// (from its reader, not a test's poll). Questions are answered in the
+    /// order they show, and one inside another is that one's: OSC 11's
+    /// query ends with DA1's.
     #[expect(
         unsafe_code,
         reason = "std cannot open a pseudo-terminal or put it in packet mode"
     )]
-    fn answering_with(mut query: Option<(&'static str, &'static str)>) -> (Self, OwnedFd) {
+    pub(crate) fn answering(answers: &[(&'static str, Answer)]) -> (Self, OwnedFd) {
+        let answers = answers.to_vec();
         let (mut master, mut slave) = (-1, -1);
         // SAFETY: two valid out-pointers; the name, termios and size may be
         // null (termios and size are `*const` on Linux, `*mut` on macOS).
@@ -97,6 +124,8 @@ impl Pty {
             // ahead of what haest showed before it and is still queued (the
             // question it drew), so it counts once nothing is left to read.
             let mut unread = 0;
+            // How far `shown` is looked through for questions.
+            let mut asked = 0;
             while !stop.load(Ordering::Relaxed) {
                 let wait = if unread > 0 { 0 } else { 20 };
                 // SAFETY: one valid pollfd.
@@ -111,14 +140,7 @@ impl Pty {
                     libc::TIOCPKT_DATA => {
                         let mut shown = sink.lock().unwrap();
                         shown.extend_from_slice(&buf[1..n]);
-                        if let Some((question, answer)) = query
-                            && shown
-                                .windows(question.len())
-                                .any(|w| w == question.as_bytes())
-                        {
-                            screen.write_all(answer.as_bytes()).unwrap();
-                            query = None;
-                        }
+                        asked = answers::answer(&mut screen, &shown, asked, &answers);
                     }
                     status if status & libc::TIOCPKT_FLUSHREAD != 0 => unread += 1,
                     _ => {}
@@ -145,6 +167,12 @@ impl Pty {
     /// Everything the terminal showed so far.
     pub(crate) fn screen(&self) -> String {
         String::from_utf8_lossy(&self.shown.lock().unwrap()).into_owned()
+    }
+
+    /// Everything the terminal showed so far, the bytes as written (a
+    /// character may be half there).
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        self.shown.lock().unwrap().clone()
     }
 
     /// Every end of the terminal is closed, and all it showed is read: the
@@ -191,15 +219,11 @@ impl Pty {
     }
 
     /// Waits up to `timeout` for the line editor's prompt to open past
-    /// byte `since` of the screen (it has the terminal once it turns
-    /// bracketed paste on and starts drawing, `ESC [?2004h ESC [?2026h`:
-    /// haest itself keeps bracketed paste on between prompts, so the first
-    /// alone says nothing), then types `keys`. False when no prompt opened
-    /// in time.
+    /// byte `since` of the screen ([`PROMPT_OPEN`]), then types `keys`.
+    /// False when no prompt opened in time.
     pub(crate) fn at_prompt(&mut self, since: usize, timeout: Duration, keys: &str) -> bool {
         let open = self.wait_for(timeout, |s| {
-            s.get(since..)
-                .is_some_and(|s| s.contains("\x1b[?2004h\x1b[?2026h"))
+            s.get(since..).is_some_and(|s| s.contains(PROMPT_OPEN))
         });
         if open {
             self.type_keys(keys);
@@ -209,10 +233,9 @@ impl Pty {
 
     /// Waits up to `timeout` until the TUI's pane has drawn what satisfies
     /// `done` past byte `since`, in frames it finished: the pane ends each
-    /// with `ESC [?2026l` (synchronized output off), where a terminal shows
-    /// it. A question it draws takes only the keys read after that (PLAN
-    /// D79), so a test waits here, not for the question's bytes, before it
-    /// types the answer.
+    /// with [`FRAME_END`], where a terminal shows it. A question it draws
+    /// takes only the keys read after that (PLAN D79), so a test waits
+    /// here, not for the question's bytes, before it types the answer.
     pub(crate) fn drawn(
         &self,
         since: usize,
@@ -221,9 +244,17 @@ impl Pty {
     ) -> bool {
         self.wait_for(timeout, |s| {
             s.get(since..)
-                .and_then(|s| s.rfind("\x1b[?2026l").map(|end| &s[..end]))
+                .and_then(|s| s.rfind(FRAME_END).map(|end| &s[..end]))
                 .is_some_and(&done)
         })
+    }
+
+    /// `keys` typed to the question just shown, once it takes them:
+    /// [`SILENT_GRACE`] on. A line question says when by dropping what was
+    /// typed ([`Pty::flushes`]); the pane and `haest attach` say nothing.
+    pub(crate) fn answer_once_read(&mut self, keys: &str) {
+        std::thread::sleep(SILENT_GRACE);
+        self.type_keys(keys);
     }
 
     /// Waits up to `timeout` for the screen to satisfy `done`.
@@ -255,6 +286,43 @@ impl Pty {
     }
 }
 
+/// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
+pub(crate) fn sized(cols: u16, rows: u16) -> (Pty, OwnedFd) {
+    sized_answering(cols, rows, &[])
+}
+
+/// [`sized`], a terminal that answers as [`Pty::answering`] says.
+pub(crate) fn sized_answering(
+    cols: u16,
+    rows: u16,
+    answers: &[(&'static str, Answer)],
+) -> (Pty, OwnedFd) {
+    let (pty, end) = Pty::answering(answers);
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
+    // SAFETY: a valid descriptor, and a winsize that outlives the call.
+    let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    (pty, end)
+}
+
+/// Where `what` first is in `bytes`.
+pub(crate) fn find(bytes: &[u8], what: &str) -> Option<usize> {
+    bytes.windows(what.len()).position(|w| w == what.as_bytes())
+}
+
+/// Where `what` last is in `bytes`.
+pub(crate) fn rfind(bytes: &[u8], what: &str) -> Option<usize> {
+    bytes
+        .windows(what.len())
+        .rposition(|w| w == what.as_bytes())
+}
+
 /// The words `screen` shows, in order: the text between its escape
 /// sequences, split at whitespace. ratatui draws a pane's row by moving the
 /// cursor over a cell the screen already holds (a blank in the default
@@ -278,14 +346,20 @@ pub(crate) fn words(screen: &str) -> Vec<&str> {
 /// The terminal `end` reads keys a line at a time and echoes them, as a
 /// shell leaves it.
 pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {
+    let cooked = libc::ICANON | libc::ECHO;
+    modes(end).c_lflag & cooked == cooked
+}
+
+/// The modes of the terminal `end` is open on now.
+pub(crate) fn modes(end: &OwnedFd) -> libc::termios {
     let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
-    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
+    #[expect(unsafe_code, reason = "tcgetattr(3): the terminal's modes now")]
     // SAFETY: a valid descriptor and room for one termios.
     let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
     assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
     #[expect(unsafe_code, reason = "tcgetattr filled it")]
     // SAFETY: tcgetattr succeeded, so every field is set.
-    let termios = unsafe { termios.assume_init() };
-    let cooked = libc::ICANON | libc::ECHO;
-    termios.c_lflag & cooked == cooked
+    unsafe {
+        termios.assume_init()
+    }
 }

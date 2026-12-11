@@ -207,12 +207,32 @@ impl Tui {
         }
     }
 
-    /// The next line typed (one typed while a turn ran first).
-    pub(crate) async fn read(&self) -> Typed {
-        let (tx, rx) = oneshot::channel();
+    /// The next line typed (one typed while a turn ran first), or None once
+    /// `stop` ends first: the read is withdrawn, and what is typed from
+    /// then on (a line given as it was withdrawn included) waits for the
+    /// next read, as during a turn.
+    pub(crate) async fn read_until(&self, stop: impl Future<Output = ()>) -> Option<Typed> {
+        let (tx, mut rx) = oneshot::channel();
         self.send(Request::Read(tx));
-        // The pane is gone: as if the terminal closed.
-        rx.await.unwrap_or(Typed::Eof)
+        tokio::select! {
+            // A turn that started takes the line's place: it waits.
+            biased;
+            () = stop => {}
+            // The pane is gone: as if the terminal closed.
+            typed = &mut rx => return Some(typed.unwrap_or(Typed::Eof)),
+        }
+        self.send(Request::WithdrawRead(rx));
+        None
+    }
+
+    /// From now on, the lines typed while no read waits (a turn runs),
+    /// handed over at once instead of kept for the next read; a slash
+    /// command is still kept (`App::typed`).
+    pub(crate) fn steered(&self) -> Steered {
+        let (to, lines) = mpsc::unbounded_channel();
+        self.send(Request::SendAtOnce(to));
+        let back = GiveBack(self.requests.clone());
+        Steered { lines, back }
     }
 
     /// The slash commands Tab completes, without their `/`.
@@ -223,6 +243,12 @@ impl Tui {
     /// `line` in the history, for Up.
     pub(crate) fn remember(&self, line: &str) {
         self.send(Request::Remember(line.to_owned()));
+    }
+
+    /// `text`, sent as the `sent`th turn and given back unread by the
+    /// conversation, into the composer.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
+        GiveBack(self.requests.clone()).give_back(sent, text);
     }
 
     /// The history into `file`, as the line prompt saves it.
@@ -250,6 +276,42 @@ impl Tui {
             while let Ok(handoff) = rest.try_recv() {
                 term.replay(handoff);
             }
+        }
+    }
+}
+
+/// The lines typed in the pane while no read waits, as they are typed
+/// ([`Tui::steered`]), and the way back into the composer for one the
+/// conversation gives back unread.
+pub(crate) struct Steered {
+    lines: UnboundedReceiver<String>,
+    back: GiveBack,
+}
+
+impl Steered {
+    /// The next line typed; None once the pane is gone.
+    pub(crate) async fn recv(&mut self) -> Option<String> {
+        self.lines.recv().await
+    }
+
+    /// Where a line given back goes.
+    pub(crate) fn back(&self) -> GiveBack {
+        self.back.clone()
+    }
+}
+
+/// Text given back unread into the composer ([`Tui::give_back`]), from
+/// any task; nothing once the pane is gone.
+#[derive(Clone)]
+pub(crate) struct GiveBack(Option<UnboundedSender<Request>>);
+
+impl GiveBack {
+    /// `text`, sent as the `sent`th turn, into the composer, among the
+    /// texts given back before it in the order sent.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
+        if let Some(requests) = &self.0 {
+            let text = text.to_owned();
+            let _ = requests.send(Request::GiveBack { sent, text });
         }
     }
 }

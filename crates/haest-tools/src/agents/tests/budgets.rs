@@ -5,7 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use haest_core::caps::ConversationCap;
+use haest_core::caps::{ConversationCap, SubagentBudgets};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -28,7 +28,7 @@ fn budgeted() -> SubagentCaps {
     SubagentCaps {
         usd: 0.4,
         max_concurrent: 8,
-        budgets: true,
+        budgets: SubagentBudgets::Capped,
         ..caps()
     }
 }

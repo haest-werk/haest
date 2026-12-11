@@ -41,8 +41,27 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # The --json stream's id: a random v4 UUID per run.
 uuid = { version = "1", features = ["v4"] }
-# The interactive prompt: line editing and history.
-rustyline = "19"
+# The interactive prompt: line editing and history. Pinned to the release
+# the line prompt's give-way (prompt/line.rs, prompt/line/give_up.rs, PLAN
+# D93) was built and tested against, since it rests on rustyline 19.0.0's
+# internals, none of them promised by its API:
+# - its external printer takes one print at a time (`sync_channel(1)`,
+#   marked `TODO validate: bound` in its tty/unix.rs), so a print handed
+#   over means every one before it was taken and drawn;
+# - its own SIGINT handler is in place while it reads, and turns the
+#   signal into Ctrl+C's `Interrupted`; it puts back the one it found after;
+# - it looks at that signal before its printer when both are ready;
+# - it calls the highlighter only with its colors on (`ColorMode::Forced`);
+# - it ignores external prints while its history search (Ctrl+R) or count
+#   (Alt+digit) prompt is up;
+# - it calls `highlight_prompt` with `default` false for exactly those
+#   prompts, before the line, at every draw;
+# - bytes it reads past a line's Enter are dropped with its per-read
+#   BufReader (`buffer-redux` would keep them in its private buffer,
+#   where the Ctrl+C give-back cannot reach them): the prompt takes a
+#   queued line itself first (prompt/line/typed_ahead.rs, T76).
+# Check each again before moving the pin.
+rustyline = "=19.0.0"
 # poll(2) on stdin, so an approval ask's read can be withdrawn (ask.rs).
 # haest-cli is Unix only (a compile_error! elsewhere, src/main.rs).
 libc = "0.2"
@@ -62,6 +81,10 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 # Columns on a terminal, CJK and emoji wide: tables, wrapping, the pane's
 # caret.
 unicode-width = "0.2.3"
+# Grapheme clusters: the pane's caret moves and deletes by the character a
+# terminal draws (a flag, an emoji and its skin tone, `e` and its accent), as
+# the line prompt's does. Already in the build, through ratatui-core.
+unicode-segmentation = { version = "1.13.3", default-features = false }
 # The status reported to the terminal (OSC 7501) carries its text as base64.
 base64 = "0.22"
 # ANVIL blocks in the answer (anvil.rs): the parser, the field checks, the
@@ -103,3 +126,7 @@ tempfile = "3"
 # crossterm backend takes it too.
 ratatui-core = { version = "0.1.2", default-features = false, features = ["std", "scrolling-regions"] }
 ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29", "scrolling-regions"] }
+# tests/same_screens.rs: what a terminal shows of haest's bytes (cursor moves,
+# erases, scroll regions applied), so one process and `attach` are compared
+# by their screens, not by how each drew them.
+vt100 = "0.18.1"

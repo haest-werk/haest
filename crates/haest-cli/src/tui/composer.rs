@@ -3,25 +3,37 @@
 //! and its history file, and slash commands completed with Tab.
 
 mod draw;
+mod given_back;
 
 use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use haest::wire::GivenBack;
 use rustyline::history::{FileHistory, History, SearchDirection};
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) use self::draw::Layout;
 
 pub(super) struct Composer {
     text: String,
-    /// The caret: a byte index into `text`, on a character boundary.
+    /// The caret: a byte index into `text` where a character as a terminal
+    /// draws it (a grapheme cluster) starts. Only right after typing can it
+    /// be inside one, where what was typed joins what follows (half a
+    /// flag): the next code point typed completes it, as at the line prompt.
     caret: usize,
     history: FileHistory,
+    /// The lines `history` took since it was saved: what `save` merges
+    /// into the file.
+    added: Vec<String>,
     /// The history entry Up and Down are on; None: the text being written.
     browsing: Option<usize>,
     /// The text being written, kept while Up shows older lines.
     draft: String,
     /// The slash commands Tab completes, without their `/`.
     commands: Vec<String>,
+    /// Where the texts the conversation gave back unread go, in the order
+    /// they were sent.
+    given_back: GivenBack,
 }
 
 impl Composer {
@@ -35,9 +47,11 @@ impl Composer {
             text: String::new(),
             caret: 0,
             history: lines,
+            added: Vec::new(),
             browsing: None,
             draft: String::new(),
             commands: Vec::new(),
+            given_back: GivenBack::default(),
         }
     }
 
@@ -62,18 +76,18 @@ impl Composer {
         std::mem::take(&mut self.text)
     }
 
-    /// `line` in the history, for Up.
+    /// `line` in the history, for Up, unless its rules skip it (the line
+    /// before it again).
     pub(super) fn remember(&mut self, line: &str) {
-        let _ = self.history.add(line);
+        if self.history.add(line).unwrap_or(false) {
+            self.added.push(line.to_owned());
+        }
     }
 
-    /// The history into `file` (its dir made if need be), as the line
-    /// prompt saves it.
+    /// The lines added since the last save merged into the history `file`
+    /// (its dir made if need be), as the line prompt saves them.
     pub(super) fn save(&mut self, file: &Path) {
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = self.history.save(file);
+        let _ = crate::history::save(&mut self.added, file);
     }
 
     /// `text` at the caret, as typed: a paste's line ends are newlines.
@@ -124,21 +138,25 @@ impl Composer {
 
     fn cut(&mut self, range: std::ops::Range<usize>) {
         self.text.replace_range(range.clone(), "");
-        self.caret = range.start;
+        // What was either side can now make one character (a line that
+        // ended in `e` joined to one starting with an accent).
+        self.caret = cluster_end(&self.text, range.start);
     }
 
+    /// Where the character before the caret starts.
     fn before(&self) -> usize {
         self.text[..self.caret]
-            .char_indices()
+            .grapheme_indices(true)
             .next_back()
             .map_or(0, |(i, _)| i)
     }
 
+    /// Where the character after the caret ends.
     fn after(&self) -> usize {
         self.text[self.caret..]
-            .chars()
+            .graphemes(true)
             .next()
-            .map_or(self.caret, |c| self.caret + c.len_utf8())
+            .map_or(self.caret, |c| self.caret + c.len())
     }
 
     fn line_start(&self) -> usize {
@@ -146,15 +164,15 @@ impl Composer {
     }
 
     fn line_end(&self) -> usize {
-        self.text[self.caret..]
-            .find('\n')
-            .map_or(self.text.len(), |i| self.caret + i)
+        self.caret + first_line(&self.text[self.caret..]).len()
     }
 
-    /// The start of the word before the caret (spaces before it skipped).
+    /// The start of the word before the caret (spaces before it skipped),
+    /// past an accent on the space before it.
     fn word_before(&self) -> usize {
         let head = self.text[..self.caret].trim_end();
-        head.rfind(char::is_whitespace).map_or(0, |i| i + 1)
+        let start = head.trim_end_matches(|c: char| !c.is_whitespace()).len();
+        cluster_end(&self.text[..self.caret], start)
     }
 
     /// The end of the word after the caret.
@@ -163,7 +181,14 @@ impl Composer {
         let start = tail.len() - tail.trim_start().len();
         let word = &tail[start..];
         let end = word.find(char::is_whitespace).unwrap_or(word.len());
-        self.caret + start + end
+        cluster_end(&self.text, self.caret + start + end)
+    }
+
+    /// The caret's column on its line, as the pane draws it.
+    fn column(&self) -> usize {
+        let line = &self.text[self.line_start()..self.caret];
+        line.graphemes(true)
+            .fold(0, |column, cluster| column + draw::columns(cluster, column))
     }
 
     /// Up: the line above the caret's, or on the first line the history
@@ -171,9 +196,8 @@ impl Composer {
     fn up(&mut self) {
         let start = self.line_start();
         if start > 0 {
-            let column = self.text[start..self.caret].chars().count();
             let above = self.text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
-            self.caret = column_in(&self.text, above, column);
+            self.caret = column_in(&self.text, above, self.column());
             return;
         }
         let at = self.browsing.unwrap_or(self.history.len());
@@ -185,10 +209,9 @@ impl Composer {
     /// Down: the line below the caret's, or on the last line the history
     /// entry after (the text being written after the newest).
     fn down(&mut self) {
-        let end = self.line_end();
-        if end < self.text.len() {
-            let column = self.text[self.line_start()..self.caret].chars().count();
-            self.caret = column_in(&self.text, end + 1, column);
+        if let Some(i) = self.text[self.caret..].find('\n') {
+            let below = self.caret + i + 1;
+            self.caret = column_in(&self.text, below, self.column());
             return;
         }
         if let Some(i) = self.browsing {
@@ -253,14 +276,40 @@ impl Composer {
     }
 }
 
-/// The byte index `column` characters into the line starting at `start`,
-/// or that line's end.
+/// Where the character starts that covers `column` (as the pane draws it)
+/// on the line starting at `start`, or that line's end.
 fn column_in(text: &str, start: usize, column: usize) -> usize {
-    let line = &text[start..];
-    let line = &line[..line.find('\n').unwrap_or(line.len())];
-    line.char_indices()
-        .nth(column)
-        .map_or(start + line.len(), |(i, _)| start + i)
+    let line = first_line(&text[start..]);
+    let mut end = 0;
+    for (i, cluster) in line.grapheme_indices(true) {
+        end += draw::columns(cluster, end);
+        if end > column {
+            return start + i;
+        }
+    }
+    start + line.len()
+}
+
+/// `text` to the end of its first line: up to its newline, and the CR
+/// before that newline left out too (the two are one character).
+fn first_line(text: &str) -> &str {
+    match text.split_once('\n') {
+        Some((line, _)) => line.strip_suffix('\r').unwrap_or(line),
+        None => text,
+    }
+}
+
+/// `at`, or where the character ends that `at` falls inside.
+fn cluster_end(text: &str, at: usize) -> usize {
+    text[..at]
+        .grapheme_indices(true)
+        .next_back()
+        .map_or(at, |(start, _)| {
+            text[start..]
+                .graphemes(true)
+                .next()
+                .map_or(at, |c| start + c.len())
+        })
 }
 
 #[cfg(test)]

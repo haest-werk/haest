@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::{compaction::CompactionResult, remedy::Limit, task_board::Task};
+use haest_core::{compaction::CompactionResult, task_board::Task};
 use haest_tools::{Job, SubagentEvent};
 
 /// PLUG POINT: how the human hears from a conversation.
@@ -65,6 +65,13 @@ pub trait Ui: Send + Sync {
         self.info(&compacted_line(result));
     }
 
+    /// The human's /compact started (`on`) or ended, however it ended: no
+    /// turn runs meanwhile, and its summary call can take a minute, so a
+    /// host shows it runs (a spinner). Ignored by default. One method that
+    /// gets the state now, as [`subagents_running`](Self::subagents_running)
+    /// does: a host cannot handle the start and miss the end.
+    fn compacting(&self, _on: bool) {}
+
     /// A subagent's life, keyed by its id: started, a tool it ran, a guard
     /// notice, stopped. Ignored by default.
     fn subagent(&self, _id: &str, _event: &SubagentEvent) {}
@@ -87,13 +94,6 @@ pub trait Ui: Send + Sync {
     /// resumed session that had one, and empty after a clear: the whole list,
     /// never a delta. Ignored by default.
     fn tasks(&self, _tasks: &[Task]) {}
-
-    /// How the human gets past `limit` in this host (its command, its
-    /// setting): added after haest's message about it, which names neither.
-    /// None by default.
-    fn remedy(&self, _limit: Limit) -> Option<String> {
-        None
-    }
 }
 
 /// What the human is told of a compaction ([`Ui::compacted`]'s default).
@@ -127,6 +127,9 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     fn compacted(&self, result: &CompactionResult, manual: bool) {
         (**self).compacted(result, manual);
     }
+    fn compacting(&self, on: bool) {
+        (**self).compacting(on);
+    }
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         (**self).subagent(id, event);
     }
@@ -144,8 +147,5 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn tasks(&self, tasks: &[Task]) {
         (**self).tasks(tasks);
-    }
-    fn remedy(&self, limit: Limit) -> Option<String> {
-        (**self).remedy(limit)
     }
 }

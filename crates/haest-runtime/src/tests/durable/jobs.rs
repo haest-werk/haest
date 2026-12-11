@@ -289,7 +289,7 @@ async fn a_suspended_turns_job_runs_on_and_the_resumed_session_takes_it_on() {
     }
     assert_eq!(jobs.take("b1").unwrap().fresh, "one\ntwo\n");
 
-    // KillShell's kill reaches the job another process started.
+    // TaskStop's kill reaches the job another process started.
     assert!(jobs.kill("b1"));
     assert!(gone(pid).await, "the job runs on");
     let input = rt.next_agent_turn().expect("the suspended turn goes on");

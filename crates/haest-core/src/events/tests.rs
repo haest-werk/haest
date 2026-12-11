@@ -71,26 +71,69 @@ fn every_event_reads_back_from_its_json_line() {
             duration_ms: 3,
         },
         LoopEvent::Guard { text: "g".into() },
-        LoopEvent::TurnEnd {
-            stop_reason: StopReason::EndTurn,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: None,
-            limit: None,
-        },
-        LoopEvent::TurnEnd {
-            stop_reason: StopReason::MaxTokens,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: Some("40 model calls".into()),
-            limit: Some(Limit::TurnSteps(40)),
-        },
+        LoopEvent::turn_end(TurnOutcome::new(StopReason::EndTurn), Usage::default(), 9),
+        LoopEvent::turn_end(
+            TurnOutcome::error(StopReason::MaxTokens, "40 model calls")
+                .with_limit(Limit::TurnSteps(40)),
+            Usage::default(),
+            9,
+        ),
+        LoopEvent::turn_end(
+            TurnOutcome {
+                error_kind: Some(ErrorKind::RateLimited),
+                ..TurnOutcome::error(StopReason::Error, "429")
+            },
+            Usage::default(),
+            9,
+        ),
+        LoopEvent::turn_end(wound_down(Meter::ContextTokens), Usage::default(), 9),
     ];
     for ev in events {
         let line = serde_json::to_string(&ev).unwrap();
         let back: LoopEvent = serde_json::from_str(&line).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), line);
     }
+}
+
+/// A turn that answered after it was told to wind down on `meter`.
+fn wound_down(meter: Meter) -> TurnOutcome {
+    let mut end = TurnOutcome::new(StopReason::EndTurn);
+    end.wound_down = Some(meter);
+    end
+}
+
+/// A `turn_end` says which meter its turn wound down on, and reads it back.
+#[test]
+fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
+    let end = wound_down(Meter::Usd(crate::threshold::Scope::Turn));
+    let ev = LoopEvent::turn_end(end.clone(), Usage::default(), 9);
+    let line = serde_json::to_value(&ev).unwrap();
+    assert_eq!(line["woundDown"], "turn_usd");
+    let back: LoopEvent = serde_json::from_value(line).unwrap();
+    assert_eq!(back.to_turn_outcome(), Some(end));
+}
+
+/// T92: a `turn_end` frame an older haest wrote (with `endStatus` /
+/// `endedWithoutEndTurn`, the explicit-end fields) still reads; the fields
+/// are dropped, the ending survives. A session or event stream from before
+/// the deletion resumes and replays.
+#[test]
+fn a_turn_end_frame_from_before_t92_still_reads() {
+    let mut frame = serde_json::to_value(LoopEvent::turn_end(
+        TurnOutcome::new(StopReason::EndTurn),
+        Usage::default(),
+        9,
+    ))
+    .unwrap();
+    frame["endStatus"] = Value::from("needs_input");
+    frame["endedWithoutEndTurn"] = Value::from(true);
+    let read: LoopEvent = serde_json::from_value(frame).unwrap();
+    let end = read.to_turn_outcome().expect("a turn end");
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    let rebuilt = LoopEvent::turn_end(end, Usage::default(), 9);
+    let line = serde_json::to_value(rebuilt).unwrap();
+    assert!(line.get("endStatus").is_none());
+    assert!(line.get("endedWithoutEndTurn").is_none());
 }
 
 /// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
@@ -102,26 +145,28 @@ fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Resu
 
 /// A word a newer haest adds never loses an event: a stop reason this haest
 /// does not know reads as `error` (never a clean finish), a limit set by a
-/// setting it does not know as none (the turn's `error` still says it), and a
+/// setting it does not know as none (the turn's `error` still says it), a
+/// meter it does not know as a wind-down (never as an answer), and a
 /// media part of a kind it does not know is left out, the message kept. The
 /// words on their own stay strict.
 #[test]
 fn a_word_a_newer_haest_adds_keeps_the_event() {
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::MaxTokens,
-        usage: Usage::default(),
-        duration_ms: 9,
-        error: Some("past the moon".into()),
-        limit: Some(Limit::TurnSteps(40)),
+    let end = TurnOutcome {
+        error_kind: Some(ErrorKind::RateLimited),
+        ..TurnOutcome::error(StopReason::MaxTokens, "past the moon")
+            .with_limit(Limit::TurnSteps(40))
     };
-    let end = read_edited(end, |v| {
+    let end = read_edited(LoopEvent::turn_end(end, Usage::default(), 9), |v| {
         v["stopReason"] = "paused".into();
         v["limit"] = serde_json::json!({"setting": "max_moons", "value": 1});
+        v["errorKind"] = "moon_dust".into();
+        v["woundDown"] = "moon_phase".into();
     });
+    let end = end.as_ref().map(LoopEvent::to_turn_outcome);
     assert!(
         matches!(
             &end,
-            Ok(LoopEvent::TurnEnd { stop_reason: StopReason::Error, limit: None, error: Some(e), .. })
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_), .. }))
                 if e == "past the moon"
         ),
         "{end:?}"
@@ -206,4 +251,20 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(serde_json::from_str::<StopReason>(r#""paused""#).is_err());
     assert!(serde_json::from_str::<MediaKind>(r#""hologram""#).is_err());
     assert!(serde_json::from_str::<Limit>(r#"{"setting":"max_moons","value":1}"#).is_err());
+}
+
+/// A host reads a call's view by these keys: renaming one is a wire change.
+#[test]
+fn a_call_shown_is_a_json_line_of_id_kind_and_canonical() {
+    let shown = LoopEvent::ToolCallShown {
+        id: "c1".into(),
+        kind: "shell.exec".into(),
+        canonical: serde_json::from_value(serde_json::json!({"command": "ls"})).unwrap(),
+    };
+    assert_eq!(
+        serde_json::to_string(&shown).unwrap(),
+        r#"{"type":"tool_call_shown","id":"c1","kind":"shell.exec","canonical":{"command":"ls"}}"#
+    );
+    let back: LoopEvent = serde_json::from_str(&serde_json::to_string(&shown).unwrap()).unwrap();
+    assert!(matches!(back, LoopEvent::ToolCallShown { id, .. } if id == "c1"));
 }

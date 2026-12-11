@@ -1,0 +1,8 @@
+{
+	"name": "sub-promise",
+	"session": "sessions/sub-promise.jsonl",
+	"at": 6,
+	"request": "fixtures/subagent.request.json",
+	"issue": "T95: a sub-agent that has found its answer ends on a promise (\"Next: I'll check prompt.rs...\") instead of reporting; under an implicit end the parent receives the promise as the result",
+	"note": "Synthetic session (committed in sessions/): haest stores no sub-agent transcripts, so the work steps are invented and consistent; the ending category is from T92's m4 count of 53 real sub-agent endings (.claude/temp/m4/subagent-ends.txt). The request fixture is a real captured sub-agent request (fake-provider capture, --profile claude). at=6 is the recorded promise reply."
+}

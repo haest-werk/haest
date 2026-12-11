@@ -11,7 +11,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use futures::FutureExt;
@@ -22,11 +22,12 @@ use haest_core::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    DurableJobs, Job, JobEventsRef, JobOutput, JobStatus,
-    durable::JobRecord,
+    DurableJobs, Job, JobEventsRef, JobOutput, JobRecord, JobStatus,
     entry::{Jobs, Leftover, Owed},
+    monitor,
+    tell::exit_notice,
 };
-use crate::inbox::InboxRef;
+use crate::{agents::WeakHub, inbox::InboxRef};
 
 /// A job has no timeout; this only keeps the deadline arithmetic finite.
 const NO_DEADLINE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
@@ -52,19 +53,9 @@ pub(super) struct Shared {
     /// EXPERIMENTAL: one clone held by each durable run's job's watch while
     /// it runs (it holds its run's recorder).
     pub(super) live: Arc<()>,
-}
-
-/// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
-/// that exited on its own: which job, how it ended, and to read it with
-/// BashOutput.
-fn exit_notice(job: &Job) -> String {
-    format!(
-        "[Background job {} {}: {}]\nRead what it printed with BashOutput (bash_id \"{}\") if it matters for the task.",
-        job.id,
-        job.state(),
-        job.command,
-        job.id
-    )
+    /// Where a subagent's job tells it of its end
+    /// ([`JobHub::set_subagents`](super::JobHub::set_subagents)); None: the inbox.
+    pub(super) agents: Mutex<Option<WeakHub>>,
 }
 
 impl Shared {
@@ -112,26 +103,12 @@ impl Shared {
         self.owed.lock().expect("the job hub's owed lock poisoned")
     }
 
-    /// `notice` to the model; `owed`, a durable run's job's end, is noted
-    /// told once the model takes it in.
-    pub(super) fn tell(&self, notice: String, owed: Option<Owed>) {
-        self.lock_owed().extend(owed);
-        self.inbox.submit(notice);
-    }
-
-    /// Job `id`'s end is known to the model (BashOutput said how it
-    /// ended): a notice of it owed is told.
-    pub(super) fn told(&self, id: &str) {
-        let done: Vec<Owed> = {
-            let mut owed = self.lock_owed();
-            let (done, rest) = mem::take(&mut *owed).into_iter().partition(|o| o.id == id);
-            *owed = rest;
-            done
-        };
-        for o in done {
-            // Noted, not waited for: one lost to a kill is told again.
-            let _ = o.recorder.note(&JobRecord::Told);
-        }
+    /// Where subagents' jobs are routed. Held only to set or upgrade the
+    /// handle, so a poisoned lock is a bug here.
+    pub(super) fn agents(&self) -> MutexGuard<'_, Option<WeakHub>> {
+        self.agents
+            .lock()
+            .expect("the job hub's agents lock poisoned")
     }
 
     /// How far into its file the model read job `id`; None when it is not
@@ -141,12 +118,15 @@ impl Shared {
         jobs.get(id)?.detached.as_ref().map(|d| d.read_to)
     }
 
-    /// Job `id`'s file was cut down to the `size` bytes the model has not
-    /// read.
-    pub(super) fn cut(&self, id: &str, size: u64) {
+    /// Job `id`'s file was cut, at the workspace's `cuts`th cut of it: its
+    /// offsets start over, the model has read none of it, and the buffer's
+    /// end stands for `file_end` of it (the end of an ended job's file cut
+    /// down to what the model has not read; 0 for a file the workspace cut
+    /// back past its cap, which the watch reads from its start).
+    pub(super) fn cut(&self, id: &str, file_end: u64, cuts: u64) {
         let mut jobs = self.lock_jobs();
         if let Some(d) = jobs.get_mut(id).and_then(|e| e.detached.as_mut()) {
-            (d.file_end, d.read_to) = (size, 0);
+            (d.file_end, d.read_to, d.cuts) = (file_end, 0, cuts);
         }
     }
 
@@ -166,14 +146,6 @@ impl Shared {
         for job in self.running() {
             self.kill(&job.id);
         }
-    }
-
-    /// Keep `chunk` in job `id`'s buffer; the job as it stands then.
-    fn append(&self, id: &str, chunk: &str) -> Option<Job> {
-        let mut jobs = self.lock_jobs();
-        let e = jobs.get_mut(id)?;
-        e.append(chunk);
-        Some(e.job.clone())
     }
 
     /// `chunk` of job `id`'s output, kept, then heard. A durable run's job
@@ -243,7 +215,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, gone, owe) = {
+        let (job, owner, last_words, tail, gone, owe, muted) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -262,10 +234,25 @@ impl Shared {
                 (_, l) => gone.extend(l),
             }
             let job = e.job.clone();
+            // A Monitor's last line and end, while it still counts as
+            // running: it stops once they are told.
+            let last_words = e.monitor.as_mut().map(|m| {
+                let rest = m.rest(Instant::now());
+                (rest, monitor::end_notice(&job, m))
+            });
+            let owner = e.owner.clone();
+            let muted = e.muted;
+            // The unread tail for the exit notice, read now: the forget
+            // below can drop this very entry (the oldest ended one) before
+            // a later lock would look for it.
+            let tail = e.unread();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, gone, owe)
+            (job, owner, last_words, tail, gone, owe, muted)
         };
+        // Cleared however this ends, a host's handler panicking below too:
+        // a Monitor left counted as running would hold a `-p` run for good.
+        let _unwatch = last_words.is_some().then(|| Unwatch(self, id));
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
             self.events().on_output(&job, JobOutput::Done);
@@ -273,40 +260,88 @@ impl Shared {
         self.report_running();
         self.events().on_exit(&job);
         if job.status != JobStatus::Killed {
-            let notice = exit_notice(&job);
+            let (notice, whole) = match last_words {
+                Some((rest, end)) => {
+                    self.tell_heard(&job, rest, owner.as_deref());
+                    (end, false)
+                }
+                None => exit_notice(&job, &tail.0, tail.1),
+            };
             let owed = owe.map(|recorder| Owed {
                 id: job.id.clone(),
                 notice: notice.clone(),
                 recorder,
-                whole: false,
+                whole,
             });
-            self.tell(notice, owed);
+            if muted {
+                // T93 yield: held for `unmute` (the foreground call may
+                // still be returning this result inline) -- unless that
+                // call already settled inline (`settled_inline`), which
+                // takes the end (and its owing) itself; or it unmuted
+                // first, in which case this tells as usual. The table
+                // lock decides, exactly once.
+                let mut notice = Some(notice);
+                let mut owed = owed;
+                let mut settled = false;
+                {
+                    let mut jobs = self.lock_jobs();
+                    match jobs.get_mut(&job.id) {
+                        Some(e) if e.settled_inline => settled = true,
+                        Some(e) if e.muted => {
+                            e.pending = Some((notice.take().unwrap(), owed.take()));
+                        }
+                        // Unmuted first (or the entry is already gone):
+                        // tell below, owing intact, as an unmuted end does.
+                        Some(_) | None => {}
+                    }
+                }
+                if settled {
+                    // The foreground call returned this end inline: note
+                    // the owing told, tell nothing.
+                    if let Some(o) = owed.take() {
+                        let _ = o.recorder.note(&JobRecord::Told);
+                    }
+                } else if let Some(n) = notice.take() {
+                    self.tell(owner.as_deref(), n, owed);
+                }
+            } else {
+                self.tell(owner.as_deref(), notice, owed);
+            }
         }
     }
 }
 
-/// Run `job` until it exits or `stop` fires (the workspace kills it then).
+/// Job `id`'s Monitor, cleared when this drops ([`Shared::unwatch`]).
+struct Unwatch<'a>(&'a Shared, &'a str);
+
+impl Drop for Unwatch<'_> {
+    fn drop(&mut self) {
+        self.0.unwatch(self.1);
+    }
+}
+
+/// Run `job` until it exits, `stop` fires or `timeout` runs out (the
+/// workspace kills it then); a job has none but a Monitor's.
 pub(super) async fn run(
     shared: Arc<Shared>,
     workspace: WorkspaceRef,
     job: Job,
     cwd: PathBuf,
     stop: CancellationToken,
+    timeout: Option<Duration>,
 ) {
-    // Each chunk is kept in the job's buffer, then heard.
     let on_output = OutputChunks::from({
         let shared = shared.clone();
         let id = job.id.clone();
-        move |chunk: &str| {
-            if let Some(job) = shared.append(&id, chunk) {
-                shared.events().on_output(&job, JobOutput::Chunk(chunk));
-            }
-        }
+        move |chunk: &str| shared.output(&id, chunk)
     });
-    let opts = ExecOptions::new(cwd, NO_DEADLINE).with_cancel(stop);
+    let opts = ExecOptions::new(cwd, timeout.unwrap_or(NO_DEADLINE)).with_cancel(stop);
     let ran = AssertUnwindSafe(workspace.shell_streaming(&job.command, opts, on_output))
         .catch_unwind()
         .await;
+    if ran.as_ref().is_ok_and(|r| r.timed_out) {
+        shared.expired(&job.id);
+    }
     shared.finish(&job.id, ran.as_ref().ok().map(|r| r.exit_code));
     if let Err(panic) = ran {
         panic::resume_unwind(panic);

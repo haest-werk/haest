@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agent::{
         Agent, AgentControl,
-        turn::{Turn, append},
+        turn::{Turn, append, timed_out},
     },
     caps::TurnCaps,
     deps::AgentHooks,
@@ -31,9 +31,19 @@ impl Agent {
     /// before the stop, answered one by one by their tool's `OnResume` before `calls`.
     pub(super) async fn run_tools(&mut self, redo: &[Redo], calls: &[ToolCall], t: &mut Turn<'_>) {
         let caps = self.turn_caps();
-        let ctx = ToolContext {
+        let ctx = self.tool_context(t);
+        let tools = ToolIndex::new(self.deps.tools().callable());
+        let (mut delivery, usage) = self.delivery(caps, t);
+        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
+        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery).await;
+    }
+
+    /// The context one call runs under, for the tool that answers it.
+    pub(in crate::agent) fn tool_context(&mut self, t: &Turn<'_>) -> ToolContext {
+        let caps = self.turn_caps();
+        ToolContext {
             cwd: self.deps.shared().cwd().to_path_buf(),
-            cancel: t.cancel.clone(),
+            cancel: t.cut.clone(),
             workspace: self.deps.shared().workspace().clone(),
             services: self.deps.shared().services().clone(),
             context_room_tokens: None,
@@ -45,14 +55,11 @@ impl Agent {
             attempt: Attempt::First,
             records: std::sync::Arc::new([]),
             turn_time_left: t.guard.time_left(caps.as_ref()),
-            wind_down: t.guard.wind_down_watch(&t.usage, caps.clone()),
+            wind_down: t.guard.wind_down_watch(&t.usage, caps),
             program: false,
-            final_stop: None,
-        };
-        let tools = ToolIndex::new(self.deps.tools().callable());
-        let (mut delivery, usage) = self.delivery(caps, t);
-        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
-        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery).await;
+            // Cut at the time cap, nothing goes on with a call: its stop is final.
+            final_stop: Some(t.out_of_time.clone()),
+        }
     }
 
     /// Each of `calls` answered with the error `why`, none run: the turn ends
@@ -78,6 +85,8 @@ impl Agent {
         t: &'a mut Turn<'_>,
     ) -> (Delivery<'a>, &'a mut Usage) {
         let Turn {
+            cancel,
+            out_of_time,
             usage,
             guard,
             sink,
@@ -87,6 +96,8 @@ impl Agent {
         } = t;
         let delivery = Delivery {
             caps,
+            cancel,
+            out_of_time,
             control: &self.control,
             guard,
             messages: &mut self.history,
@@ -103,6 +114,10 @@ impl Agent {
 /// durable run's journal.
 pub(crate) struct Delivery<'a> {
     caps: Option<TurnCaps>,
+    /// The turn's own stop ([`Turn::cancel`]).
+    cancel: &'a CancellationToken,
+    /// Fired when the time cap cut the step ([`Turn::out_of_time`]).
+    out_of_time: &'a CancellationToken,
     control: &'a AgentControl,
     guard: &'a mut TurnGuard,
     messages: &'a mut Vec<Message>,
@@ -117,24 +132,27 @@ pub(crate) struct Delivery<'a> {
 const CANNOT_WAIT: &str = "This turn cannot wait: it is not a durable run.";
 
 impl Delivery<'_> {
-    /// Whether a call answered that the turn waits: no later call runs.
-    pub(crate) fn waiting(&self) -> bool {
-        *self.waiting
+    /// Whether no call starts now, the calls not started left with no
+    /// result: one answered that the turn waits (they run when it goes on),
+    /// a host suspended this durable run (the turn cancelled, and not by
+    /// the human's interrupt: the resume's redo plan answers them, as after
+    /// a kill), or the time cap cut the step ([`timed_out`]: the turn
+    /// answers them).
+    pub(crate) fn stopped(&self) -> bool {
+        *self.waiting || self.suspended() || timed_out(self.out_of_time, self.cancel)
     }
 
-    /// Whether a host suspended this durable run (`cancel` fired, and not
-    /// the human's interrupt): a call not started yet is left with no
-    /// result, as a kill leaves it, and the resume's redo plan answers it.
-    pub(crate) fn suspended(&self, cancel: &CancellationToken) -> bool {
-        suspended(self.journal.is_some(), cancel, self.control)
+    /// Whether a host suspended this durable run ([`stopped`](Self::stopped)).
+    fn suspended(&self) -> bool {
+        suspended(self.journal.is_some(), self.cancel, self.control)
     }
 
     /// Whether `output` lands nothing: it asks to stay open
     /// ([`ToolOutput::open_if_suspended`]) and the run was suspended. The
     /// call is left with no result, as a kill leaves it, and its spend with
     /// it: the resume's answer carries it.
-    pub(crate) fn leaves_open(&self, output: &ToolOutput, cancel: &CancellationToken) -> bool {
-        output.open_if_suspended && self.suspended(cancel)
+    pub(crate) fn leaves_open(&self, output: &ToolOutput) -> bool {
+        output.open_if_suspended && self.suspended()
     }
 
     /// Tokens the next batch may add to the context; read once per batch, after
@@ -156,6 +174,12 @@ impl Delivery<'_> {
             }
             a.output = ToolOutput::error(CANNOT_WAIT);
         }
+        self.land_answer(a, usage);
+    }
+
+    /// The one place a tool result lands: history, the guard, the journal and
+    /// the sink.
+    fn land_answer(&mut self, a: Answer, usage: &Usage) {
         self.guard.answered(&a.call, &a.output);
         let result = tool_result_message(&a.call, &a.output);
         append(

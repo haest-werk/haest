@@ -46,14 +46,18 @@ under `env_passthrough = all`, or when you pass it with `env`.
 | Provider | Key | Endpoint override |
 |---|---|---|
 | `openrouter` (the default model's) | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
+| `anthropic` | `ANTHROPIC_AUTH_TOKEN`, else `CLAUDE_CODE_OAUTH_TOKEN`, else `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
 | `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
 | `mistral` | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
 | `paperinstruments` | `PAPERINSTRUMENTS_API_KEY` | `PAPERINSTRUMENTS_BASE_URL` |
 | a `providers.json` entry | its `apiKey`, else the variable its `apiKeyEnv` names | its `baseURL` |
 
 GenerateImage (`image = true`) also uses `OPENROUTER_API_KEY` and
-`OPENROUTER_BASE_URL`. An empty key counts as none. See
+`OPENROUTER_BASE_URL`. `EXA_API_KEY` is read only with `web_search =
+"exa"`: with it, haest runs the search itself through Exa (the WebSearch
+tool) instead of sending OpenRouter's server tool, and Exa bills that key's
+account; see [`web_search`](settings.md#web_search). An empty key counts as
+none. See
 [examples/providers.json](examples/providers.json) for a local server and a
 gateway.
 
@@ -67,6 +71,28 @@ set answers. For `ANTHROPIC_API_KEY`:
 3. `ANTHROPIC_API_KEY`;
 4. `ANTHROPIC_API_KEY_COMMAND`.
 
+#### A Claude subscription: `CLAUDE_CODE_OAUTH_TOKEN`
+
+`claude setup-token` prints a one-year OAuth token that uses your Claude
+subscription. Give it to haest under the same name:
+
+```sh
+claude setup-token
+export CLAUDE_CODE_OAUTH_TOKEN='the-token-it-prints'
+haest --profile claude -m anthropic:claude-sonnet-5-5
+```
+
+haest sends that token as `Authorization: Bearer`, with the OAuth beta and
+client headers Claude Code sends. `ANTHROPIC_AUTH_TOKEN` is the gateway form:
+when both are set it wins, and haest sends only the bearer header, leaving the
+Claude Code identity headers out. An `ANTHROPIC_API_KEY` is used when neither
+token is set. A source that is set but cannot be read (`_COMMAND` fails) stops
+the provider; a later credential never stands in for it.
+
+The OAuth path is for a personal Claude.ai login, not a service or a shared
+deployment. It relies on Claude Code's client identity, which Anthropic can
+change. For a server, use an API key or a gateway.
+
 A `_COMMAND` keeps the key out of the environment altogether. It runs with
 `sh -c` the first time the key is needed and sees haest's environment. What
 it prints, trimmed, is the key:
@@ -74,6 +100,7 @@ it prints, trimmed, is the key:
 ```sh
 export HAEST_ANTHROPIC_API_KEY_COMMAND='security find-generic-password -s anthropic -w'
 export HAEST_OPENROUTER_API_KEY_COMMAND='pass show openrouter'
+export HAEST_CLAUDE_CODE_OAUTH_TOKEN_COMMAND='security find-generic-password -s claude-oauth -w'
 ```
 
 #### A key that expires
@@ -106,8 +133,8 @@ first printed it runs in the renewal's place (a refresh token that was
 revoked never comes back); when that fails too, the call fails naming the
 variable and why. A key is checked when its command has finished, so a
 renewal that hangs past the expiry never hands out the expired key.
-GenerateImage reads its key when the conversation starts, so it does not
-see a renewal.
+GenerateImage and WebSearch read their keys once, when the conversation
+starts, so neither sees a renewal.
 
 #### When a command fails
 
@@ -152,9 +179,10 @@ environment: see [`${NAME}` in config files](#name-in-config-files).
 
 ### Proxy variables: not read for model requests
 
-A model request goes straight to the provider's endpoint, and so does
-WebFetch. For them `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (in
-either case) and the operating system's proxy settings are not read, so your
+A model request goes straight to the provider's endpoint, and so do
+WebFetch and WebSearch (Exa's endpoint). For them `HTTP_PROXY`,
+`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (in either case) and the
+operating system's proxy settings are not read, so your
 shell never sends a provider key through a proxy. To reach a provider
 through a gateway, point its endpoint override (`ANTHROPIC_BASE_URL`, a
 `providers.json` entry's `baseURL`) at it. A program that embeds haest and

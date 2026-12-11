@@ -186,7 +186,10 @@ impl<D: Driven> SessionHandle<D> {
     /// # Errors
     ///
     /// [`SessionError::Closed`]; [`SessionError::Held`] when the turn gate
-    /// held it.
+    /// held it; [`SessionError::Unread`] when a person's input is given back
+    /// because the person stopped before a turn read it, and
+    /// [`SessionError::Unreadable`] when its second try also ended before
+    /// reading it (a wait whose end could not be written).
     pub async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError> {
         self.send_input(input)?.await
     }
@@ -266,8 +269,10 @@ impl<D: Driven> SessionHandle<D> {
         self.ask(Command::Snapshot).await
     }
 
-    /// The messages and the seq they are current to. Asked during a turn, it
-    /// answers when that turn ends (the running turn's frames are in the ring).
+    /// The messages and the seq they are current to. Asked during a turn, a
+    /// host's job ([`with`](Self::with)) or an idle tick, it answers when
+    /// that ends (the running turn's frames are in the ring); a job may run
+    /// for minutes, or wait on its host.
     ///
     /// # Errors
     ///
@@ -277,7 +282,9 @@ impl<D: Driven> SessionHandle<D> {
     }
 
     /// What the conversation has to offer ([`Driven::inventory`]). Asked
-    /// during a turn, it answers when that turn ends.
+    /// during a turn, a host's job ([`with`](Self::with)) or an idle tick,
+    /// it answers when that ends; a job may run for minutes, or wait on its
+    /// host.
     ///
     /// # Errors
     ///
@@ -393,7 +400,8 @@ impl<D: Driven> SessionHandle<D> {
     /// takes it. [`turn`](Self::turn) in two steps, for a host that sends before
     /// it lets go of a [`Hold`]: the input then waits for a turn of its own,
     /// after what already waited. (Sent while a turn runs, it is steered into
-    /// that turn, as any input.)
+    /// that turn, as any input, unless [`Driven::steers_input`] holds it for
+    /// a turn of its own.)
     ///
     /// # Errors
     ///

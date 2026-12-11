@@ -7,7 +7,7 @@ use std::{io, time::Instant};
 use tokio::sync::oneshot;
 
 use super::{App, Screen, transcript};
-use crate::{markdown::Line, render::Tone};
+use crate::{ask, markdown::Line, render::Tone};
 
 /// The terminal's own question asked in the pane: an approval, or an ANVIL
 /// question.
@@ -16,9 +16,9 @@ pub(in crate::tui) struct Asking {
     pub prompt: String,
     pub typed: String,
     reply: Reply,
-    /// When the question was first drawn: a key or a paste read before it
-    /// was typed ahead and is dropped (`App::ask_key`, `App::paste`), so it
-    /// answers nothing.
+    /// When the question was first drawn: a key or a paste read before
+    /// [`ask::GRACE`] after it was typed ahead and is dropped (`App::ask_key`,
+    /// `App::paste`), so it answers nothing.
     pub(super) shown: Option<Instant>,
     /// What is typed to it never shows (an ANVIL `secret`), as the line
     /// prompt turns the terminal's echo off for it: known as it is asked,
@@ -30,9 +30,9 @@ pub(in crate::tui) struct Asking {
 
 impl Asking {
     /// What was read from the terminal `at` was typed to the question
-    /// drawn.
+    /// drawn ([`ask::heard`]).
     pub(in crate::tui) fn heard(&self, at: Instant) -> bool {
-        self.shown.is_some_and(|shown| at >= shown)
+        self.shown.is_some_and(|shown| ask::heard(shown, at))
     }
 
     /// Its row as the screen shows it: the question's last line, and what

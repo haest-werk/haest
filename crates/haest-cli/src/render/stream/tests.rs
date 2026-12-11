@@ -3,10 +3,17 @@ use haest::wire::{ApprovalAsk, ApprovalAuto, AskKind, Question};
 use super::*;
 use crate::render::tests::{status_of, wire_frame};
 
-fn idle(queued: usize) -> Outbound {
+/// An idle status: `queued` wait, `inputs` of them sent for a turn.
+fn waits(queued: usize, inputs: usize) -> Outbound {
     let mut status = status_of(State::Idle, "m");
     status.queued = queued;
+    status.inputs = inputs;
     Outbound::Status(status)
+}
+
+/// An idle status: `n` inputs another program sent wait.
+fn idle(n: usize) -> Outbound {
+    waits(n, n)
 }
 
 #[test]
@@ -16,7 +23,7 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         r.frame(&wire_frame(1, idle(0)), Instant::now());
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         r.frame(&wire_frame(2, idle(1)), Instant::now());
         // Already said: the same count again says nothing.
         r.frame(&wire_frame(3, idle(1)), Instant::now());
@@ -28,6 +35,233 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
     assert_eq!(above.len(), 1, "{above:?}");
     assert!(above[0].contains("press Enter"), "{above:?}");
     assert!(err.is_empty() && out.is_empty());
+}
+
+/// An arrival counted under the prompt that holds the session (a job's
+/// end, in `queued` alone) adds no line of its own: it is no input sent,
+/// and says itself what it is. Input sent after it still does.
+#[test]
+fn an_arrival_counted_under_the_prompt_is_not_announced_as_input() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, idle(0)), Instant::now());
+        r.prompt_opens(Some(tx.into()));
+        r.frame(&wire_frame(2, waits(1, 0)), Instant::now());
+        let arrival: Vec<String> = rx.try_iter().collect();
+        assert!(arrival.is_empty(), "{arrival:?}");
+        r.frame(&wire_frame(3, waits(2, 1)), Instant::now());
+        r.prompt_closes(None);
+    }
+    assert_eq!(rx.try_iter().count(), 1, "input sent after it");
+    assert!(err.is_empty() && out.is_empty());
+}
+
+/// What `r` puts above its open line prompt when another program's input
+/// is queued under it.
+fn said_of_input_queued_under_the_prompt(
+    mut r: Renderer<&mut Vec<u8>, &mut Vec<u8>>,
+) -> Vec<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    r.frame(&wire_frame(1, idle(0)), Instant::now());
+    r.prompt_opens(Some(tx.into()));
+    r.frame(&wire_frame(2, idle(1)), Instant::now());
+    r.prompt_closes(None);
+    rx.try_iter().collect()
+}
+
+/// The line prompt wakes (`wake_on_arrival = auto`, PLAN D93): input
+/// another program queues runs by itself, so nothing is said of it.
+#[test]
+fn input_queued_under_a_line_prompt_that_wakes_waits_for_no_key() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut r = Renderer::new(&mut out, &mut err, false, false);
+    r.set_wakes(true);
+    let above = said_of_input_queued_under_the_prompt(r);
+    assert!(above.is_empty(), "{above:?}");
+    assert!(err.is_empty() && out.is_empty());
+}
+
+/// A watcher's prompt (`haest attach`) holds nothing: the session runs
+/// what it queues as it would with no prompt open, so nothing is said of
+/// it.
+#[test]
+fn input_queued_under_a_watchers_prompt_waits_for_no_key() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let r = Renderer::new(&mut out, &mut err, false, false).watching();
+    let above = said_of_input_queued_under_the_prompt(r);
+    assert!(above.is_empty(), "{above:?}");
+    assert!(err.is_empty() && out.is_empty());
+}
+
+/// A running status carrying `texts` as what waits.
+fn running_with(texts: &[&str]) -> Outbound {
+    let mut status = status_of(State::Running, "m");
+    status.waiting = texts.iter().map(|t| (*t).to_owned()).collect();
+    status.queued = texts.len();
+    Outbound::Status(status)
+}
+
+/// At the line prompt, input another program sends while a turn runs is
+/// one dim `queued: <text>` line when it first waits (T3): said once
+/// while it keeps waiting, silent between turns (the human's own sent
+/// line is drawn as sent), and said again if the same text waits again
+/// after it landed.
+#[test]
+fn a_peers_input_arriving_mid_turn_is_announced_once_at_the_line_prompt() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, running_with(&[])), Instant::now());
+        r.frame(&wire_frame(2, running_with(&["also this"])), Instant::now());
+        r.frame(&wire_frame(3, running_with(&["also this"])), Instant::now());
+        r.frame(&wire_frame(4, running_with(&[])), Instant::now());
+        r.frame(&wire_frame(5, running_with(&["also this"])), Instant::now());
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(err.matches("queued: also this").count(), 2, "{err}");
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+}
+
+/// A multi-line peer text is announced by its first line only. A watcher
+/// (`attach`) announces nothing: a text a stop gives back was never shown
+/// there.
+#[test]
+fn a_text_is_announced_by_its_first_line_and_never_to_a_watcher() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(
+            &wire_frame(1, running_with(&["peer's\nsecond line"])),
+            Instant::now(),
+        );
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains("queued: peer's …"), "{err}");
+    assert!(!err.contains("second line"), "{err}");
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
+        r.frame(&wire_frame(1, running_with(&["peer's"])), Instant::now());
+    }
+    assert!(
+        String::from_utf8(err).unwrap().is_empty(),
+        "a watcher announces nothing"
+    );
+    assert!(out.is_empty());
+}
+
+/// The draw that asks the open line prompt to give way (`GiveUp::ask`).
+const ASKS_TO_GIVE_WAY: &str = "\x1b[A";
+
+fn status(state: State) -> Outbound {
+    Outbound::Status(status_of(state, "m"))
+}
+
+fn notice(text: &str) -> Outbound {
+    let text = text.to_owned();
+    Outbound::Notice {
+        level: Level::Info,
+        text,
+    }
+}
+
+/// A turn that starts under a line prompt that wakes gives the prompt way
+/// as its status is drawn, before any frame after it: everything the turn
+/// draws is held until the prompt has given way, then goes where it was,
+/// however late the REPL hears of the turn (review N7: the REPL's own
+/// subscription raced the renderer, and a short turn was drawn whole above
+/// the prompt).
+#[test]
+fn a_turn_drawn_running_gives_a_waking_prompt_way_before_its_first_line() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        let runs = r.turn_runs();
+        r.frame(&wire_frame(1, status(State::Idle)), Instant::now());
+        r.set_wakes(true);
+        r.prompt_opens(Some(tx.into()));
+        assert!(!*runs.borrow(), "idle");
+        r.frame(&wire_frame(2, status(State::Running)), Instant::now());
+        assert!(*runs.borrow(), "the turn runs, as drawn");
+        r.frame(&wire_frame(3, notice("Woke on its own.")), Instant::now());
+        let above: Vec<String> = rx.try_iter().collect();
+        assert_eq!(above, [ASKS_TO_GIVE_WAY], "drawn above the prompt");
+        r.prompt_gives_way("half typed");
+        r.frame(&wire_frame(4, status(State::Idle)), Instant::now());
+        assert!(!*runs.borrow(), "the turn ended");
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains("Woke on its own."), "{err}");
+    assert!(out.is_empty());
+}
+
+/// A turn drawn as running before the prompt that wakes opens (it started
+/// between the REPL's last look and the prompt's open): the prompt gives
+/// way as it opens.
+#[test]
+fn a_waking_prompt_that_opens_on_a_running_turn_gives_way_at_once() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+        r.set_wakes(true);
+        r.prompt_opens(Some(tx.into()));
+        r.frame(&wire_frame(2, notice("Woke on its own.")), Instant::now());
+    }
+    let above: Vec<String> = rx.try_iter().collect();
+    assert_eq!(above, [ASKS_TO_GIVE_WAY]);
+}
+
+/// Only a prompt that wakes gives way to a turn: not one that holds the
+/// session (`wake_on_arrival = off`), nor a watcher's (`haest attach`
+/// keeps its prompt open while turns run, the turn drawn above it).
+#[test]
+fn a_prompt_that_does_not_wake_for_turns_keeps_them_above_it() {
+    for watching in [false, true] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let r = Renderer::new(&mut out, &mut err, false, false);
+            let mut r = if watching { r.watching() } else { r };
+            r.set_wakes(watching);
+            r.prompt_opens(Some(tx.into()));
+            r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+            r.frame(&wire_frame(2, notice("Woke on its own.")), Instant::now());
+        }
+        let above: Vec<String> = rx.try_iter().collect();
+        assert_eq!(above.len(), 1, "watching {watching}: {above:?}");
+        assert!(above[0].contains("Woke on its own."), "{above:?}");
+    }
+}
+
+/// A gap may have dropped the status that ended a turn: no turn is taken
+/// to run after one, so a prompt that wakes is not given way for good by a
+/// turn long over; and none runs once the stream has ended.
+#[test]
+fn after_a_gap_or_the_streams_end_no_turn_is_taken_to_run() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut r = Renderer::new(&mut out, &mut err, false, false);
+    let runs = r.turn_runs();
+    r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+    let gap = Outbound::Gap {
+        after: 1,
+        missed: Some(3),
+    };
+    r.frame(&wire_frame(5, gap), Instant::now());
+    assert!(!*runs.borrow(), "after the gap");
+    r.frame(&wire_frame(6, status(State::Compacting)), Instant::now());
+    assert!(
+        *runs.borrow(),
+        "a /compact holds the conversation as a turn does"
+    );
+    r.ended();
+    assert!(!*runs.borrow(), "the stream ended");
 }
 
 fn approval_ask(ask: u64) -> Outbound {

@@ -4,13 +4,14 @@
 use std::time::Instant;
 
 use crate::{
-    agent::{Agent, control::Running, turn::Turn},
-    events::{EventSink, Forward, TurnOutcome},
-    messages::{Message, StopReason},
-    run::{
-        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, finished, input_hash,
+    agent::{
+        Agent,
+        control::Running,
+        turn::{Turn, stopped_before_input},
     },
-    session::INTERRUPTED,
+    events::{EventSink, Forward},
+    messages::{Message, StopReason, Usage},
+    run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, input_hash},
 };
 
 impl Agent {
@@ -41,9 +42,15 @@ impl Agent {
     ///
     /// A turn that ends on its own (an answer, a cap), or that the human
     /// interrupted ([`AgentControl::abort`](crate::AgentControl::abort)), is
-    /// finished: a second start returns it. One that ends with an error, or
-    /// that a host suspended ([`AgentControl::suspend`](crate::AgentControl::suspend))
-    /// to go on later, is not: a second start goes on from where it stopped. The run's records have
+    /// finished: a second start returns it. The human's interrupt finishes
+    /// it whatever the turn ended on, and one that ended on an error or a
+    /// call that waits ends [`StopReason::Aborted`]; each call left open is
+    /// answered as interrupted. One that ends with an error nobody stopped,
+    /// or that a host suspended
+    /// ([`AgentControl::suspend`](crate::AgentControl::suspend)) to go on
+    /// later, is not: a second start goes on from where it stopped. A
+    /// suspend that lands as the turn ends on an error ends it
+    /// [`StopReason::Aborted`] too, the run left open. The run's records have
     /// landed in the store when this returns.
     ///
     /// # Errors
@@ -202,6 +209,18 @@ impl Agent {
                 (Some(run), input)
             }
         };
+        // A fresh run that begins stopped (the human stopped its busy period
+        // first) reads nothing and journals nothing: its input is the
+        // caller's again, and a later start with it runs it fresh.
+        if stored.is_none() && cancel.is_cancelled() {
+            let end = stopped_before_input(cancel, self.bare_guard(), sink, started);
+            let mut run = RunOutcome::served(
+                RunEnd::new(end, String::new(), Usage::default()),
+                Served::Fresh,
+            );
+            run.input_unread = true;
+            return Ok(run);
+        }
         let input = input.as_str();
         // The run answers its open calls now, or a fresh one starts after them.
         self.holds_open = false;
@@ -238,21 +257,13 @@ impl Agent {
                 self.resume(run, input, &mut turn).await,
             ),
         };
-        self.publish();
-        let end = turn.finish(end, started);
-        // A run that waits holds its open calls open until it goes on.
-        self.holds_open = end.stop_reason == StopReason::Waiting;
-        let end = RunEnd {
-            stop_reason: end.stop_reason,
-            error: end.error,
-            text: self.run_text(base),
-            usage: turn.usage().clone(),
-            limit: end.limit,
-        };
         // The human's interrupt ends the run too; a run suspended, like
         // one killed, a resume goes on with.
-        let interrupted = end.stop_reason == StopReason::Aborted && self.control.interrupted();
-        if finished(end.stop_reason) || interrupted {
+        let (end, over) = self.end_turn(end, &mut turn, started);
+        // A run that waits holds its open calls open until it goes on.
+        self.holds_open = end.stop_reason == StopReason::Waiting;
+        let end = RunEnd::new(end, self.run_text(base), turn.usage().clone());
+        if over {
             journal.ended(end.clone());
         }
         // The run is over: a record that did not land is the store's to
@@ -275,48 +286,6 @@ impl Agent {
             base: run.base,
             found,
         })
-    }
-
-    /// Go on with `run` from its last record: answer the calls that have no
-    /// result, then the step loop as usual.
-    async fn resume(&mut self, mut run: ReplayedRun, input: &str, t: &mut Turn<'_>) -> TurnOutcome {
-        self.history.truncate(run.base);
-        let Some(last) = run.messages.last().cloned() else {
-            // The start landed and the input did not: the turn never began.
-            self.add_user(input, t).await;
-            return self.steps(t).await;
-        };
-        self.history.extend(std::mem::take(&mut run.messages));
-        // A resumed turn says nothing to the model about the stop. A note
-        // telling it would go in here, after the redone calls' results.
-        if !run.pending.is_empty() {
-            // None of the answer's calls has a result: the records do not say
-            // whether the host's hook returned before the stop, and the calls
-            // must not run unseen. A call of the first batch may have run.
-            if let Message::Assistant(answer) = &last
-                && let Some(end) = self.ask_after_model_call(answer, t).await
-            {
-                self.answer_unrun(&run.pending, INTERRUPTED, t);
-                return end;
-            }
-            let (redo, rest) = self.redo_plan(&run);
-            self.run_tools(&redo, &rest, t).await;
-            // A call that waits again (a wait whose time has not come).
-            if t.waiting {
-                return TurnOutcome::new(StopReason::Waiting);
-            }
-            self.after_tools(t).await;
-        } else if let Message::Assistant(a) = &last
-            && a.tool_calls().next().is_none()
-            && finished(a.stop_reason)
-        {
-            // The last answer landed and the run's end did not: the turn was
-            // ending on its own, and the hooks may not have seen it.
-            if let Some(end) = self.answered(a, t).await {
-                return end;
-            }
-        }
-        self.steps(t).await
     }
 
     /// The text of the run's last answer. The run's messages start at `base`

@@ -1,11 +1,12 @@
 //! The reduction, frame by frame: what each view gets from a stream.
 
 use haest::core::{
-    LoopEvent,
+    LoopEvent, TurnOutcome,
     messages::{
         AssistantMessage, AssistantPart, Message, StopReason, ToolCall, ToolResultMessage, Usage,
         UserMessage,
     },
+    remedy::Limit,
     tool::ToolOutput,
 };
 use haest::session::{Body, Frame};
@@ -98,13 +99,20 @@ fn result(c: &ToolCall, content: &str, error: bool, ms: u64) -> LoopEvent {
 }
 
 fn turn_end() -> LoopEvent {
-    LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage: Usage::default(),
-        duration_ms: 0,
-        error: None,
-        limit: None,
-    }
+    LoopEvent::turn_end(TurnOutcome::new(StopReason::EndTurn), Usage::default(), 0)
+}
+
+/// A turn end the cap `limit` stopped, with its stop text: `max_tokens`,
+/// as a turn cap's or the budget's is, and as the model's own output limit
+/// ends one ([`cut_off`]).
+fn stopped(limit: Limit) -> LoopEvent {
+    let end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.").with_limit(limit);
+    LoopEvent::turn_end(end, Usage::default(), 0)
+}
+
+/// A turn end the model's own output limit cut: `max_tokens`, no limit.
+fn cut_off() -> LoopEvent {
+    LoopEvent::turn_end(TurnOutcome::new(StopReason::MaxTokens), Usage::default(), 0)
 }
 
 fn usage(input: u64, read: u64, write: u64) -> Usage {

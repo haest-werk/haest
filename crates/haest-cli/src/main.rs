@@ -39,6 +39,7 @@ mod daemon;
 mod failed;
 mod front;
 mod highlight;
+mod history;
 mod markdown;
 mod models;
 mod modes;

@@ -10,7 +10,7 @@ fn while_the_prompt_is_open_a_notice_goes_above_it_and_after_it_back_to_stderr()
     let (tx, rx) = std::sync::mpsc::channel();
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         assert!(r.prompting());
         r.notice(Level::Info, "job b1 exited");
         r.prompt_closes(None);
@@ -31,7 +31,7 @@ fn while_the_prompt_is_open_the_answer_goes_above_it_line_by_line() {
     let (tx, rx) = std::sync::mpsc::channel();
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         for text in ["first ", "line\nsecond", " line"] {
             r.event(&LoopEvent::TextDelta { text: text.into() }, Instant::now());
         }
@@ -49,7 +49,7 @@ fn a_notice_falls_back_to_stderr_when_the_printer_is_gone() {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     drop(rx);
     let mut r = Renderer::new(&mut out, &mut err, false, false);
-    r.prompt_opens(Some(tx));
+    r.prompt_opens(Some(tx.into()));
     r.notice(Level::Info, "still heard");
     drop(r);
     assert_eq!(String::from_utf8(err).unwrap(), "still heard\n");

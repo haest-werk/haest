@@ -88,6 +88,11 @@ setters! {
     /// as `display` says. Without it none is asked for.
     with_thinking_display(display: ThinkingDisplay) { thinking_display = display }
 
+    /// These deps capping each model response to at most `max_tokens` output
+    /// tokens ([`ProviderRequest::max_tokens`](crate::ProviderRequest::max_tokens)).
+    /// `0` clears the cap (the adapter's or model's default).
+    with_max_output_tokens(max_tokens: u32) { max_output_tokens = (max_tokens > 0).then_some(max_tokens) }
+
     /// These deps asking for provider-side web search on every model call.
     /// Without it none is asked for.
     with_web_search(web_search: WebSearchOptions) { web_search = Some(web_search) }

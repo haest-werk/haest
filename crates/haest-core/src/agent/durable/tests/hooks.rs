@@ -11,10 +11,47 @@ use super::*;
 use crate::{
     deps::AgentHooks,
     error::BoxError,
-    messages::{AssistantMessage, StopReason},
-    run::{Served, replay_run},
+    messages::{AssistantMessage, StopReason, ToolResultMessage},
+    run::{RunKey, Served, input_hash, replay_run},
     testing::{text_answer, tool_answer},
 };
+
+/// A run's records up to `messages`: the `run` line, then each message, as
+/// a process that stopped before `run_end` would have written them.
+fn shell(key: &RunKey, messages: &[Message]) -> MemoryRunStore {
+    let store = MemoryRunStore::new();
+    let sink = crate::run::RunStore::sink(&store, key);
+    let records = std::iter::once(SessionRecord::Run {
+        t: 1,
+        key: key.clone(),
+        input_hash: input_hash("go"),
+        base: 0,
+    })
+    .chain(
+        messages
+            .iter()
+            .cloned()
+            .map(|message| SessionRecord::Message {
+                t: 2,
+                n: None,
+                message,
+            }),
+    );
+    for record in records {
+        sink.append(&record);
+    }
+    store
+}
+
+fn tool_result(id: &str, name: &str, content: &str, is_error: bool) -> Message {
+    Message::Tool(ToolResultMessage {
+        tool_call_id: id.into(),
+        tool_name: name.into(),
+        content: content.into(),
+        is_error,
+        media: Vec::new(),
+    })
+}
 
 /// A host that, asked about an answer, says so and never returns: the
 /// process dies inside the hook.
@@ -83,7 +120,9 @@ async fn a_run_killed_in_the_hook_after_a_model_call_asks_again_before_its_calls
             answer(&["c1"]),
             Asked::Tool("c1".into()),
             answer(&[]),
-            Asked::TurnEnd
+            Asked::TurnEnd {
+                assistant_last: true
+            }
         ]
     );
 }
@@ -108,6 +147,37 @@ async fn a_hook_that_refuses_on_resume_leaves_no_call_without_a_result() {
     assert!(p2.requests().is_empty());
     let run = replay_run(&store.lines(&key).join("\n")).unwrap();
     assert!(run.pending.is_empty(), "{:?}", run.pending);
+}
+
+/// A host that, asked about an answer, suspends the run: it closes again.
+struct SuspendsInTheHook;
+
+#[async_trait]
+impl AgentHooks for SuspendsInTheHook {
+    async fn after_model_call(
+        &self,
+        agent: &mut Agent,
+        _: &AssistantMessage,
+        _: &CancellationToken,
+    ) -> Result<(), BoxError> {
+        agent.control().suspend();
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_resume_suspended_in_the_hook_leaves_the_calls_to_the_next_resume() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    killed_in_the_hook(&store, &key).await;
+
+    let tools = [logging_tool(&Arc::default(), true)];
+    let (mut agent, _) = durable(&ScriptedProvider::new([]), &store, &tools, None);
+    agent.map_deps(|d| d.with_hooks(SuspendsInTheHook));
+    let suspended = agent.run_durable(&key, "go", &mut no_events()).await;
+    assert_eq!(suspended.unwrap().stop_reason, StopReason::Aborted);
+    // As after a kill: the next resume asks about the answer again.
+    let run = replay_run(&store.lines(&key).join("\n")).unwrap();
+    assert_eq!(run.pending.len(), 1, "{:?}", run.pending);
 }
 
 #[tokio::test]
@@ -137,7 +207,99 @@ async fn a_run_killed_after_a_call_answered_does_not_ask_about_its_answer_again(
 
     // Only the answer the resumed turn got: the hook had returned about the
     // first one before its calls ran.
-    assert_eq!(*host.seen.lock().unwrap(), [answer(&[]), Asked::TurnEnd]);
+    assert_eq!(
+        *host.seen.lock().unwrap(),
+        [
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            }
+        ]
+    );
+}
+
+/// T92: a run whose last records are a sole `EndTurn` call and its result
+/// (written by a haest with the explicit-end policy, its end record lost to
+/// the stop) resumes as ordinary history: the call is not re-run, one model
+/// call goes on from the result, and its text reply ends the turn.
+#[tokio::test]
+async fn an_old_sole_end_turn_tail_resumes_as_ordinary_history() {
+    let key = RunKey::new("job");
+    let answer = tool_answer(&[("end", "EndTurn", json!({"status": "needs_input"}))]);
+    let store = shell(
+        &key,
+        &[
+            Message::user("go"),
+            Message::Assistant(answer),
+            tool_result("end", "EndTurn", "needs_input", false),
+        ],
+    );
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let mut events = Vec::new();
+
+    let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
+
+    assert_eq!(resumed.served, Served::Resumed);
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+    assert_eq!(
+        p.requests().len(),
+        1,
+        "one model call goes on from the result"
+    );
+    let sent = &p.requests()[0].messages;
+    assert!(matches!(sent.last(), Some(Message::Tool(r))
+        if r.tool_call_id == "end" && !r.is_error));
+    let outcomes: Vec<_> = events
+        .iter()
+        .filter_map(LoopEvent::to_turn_outcome)
+        .collect();
+    assert_eq!(
+        outcomes.len(),
+        1,
+        "one turn end, from the reply that ended it"
+    );
+    assert_eq!(agent.history().len(), 4, "no second tool result landed");
+}
+
+/// T92: a mixed batch's landed results (one an error rejecting its
+/// `EndTurn`) resume the same way: the model reads the results it was
+/// given, and its next text reply ends the turn.
+#[tokio::test]
+async fn a_mixed_batch_tail_from_before_t92_resumes_and_the_model_reads_results() {
+    let key = RunKey::new("job");
+    let answer = tool_answer(&[
+        ("read", "Echo", json!({"v": 1})),
+        ("mixed", "EndTurn", json!({"status": "blocked"})),
+    ]);
+    let store = shell(
+        &key,
+        &[
+            Message::user("go"),
+            Message::Assistant(answer),
+            tool_result("read", "Echo", "echo:1", false),
+            tool_result(
+                "mixed",
+                "EndTurn",
+                "EndTurn must be the only call in the answer. It was not run: make \
+                 the other calls first, then end the turn with EndTurn alone.",
+                true,
+            ),
+        ],
+    );
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+
+    let resumed = agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+    assert_eq!(p.requests().len(), 1);
+    let sent = &p.requests()[0].messages;
+    assert!(matches!(sent.last(), Some(Message::Tool(r))
+        if r.tool_call_id == "mixed" && r.is_error));
 }
 
 #[tokio::test]
@@ -152,7 +314,15 @@ async fn a_run_whose_answer_landed_without_its_end_asks_before_the_turn_ends_aga
         .await
         .unwrap();
     // A fresh run asks as a plain turn does.
-    assert_eq!(*first.seen.lock().unwrap(), [answer(&[]), Asked::TurnEnd]);
+    assert_eq!(
+        *first.seen.lock().unwrap(),
+        [
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            }
+        ]
+    );
     // The run's end never landed.
     let store = torn(&store, &key, 1);
 
@@ -176,6 +346,15 @@ async fn a_run_whose_answer_landed_without_its_end_asks_before_the_turn_ends_aga
     assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "check it again"));
     assert_eq!(
         *host.seen.lock().unwrap(),
-        [answer(&[]), Asked::TurnEnd, answer(&[]), Asked::TurnEnd]
+        [
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            },
+            answer(&[]),
+            Asked::TurnEnd {
+                assistant_last: true
+            }
+        ]
     );
 }

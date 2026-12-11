@@ -49,6 +49,9 @@ impl Fs for Noted {
     async fn read_head(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
         self.mem.read_head(path, max).await
     }
+    async fn read_plain(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
+        self.mem.read_plain(path, max).await
+    }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.note(Write::Plain, path);
         self.mem.write(path, data).await

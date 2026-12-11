@@ -3,7 +3,9 @@
 //!
 //! - NUDGE at half the cap -- one message to the model, once per cap per turn,
 //!   injected after the tool results: what it is burning and the way out.
-//! - STOP at the cap -- the turn ends before the next model call.
+//! - STOP at the cap -- the turn ends before the next model call. The time
+//!   cap does not wait for one: it cuts the model call or tools running
+//!   across it (`guard/deadline.rs`).
 //!
 //! The nudge lets a stuck model find the exit on its own; the stop is what makes
 //! a stuck model cost a KNOWN amount. Caps: model calls, wall time (the
@@ -24,16 +26,19 @@
 //! The loop makes a fresh [`TurnGuard`] for every turn; a host sets the caps
 //! through a [`TurnCapsSource`](crate::caps::TurnCapsSource) and never drives the guard itself.
 
+mod deadline;
+mod repeats;
 mod signature;
 mod state;
 #[cfg(test)]
 mod tests;
 mod turn_site;
 
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
+pub(crate) use deadline::Deadline;
+use repeats::Repeat;
 pub(crate) use signature::canonical_object;
-use signature::signature;
 pub(crate) use turn_site::SharedWatch;
 
 use crate::{
@@ -43,11 +48,9 @@ use crate::{
     ledger::Ledger,
     messages::{StopReason, ToolCall, Usage, dollars},
     remedy::{Limit, Remedies},
-    threshold::{NUDGE_SHARE, WAY_OUT, minutes},
+    threshold::WAY_OUT,
     tool::ToolOutput,
 };
-
-const CONTINUE: &str = "Post a message to continue; the turn caps reset each turn.";
 
 /// One cap, as the stop reads it.
 struct Gauge {
@@ -59,28 +62,30 @@ struct Gauge {
     limit: Limit,
 }
 
-struct Repeat {
-    key: u64,
-    name: String,
-    count: u64,
-}
-
-/// Why a turn may not go on: what the human and the model read, and the cap
-/// behind it when one is.
+/// Why a turn may not go on: the cause in words, the host's remedy after it
+/// (what the human and the model read), and the cap behind it when one is.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Stop {
     pub text: String,
     pub limit: Option<Limit>,
 }
 
-/// How a turn a cap stopped ends: [`StopReason::MaxTokens`], the cap in
-/// words and the cap.
+/// How a turn a stop ended. With a cap behind it: [`StopReason::MaxTokens`]
+/// and that cap, the error saying the turn stopped (`Turn stopped: ...`).
+/// With none (a host's threshold on the context's tokens, or on any meter of
+/// a turn with no [`TurnCaps`]), it is the host's stop, and ends as the
+/// host's other stops do: [`StopReason::Error`] with the cause alone, as an
+/// `Err` from [`before_model_call`](crate::AgentHooks::before_model_call) and
+/// a mod's stop end it. `MaxTokens` without a limit is the model's own
+/// output limit ([`TurnOutcome::stop_reason`]).
 impl From<Stop> for TurnOutcome {
     fn from(over: Stop) -> Self {
-        TurnOutcome {
-            stop_reason: StopReason::MaxTokens,
-            error: Some(over.text),
-            limit: over.limit,
+        match over.limit {
+            Some(limit) => {
+                let text = format!("Turn stopped: {}", over.text);
+                TurnOutcome::error(StopReason::MaxTokens, text).with_limit(limit)
+            }
+            None => TurnOutcome::error(StopReason::Error, over.text),
         }
     }
 }
@@ -148,15 +153,7 @@ impl TurnGuard {
             self.charge(&Usage::default().with_cost_usd(c));
         }
         self.turn.answered(out);
-        let key = signature(call, out);
-        match self.repeats.iter_mut().find(|r| r.key == key) {
-            Some(r) => r.count = r.count.saturating_add(1),
-            None => self.repeats.push(Repeat {
-                key,
-                name: call.name.clone(),
-                count: 1,
-            }),
-        }
+        self.count_repeat(call, out);
         let result_tokens = text_tokens(out.content.chars().count());
         self.next_request_tokens = self.next_request_tokens.saturating_add(result_tokens);
     }
@@ -165,24 +162,25 @@ impl TurnGuard {
     /// ledger, a cap, then a threshold that stops it.
     pub(crate) fn stop(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Option<Stop> {
         let ledger = self.ledger.as_ref();
-        if let Some((why, limit)) = ledger.and_then(Ledger::exhausted_at) {
-            return Some(Stop {
-                text: format!("Turn stopped: {why}"),
-                limit,
-            });
+        if let Some((text, limit)) = ledger.and_then(Ledger::exhausted_at) {
+            return Some(Stop { text, limit });
         }
-        let at_cap = self
-            .gauges(usage, caps)
-            .into_iter()
+        let at_cap = (self.gauges(usage, caps).iter())
             .find(|g| g.cap > 0.0 && g.used >= g.cap)
-            .map(|g| {
-                let text = format!("Turn stopped: {} {CONTINUE}", g.stop);
-                Stop {
-                    text: self.remedies.add_to(text, g.limit),
-                    limit: Some(g.limit),
-                }
-            });
+            .map(|g| self.stop_at(g));
         at_cap.or_else(|| self.threshold_stop(usage, caps))
+    }
+
+    /// The stop for the cap `g` reached, the host's remedy for it added.
+    /// Nothing in it speaks to a person: an agent reads it too (a
+    /// subagent's stop is its parent's result), so how a person goes on is
+    /// the person's UI's to say (the `haest` command's renderer says a
+    /// message goes on under fresh turn caps).
+    fn stop_at(&self, g: &Gauge) -> Stop {
+        Stop {
+            text: self.remedies.add_to(&g.stop, g.limit),
+            limit: Some(g.limit),
+        }
     }
 
     /// The nudge due now, or None: every repeat at half its cap and every
@@ -213,13 +211,6 @@ impl TurnGuard {
         })
     }
 
-    /// What is left of the turn's wall-clock cap now; None when uncapped.
-    pub(crate) fn time_left(&self, caps: Option<&TurnCaps>) -> Option<Duration> {
-        let cap = caps?.max_turn_time;
-        let elapsed = self.clock.now_ms().saturating_sub(self.started);
-        (!cap.is_zero()).then(|| cap.saturating_sub(Duration::from_millis(elapsed)))
-    }
-
     /// Tokens one more tool result may add before the next request is refused by
     /// `too_big`; None when uncapped.
     pub(crate) fn room(&self, caps: Option<&TurnCaps>) -> Option<u64> {
@@ -229,32 +220,22 @@ impl TurnGuard {
 
     fn gauges(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Vec<Gauge> {
         let Some(l) = caps else { return Vec::new() };
-        let elapsed = self.clock.now_ms().saturating_sub(self.started) as f64;
         let usd = usage.cost_usd.unwrap_or(0.0);
         let tokens = usage.context_tokens();
         let steps = self.steps;
-        let time_cap = l.max_turn_time.as_millis() as f64;
         let mut out = self.repeat_gauges(l.max_repeats);
         out.extend([
             Gauge {
                 used: steps as f64,
                 cap: f64::from(l.max_turn_steps),
                 stop: format!(
-                    "it made {steps} model calls, the cap is {}.",
+                    "it made {}, the cap is {}.",
+                    counted(steps, "model call"),
                     l.max_turn_steps
                 ),
                 limit: l.steps_limit(),
             },
-            Gauge {
-                used: elapsed,
-                cap: time_cap,
-                stop: format!(
-                    "it ran for {}, the cap is {}.",
-                    minutes(elapsed / 1000.0),
-                    minutes(time_cap / 1000.0)
-                ),
-                limit: l.time_limit(),
-            },
+            self.time_gauge(l),
             Gauge {
                 used: usd,
                 cap: l.max_turn_usd,
@@ -269,7 +250,8 @@ impl TurnGuard {
                 used: tokens as f64,
                 cap: l.max_turn_tokens as f64,
                 stop: format!(
-                    "it billed {tokens} tokens, the cap is {}.",
+                    "it billed {}, the cap is {}.",
+                    counted(tokens, "token"),
                     l.max_turn_tokens
                 ),
                 limit: Limit::TurnTokens(l.max_turn_tokens),
@@ -277,33 +259,10 @@ impl TurnGuard {
         ]);
         out
     }
+}
 
-    fn repeat_gauges(&self, cap: u32) -> Vec<Gauge> {
-        self.repeats
-            .iter()
-            .map(|Repeat { name, count, .. }| Gauge {
-                used: *count as f64,
-                cap: f64::from(cap),
-                stop: format!("{name} was called {count} times with identical input and returned the identical result each time -- haest was stuck in a loop (the cap is {cap} repeats)."),
-                limit: Limit::Repeats(cap),
-            })
-            .collect()
-    }
-
-    /// Each repeat at half its cap (at least two calls), once per turn.
-    fn repeat_nudges(&mut self, caps: Option<&TurnCaps>) -> Vec<String> {
-        let Some(cap) = caps.map(|c| c.max_repeats).filter(|cap| *cap > 0) else {
-            return Vec::new();
-        };
-        let nudge_at = (f64::from(cap) * NUDGE_SHARE).ceil().max(2.0);
-        let due = self
-            .repeats
-            .iter()
-            .filter(|r| r.count as f64 >= nudge_at && !self.nudged.contains(&r.key));
-        let due: Vec<(u64, String)> = due
-            .map(|Repeat { key, name, count }| (*key, format!("You have called {name} with identical input {count} times this turn and got the identical result every time -- you look stuck in a loop, and calling it again will not change the answer. At {cap} repeats the turn is stopped.")))
-            .collect();
-        self.nudged.extend(due.iter().map(|(key, _)| *key));
-        due.into_iter().map(|(_, text)| text).collect()
-    }
+/// `1 model call`, `2 model calls`: `n`, then `noun`, with an `s` for any
+/// number but one, as a cap's stop text counts.
+fn counted(n: u64, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }

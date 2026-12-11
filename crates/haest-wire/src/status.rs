@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::words::{lenient, word_enum};
 
 word_enum! {
-    /// Whether a turn is running. More states may come (paused, compacting):
-    /// a `match` has a `_` arm. In a frame, a state this haest does not know
-    /// reads as `running`: not idle, so nothing takes the conversation as
-    /// free.
+    /// Whether a turn is running, or the conversation is busy otherwise.
+    /// More states may come (paused): a `match` has a `_` arm. In a frame, a
+    /// state this haest does not know reads as `running`: not idle, so
+    /// nothing takes the conversation as free.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     #[non_exhaustive]
     pub enum State ("state", unknown = Running) {
@@ -18,6 +18,9 @@ word_enum! {
         Idle = "idle",
         /// A turn runs: a turn sent now joins it at its next step.
         Running = "running",
+        /// The human's /compact runs: the older messages become a summary,
+        /// a model call that can take a minute. A turn sent now waits for it.
+        Compacting = "compacting",
     }
 }
 
@@ -63,8 +66,38 @@ pub struct Snapshot {
     /// Absent while false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub usd_estimated: bool,
-    /// Turns waiting to run.
+    /// Inputs waiting for a turn: what was sent and has not run, and what
+    /// arrived for a turn nobody asked for (a background job's or
+    /// subagent's end, steering a turn left unread, what a gate holds for
+    /// a person's next message). What a host that closed the conversation
+    /// now would drop.
     pub queued: usize,
+    /// Of `queued`, the inputs sent for a turn of their own that has not
+    /// started (a person's, or another program's). The rest is what
+    /// arrived for a turn nobody asked for, and input that is no longer
+    /// queued for a turn of its own: steered into a turn that ended before
+    /// reading it (it runs next, at once unless the conversation is held),
+    /// or held by a gate for a person's next message. A prompt that holds
+    /// the conversation tells input sent to it from an arrival by this.
+    /// Absent while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub inputs: usize,
+    /// Of `queued`, what a gate holds for a person's next message (the
+    /// `max_agent_turns` cap on turns nobody asked for): it runs only with
+    /// that message, never on its own, so a prompt that offers to run what
+    /// waits leaves it out. One held turn's text can carry several
+    /// arrivals: a count of texts, not of arrivals. Absent while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub held: usize,
+    /// The first of the `queued` texts, each cut short (a cut one ends in
+    /// `…`): what was steered into the running turn and has not landed
+    /// yet first (as rewritten, as the model will read it), then the
+    /// inputs sent for a turn of their own, oldest first within each
+    /// kind. What a host lists as not read by the model yet. At most a
+    /// few; `queued` counts them all, arrivals with no text here
+    /// included. Absent while none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
     /// Messages in the history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None
@@ -105,12 +138,9 @@ pub struct Snapshot {
     pub last_seq: u64,
 }
 
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_zero(n: &u32) -> bool {
-    *n == 0
+/// A count of nothing: skipped on the wire, read back as 0.
+fn is_zero<T: Default + PartialEq>(n: &T) -> bool {
+    *n == T::default()
 }
 
 #[expect(

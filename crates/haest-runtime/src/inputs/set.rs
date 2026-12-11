@@ -1,7 +1,7 @@
 //! A [`RuntimeInputs`] made: [`new`](RuntimeInputs::new) and a `with_*`
 //! setter for each part.
 
-use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef};
+use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
 use haest_providers::{CustomProviders, RoutingScopes, http::HttpClientRef};
@@ -15,9 +15,10 @@ impl RuntimeInputs {
     /// keys, no custom providers, no MCP servers, no routing, the default
     /// client ([`HttpClientRef::default`]: the shared `ReqwestClient`, built
     /// on the first request), no mods of the host's own, no hooks from a
-    /// config, the built-in providers for the models, and the start-up
-    /// warning that a thinking summary shows nothing without an effort on
-    /// ([`with_thinking_summary_warning`](Self::with_thinking_summary_warning)).
+    /// config, the built-in providers for the models, the start-up warning
+    /// that a thinking summary shows nothing without an effort on
+    /// ([`with_thinking_summary_warning`](Self::with_thinking_summary_warning)),
+    /// and no way past a limit beyond haest's own words.
     ///
     /// With no keys, [`build`](fn@crate::build) fails unless the model's provider needs none:
     /// hand in the [`keys`](Self::with_keys) the settings' providers use.
@@ -37,6 +38,7 @@ impl RuntimeInputs {
             models: None,
             plan: None,
             thinking_summary_warning: true,
+            remedies: Remedies::default(),
             #[cfg(feature = "prompt")]
             prompt_template: None,
             #[cfg(feature = "durable")]
@@ -103,7 +105,8 @@ impl RuntimeInputs {
         self
     }
 
-    /// How the model calls and GenerateImage's requests are sent: the host's
+    /// How the model calls, GenerateImage's requests and WebSearch's
+    /// searches are sent: the host's
     /// own client (a gateway, a recorder; or an `Arc` of one it shares)
     /// instead of the default client. WebFetch keeps its own
     /// client, which checks every address it connects to; MCP servers keep
@@ -204,6 +207,30 @@ impl RuntimeInputs {
     #[must_use]
     pub fn with_thinking_summary_warning(mut self, on: bool) -> Self {
         self.thinking_summary_warning = on;
+        self
+    }
+
+    /// How the human gets past each limit in this host (its commands, its
+    /// settings), added after haest's message about it, which names neither:
+    /// a turn cap, the request cap, the conversation's budget, the turns the
+    /// inbox holds, the sandbox's edits, a setting a provider refused
+    /// ([`Remedies`]; a closure `Fn(Limit) -> Option<String>` is one). The
+    /// host knows its front end: a remedy names a slash command only where
+    /// the human types haest's.
+    ///
+    /// ```
+    /// use haest_core::{fs::MemFs, remedy::Limit};
+    /// use haest_runtime::{RuntimeInputs, World};
+    /// use haest_settings::Settings;
+    ///
+    /// let inputs = RuntimeInputs::new(Settings::bare("/work", "/home/me"), World::files(MemFs::new()))
+    ///     .with_remedies(|limit: Limit| Some(format!("Raise {} in the config.", limit.setting())));
+    /// let way = inputs.remedies().get(Limit::TurnSteps(40));
+    /// assert_eq!(way.as_deref(), Some("Raise max_turn_steps in the config."));
+    /// ```
+    #[must_use]
+    pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
+        self.remedies = remedies.into();
         self
     }
 

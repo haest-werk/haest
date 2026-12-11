@@ -82,24 +82,25 @@ Sessions:
   An event sent while a turn runs is refused at once, not kept: the
   wire's reply has `"code": "retry_later"`, and `haest ctl wake` exits 75
   (send it again once the turn waits); any other refusal exits 1.
-  Over `--stdio` and in a haest-session host it goes on by itself; the
-  REPL says the wait is over and goes on when you press Enter at its
-  prompt (the prompt holds the conversation while it is up). A restart
-  arms the wait again, and one whose time passed while nothing ran goes
-  on at once. `-p` does not wait: it
-  exits with code 75 and says how to go on. The timer lives in the
-  process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
-  a conversation while no haest runs it, and after the clock steps or the
-  machine sleeps a ring may come up to a minute late. Wait is offered to
+  Over `--stdio` and in a haest-session host it goes on by itself, and
+  at the REPL too while its prompt gives way (`wake_on_arrival = auto`);
+  with `off` the REPL says the wait is over and goes on when you press
+  Enter at its prompt (the prompt holds the conversation while it is
+  up). A restart arms the wait again, and one whose time passed while
+  nothing ran goes on at once. `-p` does not wait: it exits with code 75
+  and says how to go on. The timer lives in the process (`TimerWaker`, a
+  `run::Waker` a host may replace): nothing wakes a conversation while no
+  haest runs it, and after the clock steps or the machine sleeps a ring
+  may come up to a minute late. Wait is offered to
   main only, never to a subagent. Schedules (cron) are not built.
 - A durable turn's background jobs (EXPERIMENTAL) outlive haest: with the
   `durable` setting on, Bash's `run_in_background` starts the job with its
   output going to a file beside the session file (`<id>.d/jobs/`), not a
   pipe, and records it (its pid and the time the system says that process
   started) before the model hears it started. A resume takes the jobs on
-  again: one still running is watched again (BashOutput reads what is new
-  since the model last read, KillShell kills it, its end reaches the
-  model, so a Wait for it hears it); one that ended meanwhile is reported
+  again: one still running is watched again (TaskStop kills it, its end
+  reaches the model with the end of what it printed, so a Wait for it
+  hears it); one that ended meanwhile is reported
   to the model with its exit code and the end of its output; one whose
   end is not known (gone with no exit code: killed from outside, the
   machine went down) is reported as not known. A pid the system has given
@@ -112,18 +113,18 @@ Sessions:
   a session not resumed by then finds it `killed when its lease ran out`.
 - Durable background jobs, as built: macOS and Linux only (elsewhere a
   job runs on pipes, and dies with haest). A job's end counts as told
-  once main took its notice in (or read the ended job with BashOutput):
+  once main took its notice in (or a host read the ended job with take):
   a haest stopped before that tells it again at the resume, so a kill
   right after main took it in, before the note landed, may tell it twice.
   A read is noted without waiting for the disk, so one lost to a kill
   shows its output again. The model reads the last 1 MB of the output at
   most: a job that prints faster than haest reads is skipped ahead, and
-  BashOutput says how much was missed. The output file is cut back once
+  the notice says how much was missed. The output file is cut back once
   it passes 64 MB, starting with a line that says so; it is checked each
   second, so a job printing hundreds of MB a second overshoots by that
   much, and a cut that comes after the model's last read and before a
   stop, once the file grew past that read again, makes the resume start
-  from that offset of the new file. A job haest killed (KillShell, or the
+  from that offset of the new file. A job haest killed (TaskStop, or the
   end of its turn) leaves no files. An ended job's other files stay until
   the model has read all it printed (when its notice showed all of it:
   once main took the notice in), or 16 newer jobs have ended, cut down to
@@ -151,6 +152,12 @@ Sessions:
   until its lease, reported as not known. A pid the system hands to
   another process between haest's check and its signal (a window of
   microseconds) is beyond what signalling by pid can rule out.
+- Durable jobs a subagent starts, as built: its job's end goes to that
+  subagent while it runs, and counts as told once it is steered in, not
+  once the subagent took it in: a haest killed between the two never tells
+  it. A job taken on at a resume tells main, not the subagent that started
+  it. A Monitor is never recorded and never detached: it dies with haest,
+  and the resumed model is not told it stopped.
 - A durable turn's subagents (EXPERIMENTAL) go on after a stop: with the
   `durable` setting on, each subagent keeps its own run in a file beside
   the session file (`<id>.d/runs/<n>%2F<name>.jsonl`, its turn's number
@@ -172,7 +179,7 @@ Sessions:
   subagent that is not back yet waits for it, until the resumed turn is
   over (then main gets it); one whose Agent call had its answer before
   the stop does not come back, so an answer for it goes to main at once.
-  SendMessage and StopAgent reach a subagent that went on, and a new
+  SendMessage and TaskStop reach a subagent that went on, and a new
   subagent never gets the name of one from before the stop. When haest
   stops after a turn that ended, its subagents are stopped for good (none
   comes back at a resume, its answer read or not); when the turn is not
@@ -192,7 +199,8 @@ Sessions:
   goes on takes its seat again without the caps' check (it counted when it
   started), its time is not fitted again, and its spend hold takes what
   still fits of its budget. A foreground subagent that goes on with no
-  `model` in its call runs on main's model of now; a background one on the
+  `model` in its call runs on `subagent_model` when that is set, else on
+  main's model of now; a background one on the
   model it started on. A host that runs a subagent on deps of its own
   (`MemberRun::deps`) makes it durable only when those deps have a run
   store. A subagent's own subagents (`max_agent_depth` above 1) take the
@@ -217,6 +225,22 @@ Sessions:
   subagents run on and keep their runs in the old session's dir; a resume
   of the old session in another haest while they run has two writers on
   those files. A run file is never removed, as the session file is not.
+- Resuming a subagent that stopped at a cap (`subagent_resumes`) works in
+  the process that ran it only. Its history is kept in memory, not in the
+  session file: after a restart, a resume of the session, or `/clear` (one
+  still running then included, resumed or not), a
+  message to it is refused like one to any finished subagent, and one that
+  went on after a stop (durable) is never kept. A resumed turn is not a
+  durable run, whatever `durable` says: a stop loses it, its answer
+  included, and a resume of the session does not go on with it. At most
+  eight subagents are kept at once, each holding its whole history until
+  it is resumed or `/clear`: a ninth lets the oldest go, and a message to
+  that one is refused as finished. Only main resumes one (the person's
+  message counts as main's); another subagent's message to it is refused,
+  telling it to ask main. A resume whose host start refuses it
+  (`start_member`) stays kept and main is told why, as a background
+  answer. A typed subagent (`schema`) is never kept: a resume runs in the
+  background, where a typed answer has nowhere to go.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the
@@ -252,7 +276,7 @@ Sessions:
   it). A Code call that a stop cut off (a kill, or a suspended turn) runs
   again from the start when its program may call only read-only tools, or
   when each call on record was a read, or ran beside the others and is
-  one its tool can answer, go on with or run again (Agent, StopAgent): a
+  one its tool can answer, go on with or run again (Agent, TaskStop): a
   subagent that finished answers from its record with no model call, and
   one cut off goes on from its own run. Anything else is not run again,
   so no inner call runs twice: a program that wrote a file or ran a
@@ -354,7 +378,7 @@ guard against it:
   `events {after}` when it connects again.
 - A `JobEvents` handler must not panic. One that panics on a job's output
   loses the rest of that output and the job is reported ended with exit
-  code -1; the job table stays right, so BashOutput and KillShell still
+  code -1; the job table stays right, so a host's take and TaskStop still
   read it.
 - A `Threshold`'s `Drop` must not panic: it can run while the agent holds
   its threshold list, and every later turn of that agent would panic too.
@@ -560,8 +584,118 @@ Approval asks:
   on a call made for it, titled with its command or its tool, its preview
   in the dialog: never on a call that could be the other agent's.
 
+What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`),
+and the places it does not reach:
+
+- A line sent into a running turn (`haest attach`, haest-gui, an ACP
+  client's prompt) enters the conversation at the next step's end that no
+  stop cut. Once it is in history it is not given back, though the model
+  may not have answered it yet: a stop that comes after that step's end
+  leaves it there. A step the stop cut lands nothing; a supervisor's stop
+  (`suspend`, a `close`) still lands it, so a durable turn's resume has it
+  in its records.
+- The same holds for a durable turn whose wait is not due yet: what the
+  human typed enters history as the resume replays, before any model
+  call. A stop that came before then gives it back; one after, not.
+- With durable turns on, a resumed turn the human stopped gives back their
+  line, and what the `max_agent_turns` gate held for it stays and runs
+  next: it keeps the "[The human's message:]" label that introduced the
+  line, though the line is gone.
+- A line also comes back with no stop when a durable turn whose wait's
+  end cannot be written to the session file (a full disk) leaves it
+  unread twice: the second try ends before reading it too.
+- Lines given back (`haest attach`, haest-gui, the conversation's own
+  prompt) go in the order they were sent, however many replies bring them
+  back, while what the human types now still starts with them as they
+  were put there. Once the human sent or edited that part, the next one
+  given back starts afresh, in front of it all.
+
+Where what the human typed is still lost, or runs after their stop:
+
+- `haest --bg "first prompt"`: that first prompt has nobody waiting on
+  its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
+- In one process, Ctrl+C is always the session's stop, but it is told,
+  and a second one quits, only while a turn runs (the stream says so, or
+  the agent's own turn does). In the instant between one of the session's
+  turns and the next, the stop gives back what the human sent that waits,
+  and a turn that is not the human's (an arrival's, another program's
+  input) still runs.
+- At the line prompt, what was typed while a slash command ran is kept at
+  its Ctrl+C by the same watch that stops turns, while the command's own
+  stop gives the prompt back: the prompt can take the terminal first, and
+  then the terminal flushes that input with the signal, or the editor
+  reads it as keys.
+- At the line prompt, there is an instant as each read opens and closes
+  where the prompt holds the terminal and rustyline has not put it in raw
+  mode yet (or has put it back): a Ctrl+C typed then is a signal, and what
+  was typed ahead of it may go either way, as above. A Ctrl+C in the
+  instant after the read opened and before the editor went raw (in the
+  TUI, before the pane heard of the read), or one whose signal reaches
+  haest's watch only after the read opened, also sends back the next
+  line typed, unsent.
+- In the TUI with `wake_on_arrival`, a turn haest starts by itself is
+  drawn a moment before the pane hears that its read was withdrawn
+  (`tui.rs`, `read_until`). A Ctrl+C or Esc in that moment is the
+  prompt's: Ctrl+C drops what the composer holds, and neither key stops
+  the turn.
+- An approval asked at the terminal drops what was typed ahead of it
+  (`ask.rs`, `read_answer`): a key meant for the prompt must not answer
+  the ask. Lines typed during a turn before an ask came are gone once it
+  is asked.
+- The line editor keeps the draft aside while Up shows older lines: when
+  `haest attach` gets a line back while Up shows one, its read gives way
+  and opens again on what Up showed, the line given back in front, and the
+  draft the human was writing is lost. The TUI's composer keeps it.
+- An ACP client's prompt that a cancel gives back unread is answered
+  `cancelled` (haest-acp): ACP has no way to say "unread", and a client
+  that takes `cancelled` as the end of that prompt does not put its text
+  back where it was typed, so the human types it again.
+- A session closed (not stopped) while a `prompt.submit` hook still has
+  the human's line answers that turn's caller `closed`: a close is not the
+  human's stop, so the line is not given back to be put where it was
+  typed.
+
 Elsewhere:
 
+- A message sent while a turn runs (`queued_input = steer`) joins the turn
+  at its next step, not at once: after the tool calls that run, or after
+  an answer that would have ended the turn. A tool call that runs long (a
+  five-minute command) or a long streaming answer is never cut short for
+  it, so the message lands once that call ends. Until then it is queued,
+  and Esc or Ctrl+C gives it back unsent.
+- At the line prompt (`ui = line`) nothing is read while a turn runs: the
+  line editor and the running turn would fight for the terminal (its raw
+  mode, the turn's lines, an approval asked), so a line typed then is read
+  once the turn ends, and runs as a turn of its own. The TUI's pane
+  (`ui = tui`) sends it at once; so do `haest attach` and `haest ctl send`.
+  A message another program sends during a turn is shown at the line
+  prompt as one dim `queued: <text>` line when it arrives; at most the
+  first few waiting texts ride the status frame (`Snapshot::waiting`),
+  so a sixth waiting message is counted in `queued` but not listed.
+- At the line prompt (`ui = line`), a turn haest did not start for you (a
+  background subagent's or job's end, another program's message) starts by
+  itself (`wake_on_arrival = auto`) only where the line editor can print
+  above its prompt: stdin and stdout are terminals, and `TERM` is not
+  `dumb`, `cons25` or `emacs` (the line editor's own list); `NO_COLOR`
+  makes no difference. Elsewhere it waits for Enter, and so does an
+  approval a background subagent asks meanwhile. Nothing is lost: it
+  waits in the inbox. `haest attach` at such a terminal runs the turn
+  anyway (the background session starts it), but an approval waits for
+  Enter there too, and a second Ctrl+C at its question, which detaches,
+  leaves only after one more read of the prompt: it waits for one Enter
+  or Ctrl+D, another Ctrl+C does nothing, and a line typed there is
+  dropped.
+- The line editor (rustyline 19) has no call that ends a read, so haest
+  ends one the way rustyline itself does on SIGINT, raised from inside
+  the read (`prompt/line.rs`). While a history search (Ctrl+R) is open,
+  rustyline reads keys alone and prints nothing above its prompt: a turn
+  that starts by itself runs meanwhile, and shows where the prompt was
+  once the search ends and the prompt gives way. An approval that finds
+  the prompt in a search (it looks every half second) says it waits for
+  Enter (shown once the search ends), and is asked once Enter ends the
+  line. The same holds for rustyline's count prompt (Alt+digit). Where stderr does not take
+  escapes, the row the prompt gave way on stays on the screen above the
+  turn.
 - Unix only (macOS, Linux).
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the
@@ -579,8 +713,25 @@ Elsewhere:
   watcher when it attaches (its `hello`) carries no workspace mode.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](../README.md#the-claude-profile)).
+- On OpenRouter, a model's reasoning can arrive in one piece just before
+  its answer instead of streaming, whenever haest sends OpenRouter's own web
+  search tool (`openrouter:web_search`, sent for every engine
+  [`web_search`](settings.md#web_search) names except `exa` with an Exa
+  key; seen with `native`, which
+  the `claude` profile sets). OpenRouter holds the reasoning back while that
+  tool is in the request; with `web_search = "off"` the same model streams
+  it (DeepSeek v4.1 flash, 2026-12-07: 1 piece with the tool, 58 without).
+  To keep both search and streamed reasoning, set `web_search = "exa"` with
+  an `EXA_API_KEY`: haest then runs the search itself as its WebSearch tool,
+  through Exa on your key, and sends no server tool (see
+  [`web_search`](settings.md#web_search)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook
   scripts as they are, but haest's events take less than Claude Code's: an
   `ask` refuses the call, a prompt cannot be refused, `continue: false` is
   ignored, and matchers are haest's, not regular expressions. The list is in
   [haest-bridges' README](../crates/haest-bridges/README.md#dialects).
+- `Read` takes Claude Code's `pages` parameter (a PDF page range) but
+  cannot honor it: haest attaches a PDF whole and has no page-range
+  reader. A well-formed range on a PDF is refused with a correction
+  (read the whole PDF); on any other file it is an input error. The range
+  syntax is validated either way.

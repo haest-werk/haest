@@ -23,7 +23,10 @@ use std::{io, path::PathBuf};
 use serde_json::Value;
 
 use super::{Line, SessionRecord, line_of};
-use crate::messages::Message;
+use crate::{
+    media::placeholder::put_back,
+    messages::{Message, Usage},
+};
 
 mod cut;
 pub use cut::Cut;
@@ -87,16 +90,28 @@ pub(crate) struct Live {
     /// The highest number of a message the file holds, the dropped ones
     /// too.
     pub(crate) numbered: u64,
+    /// How many answers the file holds, and what they used: the dropped
+    /// ones too, since what they spent stays spent.
+    pub(crate) answer_count: u64,
+    pub(crate) answer_usage: Usage,
+    /// The `t` of the file's first record that has one.
+    pub(crate) started_ms: Option<u64>,
 }
 
 /// `text`'s lines with what each `rewind` record dropped taken out: the
 /// messages written before it whose number is past the one it names, and
-/// the compactions written after that message (what they summarised is
-/// gone with it). Everything else stays, the `rewind` records among it.
+/// the compactions and history edits written after that message (what they
+/// summarised or replaced is gone with it). Everything else stays, the `rewind` records among it.
 /// A rewind to a number the file never had drops nothing.
+///
+/// A history edit's media are placeholders: each gets its data back from
+/// the `message` lines before it ([`put_back`]). One that names data none
+/// holds makes the edit's line [`Line::Corrupt`].
 pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
     let mut numbered = 0;
+    let (mut answer_count, mut answer_usage) = (0, Usage::default());
+    let mut started_ms = None;
     for raw in text.split('\n').filter(|l| !l.trim().is_empty()) {
         let value: Option<Value> = serde_json::from_str(raw).ok();
         // Counted before its body is read, so how well this haest reads
@@ -112,17 +127,54 @@ pub(crate) fn live_lines(text: &str) -> Live {
             }
             Counted::Other => numbered,
         };
-        let line = line_of(value);
-        if let Line::Record(record) = &line
-            && let SessionRecord::Rewind { to, .. } = **record
-        {
-            lines.retain(|(at, l)| !dropped(l, *at, to));
+        let t = (value.as_ref()).and_then(|v| v.get("t")?.as_u64());
+        let mut line = line_of(value);
+        let mut unheld = false;
+        if let Line::Record(record) = &mut line {
+            started_ms = started_ms.or(t);
+            match &mut **record {
+                SessionRecord::Rewind { to, .. } => {
+                    let to = *to;
+                    lines.retain(|(at, l)| !dropped(l, *at, to));
+                }
+                SessionRecord::Message {
+                    message: Message::Assistant(answer),
+                    ..
+                } => {
+                    answer_count += 1;
+                    answer_usage += &answer.usage;
+                }
+                SessionRecord::History { messages, .. } => {
+                    unheld = put_back(messages, lines.iter().filter_map(message_of)).is_err();
+                }
+                _ => {}
+            }
+        }
+        if unheld {
+            line = Line::Corrupt;
         }
         if !matches!(line, Line::Foreign) {
             lines.push((at, line));
         }
     }
-    Live { lines, numbered }
+    Live {
+        lines,
+        numbered,
+        answer_count,
+        answer_usage,
+        started_ms,
+    }
+}
+
+/// The message a `message` line holds.
+fn message_of((_, line): &(u64, Line)) -> Option<&Message> {
+    match line {
+        Line::Record(record) => match &**record {
+            SessionRecord::Message { message, .. } => Some(message),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// What a line is to the count of a file's messages.
@@ -173,7 +225,9 @@ fn dropped(line: &Line, at: u64, to: u64) -> bool {
     };
     matches!(
         **record,
-        SessionRecord::Message { .. } | SessionRecord::Compaction { .. }
+        SessionRecord::Message { .. }
+            | SessionRecord::Compaction { .. }
+            | SessionRecord::History { .. }
     ) && at > to
 }
 

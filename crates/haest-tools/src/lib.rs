@@ -40,11 +40,10 @@
 //! | Write | creates or overwrites a file, making its directories | no | `write` | the workspace's files |
 //! | Edit | replaces an exact, unique string in a file | no | `edit` | the workspace's files |
 //! | Bash | runs a command line in the workspace's shell | no | `bash` | the workspace's shell; a [`JobHub`] for `run_in_background` |
-//! | BashOutput | a background job's output since the last look | no | `bash` | the [`JobHub`] (only with one) |
-//! | KillShell | stops a background job and everything it started | no | `bash` | the [`JobHub`] (only with one) |
+//! | TaskStop (jobs) | stops a background job and everything it started, by `task_id` (or deprecated `shell_id`) | no | `bash` + [`BuiltinOptions::with_task_stop`] | the [`JobHub`] (T94 S4) |
 //! | Grep | ripgrep over the files | yes | `grep` | an `rg` the workspace can run |
 //! | Glob | files by glob pattern, newest first | yes | `glob` | the workspace's files |
-//! | WebFetch | one public web page as markdown, or as media | yes | `web_fetch` | a [`WebFetchNet`] (the default resolves with the system and fetches with its own guarded client) |
+//! | WebFetch | one public web page, as a model's answer to `prompt` (media attached instead) | yes | `web_fetch` | a [`WebFetchNet`] (the default resolves with the system and fetches with its own guarded client) and a [`WebFetchModel`] |
 //! | TaskCreate, TaskUpdate | add or change a task | no | `tasks` | a [`TaskBoard`] |
 //! | TaskList, TaskGet | the whole list, or one task | yes | `tasks` | the same [`TaskBoard`] |
 //! | Skill | a skill's full instructions | yes | `skill` | [`SkillToolOptions`] |
@@ -53,13 +52,16 @@
 //!
 //! | Tool | What it does | Read-only | Built by | Needs from the host |
 //! |---|---|---|---|---|
-//! | Agent, SendMessage, StopAgent | start, message and stop subagents | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
-//! | ToolSearch (and CallTool) | loads a deferred tool's schema (calls one, in proxy mode) | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
+//! | Agent, SendMessage, TaskStop | start, message and stop subagents (TaskStop also stops jobs) | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
+//! | ToolSearch | loads a deferred tool's schema; the loaded tool is called by name | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
 //! | GenerateImage | makes an image with an image model, saves and shows it | no | [`GenerateImageTool`] | an Image API key ([`GenerateImageOptions`]) |
+//! | WebSearch | one web search through Exa: each result's title, URL, date and highlights | yes | [`WebSearchTool`] | an Exa API key |
 //!
-//! WebFetch and GenerateImage make their requests through [`http::HttpClient`]
-//! (haest-http, re-exported as [`http`]), so a host or a test can hand either
-//! one its own client.
+//! WebFetch, WebSearch and GenerateImage make their requests through
+//! [`http::HttpClient`] (haest-http, re-exported as [`http`]), so a host or a
+//! test can hand any of them its own client. WebSearch runs in the host too,
+//! like WebFetch, but the model names only its query, never a URL, so the net
+//! guard has nothing of the model's to check there.
 //!
 //! A turn the human did not start (a background job that exited, a subagent's
 //! message for main) reaches the model through the host's [`Inbox`], counted
@@ -154,7 +156,6 @@
 
 mod agents;
 mod bash;
-mod bash_jobs;
 mod builtins;
 mod canonical;
 mod files;
@@ -163,6 +164,7 @@ mod guide;
 mod image;
 mod inbox;
 mod jobs;
+mod monitor;
 mod net_guard;
 mod program;
 mod read;
@@ -174,9 +176,10 @@ mod testkit;
 mod tool_search;
 mod turn_gate;
 mod web_fetch;
+mod web_search;
 
-/// The HTTP seam WebFetch and GenerateImage send through: implement
-/// [`http::HttpClient`] to give either tool a client of your own.
+/// The HTTP seam WebFetch, WebSearch and GenerateImage send through:
+/// implement [`http::HttpClient`] to give any of them a client of your own.
 #[doc(inline)]
 pub use haest_http as http;
 
@@ -185,10 +188,9 @@ pub use agents::{
     AgentToolOptions, Ending, Halted, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun,
     MemberStart, SCHEMA_RETRIES, Sender, SpawnInput, SpawnOutcome, Spend, SubagentBudget,
     SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools,
-    subagent_note,
+    subagent_note, task_stop_tool,
 };
-pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
-pub use bash_jobs::job_tools;
+pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BASH_YIELD, BashOptions, BashTool};
 pub use builtins::{
     BuiltinOptions, BuiltinTool, MissingOption, ParseBuiltinToolError, builtin_tools,
     builtin_tools_where,
@@ -213,5 +215,9 @@ pub use search::{GlobTool, GrepTool};
 pub use skill::{SkillTool, SkillToolOptions};
 pub use tasks::task_tools;
 pub use tool_search::DeferredTools;
-pub use turn_gate::{AgentTurnGate, AgentTurnSite};
-pub use web_fetch::{WEB_FETCH_TIMEOUT, WebFetchNet, WebFetchTool, markdown_of};
+pub use turn_gate::{AgentTurnGate, AgentTurnSite, Held};
+pub use web_fetch::{
+    WEB_FETCH_PROMPT_CHARS, WEB_FETCH_TIMEOUT, WebFetchAnswer, WebFetchModel, WebFetchModelRef,
+    WebFetchNet, WebFetchTool, markdown_of,
+};
+pub use web_search::{WEB_SEARCH_TIMEOUT, WebSearchTool};

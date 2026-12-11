@@ -1,0 +1,8 @@
+{
+	"name": "sub-cap",
+	"session": "sessions/sub-cap.jsonl",
+	"at": 9,
+	"request": "fixtures/subagent.request.json",
+	"issue": "T95: a sub-agent near its turn cap gets haest's wind-down notice (verbatim shape from wind_down/fact.rs) mid-audit; T92 counted 16 of 53 real sub-agent endings cap-stopped, 8 returning \"(no answer)\"",
+	"note": "Synthetic session (committed in sessions/): haest stores no sub-agent transcripts, so the work steps are invented and consistent; the wind-down notice is haest's real format with invented figures. The request fixture is a real captured sub-agent request (fake-provider capture, --profile claude). at=9 is the recorded promise reply after the notice."
+}

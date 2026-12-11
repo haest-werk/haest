@@ -56,7 +56,18 @@ impl Inbound {
 #[non_exhaustive]
 pub enum Request {
     /// Input for the conversation: a turn of its own when none runs, else it
-    /// joins the running turn at its next step.
+    /// joins the running turn at its next step. The reply comes when that
+    /// turn ends, its result how it ended, as its `turn_end` says it:
+    /// `{"stopReason": ..., "error": ...}` (`error` null for none), and
+    /// `limit` in `turn_end`'s shape (`{"setting": "max_turn_steps",
+    /// "value": 40}`) when a cap stopped it, absent otherwise. A turn cap
+    /// ends a turn `max_tokens`, as the model's own output limit does, and a
+    /// request too big ends it `error`, as a failed model call does: only
+    /// `limit` names the cap. A haest before 0.12 sends no `limit`. A
+    /// person's turn no turn read is refused [`UNREAD`](crate::UNREAD)
+    /// instead: the person stopped first (see [`Control::Interrupt`]), or a
+    /// second try also ended before reading it (a wait whose end could not
+    /// be written).
     Turn {
         /// The text.
         text: String,
@@ -90,12 +101,16 @@ pub enum Request {
     /// `msg`, what a `rewind` names), in the same order: `null` for one the
     /// session holds no number of (a compaction's summary, a result made up
     /// for a call a stop left open). A haest before 0.10 sends no
-    /// `numbers`.
+    /// `numbers`. Asked while a turn, a host's job (a slash command a peer
+    /// typed runs as one) or an idle tick runs, it is answered once that
+    /// ends, which may take minutes, and a turn may wait on an approval the
+    /// asking peer is to answer.
     History,
     /// What the conversation has to offer: the reply's result is an
     /// [`Inventory`](crate::Inventory) (its tools, slash commands, skills,
-    /// subagent kinds and MCP servers). Asked during a turn, it answers when
-    /// that turn ends.
+    /// subagent kinds and MCP servers). Asked while a turn, a host's job or
+    /// an idle tick runs, it is answered once that ends, as
+    /// [`History`](Self::History) is.
     Inventory,
     /// Ask the conversation's model `question` beside the conversation: one
     /// model call with the conversation as it stands now as its context,
@@ -194,7 +209,13 @@ impl Request {
 #[serde(tag = "verb", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Control {
-    /// Stop the running turn; does nothing between turns.
+    /// The person's stop: the running turn stops, and no person's input
+    /// sent before it starts. Each person's `turn` that no turn read yet
+    /// (one that waits for a turn of its own, or that joined the running
+    /// turn and was not read) is refused [`UNREAD`](crate::UNREAD), for its
+    /// sender to put back; another program's input goes on as before.
+    /// Between turns it stops nothing, and still gives back a person's
+    /// input that waits.
     Interrupt,
     /// The model from the next turn on: a running turn ends on the model it
     /// started with, and the reply comes once the change is made.

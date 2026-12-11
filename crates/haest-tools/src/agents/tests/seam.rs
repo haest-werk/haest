@@ -278,29 +278,38 @@ async fn a_spawn_dropped_while_its_run_starts_gives_its_seat_and_its_name_back()
     assert_eq!(names, ["d", "d"]);
 }
 
+/// A host start that panics, or a run whose callbacks panic while the
+/// member's agent is built, fails the Agent call and gives the seat and the
+/// name back; a run the host started hears its end, as crashed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_start_that_panics_fails_the_agent_call_and_gives_its_seat_and_its_name_back() {
-    let l = Arc::new(Lifecycle {
-        panic: Some("boom"),
-        ..Lifecycle::default()
-    });
-    let mut r = Rig::with_lifecycle(
-        spawns(
-            json!({"description": "boom", "name": "b", "prompt": "p"}),
-            "ok",
-        ),
-        now(|_, _| say("ran")),
-        one_at_a_time(),
-        l.clone(),
-    );
-    // The loop catches the host's panic as a failed Agent call.
-    r.turn("go").await;
-    let (text, is_error) = r.tool_results()[0].clone();
-    assert!(is_error && text.contains("a host bug"), "{text}");
-    assert_eq!(r.hub.running(), Vec::<String>::new());
-    let (main, cancel) = (AgentRef::main(), CancellationToken::new());
-    let out = r.hub.spawn(&main, named("b"), &cancel).await.unwrap();
-    assert_eq!(out.text, "ran");
+async fn a_start_or_build_that_panics_fails_the_agent_call_and_gives_its_seat_and_its_name_back() {
+    for built in [false, true] {
+        let l = Arc::new(Lifecycle {
+            panic: (!built).then_some("boom"),
+            panic_build: built.then_some("boom"),
+            ..Lifecycle::default()
+        });
+        let mut r = Rig::with_lifecycle(
+            spawns(
+                json!({"description": "boom", "name": "b", "prompt": "p"}),
+                "ok",
+            ),
+            now(|_, _| say("ran")),
+            one_at_a_time(),
+            l.clone(),
+        );
+        // The loop catches the host's panic as a failed Agent call.
+        r.turn("go").await;
+        let (text, is_error) = r.tool_results()[0].clone();
+        assert!(is_error && text.contains("a host bug"), "{text}");
+        assert_eq!(r.hub.running(), Vec::<String>::new());
+        let ends = l.ends();
+        let crashed = matches!(&ends[..], [e] if matches!(e.ending, Ending::Crashed(_)));
+        assert!(if built { crashed } else { ends.is_empty() }, "{ends:?}");
+        let (main, cancel) = (AgentRef::main(), CancellationToken::new());
+        let out = r.hub.spawn(&main, named("b"), &cancel).await.unwrap();
+        assert_eq!(out.text, "ran");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -365,7 +374,7 @@ async fn the_run_a_start_returns_names_the_members_model_caps_and_deps() {
     assert!(system.contains("- Model: fake:node-model"), "{system}");
     // Its caps: one model call, then the run's step cap stopped it.
     assert_eq!(r.provider_sub_tools().len(), 1);
-    assert!(matches!(l.ends()[0].ending, Ending::Capped(_)));
+    assert!(matches!(l.ends()[0].ending, Ending::Capped { .. }));
     // Its deps: their hooks kept its messages, their ledger took its spend.
     assert!(!l.kept.messages.lock().unwrap().is_empty());
     let own = l.kept.ledger.lock().unwrap().clone().unwrap();

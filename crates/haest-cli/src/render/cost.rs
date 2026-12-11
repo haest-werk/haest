@@ -139,6 +139,19 @@ pub(crate) fn tokens(n: u64) -> String {
     }
 }
 
+/// `12% of 200.0k`: how much of `window` `used` is, a tenth of a percent
+/// under 10 (`0.9%`), where a whole one would say nothing. The TUI's row
+/// and `haest attach`'s first line say the context so.
+pub(crate) fn share(used: u64, window: u64) -> String {
+    let pct = used as f64 * 100.0 / window as f64;
+    let pct = if pct < 10.0 {
+        format!("{pct:.1}%")
+    } else {
+        format!("{pct:.0}%")
+    };
+    format!("{pct} of {}", tokens(window))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

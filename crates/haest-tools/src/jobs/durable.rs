@@ -14,13 +14,11 @@
 //! once the lease runs out ([`JOB_LEASE`]).
 
 use std::{
-    panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{Arc, PoisonError},
     time::{Duration, Instant},
 };
 
-use futures::FutureExt;
 use haest_core::{
     error::report,
     now_ms,
@@ -31,21 +29,24 @@ use haest_core::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use self::{
+    unread::{Unread, kept},
+    watch::{Watch, follow},
+};
 use super::{
-    Job, JobError, JobHub, JobStatus, MAX_BUFFER, MAX_JOBS, NewJob,
+    Job, JobError, JobHub, JobStatus, MAX_JOBS, NewJob,
     entry::{AdoptedEntry, Detached, Leftover, Owed},
     task::Shared,
 };
+
+mod unread;
+mod watch;
 
 /// How long a durable run's job runs on with no process holding it: one
 /// hour. A job whose conversation is not resumed by then kills itself.
 pub const JOB_LEASE: Duration = Duration::from_secs(60 * 60);
 /// How often a watched job's file and process are looked at.
 const POLL: Duration = Duration::from_millis(100);
-/// The longest a watched job's lease goes unrenewed.
-const MAX_RENEW: Duration = Duration::from_secs(60);
-/// The most read from a job's file at once.
-const READ_MAX: usize = 64 * 1024;
 /// How much of the output the model is shown of a job that ended while no
 /// process held it, at most (bytes).
 const TAIL: usize = 2_000;
@@ -134,8 +135,16 @@ pub(crate) enum JobRecord {
     Starting(JobStart),
     /// It runs as this process.
     Started { process: DetachedProcess },
-    /// The model has read its output up to this offset of its file.
-    Read { upto: u64 },
+    /// The model has read its output up to `upto` of its file, as the file
+    /// stood after the workspace's `cuts`th cut of it
+    /// ([`Detach::cuts`](haest_core::workspace::Detach::cuts)): an offset
+    /// of another count is into another file. An older haest's record has
+    /// no count, and reads as 0.
+    Read {
+        upto: u64,
+        #[serde(default)]
+        cuts: u64,
+    },
     /// It ended, and the model was told (or it never started).
     Ended { end: JobEnd },
     /// The model took in the notice of its end.
@@ -247,7 +256,7 @@ impl JobHub {
                 .start(job, ctx)
                 .map_err(|e: JobError| ToolError::Failed(e.to_string()));
         };
-        let (command, description) = job.into_parts();
+        let (command, description, muted) = job.into_parts();
         let shared = self.shared();
         let stop = CancellationToken::new();
         let release = CancellationToken::new();
@@ -257,12 +266,21 @@ impl JobHub {
                 let e = JobError::TooMany { max: MAX_JOBS };
                 return Err(ToolError::Failed(e.to_string()));
             }
-            let job = jobs.add(command.clone(), description.clone(), stop.clone());
+            let owner = ctx.subagent().map(String::from);
+            let job = jobs.add(
+                command.clone(),
+                description.clone(),
+                stop.clone(),
+                owner,
+                None,
+                muted,
+            );
             if let Some(e) = jobs.get_mut(&job.id) {
                 e.detached = Some(Detached {
                     recorder: how.recorder.clone(),
                     file_end: 0,
                     read_to: 0,
+                    cuts: 0,
                     release: release.clone(),
                     leftover: None,
                 });
@@ -326,6 +344,7 @@ impl JobHub {
             recorder: how.recorder,
             lease: how.lease,
             offset: 0,
+            cuts: 0,
             pending: Vec::new(),
             _live: shared.live.clone(),
         };
@@ -343,17 +362,18 @@ impl JobHub {
     ///
     /// - One still running (the same process, by its start time: a pid the
     ///   system gave another process since is never taken for it) is
-    ///   watched again: BashOutput reads what it printed since the model
-    ///   last read, KillShell kills its group, and its end reaches the model
-    ///   through the inbox.
+    ///   watched again: its end reaches the model through the inbox, with
+    ///   the end of what it printed since the model last took a notice in;
+    ///   TaskStop kills its group.
     /// - One that ended while no process held it is reported to the model,
     ///   with how it ended and the end of what it printed that the model has
-    ///   not read; BashOutput reads the rest.
+    ///   not read.
     /// - One whose end is not known (its process is gone and it left no
     ///   exit code, or haest stopped while starting it) is reported as such,
     ///   never guessed.
     /// - One whose end was recorded is taken on as ended, with what it
-    ///   printed that the model has not read, for BashOutput. The model is
+    ///   printed that the model has not read, for the notice that re-tells
+    ///   it. The model is
     ///   told of its end again when it never took the notice in (haest
     ///   stopped first: [`taken_in`](Self::taken_in)); a job a hub killed,
     ///   or one that never started, has nothing to tell. One read whole and
@@ -385,7 +405,16 @@ impl JobHub {
             };
             shared.lock_jobs().see_id(&start.id);
             let recorder = Recorder::for_call(store, &start.run, &found.call_id);
-            let mut unread = Unread::load(&detach, &start.files, found.upto).await;
+            // How it stands, before its file is read: what a job that is
+            // over printed is all there, and a running one's watch reads on
+            // from where this read stops.
+            let state = match (&found.ended, &found.process) {
+                (None, Some(process)) => detach.state(process, &start.files).await,
+                _ => DetachedState::Unknown,
+            };
+            let running = state == DetachedState::Running;
+            let mut unread =
+                Unread::load(&detach, &start.files, found.upto, found.cuts, running).await;
             let mut job = Job {
                 id: start.id.clone(),
                 command: start.command.clone(),
@@ -398,9 +427,10 @@ impl JobHub {
                 // Its end is recorded. The model is told it again when it
                 // never took the notice in; a job a hub killed (the model,
                 // or the end of its turn) or one never started has nothing
-                // to tell. Output it has not read is BashOutput's to give,
-                // its files kept till it is read; a job told and read whole
-                // is left, its files removed if a stop came before they were.
+                // to tell. Output it has not read stays in its files till
+                // it is read or the notice that holds all of it is taken
+                // in; a job told and read whole is left, its files removed
+                // if a stop came before they were.
                 let tell = !found.told && !matches!(end, JobEnd::Killed | JobEnd::NotStarted);
                 if end == JobEnd::NotStarted || (!tell && !unread.any()) {
                     let _ = detach.remove(&start.files).await;
@@ -424,23 +454,20 @@ impl JobHub {
                         recorder,
                         whole,
                     };
-                    shared.tell(notice, Some(owed));
+                    shared.tell(None, notice, Some(owed));
                     adopted.told_again.push(job);
                 }
                 continue;
             }
-            let state = match &found.process {
-                Some(process) => detach.state(process, &start.files).await,
-                None => DetachedState::Unknown,
-            };
             let cut_off = found.process.is_none();
-            if let (DetachedState::Running, Some(process)) = (state, found.process) {
+            if let (true, Some(process)) = (running, found.process) {
                 let stop = CancellationToken::new();
                 let release = CancellationToken::new();
                 let detached = Detached {
                     recorder: recorder.clone(),
                     file_end: unread.offset - unread.pending.len() as u64,
                     read_to: unread.from,
+                    cuts: unread.cuts,
                     release: release.clone(),
                     leftover: None,
                 };
@@ -461,6 +488,7 @@ impl JobHub {
                     recorder,
                     lease,
                     offset: unread.offset,
+                    cuts: unread.cuts,
                     pending: unread.pending,
                     _live: shared.live.clone(),
                 };
@@ -478,7 +506,7 @@ impl JobHub {
             let landed = (recorder.record(&JobRecord::Ended { end }).await).is_ok();
             // Recorded, its files go once the model has read it all: when
             // it takes in the notice that holds all of it, else once
-            // BashOutput read it (a job cut off keeps them: it may run yet).
+            // take read it (a job cut off keeps them: it may run yet).
             let detached = if landed && !cut_off {
                 Some(kept(&detach, &start.files, &recorder, &unread).await)
             } else {
@@ -498,7 +526,7 @@ impl JobHub {
                 recorder,
                 whole,
             });
-            shared.tell(notice, owed);
+            shared.tell(None, notice, owed);
             adopted.ended.push(job);
         }
         let gone = {
@@ -654,6 +682,8 @@ struct Found {
     start: Option<JobStart>,
     process: Option<DetachedProcess>,
     upto: u64,
+    /// The workspace's count of cuts `upto` is of.
+    cuts: u64,
     /// How it ended, once that was recorded.
     ended: Option<JobEnd>,
     /// The model took in the notice of its end.
@@ -679,6 +709,7 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
                     start: None,
                     process: None,
                     upto: 0,
+                    cuts: 0,
                     ended: None,
                     told: false,
                 });
@@ -691,148 +722,12 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
             JobRecord::Started { process } => f.process = Some(process),
             // The last stands: the file may have been cut back since an
             // earlier one (its cap, or its end), and offsets start over.
-            JobRecord::Read { upto } => f.upto = upto,
+            JobRecord::Read { upto, cuts } => (f.upto, f.cuts) = (upto, cuts),
             JobRecord::Ended { end } => f.ended = Some(end),
             JobRecord::Told => f.told = true,
         }
     }
     found
-}
-
-/// What the model has not read of a job's output file, as far as the
-/// buffer holds it.
-struct Unread {
-    /// Whole characters, decoded.
-    text: String,
-    /// Bytes before it the buffer could not hold.
-    missed: usize,
-    /// Where the file was read to.
-    offset: u64,
-    /// A character cut off at the end, waiting for its next bytes.
-    pending: Vec<u8>,
-    /// Where the model had read the file to (0 when it was cut back since).
-    from: u64,
-}
-
-impl Unread {
-    /// What follows `upto` in the job's file: the last [`MAX_BUFFER`] bytes
-    /// of it at most, from a character's start. A file shorter than `upto`
-    /// was cut back past its cap since: all of it is unread.
-    async fn load(detach: &DetachRef, files: &JobFiles, upto: u64) -> Self {
-        let size = detach.size(files).await.unwrap_or(0);
-        let upto = if upto > size { 0 } else { upto };
-        let start = upto.max(size.saturating_sub(MAX_BUFFER as u64));
-        let len = usize::try_from(size.saturating_sub(start)).unwrap_or(MAX_BUFFER);
-        let bytes = detach.read(files, start, len).await.unwrap_or_default();
-        // A cut into the middle of a character drops its tail too.
-        let lead = if start > upto {
-            bytes
-                .iter()
-                .take(3)
-                .take_while(|b| **b & 0xC0 == 0x80)
-                .count()
-        } else {
-            0
-        };
-        let mut pending = bytes[lead..].to_vec();
-        let text = whole_chars(&mut pending);
-        Self {
-            text,
-            missed: usize::try_from(start - upto).unwrap_or(usize::MAX) + lead,
-            offset: start + bytes.len() as u64,
-            pending,
-            from: upto,
-        }
-    }
-
-    /// Whether there is any: text, or bytes it could not hold.
-    fn any(&self) -> bool {
-        !self.text.is_empty() || !self.pending.is_empty() || self.missed > 0
-    }
-
-    /// All of it: the job has ended, so a character cut off stays so.
-    fn all(self) -> String {
-        let mut text = self.text;
-        text.push_str(&String::from_utf8_lossy(&self.pending));
-        text
-    }
-}
-
-/// How much of an ended job's file is kept at most: what BashOutput can
-/// give, less room for the line that says what went.
-const KEPT: u64 = MAX_BUFFER as u64 - 256;
-
-/// An ended job's output file, which the model has read to `read_to`, cut
-/// down to what it has not read, the last [`KEPT`] bytes of it at most,
-/// once it holds more than [`MAX_BUFFER`]: a kept file holds no more than
-/// BashOutput can give. A line at its start says how much went unread.
-/// The model's read is recorded as starting over first, so a stop before
-/// the cut shows the file's end again, never less than it had not read.
-/// Returns the file's new size; None when nothing was cut.
-async fn keep_last(
-    detach: &DetachRef,
-    files: &JobFiles,
-    recorder: &Recorder,
-    read_to: u64,
-) -> Option<u64> {
-    let size = detach.size(files).await.ok()?;
-    if size <= MAX_BUFFER as u64 || read_to >= size {
-        return None;
-    }
-    let mut from = read_to.max(size - KEPT);
-    if from > read_to {
-        // A cut into the middle of a character drops its tail too.
-        let next = detach.read(files, from, 3).await.ok()?;
-        from += next.iter().take_while(|b| **b & 0xC0 == 0x80).count() as u64;
-    }
-    let missed = from - read_to;
-    let head = if missed > 0 {
-        format!(
-            "[haest: the {missed} bytes this job printed before this line were cut once it ended]\n"
-        )
-    } else {
-        String::new()
-    };
-    recorder.record(&JobRecord::Read { upto: 0 }).await.ok()?;
-    match detach.cut(files, from, head.as_bytes()).await {
-        Ok(size) => Some(size),
-        Err(_) => {
-            // Nothing cut: the read stands where it stood.
-            let _ = recorder.record(&JobRecord::Read { upto: read_to }).await;
-            None
-        }
-    }
-}
-
-/// What the hub keeps of an ended job taken on with `unread`: its files
-/// while the model has output of it to read (cut down to that,
-/// [`keep_last`]); else none, and they are removed.
-async fn kept(
-    detach: &DetachRef,
-    files: &JobFiles,
-    recorder: &Recorder,
-    unread: &Unread,
-) -> Detached {
-    let (mut file_end, mut read_to) = (unread.offset, unread.from);
-    let leftover = if unread.any() {
-        if let Some(size) = keep_last(detach, files, recorder, read_to).await {
-            (file_end, read_to) = (size, 0);
-        }
-        Some(Leftover {
-            detach: detach.clone(),
-            files: files.clone(),
-        })
-    } else {
-        let _ = detach.remove(files).await;
-        None
-    };
-    Detached {
-        recorder: recorder.clone(),
-        file_end,
-        read_to,
-        release: CancellationToken::new(),
-        leftover,
-    }
 }
 
 /// What the model is told of `job`, which ended while no process held it:
@@ -871,26 +766,22 @@ fn told_again(job: &Job, unread: &str, missed: usize) -> (String, bool) {
 
 /// The notice of `job`'s end, `how` it ended first, then the end of
 /// `unread`; and whether it holds all of it (`missed` bytes before it the
-/// buffer could not hold).
-fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let (id, command) = (&job.id, &job.command);
+/// buffer could not hold). There is no read-back tool (T94 S5): the tail
+/// in the notice is how the model gets a job's output.
+pub(super) fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let command = &job.command;
     let tail = match unread.len() {
-        0 => "It printed nothing you have not read.".to_string(),
-        n if n <= TAIL => format!("What it printed that you have not read:\n{unread}"),
-        n => {
-            let mut from = n - TAIL;
+        0 => "It printed nothing.".to_string(),
+        n if n <= TAIL => format!("What it printed:\n{unread}"),
+        _ => {
+            let mut from = unread.len() - TAIL;
             while !unread.is_char_boundary(from) {
                 from += 1;
             }
-            format!(
-                "The end of what it printed that you have not read:\n{}",
-                &unread[from..]
-            )
+            format!("The end of what it printed:\n{}", &unread[from..])
         }
     };
-    let notice = format!(
-        "[{how}: {command}]\n{tail}\nRead what it printed with BashOutput (bash_id \"{id}\") if it matters for the task."
-    );
+    let notice = format!("[{how}: {command}]\n{tail}");
     (notice, missed == 0 && unread.len() <= TAIL)
 }
 
@@ -922,167 +813,6 @@ fn whole_chars(bytes: &mut Vec<u8>) -> String {
     let text = String::from_utf8_lossy(&bytes[..cut]).into_owned();
     bytes.drain(..cut);
     text
-}
-
-/// A detached job, watched: its file read into the hub as it grows, its
-/// lease renewed, its end reported.
-struct Watch {
-    shared: Arc<Shared>,
-    id: String,
-    detach: DetachRef,
-    process: DetachedProcess,
-    files: JobFiles,
-    recorder: Recorder,
-    lease: Duration,
-    /// Where the file has been read to.
-    offset: u64,
-    /// A character cut off at `offset`.
-    pending: Vec<u8>,
-    /// Counts it among the hub's live watches ([`JobHub::watching`]).
-    _live: Arc<()>,
-}
-
-/// Watch the job until it ends, `stop` fires (it is killed) or `release`
-/// does (it runs on, unwatched). A panic in the watch (a listener's) kills
-/// the job and reports it ended with exit code -1, then goes on.
-async fn follow(mut watch: Watch, stop: CancellationToken, release: CancellationToken) {
-    let watched = AssertUnwindSafe(watch.watch(&stop, &release))
-        .catch_unwind()
-        .await;
-    if let Err(panic) = watched {
-        watch.detach.kill(&watch.process, &watch.files).await;
-        watch.shared.finish(&watch.id, None);
-        panic::resume_unwind(panic);
-    }
-}
-
-impl Watch {
-    async fn watch(&mut self, stop: &CancellationToken, release: &CancellationToken) {
-        let renew = (self.lease / 4).min(MAX_RENEW);
-        // Held at once: an adopted job's lease may be near its end.
-        let _ = self.detach.hold(&self.files).await;
-        let mut held = Instant::now();
-        loop {
-            self.drain(false).await;
-            let state = self.detach.state(&self.process, &self.files).await;
-            if state != DetachedState::Running {
-                self.drain(true).await;
-                return self.ended(JobEnd::of(state), false, release).await;
-            }
-            if held.elapsed() >= renew {
-                let _ = self.detach.hold(&self.files).await;
-                held = Instant::now();
-            }
-            tokio::select! {
-                biased;
-                () = release.cancelled() => return,
-                () = stop.cancelled() => {
-                    let end = if self.detach.kill(&self.process, &self.files).await {
-                        JobEnd::Killed
-                    } else {
-                        JobEnd::of(self.detach.state(&self.process, &self.files).await)
-                    };
-                    self.drain(true).await;
-                    return self.ended(end, true, release).await;
-                }
-                () = tokio::time::sleep(POLL) => {}
-            }
-        }
-    }
-
-    /// Read what the file holds past `offset` into the hub, up to the size
-    /// it has now, so a job that prints faster than this reads never keeps
-    /// the watch from its stop. A job far ahead is skipped to the last
-    /// [`MAX_BUFFER`] bytes (what the hub could keep of it anyway), and the
-    /// model is told how much it missed; a file cut back past its cap is
-    /// read again from its start. `last`: the job has ended, so a character
-    /// cut off at the end goes in as it is.
-    async fn drain(&mut self, last: bool) {
-        if let Ok(size) = self.detach.size(&self.files).await {
-            if size < self.offset {
-                self.offset = 0;
-                self.pending.clear();
-            }
-            let mut skipped = None;
-            if size - self.offset > MAX_BUFFER as u64 {
-                let to = size - MAX_BUFFER as u64;
-                skipped = Some(to - (self.offset - self.pending.len() as u64));
-                self.offset = to;
-                self.pending.clear();
-            }
-            while self.offset < size {
-                let left = usize::try_from(size - self.offset).unwrap_or(READ_MAX);
-                let read = self
-                    .detach
-                    .read(&self.files, self.offset, left.min(READ_MAX));
-                let Ok(mut bytes) = read.await else {
-                    break;
-                };
-                if bytes.is_empty() {
-                    break;
-                }
-                self.offset += bytes.len() as u64;
-                if let Some(n) = skipped.take() {
-                    // A skip into the middle of a character drops its tail too.
-                    let lead = (bytes.iter().take(3))
-                        .take_while(|b| **b & 0xC0 == 0x80)
-                        .count();
-                    bytes.drain(..lead);
-                    self.skip(n + lead as u64, self.offset - bytes.len() as u64);
-                }
-                self.pending.extend_from_slice(&bytes);
-                let text = whole_chars(&mut self.pending);
-                if !text.is_empty() {
-                    let end = self.offset - self.pending.len() as u64;
-                    self.shared.heard(&self.id, &text, Some(end));
-                }
-            }
-            if let Some(n) = skipped {
-                self.skip(n, self.offset);
-            }
-        }
-        if last && !self.pending.is_empty() {
-            let text = String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned();
-            self.shared.heard(&self.id, &text, Some(self.offset));
-        }
-    }
-
-    /// `n` bytes went by unread; the hub's buffer now reaches `file_end`.
-    fn skip(&self, n: u64, file_end: u64) {
-        let n = usize::try_from(n).unwrap_or(usize::MAX);
-        self.shared.skipped(&self.id, n, file_end);
-    }
-
-    /// The job ended so: recorded (unless it was let go: then the next
-    /// process reports it), and reported. Once its end landed, the files
-    /// of a job the hub `stopped` (KillShell, or the end of its turn) are
-    /// removed: nothing reads them again. Any other's go when the model has
-    /// read all it printed: kept till then, cut down to what it has not
-    /// read ([`keep_last`]), so a later process still has its output to
-    /// give ([`JobHub::adopt`]).
-    async fn ended(&mut self, end: JobEnd, stopped: bool, release: &CancellationToken) {
-        if release.is_cancelled() {
-            return;
-        }
-        let landed = (self.recorder.record(&JobRecord::Ended { end }).await).is_ok();
-        let mut leftover = None;
-        if landed && stopped {
-            let _ = self.detach.remove(&self.files).await;
-        } else if landed {
-            if let Some(read_to) = self.shared.read_to(&self.id)
-                && let Some(size) =
-                    keep_last(&self.detach, &self.files, &self.recorder, read_to).await
-            {
-                self.shared.cut(&self.id, size);
-            }
-            leftover = Some(Leftover {
-                detach: self.detach.clone(),
-                files: self.files.clone(),
-            });
-        }
-        let (status, code) = end.status();
-        self.shared.end_kept(&self.id, Some(code), status, leftover);
-    }
 }
 
 #[cfg(test)]

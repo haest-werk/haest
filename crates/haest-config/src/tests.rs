@@ -179,13 +179,23 @@ context = ["agents", "claude"]
 skills = ["claude"]
 anvil = ["choice"]
 web_search = "native"
-workspace = "sandbox""#;
+workspace = "sandbox"
+history_file = false
+meter = false
+monitor = true
+tool_guidance = true"#;
     let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
         .await
         .unwrap();
     let s = &r.config.settings;
+    assert!(
+        s.history_file && s.meter,
+        "the paper's editable history and meter"
+    );
     assert_eq!(s.tools.words(), ["bash"]);
     assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
+    // Monitor comes with Bash's word; the guide lines change the prompt.
+    assert!(!s.monitor && !s.tool_guidance);
     assert!(!r.config.mcp);
     for (key, words) in [
         ("context", s.context.words()),

@@ -29,9 +29,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The prompt in the pane waits for a line (`on`), or no longer does:
-    /// what arrives meanwhile waits for Enter, as at the line prompt.
+    /// what arrives meanwhile waits for Enter, as at the line prompt,
+    /// unless it wakes ([`Self::set_wakes`], which its read's end turns
+    /// off).
     pub(crate) fn set_reading(&mut self, on: bool) {
         self.reading = on;
+        self.wakes &= on;
     }
 
     /// The human's answer to the question in the pane, once given; None

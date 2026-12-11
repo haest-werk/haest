@@ -25,6 +25,9 @@ use tokio::io::AsyncReadExt;
 ///   only. A FIFO, a socket or a device is refused at once with
 ///   [`InvalidInput`](io::ErrorKind::InvalidInput), never waited on: a FIFO
 ///   would block until a writer came, `/dev/zero` never ends.
+/// - [`read_plain`](Fs::read_plain) opens with `O_NOFOLLOW` and checks the
+///   file it opened (a regular file, one name), so a link swapped in
+///   after any look is refused too.
 /// - [`write`](Fs::write) and [`append`](Fs::append) report a write the
 ///   file system refused, also one an NFS client reports only as the file
 ///   closes (no room on the server, a quota).
@@ -134,6 +137,40 @@ impl Fs for RealFs {
     async fn read_head(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
         let mut buf = Vec::new();
         let file = open_file(path, false).await?;
+        file.take(max as u64).read_to_end(&mut buf).await?;
+        Ok(buf)
+    }
+
+    /// Opened with `O_NOFOLLOW`, so a symbolic link is refused as it is
+    /// opened, and non-blocking, as every read here is; then the open file
+    /// must be a regular one no other name links to.
+    async fn read_plain(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
+        use std::os::unix::fs::MetadataExt;
+        let refused = |what: &str| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is {what}", path.display()),
+            )
+        };
+        let mut options = tokio::fs::OpenOptions::new();
+        options
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options
+            .open(path)
+            .await
+            .map_err(|e| match e.raw_os_error() {
+                Some(libc::ELOOP) => refused("a symbolic link"),
+                _ => e,
+            })?;
+        let m = file.metadata().await?;
+        if !m.file_type().is_file() {
+            return Err(refused("not a regular file"));
+        }
+        if m.nlink() > 1 {
+            return Err(refused("a file another name links to"));
+        }
+        let mut buf = Vec::new();
         file.take(max as u64).read_to_end(&mut buf).await?;
         Ok(buf)
     }
@@ -248,40 +285,4 @@ impl Fs for RealFs {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::real::testing::{mkfifo, release};
-
-    #[tokio::test]
-    async fn a_fifo_is_refused_at_once_never_waited_on() {
-        let dir = tempfile::tempdir().unwrap();
-        let fifo = dir.path().join("pipe");
-        mkfifo(&fifo);
-        let wait = Duration::from_secs(2);
-        let read = tokio::time::timeout(wait, RealFs.read(&fifo)).await;
-        release(&fifo);
-        let head = tokio::time::timeout(wait, RealFs.read_head(&fifo, 10)).await;
-        release(&fifo);
-        assert!(matches!(read, Ok(Err(_))), "read: {read:?}");
-        assert!(matches!(head, Ok(Err(_))), "read_head: {head:?}");
-    }
-
-    #[tokio::test]
-    async fn a_device_or_a_socket_is_refused_and_a_file_still_reads() {
-        // /dev/null ends at once either way; /dev/zero never would.
-        assert!(RealFs.read(Path::new("/dev/null")).await.is_err());
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("sock");
-        let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        assert!(RealFs.read(&sock).await.is_err());
-        let file = dir.path().join("a.txt");
-        std::fs::write(&file, "hello").unwrap();
-        assert_eq!(RealFs.read(&file).await.unwrap(), b"hello");
-        assert_eq!(RealFs.read_head(&file, 2).await.unwrap(), b"he");
-        // A link to a device is the device.
-        std::os::unix::fs::symlink("/dev/null", dir.path().join("null")).unwrap();
-        assert!(RealFs.read(&dir.path().join("null")).await.is_err());
-    }
-}
+mod tests;

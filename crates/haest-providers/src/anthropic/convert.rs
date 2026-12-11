@@ -60,7 +60,11 @@ fn assistant_blocks(msg: &AssistantMessage, provider_id: &str) -> Vec<Value> {
                 }
             }
             AssistantPart::Text { text } => {
-                if !text.is_empty() {
+                // Whitespace-only text is dropped: Anthropic refuses it
+                // (400, "text content blocks must contain non-whitespace
+                // text"), verified live T92 review F1. A reply the loop
+                // replays after its empty-reply re-prompt may hold one.
+                if !text.trim().is_empty() {
                     out.push(json!({"type": "text", "text": text}));
                 }
             }

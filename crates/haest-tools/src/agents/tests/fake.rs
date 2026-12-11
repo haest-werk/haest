@@ -80,6 +80,10 @@ pub(super) struct Host {
     pub panic_on_loop: bool,
     /// How many times a typed answer is asked again; None = haest's.
     pub schema_retries: Option<usize>,
+    /// Its subagents' tools when no kind is named; None = the base tools.
+    pub sub_tools: Option<Tools>,
+    /// The model its subagents run on; None = the subagents' script.
+    pub sub_model: Option<ProviderRef>,
 }
 
 pub(super) struct FakeParent {
@@ -178,8 +182,9 @@ impl SubagentParent for FakeParent {
         }
     }
     fn subagent_tools(&self, subagent_type: Option<&str>) -> Tools {
-        match subagent_type {
-            Some("explore") => Tools::new(),
+        match (subagent_type, &self.host.sub_tools) {
+            (Some("explore"), _) => Tools::new(),
+            (_, Some(tools)) => tools.clone(),
             _ => self.base_tools(),
         }
     }
@@ -218,7 +223,7 @@ impl SubagentParent for FakeParent {
             SubagentEvent::Loop(_) => "loop",
             SubagentEvent::InnerCall(_) => "inner",
             SubagentEvent::Stopped { .. } => "stopped",
-            SubagentEvent::Message(AgentMessage { from, to, text }) => {
+            SubagentEvent::Message(AgentMessage { from, to, text, .. }) => {
                 let id = id.to_string();
                 let heard = Heard { id, from, to, text };
                 self.heard.lock().unwrap().push(heard);

@@ -6,7 +6,11 @@
 mod lines;
 #[path = "tui/size.rs"]
 mod size;
+#[path = "tui/steered.rs"]
+mod steered;
 mod support;
+#[path = "tui/wake.rs"]
+mod wake;
 #[path = "tui/ways_out.rs"]
 mod ways_out;
 
@@ -20,9 +24,9 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
+    FOOTER, FakeModel, Home, LOCAL_KEY, PANE_UP, Parent, Reply, bash,
     osc::states,
-    pty::{Pty, keys_cooked, words},
+    pty::{Pty, keys_cooked, sized, words},
     reaped::{Reaped, tool_running},
     stderr,
 };
@@ -52,22 +56,6 @@ fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Reaped {
     Reaped(pane_command(home, args, end).spawn().unwrap())
 }
 
-/// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
-fn sized(cols: u16, rows: u16) -> (Pty, OwnedFd) {
-    let (pty, end) = Pty::open();
-    let size = libc::winsize {
-        ws_row: rows,
-        ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
-    // SAFETY: a valid descriptor, and a winsize that outlives the call.
-    let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
-    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
-    (pty, end)
-}
-
 /// The terminal answers what the pane asks as it starts: it tells no
 /// Shift+Enter apart, and its cursor is on row 3.
 fn answer_the_panes_questions(pty: &mut Pty) {
@@ -86,6 +74,15 @@ fn answer_the_panes_questions(pty: &mut Pty) {
     pty.type_keys("\x1b[3;1R");
 }
 
+/// What a terminal of 80 by 24, the pane's in these tests, shows of
+/// `screen`, row by row.
+fn shown(screen: &str) -> String {
+    let size = |n| std::num::NonZeroU16::new(n).unwrap();
+    let mut terminal = vt100::Parser::new(size(24), size(80), 0);
+    terminal.process(screen.as_bytes());
+    terminal.screen().contents()
+}
+
 /// Waits up to 20 s for `child` to exit; its code.
 fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
     assert!(
@@ -95,9 +92,6 @@ fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
     );
     child.wait().unwrap().code()
 }
-
-/// The status row's hint, which only the pane draws: the pane is up.
-const PANE_UP: &str = "Ctrl+J new line";
 
 /// The terminal reads keys a line at a time and echoes them, as a shell
 /// left it; and after the pane last set it up, it was told to take paste
@@ -148,7 +142,7 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
     // read before that answers nothing.
     let drawn = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
     assert!(drawn, "the approval was not drawn:\n{:?}", pty.screen());
-    pty.type_keys("y\r");
+    pty.answer_once_read("y\r");
     let done = |s: &str| states(s).last().is_some_and(|l| l == "done");
     let answered = pty.wait_for(Duration::from_secs(30), done);
     assert!(answered, "never done:\n{:?}", states(&pty.screen()));
@@ -193,7 +187,7 @@ fn an_anvil_question_is_answered_in_the_pane() {
         words(s).windows(question.len()).any(|w| w == question)
     });
     assert!(asked, "never asked:\n{:?}", pty.screen());
-    pty.type_keys("2\r");
+    pty.answer_once_read("2\r");
     let next = pty.wait_for(Duration::from_secs(30), |s| s.contains("Staging it is."));
     assert!(next, "no turn after the answer:\n{:?}", pty.screen());
     let sent = model.requests();
@@ -248,7 +242,7 @@ fn theme_in_the_pane_switches_and_ctrl_d_goes_back() {
         pty.screen()
     );
     let since = pty.screen().len();
-    pty.type_keys("\x04");
+    pty.answer_once_read("\x04");
     let back = pty.wait_for(Duration::from_secs(30), |s| s[since..].contains(ANSI_MARK));
     let after = pty.screen()[since..].to_owned();
     assert!(back, "not back in ansi:\n{after:?}");

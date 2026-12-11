@@ -204,12 +204,9 @@ async fn last_main_end(hub: &Hub, since: u64) -> Option<TurnOutcome> {
             break;
         };
         if frame.path.is_main()
-            && let Body::Loop(haest::LoopEvent::TurnEnd {
-                stop_reason, error, ..
-            }) = &frame.body
+            && let Body::Loop(ev) = &frame.body
+            && let Some(end) = ev.to_turn_outcome()
         {
-            let mut end = TurnOutcome::new(*stop_reason);
-            end.error.clone_from(error);
             last = Some(end);
         }
     }

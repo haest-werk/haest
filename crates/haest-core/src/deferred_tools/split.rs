@@ -4,15 +4,15 @@
 
 use async_trait::async_trait;
 
-use super::{DeferMode, ToolDeferral};
+use super::ToolDeferral;
 use crate::tool::{JsonMap, ToolContext, ToolError, ToolOutput, ToolRef, ToolWrapper, Tools};
 
 /// The tools this call advertises, given every tool the agent has.
 ///
 /// The tools that do not defer, in `all` order, then what `deferral_tools`
-/// builds from the deferred list (ToolSearch, and CallTool for `proxy`), then
-/// (in `grow`) the loaded deferred ones. With nothing deferring this is `all`,
-/// and `deferral_tools` is not called.
+/// builds from the deferred list (ToolSearch), then the loaded deferred
+/// ones. With nothing deferring this is `all`, and `deferral_tools` is not
+/// called.
 pub fn advertised_tools(
     deferral: &ToolDeferral,
     all: &Tools,
@@ -21,15 +21,13 @@ pub fn advertised_tools(
     let Some((deferred, eager)) = deferral.split(all) else {
         return all.clone();
     };
-    let grown: Vec<ToolRef> = if deferral.mode == DeferMode::Grow {
+    let grown: Vec<ToolRef> = {
         let loaded = deferral.loaded();
         deferred
             .iter()
             .filter(|t| loaded.contains(t.name()))
             .cloned()
             .collect()
-    } else {
-        Vec::new()
     };
     let mut out = Tools::from(eager);
     out.extend(deferral_tools(&deferred));

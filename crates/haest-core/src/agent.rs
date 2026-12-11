@@ -49,13 +49,13 @@ use crate::{
 };
 
 use call_ids::CallIds;
-pub use control::AgentControl;
 use control::Running;
+pub use control::{AgentControl, Busy, SteerId};
 pub(crate) use delivery::Delivery;
 pub(crate) use durable::open_calls_answered;
 pub(crate) use prefix::PrefixSize;
 pub use prefix::PrefixTokens;
-use turn::Turn;
+use turn::{Turn, stopped_before_input};
 pub use view::AgentView;
 use view::Published;
 
@@ -355,6 +355,17 @@ impl Agent {
         self.publish();
     }
 
+    /// One message added at the end of history by the host (a note for the
+    /// model before a call): unlike [`replace_history`](Self::replace_history),
+    /// it leaves the rest as it is, calls held open included. Does not fire
+    /// [`on_message`](crate::AgentHooks::on_message): the host records it
+    /// as it records its other changes. A call in it keeps its id taken.
+    pub fn push_message(&mut self, message: Message) {
+        self.call_ids.saw(std::slice::from_ref(&message));
+        self.history.push(message);
+        self.publish();
+    }
+
     /// History to edit in place: compaction swaps a prefix for its summary.
     pub(crate) fn history_mut(&mut self) -> &mut Vec<Message> {
         &mut self.history
@@ -381,7 +392,9 @@ impl Agent {
     /// keeps it going (its stop reason, [`StopReason::MaxTokens`] when the
     /// model's output limit cut it), a cap or the conversation budget stops it
     /// ([`StopReason::MaxTokens`], with [`TurnOutcome::limit`] saying which),
-    /// a hook or the provider fails ([`StopReason::Error`]), or it is aborted.
+    /// a hook or the provider fails or the host stops it (an `Err` from a
+    /// hook, a mod's stop, a threshold that stops on a reading with no limit:
+    /// [`StopReason::Error`]), or it is aborted.
     ///
     /// A provider error, an unknown model spec and a tool that fails or
     /// panics are values, not panics: the turn goes on, or ends with a
@@ -407,6 +420,9 @@ impl Agent {
             }
         };
         let _running = Running(self.control.clone());
+        if cancel.is_cancelled() {
+            return stopped_before_input(cancel, self.bare_guard(), sink, started);
+        }
         self.holds_open = false;
         self.answer_dropped_calls();
         // Spent between turns (a compaction the human asked for) belongs to no turn.
@@ -414,8 +430,7 @@ impl Agent {
         let mut turn = Turn::new(cancel, self.guard(), sink);
         self.add_user(input, &mut turn).await;
         let end = self.steps(&mut turn).await;
-        self.publish();
-        turn.finish(end, started)
+        self.end_turn(end, &mut turn, started).0
     }
 
     /// A fresh guard per turn: its caps and clock start over, and the

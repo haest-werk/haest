@@ -333,42 +333,58 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
     let _ = parent.finish();
 }
 
-/// The REPL holds the conversation while its prompt is up: when the time
-/// of a turn that waits comes, it goes on once Enter is pressed, not
-/// before (what the README says it does).
-#[test]
-fn the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
-    use std::process::Stdio;
+/// What [`a_wait_ends_under_the_prompt`] runs: the terminal, the model,
+/// haest, and its home (the session file in it).
+type WaitAtThePrompt = (support::pty::Pty, FakeModel, support::reaped::Reaped, Home);
 
-    use support::{pty::Pty, reaped::Reaped};
+/// The REPL at its prompt with a turn that waits a second, its time coming
+/// while the prompt is up; `wake_on_arrival` as `wake` says.
+fn a_wait_ends_under_the_prompt(name: &str, wake: &str) -> WaitAtThePrompt {
+    use support::{
+        pty::Pty,
+        reaped::Reaped,
+        session::{Seat, on_terminal},
+    };
 
-    let home = Home::new("waits-repl");
+    let home = Home::new(name);
     let model = FakeModel::new([
         wait(json!({"seconds": 1, "reason": "a moment"})),
         Reply::Text("it went on".into()),
     ]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let on = || Stdio::from(end.try_clone().unwrap());
-    let child = Reaped(
-        home.command(&["--durable", "-w", "real", "-m", "local:m"])
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .stdin(on())
-            .stdout(on())
-            .stderr(on())
-            .spawn()
-            .unwrap(),
-    );
+    let mut cmd = home.command(&["--durable", "-w", "real", "-m", "local:m", "--ui", "line"]);
+    cmd.env("HAEST_WAKE_ON_ARRIVAL", wake);
+    on_terminal(&mut cmd, &end, Seat::Detached);
+    let child = Reaped(cmd.spawn().unwrap());
     let ready = pty.wait_for(Duration::from_secs(20), |s| s.contains("/help"));
     assert!(ready, "{}", pty.screen());
     pty.type_keys("wait a moment\n");
-    // The wait is a second; its time comes while the prompt is up.
     let asked = pty.wait_for(Duration::from_secs(20), |_| model.requests().len() == 1);
     assert!(asked, "{}", pty.screen());
+    (pty, model, child, home)
+}
+
+/// With `wake_on_arrival = off` the REPL holds the conversation while its
+/// prompt is up: when the time of a turn that waits comes, it goes on once
+/// Enter is pressed, not before.
+#[test]
+fn with_wake_on_arrival_off_the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
+    let (mut pty, model, child, _home) = a_wait_ends_under_the_prompt("waits-repl-off", "off");
     std::thread::sleep(Duration::from_millis(2500));
     assert_eq!(model.requests().len(), 1, "not before Enter");
     pty.type_keys("\n");
     let went = pty.wait_for(Duration::from_secs(20), |s| s.contains("it went on"));
     drop(child);
     assert!(went, "{}", pty.screen());
+}
+
+/// By default (`wake_on_arrival = auto`, PLAN D93) the prompt gives way
+/// when the time of a turn that waits comes: it goes on with no key.
+#[test]
+fn the_repl_goes_on_by_itself_with_a_wait_that_is_over() {
+    let (pty, _model, child, _home) = a_wait_ends_under_the_prompt("waits-repl", "auto");
+    let went = pty.wait_for(Duration::from_secs(20), |s| s.contains("it went on"));
+    drop(child);
+    assert!(went, "no key was pressed:\n{}", pty.screen());
 }

@@ -1,15 +1,14 @@
 //! Rebuilding a session from its file: [`replay`].
 
-use std::collections::HashSet;
-
 use serde_json::Value;
 
 use super::{
-    EffortChange, KINDS, MessageNumbers, SessionRecord, compaction_summary_message, live_lines,
+    EffortChange, KINDS, MessageNumbers, SessionRecord, answer_interrupted,
+    compaction_summary_message, live_lines, split_pending,
 };
 use crate::{
     ledger::LedgerSnapshot,
-    messages::{Message, ToolCall, ToolResultMessage, has_variant},
+    messages::{Message, Usage, has_variant},
     task_board::Task,
 };
 
@@ -19,12 +18,18 @@ use crate::{
 /// A host restores each part where it lives: the messages as the new agent's
 /// history ([`AgentOptions`](crate::AgentOptions)), `ledger` into its
 /// [`Ledger`](crate::ledger::Ledger), `tasks` into its
-/// [`TaskBoard`](crate::task_board::TaskBoard) (`restore` on both), and the
-/// model and effort as the conversation's settings.
+/// [`TaskBoard`](crate::task_board::TaskBoard) (`restore` on both), the
+/// refused tools where its tools are answered, and the model and effort as
+/// the conversation's settings.
+///
+/// haest may read more of a session in a minor release, so a host reads its
+/// fields and builds one only from [`Default`].
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct ReplayedSession {
-    /// The history, compactions applied, every unanswered tool call answered
-    /// as interrupted, and every tool result without its call dropped.
+    /// The history, compactions and history edits applied, every unanswered
+    /// tool call answered as interrupted, and every tool result without its
+    /// call dropped.
     pub messages: Vec<Message>,
     /// The last model spec a config record named.
     pub model_spec: Option<String>,
@@ -35,6 +40,11 @@ pub struct ReplayedSession {
     pub ledger: Option<LedgerSnapshot>,
     /// The last task list; None when there was none.
     pub tasks: Option<Vec<Task>>,
+    /// The tools the human refused, as the last `refused_tools` record
+    /// named them (an empty list once every refusal was taken back); None
+    /// when the file has no such record: a session that never refused a
+    /// tool, or one written by a haest older than the record.
+    pub refused_tools: Option<Vec<String>>,
     /// Lines that are not a record (a torn final line from a crash mid-write),
     /// records of a kind haest knows that do not parse, and tool results
     /// dropped because their call was lost: the answer with it, or the call,
@@ -49,6 +59,15 @@ pub struct ReplayedSession {
     /// The file's messages still in force, by number: which of
     /// [`messages`](Self::messages) has which ([`MessageNumbers::of`]).
     pub numbers: MessageNumbers,
+    /// How many answers (model calls) the file holds: the ones a
+    /// compaction, a history edit or a rewind dropped too.
+    pub answer_count: u64,
+    /// The tokens those answers used, summed: what the conversation spent
+    /// in tokens, as [`ledger`](Self::ledger) is what it spent in dollars.
+    pub answer_usage: Usage,
+    /// When the session began, in ms since the epoch: the `t` of its first
+    /// record that has one (the header has none). None when no record has.
+    pub started_ms: Option<u64>,
 }
 
 /// One line: a record, a line that is someone else's or a newer haest's
@@ -84,101 +103,6 @@ pub(crate) fn line_of(value: Option<Value>) -> Line {
     }
 }
 
-/// The answer to a tool call that has no result because haest stopped mid-call.
-pub(crate) const INTERRUPTED: &str =
-    "Interrupted: haest stopped before this tool call returned, so it may or may not have run.";
-
-/// `call` answered with the error saying it was interrupted ([`INTERRUPTED`]).
-pub(crate) fn interrupted(call: ToolCall) -> ToolResultMessage {
-    ToolResultMessage {
-        tool_call_id: call.id,
-        tool_name: call.name,
-        content: INTERRUPTED.into(),
-        is_error: true,
-        media: Vec::new(),
-    }
-}
-
-/// A history every provider takes, made by [`answer_interrupted`] or
-/// [`split_pending`].
-pub(crate) struct Repaired {
-    /// The history, repaired.
-    pub(crate) messages: Vec<Message>,
-    /// The calls of the last answer that have no result, in call order, when
-    /// only results follow that answer and [`split_pending`] made it; else
-    /// none.
-    pub(crate) pending: Vec<ToolCall>,
-    /// Results dropped: the answer each follows has no call of its id.
-    pub(crate) dropped: usize,
-}
-
-/// A log that ends mid-tool (the process was killed) holds calls with no
-/// result, and one a full disk cut short can hold a result whose call never
-/// landed: every provider refuses both. Each call with no result is answered
-/// after its siblings' results with an error saying so, and each result that
-/// answers no call of the answer it follows is dropped. Every other message
-/// keeps its place, a tool change too: which answers a provider is sent,
-/// and so where a change can go, is its converter's to say. Never written:
-/// the file keeps what happened and every replay makes the same repair, so
-/// a resumed conversation's history -- what a later compaction counted its
-/// tail on -- is rebuilt exactly.
-pub(crate) fn answer_interrupted(messages: Vec<Message>) -> Repaired {
-    repair(messages, false)
-}
-
-/// `messages` with the calls of the last answer that have no result taken
-/// out as pending, in call order, when only results follow that answer (a
-/// turn that stopped mid-tool); every other call without a result, and every
-/// result without a call, is repaired as [`answer_interrupted`] repairs it.
-///
-/// A durable run's replay resumes the pending calls; a turn that starts
-/// answers them as interrupted, after the results already there.
-pub(crate) fn split_pending(messages: Vec<Message>) -> Repaired {
-    repair(messages, true)
-}
-
-/// [`answer_interrupted`]'s repair; with `leave_pending`, [`split_pending`]'s.
-fn repair(messages: Vec<Message>, leave_pending: bool) -> Repaired {
-    let mut out = Repaired {
-        messages: Vec::with_capacity(messages.len()),
-        pending: Vec::new(),
-        dropped: 0,
-    };
-    let mut rest = messages.into_iter().peekable();
-    while let Some(m) = rest.next() {
-        let calls: Vec<ToolCall> = match &m {
-            Message::Assistant(a) => a.tool_calls().cloned().collect(),
-            Message::User(_) | Message::ToolChange(_) => {
-                out.messages.push(m);
-                continue;
-            }
-            // A result that follows no answer: its answer never landed.
-            Message::Tool(_) => {
-                out.dropped += 1;
-                continue;
-            }
-        };
-        out.messages.push(m);
-        let mut answered = HashSet::new();
-        while let Some(Message::Tool(r)) = rest.next_if(|m| matches!(m, Message::Tool(_))) {
-            if calls.iter().any(|c| c.id == r.tool_call_id) {
-                answered.insert(r.tool_call_id.clone());
-                out.messages.push(Message::Tool(r));
-            } else {
-                out.dropped += 1;
-            }
-        }
-        let unanswered = calls.into_iter().filter(|c| !answered.contains(&c.id));
-        if leave_pending && rest.peek().is_none() {
-            out.pending = unanswered.collect();
-        } else {
-            let answers = unanswered.map(|c| Message::Tool(interrupted(c)));
-            out.messages.extend(answers);
-        }
-    }
-    out
-}
-
 fn apply(s: &mut ReplayedSession, r: SessionRecord) {
     match r {
         SessionRecord::Header { .. } => {}
@@ -191,6 +115,7 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
         } => {
             s.corrupt_lines += compact(&mut s.messages, &summary, kept, held_open);
         }
+        SessionRecord::History { messages, .. } => s.messages = messages,
         SessionRecord::Config {
             model_spec: model,
             effort,
@@ -205,6 +130,7 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
         }
         SessionRecord::Ledger { ledger, .. } => s.ledger = Some(ledger),
         SessionRecord::Tasks { tasks, .. } => s.tasks = Some(tasks),
+        SessionRecord::RefusedTools { tools, .. } => s.refused_tools = Some(tools),
         // What a rewind dropped is gone from the lines already (live_lines).
         SessionRecord::Rewind { .. } => {}
         // A durable run's own records (crate::run): the conversation is in its messages.
@@ -259,7 +185,11 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 /// [`ReplayedSession::corrupt_lines`]. A message of a role a newer haest
 /// added is skipped too, never counted, and a part of an answer of a type it
 /// added is left out of its message. A compaction keeps its `kept` latest
-/// messages behind the summary. Config, ledger and tasks: the last one wins.
+/// messages behind the summary; a history edit replaces every message before
+/// it with its own, each media placeholder in it given the data of the
+/// `message` record before it that holds that media (an edit that names
+/// media none holds is counted in `corrupt_lines` and left out). Config,
+/// ledger and tasks: the last one wins.
 ///
 /// A tool call left without a result (the process was killed mid-tool) comes
 /// back answered with an error saying it was interrupted and may or may not
@@ -273,11 +203,15 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 /// of the same file gives the same history.
 ///
 /// A `rewind` record drops the messages written before it whose number is
-/// past the one it names, and the compactions written after that message.
+/// past the one it names, and the compactions and history edits written
+/// after that message.
 pub fn replay(text: &str) -> ReplayedSession {
     let live = live_lines(text);
     let mut s = ReplayedSession {
         numbered: live.numbered,
+        answer_count: live.answer_count,
+        answer_usage: live.answer_usage,
+        started_ms: live.started_ms,
         ..ReplayedSession::default()
     };
     for (at, line) in live.lines {

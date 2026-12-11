@@ -4,13 +4,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use haest_core::{Message, ShutWorkspace, ToolContext, ToolOutput, ToolRef};
+use haest_core::{Message, ShutWorkspace, ToolContext, ToolOutput, ToolRef, threshold::Thresholds};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     caps,
-    support::{Host, Rig, Script, now, say},
+    support::{ContextFull, Host, Rig, Script, call, now, say},
 };
 use crate::{
     agents::{AgentDirectory, AgentError, AgentRef, SCHEMA_RETRIES, SpawnInput},
@@ -115,6 +115,30 @@ async fn an_answer_that_never_matches_fails_the_call_with_why() {
         out.content
     );
     assert_eq!(heard.lock().unwrap().len(), 1 + SCHEMA_RETRIES);
+}
+
+/// Regression: `before_turn_end` was handed an outcome whose `wound_down`
+/// was still None (the turn's end set it later), so a typed member that wound
+/// down was asked again, at a model call each, for an answer its parent
+/// throws away as stopped early.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_member_that_wound_down_is_not_asked_again() {
+    let requests = Arc::new(Mutex::new(0));
+    let counted = requests.clone();
+    let sub = now(move |_, n| {
+        *counted.lock().unwrap() += 1;
+        match n {
+            0 => vec![call("g", "Glob", json!({"pattern": "*"}))],
+            _ => say("three files"),
+        }
+    });
+    let mut r = Rig::new(now(|_, _| say("ok")), sub, caps());
+    r.adjust(|d| d.with_thresholds(Thresholds::default().try_with(ContextFull).unwrap()));
+    let out = from_a_program(&r, asked(schema())).await;
+    assert!(out.is_error, "{}", out.content);
+    assert_eq!(out.structured, None);
+    // The call that asked for the tool, and the answer after the notice.
+    assert_eq!(*requests.lock().unwrap(), 2, "no try-again call: {out:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

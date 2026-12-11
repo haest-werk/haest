@@ -1,30 +1,51 @@
 //! What a quit at the prompt would lose, and whether it goes through
 //! ([`QuitGuard`]): held back once with the warning.
 
-use haest::runtime::Sandbox;
+use haest::{runtime::Sandbox, session::SessionError, wire::Snapshot};
 
-use crate::term::Runtime;
+use crate::run::Session;
 
 /// The quit warning for changes only in the sandbox ([`Sandbox::unapplied`]).
 pub(super) fn drops(changes: &str) -> String {
     format!("{changes}\n/apply them, or quit again to drop them.")
 }
 
-/// What quitting now would lose ([`QuitGuard`] says when it is said).
-pub(super) async fn before_quitting(rt: &Runtime) -> Option<String> {
+/// The quit warning for what waits for a turn, as the snapshot `now`
+/// counts it (`queued`), or None when nothing does. What a gate holds of
+/// it (`held`) runs only with the human's next message, the rest on
+/// Enter; a held text can carry several arrivals, so it is given no count.
+fn waits(now: &Snapshot) -> Option<String> {
+    if now.queued == 0 {
+        return None;
+    }
+    Some(match now.queued.saturating_sub(now.held) {
+        n if now.held == 0 => format!(
+            "{n} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
+        ),
+        0 => "Messages haest holds for your next message have not run yet: send a message to run them with it, or quit again to drop them.".to_owned(),
+        n => format!(
+            "{n} message(s) for haest have not run yet, and more it holds for your next message: press Enter to run the {n}, or quit again to drop them all."
+        ),
+    })
+}
+
+/// What quitting now would lose ([`QuitGuard`] says when it is said): the
+/// edits only in `sandbox`, and every input that waits for a turn in the
+/// session, as one snapshot counts them for any front end ([`waits`]: a
+/// job's or a subagent's end, another program's input, and what the
+/// `max_agent_turns` gate holds for the human's next message).
+pub(super) async fn before_quitting(
+    session: &Session,
+    sandbox: Option<&Sandbox>,
+) -> Result<Option<String>, SessionError> {
     let mut lost = Vec::new();
-    if let Some(sandbox) = Sandbox::of(rt)
+    if let Some(sandbox) = sandbox
         && let Some(changes) = sandbox.unapplied().await
     {
         lost.push(drops(&changes));
     }
-    let waiting = rt.inbox().waiting();
-    if waiting > 0 {
-        lost.push(format!(
-            "{waiting} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
-        ));
-    }
-    (!lost.is_empty()).then(|| lost.join("\n"))
+    lost.extend(waits(&session.snapshot().await?));
+    Ok((!lost.is_empty()).then(|| lost.join("\n")))
 }
 
 /// Whether a quit goes through: one that would lose something is held back
@@ -74,5 +95,36 @@ mod tests {
         assert_eq!(q.quit(one()), one());
         q.went_on();
         assert_eq!(q.quit(one()), one(), "the human went on after the warning");
+    }
+
+    /// A snapshot that counts `queued` waiting, `held` of it by the gate.
+    fn waiting(queued: usize, held: usize) -> Snapshot {
+        let mut now = Snapshot::default();
+        now.queued = queued;
+        now.held = held;
+        now
+    }
+
+    /// The warning reads the snapshot alone. What the turn gate holds runs
+    /// only with the human's next message, and one held text can carry
+    /// several arrivals: the warning says so, with no count of them, and
+    /// offers Enter only for what else waits.
+    #[test]
+    fn what_is_held_is_offered_no_enter_and_given_no_count() {
+        assert_eq!(waits(&waiting(0, 0)), None, "nothing waits");
+        let open = waits(&waiting(1, 0)).unwrap();
+        assert!(
+            open.starts_with("1 message(s) for haest have not run yet: press Enter to run them"),
+            "{open}"
+        );
+        let held = waits(&waiting(1, 1)).unwrap();
+        assert!(held.starts_with("Messages haest holds for your next message"));
+        assert!(!held.contains("Enter") && !held.contains('1'), "{held}");
+        let both = waits(&waiting(3, 1)).unwrap();
+        assert!(both.starts_with("2 message(s)"), "{both}");
+        assert!(both.contains("press Enter to run the 2"), "{both}");
+        for warned in [open, held, both] {
+            assert!(warned.contains("quit again to drop them"), "{warned}");
+        }
     }
 }

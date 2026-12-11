@@ -3,38 +3,64 @@
 
 #![cfg(feature = "daemon")]
 
+#[path = "attach/first.rs"]
+mod first;
+#[path = "attach/pane.rs"]
+mod pane;
 mod support;
 
-use std::{os::fd::OwnedFd, process::Stdio, time::Duration};
+use std::{os::fd::OwnedFd, process::Command, time::Duration};
 
 use serde_json::json;
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
+    ControlDir, FakeModel, HOLD_SH, Home, Reply,
     background::{Background, Peer},
     bash,
     pty::Pty,
     reaped::Reaped,
+    session::{Seat, on_terminal},
     ty,
 };
 
 /// `haest <args>` on the terminal whose other end is `end`, its control
-/// sockets in `dir`; killed and reaped when dropped.
-fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Reaped {
+/// sockets in `dir`.
+fn terminal_command(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Command {
+    seated_command(home, dir, args, end, Seat::Detached)
+}
+
+/// [`terminal_command`], seated as `seat` says.
+fn seated_command(
+    home: &Home,
+    dir: &ControlDir,
+    args: &[&str],
+    end: &OwnedFd,
+    seat: Seat,
+) -> Command {
     let flag = dir.flag();
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    Reaped(
-        home.command(&[args, &[flag.as_str()]].concat())
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .stdin(tty())
-            .stdout(tty())
-            .stderr(tty())
-            .spawn()
-            .unwrap(),
-    )
+    let mut command = home.command(&[args, &[flag.as_str()]].concat());
+    on_terminal(&mut command, end, seat);
+    command
+}
+
+/// [`terminal_command`] started; killed and reaped when dropped.
+fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Reaped {
+    Reaped(terminal_command(home, dir, args, end).spawn().unwrap())
 }
 
 /// How long a haest at the terminal has to exit once it is told to.
 const EXIT_WAIT: Duration = Duration::from_secs(20);
+
+/// How an approval's question ends, asked here as one process asks it.
+const ASKED: &str = "[y]es / [a]lways / [N]o: ";
+
+/// Waits until `pty` shows an approval's question past byte `at` of what
+/// it showed.
+fn question_after(pty: &Pty, at: usize) {
+    let shown = pty.wait_for(Duration::from_secs(30), |s| {
+        s.get(at..).is_some_and(|after| after.contains(ASKED))
+    });
+    assert!(shown, "no approval asked:\n{}", pty.screen());
+}
 
 /// Waits until `pty` shows `text` with the prompt after it; then a margin
 /// for the line editor to finish opening it (raw mode, bracketed paste on)
@@ -193,8 +219,8 @@ fn a_line_that_comes_back_changed_leaves_the_next_one_shown_once() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
-/// An approval the session asks is asked at the attached prompt, and the
-/// next line answers it.
+/// An approval the session asks is asked at the attached terminal as its
+/// own question, and the line typed to it answers it.
 #[test]
 fn an_approval_is_answered_at_the_attached_prompt() {
     let home = Home::new("attach-approve");
@@ -207,9 +233,9 @@ fn an_approval_is_answered_at_the_attached_prompt() {
 
     let (mut pty, end) = Pty::open();
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
-    prompt_after(&pty, "y (yes)");
+    question_after(&pty, 0);
     assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
-    pty.type_keys("y\n");
+    pty.answer_once_read("y\n");
     prompt_after(&pty, "cleaned");
     assert!(
         !home.0.join("w/build").exists(),
@@ -217,6 +243,288 @@ fn an_approval_is_answered_at_the_attached_prompt() {
     );
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// A yes typed at the attached prompt before an approval came up, its
+/// Enter pressed as the approval shows, answers nothing, as at one
+/// process's prompt: the prompt gives way to the approval with the yes
+/// kept on it, the Enter is dropped with what was typed before the
+/// question could be read, and the yes is still on the prompt after the
+/// approval, sent as input by the next Enter.
+#[test]
+fn a_line_typed_before_an_approval_appears_does_not_answer_it() {
+    let home = Home::new("attach-early");
+    let dir = ControlDir::new("atearly");
+    // The line steered into the turn rides in with its next step, or runs
+    // a turn of its own if that step came first.
+    let model = FakeModel::new([
+        bash("rm -rf build"),
+        Reply::Text("left it alone".into()),
+        Reply::Text("got your line".into()),
+    ]);
+    home.serve(&model);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "--approvals"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    pty.type_keys("yes");
+    let typed = pty.wait_for(Duration::from_secs(30), |s| {
+        s.rfind('❯').is_some_and(|at| s[at..].contains("yes"))
+    });
+    assert!(typed, "the line typed does not show:\n{}", pty.screen());
+    // The approval comes up under the line typed (the turn's reply waits
+    // for it: the peer stays connected, unread).
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    peer.send(json!({"type": "turn", "text": "clean up"}));
+    question_after(&pty, 0);
+    pty.type_keys("\n");
+    pty.answer_once_read("n\n");
+    let kept = |s: &str| {
+        let s = without_styles(s);
+        s.rfind("left it alone")
+            .is_some_and(|at| s[at..].contains("❯ yes"))
+    };
+    let back = pty.wait_for(Duration::from_secs(30), kept);
+    assert!(back, "the yes is not back on the prompt:\n{}", pty.screen());
+    assert!(
+        home.0.join("w/build").exists(),
+        "a yes typed before the approval allowed it:\n{}",
+        pty.screen()
+    );
+    pty.type_keys("\n");
+    let said = || -> Vec<String> {
+        (model.requests().iter())
+            .flat_map(|body| body["messages"].as_array().cloned().unwrap_or_default())
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].to_string())
+            .collect()
+    };
+    let sent = |_: &str| said().iter().any(|m| m.contains("\"yes\""));
+    assert!(
+        pty.wait_for(Duration::from_secs(30), sent),
+        "the line typed never went in as input: {:#?}",
+        said()
+    );
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// An approval that comes while the human searches the history (Ctrl+R) is
+/// never drawn meanwhile (rustyline prints nothing above a search), so a
+/// `y` the search finds, Enter pressed on it, answers nothing: it is input,
+/// and the approval is asked once the read is over, its answer read as in
+/// one process (grace, typed-ahead dropped).
+#[test]
+fn a_yes_found_by_a_history_search_answers_no_approval() {
+    let home = Home::new("attach-search");
+    let dir = ControlDir::new("atsearch");
+    let model = FakeModel::new([
+        bash("rm -rf build"),
+        Reply::Text("left it alone".into()),
+        Reply::Text("got your line".into()),
+    ]);
+    home.serve(&model);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let history = home.0.join(".local/share/haest/history");
+    std::fs::create_dir_all(history.parent().unwrap()).unwrap();
+    std::fs::write(&history, "#V2\ny\n").unwrap();
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "--approvals"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    pty.type_keys("\x12");
+    let searching = pty.wait_for(Duration::from_secs(30), |s| s.contains("reverse-i-search"));
+    assert!(searching, "Ctrl+R searched nothing:\n{}", pty.screen());
+    // The approval comes up under the search (the turn's reply waits for
+    // it: the peer stays connected, unread); a watcher sees it asked.
+    let mut watcher = Peer::connect(&dir, &bg.sid);
+    watcher.send(json!({"type": "events", "after": 0, "follow": true}));
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    peer.send(json!({"type": "turn", "text": "clean up"}));
+    watcher.until(|f| ty(f) == "approval_ask");
+    // Well past any grace: only an answer read as one process reads it
+    // keeps this `y` from being a yes.
+    std::thread::sleep(Duration::from_secs(1));
+    let before = pty.screen().len();
+    pty.type_keys("y");
+    pty.type_keys("\n");
+    let asked_or_ran = |s: &str| {
+        s.get(before..).is_some_and(|after| after.contains(ASKED))
+            || !home.0.join("w/build").exists()
+    };
+    pty.wait_for(Duration::from_secs(30), asked_or_ran);
+    assert!(
+        home.0.join("w/build").exists(),
+        "a y the search found answered an approval never drawn:\n{}",
+        pty.screen()
+    );
+    question_after(&pty, before);
+    pty.answer_once_read("n\n");
+    prompt_after(&pty, "left it alone");
+    assert!(home.0.join("w/build").exists(), "{}", pty.screen());
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// A background job's end under the attached prompt runs its turn with no
+/// key pressed, as in one process (PLAN D93, D94): the background session
+/// holds nothing, the turn is drawn above the prompt, the line typed half
+/// way is still there after it, and Enter sends it whole. Nothing says the
+/// arrival waits for Enter.
+#[test]
+fn an_arrival_under_the_attached_prompt_runs_with_no_key() {
+    let home = Home::new("attach-wake");
+    let dir = ControlDir::new("atwake");
+    let until_go = "until [ -e go ]; do sleep 0.05; done";
+    let job = json!({"command": until_go, "description": "wait", "run_in_background": true});
+    let model = FakeModel::new([
+        Reply::Tool("Bash".into(), job),
+        Reply::Text("Started it.".into()),
+        Reply::Text("Woke on its own.".into()),
+        Reply::Text("Got your line.".into()),
+    ]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "start it"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Started it.");
+    pty.type_keys("half typed");
+    std::fs::write(home.0.join("w/go"), "").unwrap();
+    let kept = |s: &str| {
+        let s = without_styles(s);
+        s.rfind("Woke on its own.")
+            .is_some_and(|at| s[at..].contains("❯ half typed"))
+    };
+    let woke = pty.wait_for(Duration::from_secs(30), kept);
+    assert!(woke, "no turn, or the line is gone:\n{}", pty.screen());
+    assert!(!pty.screen().contains("press Enter"), "{}", pty.screen());
+    pty.type_keys("\n");
+    prompt_after(&pty, "Got your line.");
+    let last = |body: &serde_json::Value| body["messages"].as_array().unwrap().last().cloned();
+    let sent: Vec<String> = (model.requests().iter())
+        .filter_map(last)
+        .map(|m| m["content"].to_string())
+        .collect();
+    let woke_on = sent.iter().position(|m| m.contains(until_go));
+    let then = sent.iter().position(|m| m.contains("half typed"));
+    assert!(woke_on.is_some() && woke_on < then, "{sent:#?}");
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// A line typed at the attached prompt while the turn's model call runs
+/// joins that turn; Ctrl+C then stops it before the model read the line,
+/// and the line comes back to the prompt that sent it, unrun (T57). A
+/// second terminal on the session never shows it: it never entered the
+/// conversation. Without the Ctrl+C the model call ends, and the turn
+/// goes on with the line: the next call reads it, and both terminals
+/// show it.
+#[test]
+fn a_line_a_stopped_turn_never_read_comes_back_to_the_prompt_that_sent_it() {
+    for stop in [true, false] {
+        let home = Home::new(&format!("attach-given-back-{stop}"));
+        let dir = ControlDir::new(&format!("atback{}", u8::from(stop)));
+        // The first call waits for `release` (after saying it was called);
+        // the next answers at once.
+        let (called, calls) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let mut first = true;
+        let model = FakeModel::routed(move |_| {
+            if std::mem::take(&mut first) {
+                let _ = called.send(());
+                let _ = released.recv_timeout(Duration::from_secs(60));
+                return Some(Reply::Text("first done".into()));
+            }
+            Some(Reply::Text("read the line".into()))
+        });
+        home.serve(&model);
+        let (bg, _) = Background::start(&home, &dir, &[]);
+
+        let (mut one, end_one) = Pty::open();
+        let _first = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_one);
+        let (two, end_two) = Pty::open();
+        let _second = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_two);
+        prompt_after(&one, "Attached to");
+        prompt_after(&two, "Attached to");
+        one.type_keys("start\n");
+        // The model call runs: a line sent now waits in the turn, unread.
+        calls.recv_timeout(Duration::from_secs(30)).unwrap();
+        let since = one.screen().len();
+        one.type_keys("sent meanwhile\n");
+        let sent = one.wait_for(Duration::from_secs(30), |s| {
+            s.get(since..).is_some_and(|s| s.matches("❯ ").count() >= 2)
+        });
+        assert!(sent, "the prompt never opened again:\n{}", one.screen());
+        let since = one.screen().len();
+        if stop {
+            one.type_keys("\x03");
+        } else {
+            release.send(()).unwrap();
+        }
+        let shown = |s: &str| {
+            let s = without_styles(s.get(since..).unwrap_or(""));
+            if stop {
+                s.rfind("❯ ")
+                    .is_some_and(|at| s[at..].contains("sent meanwhile"))
+            } else {
+                s.contains("read the line")
+            }
+        };
+        let seen = one.wait_for(Duration::from_secs(30), shown);
+        assert!(seen, "stop {stop}:\n{}", one.screen());
+        let other = if stop { "interrupted" } else { "read the line" };
+        let ended = two.wait_for(Duration::from_secs(30), |s| s.contains(other));
+        assert!(ended, "stop {stop}:\n{}", two.screen());
+        let read = model
+            .requests()
+            .iter()
+            .any(|r| r.to_string().contains("sent meanwhile"));
+        let shows = without_styles(&two.screen()).contains("sent meanwhile");
+        assert_eq!(
+            (read, shows),
+            (!stop, !stop),
+            "stop {stop}:\n{}",
+            two.screen()
+        );
+        let _ = release.send(());
+    }
+}
+
+/// Ctrl+C at the attached prompt stops the turn that runs and says a
+/// second detaches; one in the same turn, which a call that holds its
+/// output keeps running (`hold.sh`), detaches, as one process quits there
+/// (PLAN D94, review N3). The session runs on.
+#[test]
+fn a_second_ctrl_c_in_a_turn_detaches() {
+    let home = Home::new("attach-ctrl-c-twice");
+    let dir = ControlDir::new("atcc2");
+    let model = FakeModel::new([bash("sh hold.sh"), Reply::Text("held".into())]);
+    home.serve(&model);
+    std::fs::write(home.0.join("w/hold.sh"), HOLD_SH).unwrap();
+    let args = ["--tools", "bash", "hold it"];
+    let (bg, _) = Background::start(&home, &dir, &args);
+    let held = home.0.join("w/held");
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    let holds = pty.wait_for(Duration::from_secs(30), |_| held.exists());
+    assert!(holds, "the call never ran:\n{}", pty.screen());
+    pty.type_keys("\x03");
+    prompt_after(&pty, "Stopping the turn... (Ctrl+C again to detach)");
+    pty.type_keys("\x03");
+    assert!(
+        child.exits(EXIT_WAIT),
+        "a second Ctrl+C did not detach:\n{}",
+        pty.screen()
+    );
+    let said = pty.wait_for(EXIT_WAIT, |s| s.contains("Detached from"));
+    assert!(said, "{}", pty.screen());
+    assert!(bg.runs(), "detaching ended the session");
 }
 
 /// With `background_session` on (here its variable), a plain interactive
@@ -231,17 +539,10 @@ fn background_session_runs_an_interactive_haest_in_the_background() {
 
     let (mut pty, end) = Pty::open();
     let flag = dir.flag();
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    let mut child = Reaped(
-        home.command(&["-m", "local:m", "-w", "real", flag.as_str()])
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .env("HAEST_BACKGROUND_SESSION", "true")
-            .stdin(tty())
-            .stdout(tty())
-            .stderr(tty())
-            .spawn()
-            .unwrap(),
-    );
+    let mut cmd = home.command(&["-m", "local:m", "-w", "real", flag.as_str()]);
+    cmd.env("HAEST_BACKGROUND_SESSION", "true");
+    on_terminal(&mut cmd, &end, Seat::Detached);
+    let mut child = Reaped(cmd.spawn().unwrap());
     prompt_after(&pty, "Attached to");
     pty.type_keys("hi\n");
     prompt_after(&pty, "hello from a background session");

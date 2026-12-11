@@ -10,7 +10,7 @@ use haest::{
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
-use super::{Level, Renderer, Tone};
+use super::{Level, Renderer, Tone, first_line};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -19,9 +19,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// session's total from that status. `now`: when it came.
     pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
         self.after_lost_question(frame.seq);
+        self.turn_frame(frame);
         if self.json {
             return self.json_frame(frame);
         }
+        let ran = self.status.phase().is_some();
+        self.status.on_frame(frame, now);
         let subagent = frame.path.segments().nth(1);
         match (&frame.body, subagent) {
             (Body::Loop(ev), None) => {
@@ -32,14 +35,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     let (usage, duration_ms) = (usage.clone(), *duration_ms);
                     self.last_turn = Some(super::cost::Ended { usage, duration_ms });
                 }
-                self.event(ev, now);
+                self.turn_event(ev);
             }
             (Body::Loop(ev), Some(id)) => {
                 if let Some((level, text)) = self.agents.loop_event(id, ev) {
                     self.notice(level, &text);
                 }
             }
-            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent),
+            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent, ran),
         }
         // The open line prompt stays the row under what the frame drew.
         if self.above.is_some() {
@@ -63,27 +66,48 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// One of the wire's own frames, frame `seq` of the stream, in text mode.
-    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>) {
+    /// `ran`: something ran before it (a turn, the human's /compact).
+    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>, ran: bool) {
         match (frame, subagent) {
             (Outbound::Notice { level, text }, _) => self.notice(*level, text),
             // A watcher read the approval ask's line: the terminal's
             // question on the same ask says it again.
             (Outbound::Ask(q), _) if self.watching && q.approval.is_some() => {}
             (Outbound::Ask(q), _) => self.asked(seq, &q.text, q.kind),
-            (Outbound::Status(now), None) => {
-                // Only another program queues input while the prompt is
-                // open (the human's own line waits for it to close).
-                if now.queued > self.queued && self.prompting() {
+            (Outbound::Status(status), None) => {
+                // More input sent than the last status said while the
+                // prompt holds the session: another program's (the human's
+                // own line waits for the prompt to close). An arrival is in
+                // `queued` alone, and says so with its own line.
+                if status.inputs > self.inputs && self.arrival_waits() {
                     self.notice(
                         Level::Info,
                         "Input from another program waits: haest runs it when you press Enter.",
                     );
                 }
-                self.queued = now.queued;
-                if now.state == State::Idle
+                // At the line prompt nothing lists what waits (the pane
+                // has rows for it): a peer's text that newly waits while
+                // a turn (or a /compact) runs is said once, dim, as its
+                // own line. Between turns nothing is said, and a watcher
+                // (`attach`) never announces: a text a stop gives back
+                // unread was never shown there.
+                if self.pane.is_none() && !self.watching && status.state != State::Idle {
+                    let mut seen = self.waiting.clone();
+                    for text in &status.waiting {
+                        if let Some(at) = seen.iter().position(|t| t == text) {
+                            seen.remove(at);
+                        } else {
+                            self.note(Tone::Dim, &format!("queued: {}", first_line(text)));
+                        }
+                    }
+                }
+                self.waiting.clone_from(&status.waiting);
+                self.inputs = status.inputs;
+                self.on_state(ran);
+                if status.state == State::Idle
                     && let Some(ended) = self.last_turn.take()
                 {
-                    self.turn_ended(&ended, super::SessionSpend::of(now));
+                    self.turn_ended(&ended, super::SessionSpend::of(status));
                 }
             }
             // A watcher's view of an ask another peer answers, its text
@@ -121,6 +145,19 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     &format!("({n} events not shown: the terminal fell behind)"),
                 );
             }
+            _ => {}
+        }
+    }
+
+    /// The conversation's own status came, and what runs follows it (the
+    /// human's /compact is the spinner's phase while it runs,
+    /// [`TurnStatus::on_frame`](super::TurnStatus::on_frame)); `ran`:
+    /// something ran before it. The terminal is told it works once a
+    /// compaction starts, and that it is idle again once it ended.
+    fn on_state(&mut self, ran: bool) {
+        match (ran, self.status.phase().is_some()) {
+            (false, true) => self.report_phase(),
+            (true, false) => self.report(super::program_status::Status::Idle),
             _ => {}
         }
     }

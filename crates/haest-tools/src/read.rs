@@ -32,7 +32,7 @@ use async_trait::async_trait;
 use haest_core::{
     fs::{FsStat, looks_binary},
     media::{media_from_bytes, media_type_from_name},
-    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, req_str},
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
 };
 use serde_json::{Value, json};
 
@@ -52,6 +52,16 @@ pub use paging::{READ_TOKEN_BUDGET, read_text_output};
 /// should page through (Read's 25,000-token budget is about 100 KB), and above
 /// the 20 MB the largest media may be.
 pub(crate) const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// `pages` (Claude Code's shape, T94 S10) is accepted and refused in one
+/// breath: haest attaches a PDF whole and has no page-range reader
+/// (docs/limitations.md), so there is nothing to validate a range into.
+fn refuse_pages() -> ToolError {
+    ToolError::Input(
+        "pages (PDF page ranges) are not supported yet: haest reads a PDF whole; remove pages and read the file without it"
+            .into(),
+    )
+}
 
 /// Refuse a file over [`MAX_FILE_BYTES`] by its stat, saying what to do instead.
 pub(crate) fn within_cap(stat: &FsStat, shown: &str, instead: &str) -> Result<(), ToolError> {
@@ -268,8 +278,9 @@ impl Tool for ReadTool {
             "type": "object",
             "properties": {
                 "file_path": {"type": "string", "description": "Absolute path (or relative to the working directory)"},
-                "offset": {"type": "number", "description": "1-based line to start from"},
-                "limit": {"type": "number", "description": "Number of lines to read"},
+                "offset": {"type": "integer", "description": "1-based line to start from"},
+                "limit": {"type": "integer", "description": "Number of lines to read"},
+                "pages": {"type": "string", "description": "PDF pages to read, e.g. \"1-5\", \"3\" or \"1,4,6-9\" (PDF files only)"},
                 "allow_large": {
                     "type": "boolean",
                     "description": "Read past the 25,000-token default in one call, up to the room the context has left"
@@ -310,6 +321,9 @@ impl Tool for ReadTool {
             && let Some(answer) = intercept.intercept(raw, &input, ctx).await
         {
             return answer;
+        }
+        if opt_str(&input, "pages")?.is_some() {
+            return Err(refuse_pages());
         }
         self.read_fs(&input, ctx).await
     }

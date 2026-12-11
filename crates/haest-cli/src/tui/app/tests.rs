@@ -55,6 +55,21 @@ pub(in crate::tui) fn typed(app: &mut App<TestBackend>, text: &str) {
     }
 }
 
+/// A key read once the question drawn could be read: [`crate::ask::GRACE`]
+/// after now, so after its first draw.
+pub(in crate::tui) fn key_to_it(app: &mut App<TestBackend>, code: KeyCode, mods: KeyModifiers) {
+    let at = Instant::now() + crate::ask::GRACE;
+    app.key(KeyEvent::new(code, mods), at).unwrap();
+    app.draw(Instant::now()).unwrap();
+}
+
+/// `text` typed to the question drawn, once it could be read ([`key_to_it`]).
+pub(in crate::tui) fn typed_to_it(app: &mut App<TestBackend>, text: &str) {
+    for c in text.chars() {
+        key_to_it(app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+}
+
 fn enter(app: &mut App<TestBackend>) {
     key(app, KeyCode::Enter, KeyModifiers::NONE);
 }
@@ -110,21 +125,6 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
         !pane(&app).contains("helXlo"),
         "the composer is empty again"
     );
-}
-
-/// A line typed while a turn runs waits, counted, and is the prompt's next
-/// line, given when the prompt reads again after the turn.
-#[test]
-fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
-    let mut app = app(40, 10);
-    typed(&mut app, "next");
-    enter(&mut app);
-    assert!(pane(&app).contains("1 waiting"), "counted:\n{}", pane(&app));
-    app.receive(Handoff::Line(Tone::Dim, "the turn's last line".into()))
-        .unwrap();
-    let mut line = read(&mut app);
-    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
-    assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
 }
 
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
@@ -213,13 +213,11 @@ fn the_status_row_follows_the_stream() {
     assert!(rows[1].contains("Bash"), "{running}");
     assert!(rows[2].starts_with('─'), "{running}");
 
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage: Usage::default().with_input(4321).with_output(98),
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(
+        haest::TurnOutcome::new(StopReason::EndTurn),
+        Usage::default().with_input(4321).with_output(98),
+        1,
+    );
     show(&mut app, loop_frame(3, end));
     let after = pane(&app);
     assert!(!after.contains("Bash"), "{after}");
@@ -284,6 +282,10 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
 }
 
 mod asking;
+mod at_once;
 mod blocks;
+mod compact;
+mod given_back;
 mod resize;
 mod stop;
+mod wake;

@@ -467,14 +467,7 @@ fn track(
         meta.push(fmt_spend(usd, u.estimated));
     }
     // Line one says how it ended when that was not the model finishing.
-    let ending = if turn.end_ts.is_none() {
-        Some("running".to_string())
-    } else {
-        turn.stop_reason
-            .as_deref()
-            .filter(|r| *r != "end_turn")
-            .map(|r| r.replace('_', " "))
-    };
+    let ending = turn.ending();
     // Two lanes at least: the label's two lines fit its own track.
     let lanes = turn.lanes().max(2);
     let frac = |ts: u64| ((ts.saturating_sub(turn.start_ts) as f64 - start) / span) as f32;
@@ -529,7 +522,19 @@ fn track(
                         .text_xs()
                         .child(div().flex_none().child(format!("Turn {}", turn.number)))
                         .when_some(ending, |el, e| {
-                            el.child(div().min_w_0().truncate().text_color(t.muted_foreground).child(e))
+                            // Cut to the column (the ellipsis says there is
+                            // more); the whole on hover.
+                            let e: SharedString = e.into();
+                            let tip = e.clone();
+                            el.child(
+                                div()
+                                    .id(("ending", turn.number))
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(t.muted_foreground)
+                                    .child(e)
+                                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                            )
                         })
                         .when(turn.partial, |el| {
                             el.child(

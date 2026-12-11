@@ -24,8 +24,8 @@ import { parseAnswer, promptFor, TASKS, type Task } from "./tasks";
 export const MODELS = [
 	"anthropic/claude-haiku-5.5",
 	"openai/gpt-6.1-terra",
-	"google/gemini-3.8-flash",
-	"deepseek/deepseek-v4.1-flash",
+	"google/gemini-4-hydrogen",
+	"deepseek/deepseek-v4.1-flash-1017",
 	"meta/muse-spark-open",
 ];
 const SEED = 7;

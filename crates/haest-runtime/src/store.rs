@@ -18,6 +18,7 @@ use haest_settings::Settings;
 
 use crate::{
     BuildOptions, OnResume, Prefer, Resume, RuntimeHooks, SessionFileError, Ui,
+    refused::RefusedTools,
     sessions::{latest_in, new_session_id},
 };
 
@@ -192,14 +193,15 @@ pub(crate) fn record_given(hooks: &RuntimeHooks, agent: &Agent, opts: &BuildOpti
     }
 }
 
-/// A saved session back in place: its ledger, task list, history and
-/// message numbers (the model and effort are [`start_on`]'s); `opts` with
-/// the history.
+/// A saved session back in place: its ledger, task list, refused tools,
+/// history and message numbers (the model and effort are [`start_on`]'s);
+/// `opts` with the history.
 pub(crate) fn restore(
     hooks: &RuntimeHooks,
     saved: ReplayedSession,
     ledger: &Ledger,
     board: &TaskBoard,
+    refused: &RefusedTools,
     opts: AgentOptions,
 ) -> AgentOptions {
     // corrupt_lines counts a newer haest's lines too, so the warning names
@@ -215,5 +217,6 @@ pub(crate) fn restore(
     }
     hooks.numbered_from(&saved);
     board.restore(saved.tasks.unwrap_or_default());
+    refused.restore(saved.refused_tools.unwrap_or_default());
     opts.with_history(saved.messages)
 }

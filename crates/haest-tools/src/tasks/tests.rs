@@ -29,7 +29,10 @@ async fn planning_with_the_task_tools_is_persisted_and_survives_a_revive() {
     let create = tool(&tools, "TaskCreate");
     for subject in ["write schema", "write api"] {
         create
-            .execute(input(json!({"subject": subject})), &ctx())
+            .execute(
+                input(json!({"subject": subject, "description": "details"})),
+                &ctx(),
+            )
             .await
             .unwrap();
     }
@@ -103,7 +106,10 @@ async fn dependencies_and_deletes_reach_the_board() {
     let create = tool(&tools, "TaskCreate");
     for s in ["schema", "api"] {
         create
-            .execute(input(json!({"subject": s})), &ctx())
+            .execute(
+                input(json!({"subject": s, "description": "details"})),
+                &ctx(),
+            )
             .await
             .unwrap();
     }

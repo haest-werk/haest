@@ -317,6 +317,7 @@ async fn model_calls_and_generate_image_go_through_the_hosts_client() {
 
 mod anvil;
 mod approvals;
+mod arrivals;
 #[cfg(feature = "session")]
 mod aside;
 mod code_agents;
@@ -324,11 +325,14 @@ mod code_background;
 mod code_catalog;
 #[cfg(feature = "session")]
 mod compact_controls;
+#[cfg(feature = "session")]
+mod compacting;
 mod compaction;
 mod deferral;
 mod descriptions;
 #[cfg(feature = "durable")]
 mod durable;
+mod history_file;
 mod hooks;
 #[cfg(feature = "session")]
 mod idle;
@@ -336,9 +340,13 @@ mod idle;
 mod inventory;
 #[cfg(feature = "session")]
 mod jobs_wire;
+mod kept_subagents;
 mod lifecycle;
 mod lock;
 mod mods;
+#[cfg(feature = "session")]
+mod queued_input;
+mod refused;
 mod rewind;
 mod send;
 #[cfg(feature = "session")]
@@ -348,6 +356,7 @@ mod side_question;
 mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;
+mod subagent_model;
 #[cfg(feature = "session")]
 mod tasks_wire;
 mod thinking;
@@ -355,3 +364,4 @@ mod timeouts;
 mod turns;
 #[cfg(feature = "durable")]
 mod waits;
+mod web_search;

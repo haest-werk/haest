@@ -1,25 +1,20 @@
 //! What an attached terminal knows of the session as its stream goes by:
-//! the approval asks open (each answered on the prompt's next line, oldest
-//! first), whether a turn runs (Ctrl+C stops it), which answers were typed
-//! here, and the ANVIL kinds the session asks ([`kinds`]). Also what a
-//! typed line means.
+//! the approval asks open (each asked here as one process asks it, by the
+//! follower: `follow.rs`), whether a turn runs (Ctrl+C stops it), which
+//! answers were typed here, and the ANVIL kinds the session asks
+//! ([`kinds`]). Also what a typed line means.
 
 mod kinds;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 
 use haest::{
     LoopEvent,
-    mods::ApprovalRequest,
     session::{Body, Frame},
     wire::{Answer, Level, Outbound, State},
 };
 
 use self::kinds::Kinds;
-use crate::mods::asked;
-
-/// How an approval ask is answered here.
-const ANSWER_HERE: &str = "Answer at the prompt: y (yes), a (always) or n (no).";
 
 /// One line typed at the attached prompt.
 #[derive(Debug, PartialEq)]
@@ -33,8 +28,6 @@ pub(super) enum Line {
     Help,
     /// The last tool output this terminal cut short, whole: `/expand`.
     Expand,
-    /// The answer to the oldest approval ask open.
-    Answer { ask: u64, answer: Answer },
     /// Input for the conversation, a slash command too (the session
     /// resolves it).
     Send(String),
@@ -42,6 +35,17 @@ pub(super) enum Line {
 
 /// What an answer with ANVIL questions in it says here.
 const NOT_ASKED_HERE: &str = "This answer asks questions that haest attach only draws: reply at the prompt in your own words.";
+
+/// What Ctrl+C does here ([`View::ctrl_c`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum CtrlC {
+    /// Stop the turn that runs.
+    Stop,
+    /// Leave the session running: a stop was asked in this turn already.
+    Detach,
+    /// Nothing: no turn runs.
+    Nothing,
+}
 
 /// What the terminal shows of one frame.
 #[derive(Debug, PartialEq)]
@@ -60,12 +64,14 @@ pub(super) enum Shown {
 pub(super) struct View {
     /// The ANVIL kinds the session asks its human.
     anvil: Kinds,
-    /// The approval asks open, oldest first.
-    asks: VecDeque<u64>,
+    /// The approval asks open.
+    asks: HashSet<u64>,
     /// The asks answered here, until their answer is in the stream.
     mine: HashSet<u64>,
     /// A turn of the conversation's own runs.
     running: bool,
+    /// Ctrl+C here asked the turn that runs to stop; a new turn clears it.
+    stop_asked: bool,
 }
 
 impl View {
@@ -82,46 +88,53 @@ impl View {
         }
     }
 
-    /// A turn of the conversation's own runs, as the last status said.
-    pub(super) fn running(&self) -> bool {
-        self.running
+    /// Ctrl+C here, as one process takes it while a turn runs: the first
+    /// stops the turn of the conversation's own that runs (as the last
+    /// status said), and a second in the same turn leaves the session, as
+    /// one process quits there (a tool that ignores the stop must not hold
+    /// the terminal hostage); the session runs on. Nothing else is stopped
+    /// from here, the human's /compact included: whether an interrupt stops
+    /// one depends on the session's host, which the wire does not say
+    /// (PLAN G17).
+    pub(super) fn ctrl_c(&mut self) -> CtrlC {
+        if !self.running {
+            return CtrlC::Nothing;
+        }
+        if std::mem::replace(&mut self.stop_asked, true) {
+            CtrlC::Detach
+        } else {
+            CtrlC::Stop
+        }
     }
 
-    /// What `typed` means here. y / yes, a / always, n / no answer the
-    /// oldest approval ask open, while one is; any other line is input.
-    pub(super) fn line(&mut self, typed: &str) -> Line {
-        let line = typed.trim();
-        match line {
-            "/detach" | "/exit" | "/quit" => return Line::Detach,
-            "/stop" => return Line::Stop,
-            "/help" => return Line::Help,
-            "/expand" => return Line::Expand,
-            _ => {}
+    /// What `typed` means here. Every line the prompt takes is the human's:
+    /// a `y` is input as any other, an approval asked here takes its answer
+    /// as a question of its own, as in one process (PLAN D94).
+    pub(super) fn line(typed: &str) -> Line {
+        match typed.trim() {
+            "/detach" | "/exit" | "/quit" => Line::Detach,
+            "/stop" => Line::Stop,
+            "/help" => Line::Help,
+            "/expand" => Line::Expand,
+            _ => Line::Send(typed.to_string()),
         }
-        if let Some(&ask) = self.asks.front()
-            && let Some(answer) = answer_of(line)
-        {
-            self.mine.insert(ask);
-            return Line::Answer { ask, answer };
-        }
-        Line::Send(typed.to_string())
     }
 
-    /// `frame` taken in, and what to show of it: an approval ask is a
-    /// question answered here, its end a line unless it was answered here;
-    /// main's answer with ANVIL questions of the kinds the session asks
-    /// says they are not asked here; a request refused says why; a
-    /// connection's other own frames are nothing.
+    /// Approval ask `ask` was answered here: its answer in the stream is
+    /// no news.
+    pub(super) fn answered_here(&mut self, ask: u64) {
+        self.mine.insert(ask);
+    }
+
+    /// `frame` taken in, and what to show of it: an approval ask is open
+    /// (the follower asks it), its end a line while it was open here and
+    /// not answered here; main's answer with ANVIL questions of the kinds
+    /// the session asks says they are not asked here; a request refused
+    /// says why; a connection's other own frames are nothing.
     pub(super) fn frame(&mut self, frame: &Frame) -> Shown {
         let wire = match &frame.body {
             Body::Wire(wire) => wire,
-            Body::Loop(LoopEvent::Assistant { message }) if frame.path.is_main() => {
-                return if self.anvil.answer(message.text()) {
-                    Shown::FrameThen(Level::Info, NOT_ASKED_HERE.into())
-                } else {
-                    Shown::Frame
-                };
-            }
+            Body::Loop(ev) if frame.path.is_main() => return self.event(ev),
             Body::Loop(_) => return Shown::Frame,
         };
         match wire {
@@ -139,18 +152,22 @@ impl View {
                 }
             },
             Outbound::Status(now) if frame.path.is_main() => {
-                self.running = now.state == State::Running;
+                let running = now.state == State::Running;
+                // A turn starts: a stop asked of the last one is done with.
+                if running && !self.running {
+                    self.stop_asked = false;
+                }
+                self.running = running;
                 Shown::Frame
             }
             Outbound::ApprovalAsk(a) => {
-                self.asks.push_back(a.ask);
-                let req = ApprovalRequest::new(a.tool_name.clone(), a.description.clone())
-                    .with_input_preview(a.preview.clone());
-                Shown::Line(Level::Warning, format!("{}\n{ANSWER_HERE}", asked(&req)))
+                self.asks.insert(a.ask);
+                Shown::Nothing
             }
             Outbound::ApprovalAnswered { ask, answer, .. } => {
-                self.asks.retain(|a| a != ask);
-                if self.mine.remove(ask) {
+                let open = self.close(*ask);
+                // Answered here, or never asked here: no news.
+                if self.mine.remove(ask) || !open {
                     return Shown::Nothing;
                 }
                 let text = match answer {
@@ -163,8 +180,7 @@ impl View {
                 Shown::Line(Level::Info, text.into())
             }
             Outbound::ApprovalWithdrawn { ask } => {
-                let open = self.asks.contains(ask);
-                self.asks.retain(|a| a != ask);
+                let open = self.close(*ask);
                 self.mine.remove(ask);
                 if open {
                     Shown::Line(Level::Info, "(nobody needs that answer now)".into())
@@ -177,15 +193,22 @@ impl View {
             _ => Shown::Frame,
         }
     }
-}
 
-/// An answer to an approval ask, if `line` is one.
-fn answer_of(line: &str) -> Option<Answer> {
-    match line.to_ascii_lowercase().as_str() {
-        "y" | "yes" => Some(Answer::Allow),
-        "a" | "always" => Some(Answer::Always),
-        "n" | "no" => Some(Answer::Deny),
-        _ => None,
+    /// `ask` is no longer open: true if it was.
+    fn close(&mut self, ask: u64) -> bool {
+        self.asks.remove(&ask)
+    }
+
+    /// Main's `ev` taken in, as it went by or from the history, and what
+    /// to show of it: an answer with ANVIL questions of the kinds the
+    /// session asks says they are not asked here.
+    pub(super) fn event(&mut self, ev: &LoopEvent) -> Shown {
+        match ev {
+            LoopEvent::Assistant { message } if self.anvil.answer(message.text()) => {
+                Shown::FrameThen(Level::Info, NOT_ASKED_HERE.into())
+            }
+            _ => Shown::Frame,
+        }
     }
 }
 

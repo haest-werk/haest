@@ -39,6 +39,7 @@ fn an_update_only_touches_the_fields_it_names() {
         subject: "keep me".into(),
         description: Some("details".into()),
         active_form: None,
+        metadata: None,
     })
     .unwrap();
     let patch = TaskPatch {
@@ -111,6 +112,7 @@ fn saved(id: &str) -> Task {
         blocked_by: vec![],
         blocks: vec![],
         owner: None,
+        metadata: None,
         updated_at: 0,
         completed_at: None,
     }

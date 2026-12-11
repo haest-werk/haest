@@ -49,15 +49,15 @@
 //!
 //! - a job still running, the same process (its pid AND its start time: a
 //!   pid the system gave another process since is never taken for it, never
-//!   signalled), is watched again: BashOutput reads what it printed since
-//!   the model last read, KillShell kills its process group, and its end
-//!   reaches the model through the inbox, as any job's;
+//!   signalled), is watched again: TaskStop kills its process group, and
+//!   its end reaches the model through the inbox (with the end of what it
+//!   printed), as any job's;
 //! - a job that ended while no process held it is reported to the model
 //!   with its exit code and the end of what it printed that the model had
 //!   not read; so is one whose end was recorded but whose notice the model
 //!   never took in (a stop came first): an end counts as told once main
 //!   takes its notice in (`JobHub::taken_in`, which haest-runtime calls
-//!   for each of main's user messages) or BashOutput reads the ended job;
+//!   for each of main's user messages);
 //! - a job whose end is not known (its process is gone and it left no exit
 //!   code: killed from outside, the machine went down; or the process died
 //!   while starting it) is reported as not known, never guessed.

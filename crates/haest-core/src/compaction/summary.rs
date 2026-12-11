@@ -78,9 +78,12 @@ pub(super) async fn summarize(
     }
     let mut messages = agent.sendable(&agent.history()[..cut], &model);
     messages.push(Message::user(summary_prompt(asked)));
-    let req = ProviderRequest::new(model, messages)
+    let mut req = ProviderRequest::new(model, messages)
         .with_system(COLD_SYSTEM)
         .with_cancel(cancel.clone());
+    if let Some(max) = agent.deps().shared().max_output_tokens() {
+        req = req.with_max_tokens(max);
+    }
     let mut cold = ask(&resolved, req, agent.deps().shared().hooks().as_ref()).await;
     agent.spent_outside_the_loop(&cold.usage);
     if let (Err(cold_why), Err(warm_why)) = (&mut cold.text, &warm.text) {

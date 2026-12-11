@@ -1,10 +1,12 @@
 //! What a tool did, as its block shows it under the gutter, from what its
-//! result carries: Read's data (`Read 8 lines`), Bash's `shell` envelope
-//! (its output, and its exit code when it failed), Write's and Edit's
-//! `diff` envelope (`Added 1 line, removed 1 line` and the diff), Glob's and
-//! Grep's data (`Found 3 files` and the list). Any other call, and one of
-//! these whose result lacks what it needs, shows the first rows of the text
-//! the model read; a failed one in red.
+//! result carries: Read's data (`Read 8 lines`, never the file: without
+//! data, as from a history, the range its numbered lines span and the
+//! lines its note says are left, or its past-the-end note), Bash's `shell`
+//! envelope (its output, and its exit code when it failed), Write's and
+//! Edit's `diff` envelope (`Added 1 line, removed 1 line` and the diff),
+//! Glob's and Grep's data (`Found 3 files` and the list). Any other call,
+//! and one of these whose result lacks what it needs, shows the first rows
+//! of the text the model read; a failed one in red.
 
 use haest::{ToolCall, ToolOutput};
 use serde_json::Value;
@@ -46,8 +48,11 @@ pub(super) fn of(call: &ToolCall, output: &ToolOutput, width: usize, palette: &P
     let data = output.structured.as_ref();
     let plain = || text(&output.content, Style::default());
     match call.name.as_str() {
-        // What it read is the model's: the block says how much.
-        "Read" => data.and_then(read).map_or_else(plain, said),
+        // What it read is the model's: the block says how much, from its
+        // data or, with none (one drawn from a history), its lines.
+        "Read" => (data.and_then(read))
+            .or_else(|| read_lines(&output.content))
+            .map_or_else(plain, said),
         // A skill's instructions: how long they are, not what they say.
         "Skill" => said(counted(
             "Loaded ",
@@ -164,20 +169,73 @@ fn edit(diff: &Diff, path: &str, width: usize, palette: &Palette) -> Body {
     }
 }
 
-/// `Read 8 lines`, or `Read lines 10-20 of 300` for a part, from Read's
-/// data.
+/// What Read read, from its data: lines `startLine` to `endLine` of the
+/// file's `totalLines` ([`read_summary`]).
 fn read(data: &Value) -> Option<Vec<Span>> {
     let n = |key: &str| data.get(key).and_then(Value::as_u64);
     let (start, end, total) = (n("startLine")?, n("endLine")?, n("totalLines")?);
+    Some(read_summary(start, end, total))
+}
+
+/// `Read 8 lines`, `Read lines 10-20 of 300` for a part, or `Read 0 lines,
+/// past the end of 3` for a read that began past the file's end (Read's
+/// data then has its last line before its first): lines `start` to `end`
+/// of the file's `total`.
+fn read_summary(start: u64, end: u64, total: u64) -> Vec<Span> {
+    if end < start {
+        let mut spans = counted("Read ", 0, "line");
+        spans.push(Span::plain(format!(", past the end of {total}")));
+        return spans;
+    }
     if start <= 1 && end >= total {
-        return Some(counted("Read ", total, "line"));
+        return counted("Read ", total, "line");
     }
     let lines = format!("{start}-{end}");
-    Some(vec![
+    vec![
         Span::plain("Read lines "),
         Span::styled(lines, Style::of(Modifier::BOLD)),
         Span::plain(format!(" of {total}")),
-    ])
+    ]
+}
+
+/// What Read read, from the text the model read ([`read_summary`]): Read
+/// gives each line it read as its number, a tab and the line, with at most
+/// a header above and, when lines are left, a note that says how many; a
+/// read that began past the end, a note alone. None for a text that is
+/// neither.
+fn read_lines(content: &str) -> Option<Vec<Span>> {
+    if let Some(total) = past_the_end(content) {
+        return Some(read_summary(total + 1, total, total));
+    }
+    let mut numbers = content.lines().filter_map(line_number);
+    let start = numbers.next()?;
+    let end = numbers.next_back().unwrap_or(start);
+    let left = content.lines().last().and_then(lines_left).unwrap_or(0);
+    Some(read_summary(start, end, end + left))
+}
+
+/// The number Read put before a line it read: `     9\tdef greet():`.
+fn line_number(line: &str) -> Option<u64> {
+    let (n, _) = line.trim_start().split_once('\t')?;
+    let digits = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| n.parse().ok()).flatten()
+}
+
+/// How many lines a part left, from the note Read ends it with: `[3 more
+/// lines; continue with offset=11]`.
+fn lines_left(note: &str) -> Option<u64> {
+    note.strip_prefix('[')?
+        .split_once(" more lines")?
+        .0
+        .parse()
+        .ok()
+}
+
+/// The file's lines, from the note Read gives for an offset past its end:
+/// `(empty: file has 3 lines, offset 10)`.
+fn past_the_end(content: &str) -> Option<u64> {
+    let note = content.lines().last()?.strip_prefix("(empty: file has ")?;
+    note.split_once(" lines")?.0.parse().ok()
 }
 
 /// `Found 3 files`, from Glob's or Grep's data: the files, the matching

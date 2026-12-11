@@ -7,8 +7,8 @@ use std::{path::Path, sync::Arc};
 
 use haest_code::StopCodeTool;
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ThinkingDisplay, ToolSourceRef, Tools,
-    WorkspaceRef,
+    Agent, AgentDeps, AgentOptions, ChildEnv, ModelResolverRef, ResolvedModel, SharedDeps,
+    ThinkingDisplay, Tools, WorkspaceRef,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -18,21 +18,23 @@ use haest_core::{
     task_board::TaskBoard,
     threshold::Thresholds,
 };
-use haest_mods::{ApprovalGate, ModLoopHooks, ModSystemPrompt, ModTools, Prompter};
+use haest_mods::{ApprovalGate, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
-use haest_tools::DeferredTools;
+use haest_settings::Settings;
 
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
-    hooks::remedies_of,
+    hooks::MainHooks,
     image::image_options,
     inbox, mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
+    refused::RefusedTools,
     store::{create, open_session, record_given, record_start, restore, start_on},
     tools::{MainTools, WrappedTools, own_tools},
+    web_search::{Search, web_search},
     world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
 };
 
@@ -83,6 +85,27 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
     })
 }
 
+/// `model`, the one the conversation starts on, resolved; with subagents on,
+/// the `subagent_model` setting's is resolved too. A provider haest does not
+/// know or a key it is not handed fails the build here, before anything
+/// starts, never as every Agent call's error. A model id the provider does
+/// not have only fails at its first call, as `model`'s does.
+fn start_models(
+    models: &ModelResolverRef,
+    model: &str,
+    s: &Settings,
+) -> Result<ResolvedModel, BuildError> {
+    let resolved = models.resolve(model)?;
+    if s.agents
+        && let Some(spec) = &s.subagent_model_spec
+        && let Err(source) = models.resolve(spec)
+    {
+        let spec = spec.clone();
+        return Err(BuildError::SubagentModel { spec, source });
+    }
+    Ok(resolved)
+}
+
 /// Build the whole conversation from what the host hands in, behind `ui`;
 /// `prompter` answers the approval mod's asks.
 ///
@@ -99,8 +122,9 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
 /// the tools, the subagent hub, the inbox and the agent over all of it. The
 /// session file then holds the model and effort the conversation starts on.
 /// The agent's hooks are the [`RuntimeHooks`] with the mods' loop events
-/// after them ([`ModLoopHooks`]); a compaction a mod makes is saved like the
-/// runtime's own.
+/// after them ([`ModLoopHooks`](haest_mods::ModLoopHooks)), and the history
+/// file (`history_file`) written after both; a compaction a mod makes is
+/// saved like the runtime's own.
 ///
 /// What goes wrong after that start is told to `ui`, never returned: an MCP
 /// server that did not start, a stdio server a [`World::files`] cannot run, a mod
@@ -121,6 +145,8 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
 ///   its file cannot be created;
 /// - [`Model`](BuildError::Model): the model it would start on cannot be
 ///   used: a malformed spec, an unknown provider, no key for it;
+/// - [`SubagentModel`](BuildError::SubagentModel): with `agents` on, the
+///   `subagent_model` setting's model cannot be used, for the same reasons;
 /// - [`Workspace`](BuildError::Workspace): `workspace = real` in a
 ///   [`World::files`], a spill dir that cannot be made, a sandbox that fails
 ///   to open.
@@ -153,6 +179,7 @@ where
         models,
         plan,
         thinking_summary_warning,
+        remedies,
         #[cfg(feature = "prompt")]
         prompt_template,
         #[cfg(feature = "durable")]
@@ -166,21 +193,19 @@ where
     let (model, effort) = start_on(&settings, session.saved.as_ref(), &opts);
     let facts = CatalogFacts::new(providers.clone());
     let models = models.unwrap_or_else(|| {
-        let mut registry = ProviderRegistry::new(keys.clone())
+        let registry = ProviderRegistry::new(keys.clone())
             .with_custom(providers)
             .with_http(http.clone())
             .with_headers_timeout(settings.timeouts.model_headers)
+            .with_stall_timeout(settings.timeouts.model_stall)
             .with_max_tokens_clamp(settings.clamp_max_tokens)
-            .with_remedies(remedies_of(ui.clone()));
-        if let Some(stall) = settings.timeouts.model_stall {
-            registry = registry.with_stall_timeout(stall);
-        }
+            .with_remedies(remedies.clone());
         match routing {
             Some(routing) => registry.with_routing(routing).into(),
             None => registry.into(),
         }
     });
-    let resolved = models.resolve(&model)?;
+    let resolved = start_models(&models, &model, &settings)?;
     // A summary asked for where the model shows none without an effort
     // (D81): said once, as the conversation starts, unless the host says
     // nobody asked for it by name (D89).
@@ -189,7 +214,14 @@ where
         && effort.is_none()
         && resolved.provider().summary_needs_effort(resolved.model());
     let spill = settings.spill_dir(session.store.session_id());
-    let hooks = RuntimeHooks::new(settings, ui.clone(), session.store, facts);
+    let hooks = RuntimeHooks::new(
+        settings,
+        ui.clone(),
+        remedies,
+        session.store,
+        facts,
+        fs.clone(),
+    );
     let s = hooks.settings();
     if summary_shows_nothing {
         hooks.warn(&format!(
@@ -252,21 +284,38 @@ where
         jobs.set_durable(Some(durable.jobs()));
     }
     let image = match image_options(s, &*keys) {
-        Ok(opts) => opts.map(|o| o.with_http(http)),
+        Ok(opts) => opts.map(|o| o.with_http(http.clone())),
         Err(e) => {
             hooks.warn(&format!("{e}."));
             None
         }
     };
+    let (server_search, search_tool) = web_search(s, &*keys)
+        .unwrap_or_else(|e| {
+            hooks.warn(&format!("{e}."));
+            Search::Off
+        })
+        .split(http);
     let own = own_tools(
         &s.tools,
-        builtin_options(s, jobs.clone()),
+        builtin_options(s, jobs.clone()).with_web_fetch_model(crate::fetch_model::fetch_model(
+            models.clone(),
+            hooks.clone(),
+        )),
         board.clone(),
         found.skills.clone(),
         image,
+        search_tool,
     );
     let background_code = code_background(s, code.is_some(), &sender);
-    let wrapped = Arc::new(WrappedTools::new(own, mcp.clone(), mods.clone(), code));
+    let refused = RefusedTools::default();
+    let wrapped = Arc::new(WrappedTools::new(
+        own,
+        mcp.clone(),
+        mods.clone(),
+        code,
+        refused.clone(),
+    ));
     let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
     ledger.set_remedies(hooks.remedies());
     // A program's own tool spend goes on the conversation's, as a turn's does.
@@ -283,7 +332,7 @@ where
     // a subagent's hooks never ask the conversation's loop hooks.
     let mut shared = SharedDeps::new(models, s.cwd.clone(), found.workspace)
         .with_spill_dir(spill)
-        .with_hooks(ModLoopHooks::new(hooks.clone(), mods.clone()))
+        .with_hooks(MainHooks::new(hooks.clone(), mods.clone()))
         .with_services(hooks.clone())
         .with_facts(hooks.clone())
         .with_turn_caps(hooks.clone())
@@ -291,7 +340,10 @@ where
         .with_remedies(hooks.remedies())
         .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
-    if let Some(search) = s.web_search_options() {
+    if let Some(max) = s.caps.max_output_tokens {
+        shared = shared.with_max_output_tokens(max);
+    }
+    if let Some(search) = server_search {
         shared = shared.with_web_search(search);
     }
     #[cfg(feature = "durable")]
@@ -305,8 +357,13 @@ where
         prompt: prompt.clone(),
         mods: mods.clone(),
         inbox: sender,
+        jobs: jobs.clone(),
     }
     .hub();
+    // A subagent's background job tells that subagent of its end while it runs.
+    if let Some(jobs) = &jobs {
+        jobs.set_subagents(&subagents);
+    }
     let main_hub = s.agents.then(|| subagents.clone());
     // Main's own tools beyond the conversation's: Wait, when its turns are
     // durable (a subagent's run goes on with its turn's, so it never waits).
@@ -327,13 +384,13 @@ where
     // Main's Code, for the programs in the background a resume takes on.
     #[cfg(feature = "durable")]
     let code_behind = main_tools.code_behind();
-    let deferred = DeferredTools::new(main_tools, ToolDeferral::new(s.deferred_tools));
-    let deferral = deferred.deferral().clone();
-    let tools = ToolSourceRef::new(deferred);
+    let deferral = ToolDeferral::new(s.deferred_tools);
+    let tools = refused.deferred(main_tools, deferral.clone());
     let main_prompt = AgentPrompt {
         prompt,
         model_spec: None,
         tools: tools.clone(),
+        prompt_note: hooks.prompt_note(),
     };
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
     let deps = AgentDeps::new(shared, tools, system_prompt);
@@ -352,7 +409,8 @@ where
     }
     let resumed = session.saved.is_some();
     if let Some(saved) = session.saved {
-        agent_opts = restore(&hooks, saved, &ledger, &board, agent_opts);
+        hooks.resumed(&saved);
+        agent_opts = restore(&hooks, saved, &ledger, &board, &refused, agent_opts);
         let tasks = board.list();
         if !tasks.is_empty() {
             hooks.ui().tasks(&tasks);
@@ -437,6 +495,7 @@ where
         mods,
         plan,
         gate,
+        refused,
         inbox,
         subagents,
         jobs,

@@ -49,6 +49,7 @@ fn task(subject: &str) -> NewTask {
         subject: subject.into(),
         description: None,
         active_form: None,
+        metadata: None,
     }
 }
 

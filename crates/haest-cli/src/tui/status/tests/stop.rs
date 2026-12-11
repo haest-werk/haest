@@ -14,7 +14,7 @@ fn while_a_turn_runs_the_row_says_how_to_stop_it() {
         running: vec![JobInfo::new("b1", "sleep 60", "wait")],
     };
     fed.on(&wire_frame(1, running), now);
-    let idle = text(&fed.row.activity(now, 0, 200));
+    let idle = text(&fed.row.activity(now, 200));
     assert!(idle.contains("1 job") && !idle.contains(STOP), "{idle}");
 
     let start = LoopEvent::ToolCallStart {
@@ -22,9 +22,9 @@ fn while_a_turn_runs_the_row_says_how_to_stop_it() {
         name: "Bash".into(),
     };
     fed.on(&loop_frame(2, start), now);
-    let wide = text(&fed.row.activity(now, 0, 200));
+    let wide = text(&fed.row.activity(now, 200));
     assert!(wide.ends_with(STOP) && wide.contains("1 job"), "{wide}");
-    let narrow = text(&fed.row.activity(now, 0, 24));
+    let narrow = text(&fed.row.activity(now, 24));
     assert!(!narrow.contains(STOP) && !narrow.is_empty(), "{narrow}");
 }
 
@@ -40,9 +40,9 @@ fn once_a_stop_is_asked_the_row_says_a_second_ctrl_c_quits() {
     };
     fed.on(&loop_frame(1, start), now);
     assert!(fed.row.set_stopping(true) && !fed.row.set_stopping(true));
-    let stopping = text(&fed.row.activity(now, 0, 200));
+    let stopping = text(&fed.row.activity(now, 200));
     assert!(stopping.ends_with(QUIT), "{stopping}");
     assert!(fed.row.set_stopping(false));
-    let again = text(&fed.row.activity(now, 0, 200));
+    let again = text(&fed.row.activity(now, 200));
     assert!(again.ends_with(STOP), "{again}");
 }

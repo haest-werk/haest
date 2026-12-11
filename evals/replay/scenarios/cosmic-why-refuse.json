@@ -1,0 +1,7 @@
+{
+  "name": "cosmic-why-refuse",
+  "session": "~/.rclaude/haest/sessions/92bb89b9-2b25-4d6d-ba1f-59f87f939ceb.jsonl",
+  "at": 62,
+  "request": "fixtures/rclaude-cosmic.request.json",
+  "issue": "\"why do you refuse to answer the question if you added it to Remote Claude?\" answered with a bare EndTurn, zero tool calls"
+}

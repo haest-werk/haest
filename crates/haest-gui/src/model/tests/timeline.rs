@@ -81,6 +81,34 @@ fn the_calls_of_one_batch_stack_one_lane_each_and_end_at_their_answers() {
     assert!(!s.timelines[MAIN].is_running());
 }
 
+/// A turn a cap stopped names the cap on its track, though it ends
+/// `max_tokens` like a turn the model's own output limit cut; one the
+/// model finished says nothing, and a running one says it runs.
+#[test]
+fn a_track_a_cap_stopped_names_the_cap_not_max_tokens() {
+    let mut s = session();
+    let steps = Limit::TurnSteps(3);
+    feed(
+        &mut s,
+        vec![
+            user("a"),
+            stopped(steps),
+            user("b"),
+            cut_off(),
+            user("c"),
+            turn_end(),
+            user("d"),
+        ],
+    );
+    let endings: Vec<_> = s.timelines[MAIN].turns.iter().map(Turn::ending).collect();
+    let (capped, cut) = (endings[0].clone().unwrap(), endings[1].clone().unwrap());
+    assert_ne!(capped, cut);
+    assert!(capped.contains(steps.setting()), "{endings:?}");
+    assert!(cut.contains("max tokens"), "{endings:?}");
+    assert_eq!(endings[2], None);
+    assert!(endings[3].is_some(), "a running turn says so: {endings:?}");
+}
+
 #[test]
 fn steering_input_does_not_open_a_second_turn() {
     let mut s = session();

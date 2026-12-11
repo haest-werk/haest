@@ -17,6 +17,10 @@
 pub struct NewJob {
     command: String,
     description: Option<String>,
+    /// T93's yield path: the exit notice is held in the entry instead of
+    /// told, until [`JobHub::unmute`](super::JobHub::unmute) says the job
+    /// outlived its foreground call (finished in-window: told inline already).
+    muted: bool,
 }
 
 impl NewJob {
@@ -25,7 +29,15 @@ impl NewJob {
         Self {
             command: command.into(),
             description: None,
+            muted: false,
         }
+    }
+
+    /// The same job with its exit notice muted (see the field).
+    #[must_use]
+    pub(crate) fn with_muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
+        self
     }
 
     /// The same job described as `description` (Bash passes the call's own).
@@ -45,9 +57,9 @@ impl NewJob {
         self.description.as_deref().unwrap_or(&self.command)
     }
 
-    /// Its command and its description, moved out.
-    pub(super) fn into_parts(self) -> (String, String) {
+    /// Its command, its description and its muted flag, moved out.
+    pub(super) fn into_parts(self) -> (String, String, bool) {
         let description = self.description.unwrap_or_else(|| self.command.clone());
-        (self.command, description)
+        (self.command, description, self.muted)
     }
 }

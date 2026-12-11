@@ -42,13 +42,11 @@ fn ended(key: &str, text: &str) -> String {
     line(&SessionRecord::RunEnd {
         t: 1,
         key: RunKey::new(key),
-        end: RunEnd {
-            stop_reason: StopReason::EndTurn,
-            error: None,
-            text: text.into(),
-            usage: crate::messages::Usage::default(),
-            limit: None,
-        },
+        end: RunEnd::new(
+            crate::TurnOutcome::new(StopReason::EndTurn),
+            text.into(),
+            crate::messages::Usage::default(),
+        ),
     })
 }
 
@@ -136,6 +134,52 @@ fn a_compaction_that_summarised_part_of_the_run_keeps_what_it_kept() {
     let run = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
     assert_eq!(run.base, 1, "after the summary");
     assert_eq!(texts(&run.messages), ["two"]);
+}
+
+/// The model's edit of its history file, as `history` keeps it.
+fn history(messages: Vec<Message>) -> String {
+    line(&SessionRecord::History { t: 1, messages })
+}
+
+/// A history edit moves the run's start as a compaction does: behind what
+/// the edit left before the run when it kept the run whole, after the first
+/// message when it changed it.
+#[test]
+fn a_history_edit_during_a_run_moves_its_base_as_a_compaction_does() {
+    let went = Message::Assistant(text_answer("went"));
+    let file = [
+        user("a"),
+        answer("b"),
+        user("c"),
+        answer("d"),
+        run("s/1", 4),
+        user("go"),
+        answer("went"),
+        history(vec![
+            Message::user("c, shortened"),
+            Message::user("go"),
+            went,
+        ]),
+        user("more"),
+    ]
+    .join("\n");
+    let kept = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(kept.base, 1);
+    assert_eq!(texts(&kept.messages), ["go", "went", "more"]);
+
+    let two = Message::Assistant(text_answer("two"));
+    let file = [
+        user("a"),
+        run("s/1", 1),
+        user("go"),
+        answer("one"),
+        answer("two"),
+        history(vec![Message::user("a"), two]),
+    ]
+    .join("\n");
+    let changed = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(changed.base, 1, "after the first message");
+    assert_eq!(texts(&changed.messages), ["two"]);
 }
 
 #[test]

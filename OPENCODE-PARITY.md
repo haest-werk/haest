@@ -113,14 +113,20 @@ Or make it the default in `~/.config/haest/config.toml`:
 
 ```toml
 model = "opencode-go:kimi-k3"
-context_window = 1048576
 ```
 
-`context_window` matters because haest's catalog has no row for
-`opencode-go:<model>`. Without the setting haest falls back to 200K and
-compacts a 1M-token model at 160K. Pick the window of the model you actually
-run. `haest models` lists only the built-in catalog, so it will not show Go
-models; the model specs still resolve.
+The bundled catalog has an `OpenCode Go` group (2026-12-09): one
+`opencode-go:<model>` row for each frontier and flash model haest's catalog
+already offers over OpenRouter that Go also serves (Grok 4.7, DeepSeek V4 Pro,
+GLM-5.4, Kimi K3.1 Pro, Kimi K3, Qwen4 Max, MiniMax M4, MiMo-V2.6 Pro, Step 5,
+Hy4, Claude Haiku 5.5, GPT-6 Luna, DeepSeek V4.1 Flash, GLM-5.3 Flash, Qwen3.8
+Flash, MiniMax M3.1 Flash, MiMo-V2.6 Flash). Each row carries Go's window,
+inputs and effort levels, so `haest models` lists them and compaction sizes
+against the real window. The rows only apply to an entry named `opencode-go`.
+They carry no price: Go reports `usage.cost` as `0` inside the subscription,
+and a list price would book spend the plan never charges (and trip
+`subagent_usd` / `max_conversation_usd`). A Go model outside the group still
+resolves; it falls back to a 200K window, so set `context_window` for it.
 
 ### Reasoning effort
 
@@ -153,8 +159,12 @@ levels:
 
 Then `haest -m opencode-go-glm:glm-5.3 -e high`.
 
-The cleaner fix is per-model reasoning facts in `providers.json`; see the
-parity table.
+The `OpenCode Go` catalog rows list each model's levels, but only pickers
+read them today: the wire still sends `reasoning_effort` from the entry's
+`reasoningEffort` alone (`compat/convert.rs`, `reasoning_effort_extras`), so
+an `opencode-go` entry without it sends no level whatever `-e` says. The fix
+is to fit the level to the model's catalog row when the entry names none;
+see the parity table.
 
 ## Route B: Anthropic Messages
 
@@ -241,20 +251,20 @@ are the whole config.
 |---|---|---|---|
 | Auth | `/connect` OAuth or Console key | API key only | Create a Console personal key; `apiKeyEnv` |
 | Session header | Sent automatically | Sent from the conversation's session id for `opencode.ai` base URLs, or a `sessionHeader` name | None |
-| Model list | Live `/models` picker | `haest models` is the built-in catalog only | `-m` resolves any id; query the Go endpoint |
-| Context window | Per model | 200K fallback for custom providers | `context_window` setting; per-model facts patch |
-| Reasoning effort | Per model variants | Per provider entry | Omit, or one entry per model family; per-model facts patch |
+| Model list | Live `/models` picker | `haest models` lists the catalog's `OpenCode Go` group | `-m` resolves any other id; query the Go endpoint |
+| Context window | Per model | Per model for the `OpenCode Go` rows; 200K fallback for any other Go model | `context_window` setting for a model outside the group |
+| Reasoning effort | Per model variants | Per provider entry on the wire; the catalog rows' levels reach pickers only | Omit, or one entry per model family; fit to the catalog row on the wire |
 | Cost | `usage.cost` plus allowance | Books `usage.cost` (0 on Go) | None; `/budget` will not show Go allowance |
 | Allowance and limits | Console page and `/v1/usage` | None | `curl` the usage endpoint; mod or small tool |
 | Prompt cache | Automatic, keyed by session | Anthropic breakpoints on `type: anthropic`; Go handles Chat Completions | Use the Anthropic route for Claude models |
-| Native web search | Per model | OpenRouter flavor only | Use haest's WebFetch tool |
+| Native web search | Per model | OpenRouter flavor only | `web_search = "exa"` with an `EXA_API_KEY` (haest's WebSearch tool, any provider); haest's WebFetch tool |
 | Free-tier chat models | Available inside OpenCode | `403` outside OpenCode | Use Go models |
 
-The two per-model gaps (context window and effort) have the same root cause:
-`CatalogFacts` only reads `pricing` and `cache` from a `providers.json` entry,
-and `model_info` returns `None` when the built-in catalog has no row. A
-`contextWindow` map and a `reasoning` map per model would close both without
-touching the wire.
+The window gap is closed for the `OpenCode Go` rows: `CatalogFacts::model_info`
+answers from the built-in row by spec, so `opencode-go:<model>` gets its
+window. Another entry name, or a Go model outside the group, still has no row.
+The effort gap remains on the wire: Chat Completions sends the entry's
+`reasoningEffort` levels, never the row's.
 
 ## Models
 
@@ -344,9 +354,9 @@ regions can narrow, and a model that needs Global (LongCat, DeepSeek) returns
 | `400 MissingSessionID` | No `x-opencode-session` header | None for a `baseURL` under `opencode.ai`; name it with `sessionHeader` elsewhere |
 | `401 Invalid credential` | Wrong key, or a key from a workspace without Go | Create a Console personal key in the Go workspace |
 | `403` on one model | Workspace privacy regions, or a free-tier model | Enable Global for restricted models; free-tier models are OpenCode-only |
-| `haest models` has no Go models | It lists the bundled catalog only | Expected; `-m opencode-go:<id>` still resolves |
+| `haest models` lacks a Go model | Only the `OpenCode Go` group is bundled, and only under the entry name `opencode-go` | Expected; `-m opencode-go:<id>` still resolves |
 | Spend shows `$0.00` | Go reports `cost: 0` inside the allowance | Expected; check `/v1/usage` for the allowance |
-| Compaction at ~160K on a 1M model | No catalog row, so 200K fallback | Set `context_window` |
+| Compaction at ~160K on a 1M model | A Go model outside the catalog group, or another entry name: 200K fallback | Set `context_window` |
 
 ## Verify it
 

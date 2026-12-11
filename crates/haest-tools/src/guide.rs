@@ -27,7 +27,74 @@ pub fn touches_workspace(tool_names: &[impl AsRef<str>]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
+    use haest_core::{
+        ToolSource,
+        deferred_tools::{DeferMode, ToolDeferral},
+        skills::InlineSkills,
+        task_board::TaskBoard,
+    };
+    use tokio_util::sync::CancellationToken;
+
     use super::*;
+    use crate::{
+        AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, BashOptions,
+        BuiltinOptions, DeferredTools, GenerateImageOptions, GenerateImageTool, JobHub,
+        SkillToolOptions, SpawnInput, SpawnOutcome, WebSearchTool, agent_tools, builtin_tools,
+        inbox,
+    };
+
+    struct Nowhere;
+
+    #[async_trait]
+    impl AgentDirectory for Nowhere {
+        async fn spawn(
+            &self,
+            _: &AgentRef,
+            _: SpawnInput,
+            _: &CancellationToken,
+        ) -> Result<SpawnOutcome, AgentError> {
+            Ok(SpawnOutcome::new("", 0.0))
+        }
+        fn deliver(&self, _: AgentMessage) -> Result<String, AgentError> {
+            Ok(String::new())
+        }
+        fn stop(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    /// T81: a tool with no line of its own is one the system prompt never
+    /// teaches, and the model reaches for whatever the guide does name. Every
+    /// tool this crate offers says when to use it, ToolSearch included.
+    #[tokio::test]
+    async fn every_tool_this_crate_offers_says_when_to_use_it() {
+        let opts = BuiltinOptions::new()
+            .with_bash(
+                BashOptions::default()
+                    .with_jobs(JobHub::new(inbox::NoInbox))
+                    .with_monitor(true),
+            )
+            .with_tasks(TaskBoard::default())
+            .with_skill(SkillToolOptions::new(InlineSkills::default()));
+        let mut tools = builtin_tools(opts);
+        tools.extend(agent_tools(
+            Nowhere,
+            AgentRef::main(),
+            AgentToolOptions::default(),
+        ));
+        tools.push(GenerateImageTool::new(GenerateImageOptions::new("k")));
+        tools.push(WebSearchTool::new("k"));
+        let deferral =
+            ToolDeferral::new(DeferMode::Grow).deferring_all_except(Vec::<String>::new());
+        tools.extend(DeferredTools::new(tools.clone(), deferral).tools());
+        let untaught: Vec<_> = tools
+            .iter()
+            .filter(|t| t.prompt_guide().is_none_or(|l| l.trim().is_empty()))
+            .map(|t| t.name().to_string())
+            .collect();
+        assert!(untaught.is_empty(), "no guide line: {untaught:?}");
+    }
 
     #[test]
     fn bash_and_the_file_tools_touch_the_workspace_and_nothing_else_does() {

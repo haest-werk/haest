@@ -20,7 +20,7 @@ use crate::{
     config,
     state::{Announced, subagent_session},
     tell::Teller,
-    translate::stream_plan,
+    translate::{shown, stream_plan},
 };
 
 mod event;
@@ -151,8 +151,8 @@ impl Forwarder {
                 let parent = parent.unwrap_or_else(|| self.tell.session.clone());
                 let session = subagent_session(&self.tell.session, id);
                 let started = SubagentUpdate::new(session.clone())
-                    .title(name.clone())
-                    .description(description.clone())
+                    .title(shown(name))
+                    .description(shown(description))
                     .state(StateUpdate::Running(RunningStateUpdate::new()));
                 self.tell
                     .send(&parent, SessionUpdate::SubagentUpdate(started));

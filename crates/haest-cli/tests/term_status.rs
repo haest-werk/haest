@@ -12,7 +12,7 @@ use std::{fs::File, time::Duration};
 
 use running::{Files, Running, haest_on, served};
 use support::{
-    Home, Reply, bash,
+    HOLD_SH, Home, Reply, bash,
     osc::{bars, msgs, reports, states},
     pty::Pty,
 };
@@ -159,13 +159,6 @@ fn ctrl_c_reports_idle_and_leaves_the_record_cleared() {
     assert_eq!(seen[seen.len() - 2..], ["idle", "clear"], "{seen:?}");
 }
 
-/// What `hold.sh` runs: a process that leaves the tool's group, says so
-/// (the file `held`) and holds its output 4 s, which the stop's kill never
-/// reaches, so the stopped call waits for its output a while; then a long
-/// sleep.
-const HOLD: &str =
-    "perl -e 'use POSIX qw(setsid); setsid(); open(F, \">held\"); close(F); sleep 4' &\nsleep 30\n";
-
 /// After the first Ctrl+C the turn may take its time to stop (here a call
 /// whose output is held): meanwhile the spinner's line says a second
 /// Ctrl+C quits, where it said what stops the turn.
@@ -173,7 +166,7 @@ const HOLD: &str =
 fn after_the_first_ctrl_c_the_spinner_says_a_second_quits() {
     let script = [bash("sh hold.sh"), Reply::Text("held".into())];
     let (home, _model) = served("ts-quit-key", script);
-    std::fs::write(home.0.join("w/hold.sh"), HOLD).unwrap();
+    std::fs::write(home.0.join("w/hold.sh"), HOLD_SH).unwrap();
     let (pty, end) = Pty::open();
     let out = File::create(home.0.join("out.txt")).unwrap();
     let files = Files {

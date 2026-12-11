@@ -15,7 +15,7 @@ use haest_core::{
 };
 
 use crate::{
-    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
+    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload, QueuedInput,
     TimeoutSettings,
     sets::{AnvilKinds, BuiltinTools},
 };
@@ -30,7 +30,8 @@ pub const DEFAULT_MODEL: &str = "openrouter:anthropic/claude-sonnet-5.5";
 /// paths are only values until a runtime uses them). Each field is the haest
 /// setting of the same name, so `skill_catalog` is also the TOML key
 /// haest-config reads into it, `HAEST_SKILL_CATALOG` and `--skill-catalog`
-/// (`model_spec` is the `model` setting); the caps are grouped in
+/// (`model_spec` is the `model` setting, `subagent_model_spec` the
+/// `subagent_model` one); the caps are grouped in
 /// [`CapSettings`] and haest-core's [`SubagentCaps`].
 ///
 /// The helper methods turn fields into what the loop and the tools take:
@@ -96,6 +97,21 @@ pub struct Settings {
     pub skills: SkillSources,
     /// List the skills in the system prompt, so the model picks them on its own.
     pub skill_catalog: bool,
+    /// The conversation's history is a file the model may edit (Freehand,
+    /// arXiv 2612.02442): haest-runtime writes it as `{"messages": [...]}`
+    /// before every model call of the conversation's own agent, in the
+    /// session file's form of a message, and tells the model where it is.
+    /// When the model changed it, the next call sends its version, with the
+    /// messages added since the file was written after it; an edit that
+    /// does not parse, or that leaves a tool call without its result, is
+    /// not taken, and the model is told why; one the API rejects is undone
+    /// when the turn it ended ends. Bare: off.
+    pub history_file: bool,
+    /// After each step of the conversation's own agent that ran tools, a
+    /// line for the model: the step, the context size, the tokens and cost
+    /// so far, and the time since the session began (Freehand's meter).
+    /// Bare: off.
+    pub meter: bool,
     /// The built-in tools the model gets.
     pub tools: BuiltinTools,
     /// The Code tool: a JavaScript run that calls the other tools.
@@ -115,9 +131,20 @@ pub struct Settings {
     /// turns to unlisting servers. 0 = no budget, every line listed. Bare:
     /// 3,000, haest-code's `CATALOG_TOKENS`.
     pub code_catalog_tokens: usize,
-    /// Agent, SendMessage and StopAgent: the model may start subagents.
+    /// Agent, SendMessage and TaskStop: the model may start subagents.
     pub agents: bool,
-    /// The provider's web search, by engine; None = off. Only OpenRouter runs one.
+    /// The Agent and Bash descriptions teach delegating and waiting: when to
+    /// start a subagent, how to brief one, never another agent program
+    /// through Bash, and one call that waits for a condition instead of a
+    /// series of sleeps. Off keeps the 0.8.0 text.
+    pub tool_guidance: bool,
+    /// Monitor, with background jobs (the real workspace and Bash): a
+    /// background command whose every output line reaches the agent that
+    /// started it as a message, until it ends or its timeout.
+    pub monitor: bool,
+    /// The web search, by engine; None = off. OpenRouter's server tool, which
+    /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
+    /// WebSearch tool, when the host answers an `EXA_API_KEY`.
     pub web_search: Option<WebSearchEngine>,
     /// GenerateImage, over OpenRouter with the host's `OPENROUTER_API_KEY`.
     pub image: bool,
@@ -166,11 +193,22 @@ pub struct Settings {
     /// Turns in a row a background job or an agent may start with no human
     /// message; past it haest holds them. 0 = no cap.
     pub max_agent_turns: u32,
+    /// What becomes of input sent while a turn runs ([`QueuedInput`]): it
+    /// joins the turn at its next step, or waits for a turn of its own
+    /// after it. haest-runtime's session answers the driver with it. Bare:
+    /// it joins ([`QueuedInput::Steer`]).
+    pub queued_input: QueuedInput,
     /// The caps on the subagent tree, for haest-tools' hub: depth, how many
     /// at once, and each one's budget (the `max_agent_depth`,
-    /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`
-    /// and `subagent_budgets` settings).
+    /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
+    /// `subagent_budgets` and `subagent_resumes` settings).
     pub subagents: SubagentCaps,
+    /// The `subagent_model` setting: the model spec a subagent runs on when
+    /// its Agent call names none (`openrouter:anthropic/claude-haiku-5.5`), so
+    /// reading and searching go to a cheaper model while main keeps its own.
+    /// A call that names a model still gets it. Read only when `agents` is
+    /// on. Bare: None, the conversation's own model.
+    pub subagent_model_spec: Option<String>,
     /// Where sessions, the REPL's history and spilled tool output go.
     pub data_dir: PathBuf,
     /// haest's own config dir; the human's mods are in `<config_dir>/mods`.
@@ -194,7 +232,8 @@ impl Settings {
     /// for, every brake on.
     ///
     /// No tools, no instruction files, no skills, no Code, no agents, no web
-    /// search, no image tool, no mods, no ANVIL, no wind-down; approvals on, the sandbox workspace,
+    /// search, no image tool, no mods, no ANVIL, no history file or meter, no
+    /// wind-down; approvals on, the sandbox workspace,
     /// [`DEFAULT_MODEL`], MCP tools behind ToolSearch, and the caps in
     /// [`CapSettings`] at their bare values (2 USD and 100 model calls a turn, 20
     /// USD a conversation, ...). `data_dir` is `<home>/.local/share/haest` and
@@ -222,6 +261,8 @@ impl Settings {
             skills: SkillSources::default(),
             clamp_max_tokens: false,
             skill_catalog: false,
+            history_file: false,
+            meter: false,
             tools: BuiltinTools::NONE,
             code: false,
             code_tools: Vec::new(),
@@ -229,11 +270,13 @@ impl Settings {
             code_catalog: CodeCatalog::All,
             code_catalog_tokens: 3_000,
             agents: false,
+            tool_guidance: false,
+            monitor: false,
             web_search: None,
             image: false,
             image_model: None,
             image_models: None,
-            deferred_tools: DeferMode::Proxy,
+            deferred_tools: DeferMode::Grow,
             workspace: WorkspaceMode::Sandbox,
             mods: false,
             project_mods: false,
@@ -245,7 +288,9 @@ impl Settings {
             limits: LimitSettings::default(),
             wind_down_at: WindDown::OFF,
             max_agent_turns: 30,
+            queued_input: QueuedInput::Steer,
             subagents: SubagentCaps::default(),
+            subagent_model_spec: None,
             data_dir: home.join(".local/share/haest"),
             config_dir: home.join(".config/haest"),
             debug: false,
@@ -254,9 +299,9 @@ impl Settings {
         }
     }
 
-    /// The web search a model call carries, or None when `web_search` is off.
-    /// The result caps are haest's ([`WebSearchOptions::new`]: 5 a search, 15 a
-    /// model call).
+    /// The web search `web_search` asks for, or None when it is off. The
+    /// result caps are haest's ([`WebSearchOptions::new`]: 5 a search, 15 a
+    /// model call, the second the server tool's alone).
     pub fn web_search_options(&self) -> Option<WebSearchOptions> {
         self.web_search.map(WebSearchOptions::new)
     }

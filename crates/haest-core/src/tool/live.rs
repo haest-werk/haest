@@ -61,7 +61,7 @@ use super::{ToolRef, ToolSource, Tools};
 ///   the next model call pays one cache miss.
 ///
 /// A host that changes its tools' schemas or descriptions often defers those
-/// tools ([`DeferMode::Proxy`](crate::deferred_tools::DeferMode::Proxy)): the
+/// tools ([`DeferMode::Grow`](crate::deferred_tools::DeferMode::Grow)): the
 /// model is sent only a deferred tool's name and the first sentence of its
 /// description (in ToolSearch's), never its schema, so a change to the rest
 /// costs no miss. A deferred tool added, removed, disabled or enabled still

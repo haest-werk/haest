@@ -24,7 +24,7 @@ use crate::{
     events::LoopEvent,
     messages::{AssistantMessage, Message, StopReason},
     provider::Effort,
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    testing::{ScriptedProvider, error_answer, text_answer, tool_answer},
     tool::ToolOutput,
 };
 
@@ -167,10 +167,7 @@ async fn it_reads_a_running_turns_messages_and_the_turn_goes_on() {
 
 #[tokio::test]
 async fn a_failed_call_is_the_providers_words() {
-    let mut failed = AssistantMessage::start("scripted", "m");
-    failed.stop_reason = StopReason::Error;
-    failed.error_message = Some("overloaded".into());
-    let provider = ScriptedProvider::new([failed]);
+    let provider = ScriptedProvider::new([error_answer("overloaded")]);
     let (agent, _) = agent_with(&provider, Opts::default());
     let err = ask(&agent.view(), "anything?").await.unwrap_err();
     assert!(

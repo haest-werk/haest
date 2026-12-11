@@ -3,7 +3,41 @@
 //! modes of its controlling terminal and queries it (OSC 11), so a run that
 //! reached the developer's terminal would leave it raw.
 
-use std::{os::unix::process::CommandExt, process::Command};
+use std::{
+    os::{fd::OwnedFd, unix::process::CommandExt},
+    process::{Command, Stdio},
+};
+
+use super::LOCAL_KEY;
+
+/// Where a `haest` under test sits on its terminal.
+#[derive(Clone, Copy)]
+pub(crate) enum Seat {
+    /// In the terminal's foreground, as a shell's job is
+    /// ([`in_the_foreground`]): the terminal is its controlling one
+    /// (`/dev/tty`), and Ctrl+C reaches it as SIGINT where the keys are
+    /// cooked.
+    Foreground,
+    /// Its stdio on the terminal, in the session of its own
+    /// [`Home::command`](super::Home::command) starts it in: no
+    /// controlling terminal.
+    Detached,
+}
+
+/// `cmd` (from a [`Home`](super::Home)) on the terminal whose other end is
+/// `end`: its stdin, stdout and stderr, the model's key ([`LOCAL_KEY`]), and
+/// the `seat` it takes. A test's own variables go on `cmd` before or after.
+pub(crate) fn on_terminal(cmd: &mut Command, end: &OwnedFd, seat: Seat) {
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty());
+    match seat {
+        Seat::Foreground => in_the_foreground(cmd),
+        Seat::Detached => {}
+    }
+}
 
 /// `cmd` starts in a session of its own, with no controlling terminal
 /// (`Home::command` starts every haest so). A test's own terminal is its

@@ -43,6 +43,12 @@ pub struct Store {
     /// Replaying a recording: nothing is sent anywhere.
     pub replay: bool,
     link: Link,
+    /// The turns sent so far: the next one's place in that order.
+    turns: u64,
+    /// The texts sent from here that came back unread (no turn read them),
+    /// by session, each with its place in the order sent, until the
+    /// composer takes them ([`Self::take_given_back`]).
+    given_back: std::collections::HashMap<String, Vec<(u64, String)>>,
 }
 
 impl Store {
@@ -57,6 +63,8 @@ impl Store {
             tab: Tab::Stream,
             replay: false,
             link,
+            turns: 0,
+            given_back: Default::default(),
         }
     }
 
@@ -173,11 +181,39 @@ impl Store {
         tag: Tag,
         result: Result<Option<serde_json::Value>, LinkError>,
     ) {
-        let Some(s) = self.session_mut(sid) else {
+        let Some(s) = self.sessions.iter_mut().find(|s| s.sid == sid) else {
             return;
         };
+        // No turn read it (the person stopped first, or its second try also
+        // ended before reading it), or it never reached the haest: its text
+        // goes back into the composer, nothing refused.
+        if let (
+            Tag::Turn { sent, text },
+            Err(e @ (LinkError::Unread { .. } | LinkError::NotSent { .. })),
+        ) = (&tag, &result)
+        {
+            if let LinkError::NotSent { .. } = e {
+                let said = format!(
+                    "Your message was {}; it is back in the composer.",
+                    report(e)
+                );
+                s.note(NoticeLevel::Warning, said);
+            }
+            let back = self.given_back.entry(sid.to_owned()).or_default();
+            back.push((*sent, text.clone()));
+            return;
+        }
+        let not_sent = matches!(result, Err(LinkError::NotSent { .. }));
         match (tag, result.map_err(|e| report(&e))) {
             (Tag::Answer(ask, _), Ok(_)) => s.answered(ask),
+            // It never reached the haest, which still waits on the ask.
+            (Tag::Answer(ask, _), Err(why)) if not_sent => {
+                s.unanswered(ask);
+                s.note(
+                    NoticeLevel::Warning,
+                    format!("The answer was {why}; answer it again."),
+                );
+            }
             (Tag::Answer(ask, _), Err(why)) => {
                 s.answered(ask);
                 s.note(
@@ -185,7 +221,7 @@ impl Store {
                     format!("The answer was not taken: {why}"),
                 );
             }
-            (Tag::Turn, Err(why)) => {
+            (Tag::Turn { .. }, Err(why)) => {
                 s.note(NoticeLevel::Error, format!("The input was refused: {why}"));
             }
             (Tag::Interrupt, Err(why)) => {
@@ -205,21 +241,16 @@ impl Store {
             }
             (Tag::SetModel(model), Ok(_)) => s.model = model,
             (Tag::SetEffort(effort), Ok(_)) => s.effort = effort,
-            (Tag::Turn | Tag::Interrupt, Ok(_)) => {}
+            (Tag::Turn { .. } | Tag::Interrupt, Ok(_)) => {}
         }
     }
 
     /// Follow `sid` and show it.
     pub fn attach(&mut self, sid: &str) {
         if self.session(sid).is_none() {
-            let access = self
-                .found
-                .iter()
-                .flatten()
-                .find(|f| f.sid == sid)
-                .map_or(Access::Watch, |f| f.access);
-            let mut s = SessionModel::new(sid, access);
-            if let Some(f) = self.found.iter().flatten().find(|f| f.sid == sid) {
+            let found = self.found.iter().flatten().find(|f| f.sid == sid);
+            let mut s = SessionModel::new(sid, found.map_or(Access::Watch, |f| f.access));
+            if let Some(f) = found {
                 s.model = f.model.clone();
                 s.session = f.session.clone();
                 s.pid = f.pid;
@@ -256,6 +287,7 @@ impl Store {
     pub fn detach(&mut self, sid: &str) {
         self.link.send(Cmd::Detach { sid: sid.into() });
         self.sessions.retain(|s| s.sid != sid);
+        self.given_back.remove(sid);
         if self.selected.as_deref() == Some(sid) {
             self.selected = self.sessions.last().map(|s| s.sid.clone());
         }
@@ -295,7 +327,23 @@ impl Store {
         if text.trim().is_empty() {
             return false;
         }
-        self.command(&sid, Request::turn(text), Tag::Turn)
+        self.turns += 1;
+        let tag = Tag::Turn {
+            sent: self.turns,
+            text: text.clone(),
+        };
+        self.command(&sid, Request::turn(text), tag)
+    }
+
+    /// The shown haest's texts that came back unread (no turn read them)
+    /// since the last take, each with its place in the order sent, in that
+    /// order, for the composer to put back
+    /// ([`GivenBack`](haest::wire::GivenBack)). Taken: each comes back once.
+    pub fn take_given_back(&mut self) -> Vec<(u64, String)> {
+        let sid = self.selected.as_deref().unwrap_or_default();
+        let mut back = self.given_back.remove(sid).unwrap_or_default();
+        back.sort_by_key(|(sent, _)| *sent);
+        back
     }
 
     /// Stop the shown haest's running turn.
@@ -354,71 +402,4 @@ impl SessionModel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::approval_queue;
-
-    fn frame(line: &str) -> Event {
-        let frame: haest::session::Frame = serde_json::from_str(line).unwrap();
-        Event::Frame {
-            sid: frame.sid.clone(),
-            frame: Box::new(frame),
-        }
-    }
-
-    fn store_with_an_ask() -> Store {
-        let mut store = Store::new(PathBuf::from("/x"), Link::detached());
-        let found = Found {
-            sid: "s1".into(),
-            session: "a".into(),
-            model: "p:m".into(),
-            pid: 1,
-            access: Access::Command,
-            started_ms: 1,
-        };
-        store.apply(Event::Sessions(vec![found.clone()]));
-        store.apply(Event::Attached {
-            sid: "s1".into(),
-            found,
-        });
-        store.apply(frame(
-            r#"{"v":1,"sid":"s1","seq":5,"ts":10,"path":["main"],"type":"approval_ask","ask":1,"toolName":"Bash","description":"d","preview":"rm -rf x","key":null}"#,
-        ));
-        store
-    }
-
-    // Found in the screenshots: a lost haest's ask stayed in the queue
-    // ("1 waiting"), though nothing can answer it.
-    #[test]
-    fn a_lost_connection_takes_its_asks_out_of_the_queue() {
-        let mut store = store_with_an_ask();
-        assert_eq!(approval_queue(&store.sessions).len(), 1);
-        store.apply(Event::Lost {
-            sid: "s1".into(),
-            why: "gone".into(),
-        });
-        assert!(approval_queue(&store.sessions).is_empty());
-    }
-
-    // And reconnecting follows the stream from its start, so an ask the
-    // haest still waits on arrives again (from after the last seq it would
-    // be skipped).
-    #[test]
-    fn reconnecting_rebuilds_the_session_so_a_pending_ask_returns() {
-        let mut store = store_with_an_ask();
-        store.apply(Event::Lost {
-            sid: "s1".into(),
-            why: "gone".into(),
-        });
-        store.reconnect("s1");
-        let s = store.session("s1").unwrap();
-        assert_eq!(
-            (s.conn.clone(), s.last_seq, s.model.as_str()),
-            (Conn::Connecting, 0, "p:m")
-        );
-        store.apply(frame(
-            r#"{"v":1,"sid":"s1","seq":5,"ts":10,"path":["main"],"type":"approval_ask","ask":1,"toolName":"Bash","description":"d","preview":"rm -rf x","key":null}"#,
-        ));
-        assert_eq!(approval_queue(&store.sessions).len(), 1);
-    }
-}
+mod tests;

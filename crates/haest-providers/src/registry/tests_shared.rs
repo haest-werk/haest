@@ -124,7 +124,7 @@ async fn every_dialect_the_registry_builds_ends_a_silent_stream_at_its_stall_tim
         let reg = ProviderRegistry::new(keys)
             .with_http(t.clone())
             .with_retry(RetryPolicy::none())
-            .with_stall_timeout(std::time::Duration::from_millis(20));
+            .with_stall_timeout(Some(std::time::Duration::from_millis(20)));
         let r = reg.resolve(spec).unwrap();
         let (_, msg) = tokio::time::timeout(
             std::time::Duration::from_secs(5),

@@ -110,6 +110,26 @@ fn anthropic_tool_media_rides_inside_the_tool_result() {
     assert_eq!(types(&results[1]["content"]), ["text", "document"]);
 }
 
+/// A whitespace-only text part is never sent: Anthropic refuses it (400,
+/// verified live in T92 review F1), and a reply the loop replays after
+/// its empty-reply re-prompt may hold one. Real text beside it still goes.
+#[test]
+fn anthropic_drops_whitespace_only_text_parts() {
+    let mut answer = AssistantMessage::start("anthropic", "m");
+    answer.content = vec![
+        AssistantPart::Text {
+            text: " \n\t".into(),
+        },
+        AssistantPart::Text {
+            text: "the answer".into(),
+        },
+    ];
+    let msgs = to_anthropic_messages(&[Message::Assistant(answer)], "anthropic", FIVE, false);
+    let blocks = msgs[0]["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["text"], "the answer");
+}
+
 #[test]
 fn anthropic_gets_no_audio_it_becomes_a_text_block() {
     let audio = part(MediaKind::Audio, "audio/wav", "CC", "x.wav");

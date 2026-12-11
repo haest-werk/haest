@@ -89,6 +89,43 @@ async fn the_hook_before_each_model_call_may_replace_history() {
     assert!(matches!(&sent[0], Message::User(u) if u.content == "new"));
 }
 
+/// Adds a note after the history before each call, telling `on_message`
+/// nothing of it: what it counts are the loop's own messages.
+#[derive(Default)]
+struct Noting(std::sync::atomic::AtomicUsize);
+#[async_trait]
+impl AgentHooks for Noting {
+    fn on_message(&self, _: &Message) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    async fn before_model_call(
+        &self,
+        agent: &mut Agent,
+        _: &CancellationToken,
+    ) -> Result<(), BoxError> {
+        agent.push_message(Message::user("a note"));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_hook_before_each_model_call_may_add_a_message_on_its_own() {
+    let p = ScriptedProvider::new([text_answer("a")]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    let hooks = Arc::new(Noting::default());
+    agent.map_deps(|d| d.with_hooks(hooks.clone()));
+    collect(&mut agent, "new").await;
+    let sent = &p.requests()[0].messages;
+    assert_eq!(*sent, [Message::user("new"), Message::user("a note")]);
+    assert_eq!(
+        agent.history().len(),
+        3,
+        "the note stays, the answer after it"
+    );
+    let seen = hooks.0.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(seen, 2, "the input and the answer only");
+}
+
 /// Advertises its first tool only; the rest it keeps back, callable by name.
 struct KeptBack(crate::tool::Tools);
 

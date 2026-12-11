@@ -95,7 +95,7 @@ fn the_turn_then_the_prompt(frames: &[Frame], markdown: bool, at: usize) -> Vec<
         screen: tty.pipes().1,
         printed,
     };
-    let mut open = Some(tx);
+    let mut open = Some(tx.into());
     for (i, frame) in frames.iter().enumerate() {
         if i == at {
             r.prompt_opens(open.take());
@@ -154,7 +154,7 @@ fn a_line_cut_by_the_humans_turn(rest: &str, reopen: bool) -> (Vec<String>, Stri
         printed,
     };
     let text = |text: &str| LoopEvent::TextDelta { text: text.into() };
-    r.prompt_opens(Some(tx.clone()));
+    r.prompt_opens(Some(tx.clone().into()));
     prompt.opens();
     r.event(&text("do"), Instant::now());
     prompt.prints();
@@ -162,7 +162,7 @@ fn a_line_cut_by_the_humans_turn(rest: &str, reopen: bool) -> (Vec<String>, Stri
     prompt.screen.write_all(b"steer\n").unwrap();
     r.prompt_closes(Some("steer"));
     if reopen {
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         prompt.opens();
     }
     r.event(&text(rest), Instant::now());

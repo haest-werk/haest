@@ -58,8 +58,7 @@ impl Stream {
         // the terminal only where stderr is the one drawn on.
         let drawn = !cli.args.json && !stdio && term.draws_color();
         let theme = drawn.then(|| palette::install(&config.theme, &config.settings));
-        let ui = TermUi::with_hub(term, hub.clone()).with_sources(loaded.resolved.clone());
-        let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
+        let ui = Arc::new(TermUi::with_hub(term, hub.clone()));
         let shown = (!stdio).then(|| term::show(&ui));
         let theme = theme.flatten();
         loaded.notes.iter().chain(&theme).for_each(|n| ui.warn(n));

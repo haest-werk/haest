@@ -3,6 +3,7 @@
 
 use super::{ReplayedRun, RunEnd, RunKey};
 use crate::{
+    TurnOutcome,
     messages::{Message, StopReason},
     session::{Line, SessionRecord, answer_interrupted, compact, live_lines, split_pending},
 };
@@ -132,7 +133,11 @@ impl Found {
                 kept,
                 held_open,
                 ..
-            } => self.compacted(&summary, kept, held_open),
+            } => self.rebased(|messages| compact(messages, &summary, kept, held_open)),
+            SessionRecord::History { messages, .. } => self.rebased(|history| {
+                *history = messages;
+                0
+            }),
             // A rewind is the human's, between turns, and never cuts from
             // under an open turn: a run still open here was gone past (by
             // a turn the rewind may have dropped) and ended where it stopped.
@@ -172,17 +177,9 @@ impl Found {
                     _ => None,
                 })
                 .unwrap_or_default();
-            run.end = Some(RunEnd {
-                stop_reason: StopReason::Aborted,
-                error: None,
-                text,
-                usage: run
-                    .turn
-                    .as_ref()
-                    .map(|t| t.usage.clone())
-                    .unwrap_or_default(),
-                limit: None,
-            });
+            let usage = (run.turn.as_ref()).map(|t| t.usage.clone());
+            let aborted = TurnOutcome::new(StopReason::Aborted);
+            run.end = Some(RunEnd::new(aborted, text, usage.unwrap_or_default()));
         }
     }
 
@@ -193,9 +190,12 @@ impl Found {
         }
     }
 
-    /// A compaction: the conversation's messages compacted, and the open
-    /// run's start moved to where its messages are now.
-    fn compacted(&mut self, summary: &str, kept: usize, held_open: bool) {
+    /// A compaction or a history edit: the conversation's messages replaced
+    /// by `replace` (which returns the results it dropped), and the open
+    /// run's start moved to where its messages are now. When some of them
+    /// are gone (summarised, or edited), the run starts after the first
+    /// message: a resume rebuilds the same history from either side of it.
+    fn rebased(&mut self, replace: impl FnOnce(&mut Vec<Message>) -> usize) {
         let ours: Option<Vec<Message>> = self.from.map(|from| {
             self.messages[from..]
                 .iter()
@@ -203,7 +203,7 @@ impl Found {
                 .cloned()
                 .collect()
         });
-        self.corrupt += compact(&mut self.messages, summary, kept, held_open);
+        self.corrupt += replace(&mut self.messages);
         if let (Some(ours), Some(run)) = (ours, self.run.as_mut()) {
             let len = self.messages.len();
             // Every message of the run survived: they are the last ones.

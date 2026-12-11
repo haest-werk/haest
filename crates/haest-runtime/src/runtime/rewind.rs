@@ -75,6 +75,7 @@ impl<U> Runtime<U> {
         // In force from the moment the record is queued, as in the file.
         let history = self.agent.history().to_vec();
         self.agent.replace_history(cut.session.messages.clone());
+        self.hooks.history_replaced();
         let numbers = (self.hooks).replace_numbers(cut.session.numbers.clone());
         if let Err(source) = store.flush().await {
             let after = self.fs.read(&path).await;

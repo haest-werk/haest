@@ -37,13 +37,21 @@ pub trait SubagentParent: Inbox {
     /// The system prompt for an agent on `model_spec` with `tools`; the hub
     /// appends the subagent note. Built again before every model call.
     async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String;
-    /// What a subagent runs on when the call names no model: the conversation's own.
+    /// What a subagent runs on when its call names no model, and the effort
+    /// it runs at: the conversation's own, or a model the host picks for
+    /// subagents (haest-runtime's `subagent_model` setting).
     fn default_model(&self) -> (String, Option<Effort>);
     /// What the Agent tool of every agent here offers the model: the host's
     /// kinds of subagent (`subagent_type`) and the `model` parameter's text.
     /// Default: no kinds, haest's own text.
     fn agent_tool_options(&self) -> AgentToolOptions {
         AgentToolOptions::default()
+    }
+    /// The background jobs TaskStop stops beside subagents: the hub
+    /// always offers TaskStop over itself, and over these jobs when the
+    /// parent has them. Default: none (subagents only).
+    fn jobs(&self) -> Option<crate::jobs::JobHub> {
+        None
     }
     /// The tools a subagent of `subagent_type` starts from: one of the kinds in
     /// [`agent_tool_options`](Self::agent_tool_options) (the call's, else the
@@ -80,6 +88,17 @@ pub trait SubagentParent: Inbox {
     /// counts toward `max_concurrent` while this runs. `cancel` is the caller's
     /// turn: when it fires, stop whatever the start began and refuse. The hub
     /// never drops a start half done.
+    ///
+    /// With [`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)
+    /// above 0, a member that stopped at a cap is started again here when
+    /// main resumes it: the same `name` and `id`, `parent` main, a
+    /// background start whose brief is main's message, `model_spec` the
+    /// model it ran on, and fresh caps (or the message's budget). It comes
+    /// only after its last run's [`end`](super::MemberRun::end) returned, so
+    /// a host never has two runs of one member open. An `Err` (or a panic)
+    /// then refuses that resume alone: main reads why, the member stays
+    /// resumable, and its name stays taken. `cancel` is the member's own
+    /// stop there, as main's turn may be over.
     ///
     /// # Examples
     ///

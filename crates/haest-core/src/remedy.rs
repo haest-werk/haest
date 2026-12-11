@@ -113,6 +113,73 @@ impl Limit {
             Limit::ThinkingSummary => "thinking_display",
         }
     }
+
+    /// What a front end shows a person under a turn of main's (the
+    /// conversation's own agent) this limit stopped, when it is a turn cap:
+    /// the next message starts a new turn, under fresh caps. None for every
+    /// other limit. haest's own stop text never says it, since an agent
+    /// reads that too (a subagent's stop is its parent's result); a front
+    /// end reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    ///
+    /// For main's turn only: a subagent's `TurnEnd` can carry
+    /// [`Repeats`](Self::Repeats) and [`TurnTokens`](Self::TurnTokens) too,
+    /// and the person's next message goes to main, not to it.
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    ///
+    /// let hint = "Post a message to continue; the turn caps reset each turn.";
+    /// assert_eq!(Limit::TurnSteps(40).next_turn_hint(), Some(hint));
+    /// assert_eq!(Limit::SubagentSteps(40).next_turn_hint(), None);
+    /// ```
+    pub fn next_turn_hint(&self) -> Option<&'static str> {
+        matches!(
+            self,
+            Limit::TurnSteps(_)
+                | Limit::TurnTime(_)
+                | Limit::TurnUsd(_)
+                | Limit::TurnTokens(_)
+                | Limit::Repeats(_)
+        )
+        .then_some("Post a message to continue; the turn caps reset each turn.")
+    }
+
+    /// How a front end names a turn this limit stopped, on the line that
+    /// says how a turn ended: the cap, by its [`setting`](Self::setting).
+    /// A turn cap or the budget ends a turn
+    /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens), as the
+    /// model's own output limit does, and a request too big ends it
+    /// [`StopReason::Error`](crate::StopReason::Error), as a failed model
+    /// call does: the stop reason alone cannot name the cap, so a front end
+    /// reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    ///
+    /// None for the limits that stop no turn:
+    /// [`SandboxEdits`](Self::SandboxEdits) and
+    /// [`ThinkingSummary`](Self::ThinkingSummary) are no caps, and at
+    /// [`AgentTurns`](Self::AgentTurns) the next turn is held, not started.
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    ///
+    /// let label = Limit::TurnSteps(40).stop_label();
+    /// assert_eq!(label.as_deref(), Some("capped (max_turn_steps)"));
+    /// assert_eq!(Limit::AgentTurns(20).stop_label(), None);
+    /// ```
+    pub fn stop_label(&self) -> Option<String> {
+        match self {
+            Limit::TurnSteps(_)
+            | Limit::TurnTime(_)
+            | Limit::TurnUsd(_)
+            | Limit::TurnTokens(_)
+            | Limit::Repeats(_)
+            | Limit::RequestTokens(_)
+            | Limit::Conversation(_)
+            | Limit::SubagentSteps(_)
+            | Limit::SubagentTime(_)
+            | Limit::SubagentUsd(_) => Some(format!("capped ({})", self.setting())),
+            Limit::AgentTurns(_) | Limit::SandboxEdits | Limit::ThinkingSummary => None,
+        }
+    }
 }
 
 type Remedy = dyn Fn(Limit) -> Option<String> + Send + Sync;

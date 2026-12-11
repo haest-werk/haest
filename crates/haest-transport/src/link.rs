@@ -805,9 +805,15 @@ fn turn_origin(grant: wire::Origin, said: Option<wire::Origin>) -> wire::Origin 
     }
 }
 
-/// A turn's end, as a reply's result: `{"stopReason": ..., "error": ...}`.
+/// A turn's end, as a reply's result: `{"stopReason": ..., "error": ...}`,
+/// and `limit` as `turn_end` carries it when a cap stopped the turn (the
+/// stop reason alone cannot name the cap).
 fn outcome(end: &TurnOutcome) -> Value {
-    json!({"stopReason": end.stop_reason.as_str(), "error": end.error})
+    let mut result = json!({"stopReason": end.stop_reason.as_str(), "error": end.error});
+    if let Some(limit) = end.limit {
+        result["limit"] = json!(limit);
+    }
+    result
 }
 
 /// A `set_effort` word as the effort: none (or `default`) is the model's

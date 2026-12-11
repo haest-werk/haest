@@ -20,7 +20,8 @@ macro_rules! endpoint_options {
             api: $api:literal,
             url: $url:literal,
             path: $path:literal,
-            key: $key:literal $(,)?
+            key: $key:literal,
+            auth: $auth:expr $(,)?
         }
     ) => {
         $(#[$meta])*
@@ -28,6 +29,7 @@ macro_rules! endpoint_options {
         pub struct $name {
             pub(crate) id: String,
             pub(crate) api_key: String,
+            pub(crate) auth_scheme: $crate::send::AuthScheme,
             pub(crate) base_url: Option<String>,
             pub(crate) headers: Vec<(String, String)>,
             pub(crate) session_header: Option<String>,
@@ -41,6 +43,7 @@ macro_rules! endpoint_options {
                 Self {
                     id: id.into(),
                     api_key: api_key.into(),
+                    auth_scheme: $auth,
                     base_url: None,
                     headers: Vec::new(),
                     session_header: None,
@@ -124,6 +127,7 @@ macro_rules! endpoint_options {
                 f.debug_struct(stringify!($name))
                     .field("id", &self.id)
                     .field("api_key", &REDACTED)
+                    .field("auth_scheme", &self.auth_scheme)
                     .field("base_url", &self.base_url.as_deref().map(UrlDebug))
                     .field("headers", &HeaderNames(&self.headers))
                     .field("session_header", &self.session_header.as_deref().map(shown_header_name))
@@ -176,12 +180,13 @@ macro_rules! sender_provider {
 
             /// The same provider ending an answer whose stream, once started,
             /// sends nothing for `stall`: the message ends as an error and is
-            /// not retried (the text already shown would be sent twice). By
-            /// default there is none, and a silent stream waits for the turn's
-            /// cap or a cancel.
+            /// not retried (the text already shown would be sent twice). Any
+            /// byte counts, a keep-alive too. Default
+            /// [`STALL_TIMEOUT`](crate::STALL_TIMEOUT); None: a silent stream
+            /// waits for the turn's time cap or a cancel.
             #[must_use]
-            pub fn with_stall_timeout(mut self, stall: ::std::time::Duration) -> Self {
-                self.sender.stall_timeout = Some(stall);
+            pub fn with_stall_timeout(mut self, stall: Option<::std::time::Duration>) -> Self {
+                self.sender.stall_timeout = stall;
                 self
             }
 

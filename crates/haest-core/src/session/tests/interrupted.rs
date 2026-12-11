@@ -5,7 +5,7 @@
 use super::*;
 use crate::messages::{AssistantMessage, AssistantPart, StopReason, ToolCall, ToolResultMessage};
 
-fn calls(ids: &[&str]) -> Message {
+pub(super) fn calls(ids: &[&str]) -> Message {
     let mut m = AssistantMessage::start("fake", "m");
     m.content = ids
         .iter()
@@ -21,7 +21,7 @@ fn calls(ids: &[&str]) -> Message {
     Message::Assistant(m)
 }
 
-fn result(id: &str) -> Message {
+pub(super) fn result(id: &str) -> Message {
     Message::Tool(ToolResultMessage {
         tool_call_id: id.into(),
         tool_name: "Bash".into(),
@@ -33,7 +33,7 @@ fn result(id: &str) -> Message {
 
 /// Each message as a short tag: u:<text>, a:<call ids>, t:<id>[!] (! = error),
 /// c (a tool change).
-fn shape(messages: &[Message]) -> Vec<String> {
+pub(super) fn shape(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
         .map(|m| match m {
@@ -61,7 +61,7 @@ fn appended(s: &JsonlSessionFile, messages: impl IntoIterator<Item = Message>) {
 }
 
 /// `message`'s record, as the file holds it.
-fn line(message: Message) -> String {
+pub(super) fn line(message: Message) -> String {
     serde_json::to_string(&SessionRecord::Message {
         t: 0,
         n: None,
@@ -138,6 +138,40 @@ fn calls_and_their_results_replay_untouched() {
     let back = replay(&history.clone().map(line).join("\n"));
     assert_eq!(back.messages, history);
     assert_eq!(back.corrupt_lines, 0);
+}
+
+/// Only the last answer's calls with no result stay open, and only when
+/// nothing but results follows it: an earlier one's are answered, and a
+/// result with no call is dropped, as every replay does.
+#[test]
+fn split_pending_leaves_open_only_the_last_answer_s_calls_with_no_result() {
+    let history = vec![
+        Message::user("go"),
+        calls(&["A", "B"]),
+        result("A"),
+        Message::user("next"),
+        calls(&["C", "D", "E"]),
+        result("X"),
+        result("D"),
+    ];
+    let split = split_pending(history.clone());
+    let pending: Vec<&str> = split.pending.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(pending, ["C", "E"]);
+    assert_eq!(pending_calls(&history), split.pending);
+    assert_eq!(
+        shape(&split.messages),
+        ["u:go", "a:A,B", "t:A", "t:B!", "u:next", "a:C,D,E", "t:D"]
+    );
+    assert_eq!(split.dropped, 1, "X answers no call");
+
+    let mut answered = history;
+    answered.push(Message::user("again"));
+    let split = split_pending(answered);
+    assert!(split.pending.is_empty(), "a message follows the results");
+    assert_eq!(
+        shape(&split.messages[6..]),
+        ["t:D", "t:C!", "t:E!", "u:again"]
+    );
 }
 
 #[tokio::test]

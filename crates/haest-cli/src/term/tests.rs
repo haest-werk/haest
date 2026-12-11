@@ -10,8 +10,8 @@ use std::{
 
 use haest::{
     LoopEvent, StopReason,
-    config::{Loader, Markdown},
-    core::{fs::MemFs, remedy::Limit, task_board::NewTask},
+    config::Markdown,
+    core::{fs::MemFs, task_board::NewTask},
     runtime::{BuildOptions, RuntimeInputs, Ui, World, build},
     session::{Body, Hub, SessionPrompter},
     settings::Settings,
@@ -54,7 +54,7 @@ async fn the_prompt_opens_once_the_turn_is_drawn() {
     // stream only once it waits.
     let opens = async {
         ui.shown_so_far().await;
-        ui.term.lock().unwrap().prompt_opens(Some(printer));
+        ui.term.lock().unwrap().prompt_opens(Some(printer.into()));
     };
     // Not `async { show(&ui) }`: an async block yielding the task's handle
     // is denied (clippy::async_yields_async).
@@ -109,6 +109,7 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
         subject: "Read the code".into(),
         description: None,
         active_form: None,
+        metadata: None,
     };
     rt.board().create(task).unwrap();
 
@@ -124,20 +125,22 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
     assert_eq!(seen.expect("no task list came"), ["Read the code"]);
 }
 
-/// A remedy is told where its setting got its value: `thinking_display`
-/// from a profile is changed under that profile's table.
+/// The human's /compact reaches the stream the terminal publishes into, as
+/// a bare `HubUi`'s does: the status says `compacting`, then `idle`.
 #[tokio::test]
-async fn a_remedy_knows_the_profile_that_set_its_setting() {
-    let file = "/h/.config/haest/config.toml";
-    let text = "profile = \"review\"\n[profiles.review]\nthinking_display = \"summarized\"";
-    let fs = MemFs::from_files([(file, text.as_bytes())]);
-    let loader = Loader::new(Settings::bare("/w", "/h"))
-        .user_file()
-        .profile();
-    let loaded = loader.load(&fs).await.unwrap();
-    let ui = TermUi::new(false).with_sources(loaded.resolved);
-    let text = ui.remedy(Limit::ThinkingSummary).unwrap();
-    assert!(text.contains("[profiles.review]"), "{text}");
-    let bare = TermUi::new(false).remedy(Limit::ThinkingSummary).unwrap();
-    assert!(!bare.contains("[profiles."), "{bare}");
+async fn a_compaction_reaches_the_stream_the_terminal_publishes_into() {
+    let hub = Hub::new("c");
+    hub.publish(Path::main(), Outbound::Status(status_of(State::Idle, "m")));
+    let ui = terminal(&hub);
+    let mut sub = hub.subscribe(hub.last_seq());
+    ui.compacting(true);
+    ui.compacting(false);
+    hub.close();
+    let mut states = Vec::new();
+    while let Some(frame) = sub.recv().await {
+        if let Body::Wire(Outbound::Status(s)) = &frame.body {
+            states.push(s.state);
+        }
+    }
+    assert_eq!(states, [State::Compacting, State::Idle]);
 }

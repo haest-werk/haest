@@ -1,12 +1,18 @@
+mod compact;
 mod estimated;
+mod queued;
 mod sandbox;
 mod stop;
+
+use std::time::Instant;
 
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
     wire::{Envelope, JobInfo, State, SubagentStarted},
 };
+use ratatui_core::text::Line;
 use serde_json::json;
+use unicode_width::UnicodeWidthStr;
 
 use super::*;
 use crate::{
@@ -14,7 +20,7 @@ use crate::{
     render::tests::{loop_frame, status_of, wire_frame},
 };
 
-/// The row as the renderer feeds it: each frame, then the turn as the
+/// The row as the renderer feeds it: each frame, then what runs as the
 /// renderer's own `TurnStatus` has it after the frame.
 #[derive(Default)]
 struct Fed {
@@ -24,11 +30,7 @@ struct Fed {
 
 impl Fed {
     fn on(&mut self, frame: &Frame, now: Instant) -> bool {
-        if let Body::Loop(ev) = &frame.body
-            && frame.path.is_main()
-        {
-            self.turn.on(ev, now);
-        }
+        self.turn.on_frame(frame, now);
         self.row.on(frame, &self.turn)
     }
 }
@@ -104,22 +106,16 @@ fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     message.usage.input = 1200;
     message.usage.output = 34;
     assert!(fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now));
-    let running = text(&fed.row.activity(now, 0, 200));
+    let running = text(&fed.row.activity(now, 200));
     assert!(running.contains("cargo test"), "{running}");
     let spent = text(&fed.row.footer(200)[1]);
     assert!(spent.contains("1.2k in / 34 out"), "spent so far: {spent}");
 
     let usage = Usage::default().with_input(5000).with_output(60);
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage,
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     assert!(fed.on(&loop_frame(4, end), now));
     assert!(!fed.row.ticking());
-    assert_eq!(text(&fed.row.activity(now, 0, 200)), "", "nothing runs");
+    assert_eq!(text(&fed.row.activity(now, 200)), "", "nothing runs");
     let [place, spent] = fed.row.footer(200).map(|l| text(&l));
     assert!(spent.contains("5.0k in / 60 out"), "{spent}");
     assert!(place.contains(MODEL), "{place}");
@@ -145,13 +141,7 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
     snapshot.window = Some(200_000);
     fed.on(&wire_frame(1, Outbound::Status(snapshot)), now);
     let usage = Usage::default().with_input(11_300).with_output(654);
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage,
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(2, end), now);
     let [place, spent] = fed.row.footer(80).map(|l| text(&l));
     assert!(place.starts_with("~/p/work (main)"), "{place}");
@@ -183,7 +173,7 @@ fn narrow_rows_fit_and_keep_what_matters() {
     };
     fed.on(&loop_frame(2, start), now);
     for width in [20, 30, 60] {
-        let shown = text(&fed.row.activity(now, 0, width));
+        let shown = text(&fed.row.activity(now, width));
         assert!(shown.width() <= usize::from(width), "{width}: {shown}");
         assert!(shown.contains("Bash"), "{width}: {shown}");
         let [place, spent] = fed.row.footer(width).map(|l| text(&l));
@@ -191,8 +181,13 @@ fn narrow_rows_fit_and_keep_what_matters() {
         assert!(spent.width() <= usize::from(width), "{width}: {spent}");
         assert!(place.ends_with("work (main)"), "{width}: {place}");
     }
-    let wide = text(&fed.row.activity(now, 0, 200));
-    assert!(counts(&wide).contains(&4), "{wide}");
+    let queued: Vec<String> = fed
+        .row
+        .queued(std::iter::empty(), 20)
+        .iter()
+        .map(text)
+        .collect();
+    assert!(counts(&queued.concat()).contains(&4), "{queued:?}");
 }
 
 /// What waits (the stream's queue and the lines typed meanwhile), the jobs
@@ -216,14 +211,14 @@ fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
     };
     assert!(fed.on(&started(3, "a1"), now));
     assert!(fed.on(&started(4, "a2"), now));
-    // 2 queued + 1 typed, 1 job, 2 subagents.
-    assert_eq!(counts(&text(&fed.row.activity(now, 1, 200))), [3, 1, 2]);
+    // 1 job, 2 subagents: what waits has its own rows.
+    assert_eq!(counts(&text(&fed.row.activity(now, 200))), [1, 2]);
 
     let stopped = subagent(5, "a1", Outbound::SubagentStopped { ok: true });
     assert!(fed.on(&stopped, now));
     assert!(fed.on(&wire_frame(6, Outbound::Jobs { running: vec![] }), now));
     assert!(fed.on(&wire_frame(7, status(0)), now));
-    assert_eq!(counts(&text(&fed.row.activity(now, 0, 200))), [1]);
+    assert_eq!(counts(&text(&fed.row.activity(now, 200))), [1]);
     // The same again changes nothing.
     assert!(!fed.on(&wire_frame(8, status(0)), now));
 }
@@ -272,13 +267,7 @@ fn the_sessions_spend_includes_the_running_turns() {
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "counted once");
 
     let usage = Usage::default().with_input(1200).with_cost_usd(0.0005);
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage,
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(5, end), now);
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "at the end");
 }

@@ -126,6 +126,10 @@ fn flat_meta(lines: &[&str]) -> MetaMap {
         let key = line[..idx].trim();
         let value = line[idx + 1..].trim();
         if let Some(end) = block_end(lines, i - 1, value) {
+            // The key was set; record it as unreadable so a reader that
+            // distinguishes present from absent (the skill scan's `agents`)
+            // fails closed instead of reading the block as absent.
+            meta.insert(key.to_string(), Meta::Other);
             i = end;
             continue;
         }

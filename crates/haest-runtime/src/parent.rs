@@ -2,8 +2,9 @@
 //! subagent gets the conversation's deps, the
 //! mod-wrapped base tools (Code included) behind its own deferral, the system
 //! prompt for ITS model and tools plus what the mods append, and runs on the
-//! conversation's current model and effort unless the call names one. Its life
-//! goes to the [`Ui`](crate::Ui).
+//! `subagent_model` setting's model (else the conversation's current one) and
+//! the conversation's effort unless the call names a model. Its life goes to
+//! the [`Ui`](crate::Ui).
 
 use std::sync::Arc;
 
@@ -13,7 +14,9 @@ use haest_core::{
     tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
-use haest_tools::{AGENT_TOOLS, DeferredTools, Inbox, SubagentEvent, SubagentHub, SubagentParent};
+use haest_tools::{
+    AGENT_TOOLS, AgentToolOptions, Inbox, JobHub, SubagentEvent, SubagentHub, SubagentParent,
+};
 
 use crate::{
     RuntimeHooks,
@@ -46,6 +49,9 @@ pub(crate) struct RuntimeParent {
     /// Where a subagent's message for main, or a background subagent's
     /// answer, goes.
     pub(crate) inbox: InboxSender,
+    /// The conversation's background jobs: TaskStop stops them beside
+    /// subagents (T94 S4).
+    pub(crate) jobs: Option<JobHub>,
 }
 
 impl RuntimeParent {
@@ -82,19 +88,42 @@ impl SubagentParent for RuntimeParent {
             prompt: self.prompt.clone(),
             model_spec: Some(model_spec.to_string()),
             tools: Tools::from(tools.to_vec()).into(),
+            prompt_note: None,
         };
         ModSystemPrompt::new(prompt, self.mods.clone())
             .system_prompt()
             .await
     }
 
+    /// The `subagent_model` setting's model, else main's current one.
     fn default_model(&self) -> (String, Option<Effort>) {
-        (self.hooks.model_spec(), self.hooks.effort())
+        let spec = (self.hooks.settings().subagent_model_spec.clone())
+            .unwrap_or_else(|| self.hooks.model_spec());
+        (spec, self.hooks.effort())
+    }
+
+    /// The Agent tool teaches delegating with `tool_guidance` on, and its
+    /// `model` parameter names the `subagent_model` setting's model when one
+    /// is set (haest's own text says a subagent gets the caller's).
+    fn jobs(&self) -> Option<JobHub> {
+        self.jobs.clone()
+    }
+
+    fn agent_tool_options(&self) -> AgentToolOptions {
+        let s = self.hooks.settings();
+        let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
+        match &s.subagent_model_spec {
+            Some(spec) => options.with_model_description(format!(
+                "provider:model to run it on (optional; defaults to {spec}: name your own model for work that needs it)"
+            )),
+            None => options,
+        }
     }
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per
     /// agent). Its Code tool calls its own agent tools `code_tools` allows,
-    /// and runs nothing in the background (main's alone does).
+    /// and runs nothing in the background (main's alone does). A call of a
+    /// tool the session refused is answered as refused, as main's is.
     fn tool_source(&self, mut tools: Tools) -> ToolSourceRef {
         let agents: Tools = (tools.iter())
             .filter(|t| AGENT_TOOLS.contains(&t.name()))
@@ -106,7 +135,8 @@ impl SubagentParent for RuntimeParent {
             tools.push(code);
         }
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
-        DeferredTools::new(tools, deferral).into()
+        let refused = &self.tools.refused;
+        refused.deferred(tools, deferral)
     }
 
     fn on_activity(&self, ids: &[String]) {

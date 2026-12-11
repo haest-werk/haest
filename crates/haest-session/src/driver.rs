@@ -2,19 +2,27 @@
 //! a time, makes changes between turns, and decides what runs next.
 
 mod change;
+mod give_back;
 mod idle;
+mod next;
+mod settle;
 mod sink;
 mod steering;
 mod turn;
+mod waits;
 
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
 use haest_core::TurnOutcome;
-use haest_wire::{Origin, Outbound, Path, Snapshot, State};
+use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use self::{
+    next::{Leftover, Next},
+    waits::{Inside, Waits, waits},
+};
 use crate::{BoxFuture, Control, Driven, DrivenStatus, History, Hub, Input, SessionError};
 
 /// How often the driver looks again while work it waits for is still out
@@ -48,14 +56,6 @@ pub(crate) enum Command<D> {
     Close(oneshot::Sender<()>),
 }
 
-/// Input steered into the last turn and not read by its end: it runs next.
-struct Leftover {
-    human: bool,
-    waiters: Vec<Waiter>,
-    /// How the turn it was steered into ended: theirs, if its text is gone.
-    outcome: TurnOutcome,
-}
-
 pub(crate) struct Driver<D> {
     driven: D,
     hub: Hub,
@@ -73,8 +73,16 @@ pub(crate) struct Driver<D> {
     /// Requests that wait for the running turn to end.
     deferred: VecDeque<Command<D>>,
     leftover: Option<Leftover>,
+    /// The person stopped the running turn ([`Control::Interrupt`]): what
+    /// of theirs it had not read is given back, and what they send from
+    /// then on waits for a turn of its own.
+    stopped: bool,
     /// Holds taken: no turn starts while any is.
     holds: usize,
+    /// What waits inside the conversation ([`Inside`]) when it was last
+    /// asked: what a snapshot counts while a turn, a host's job or an idle
+    /// tick has the conversation.
+    inside: Inside,
     /// What the conversation said about itself after the last change.
     status: DrivenStatus,
     idle: Vec<oneshot::Sender<()>>,
@@ -107,6 +115,7 @@ impl<D: Driven> Driver<D> {
         ending: CancellationToken,
     ) -> Self {
         let status = driven.status();
+        let inside = Inside::of(&driven);
         Self {
             driven,
             hub,
@@ -117,7 +126,9 @@ impl<D: Driven> Driver<D> {
             queue: VecDeque::new(),
             deferred: VecDeque::new(),
             leftover: None,
+            stopped: false,
             holds: 0,
+            inside,
             status,
             idle: Vec::new(),
             settled: Vec::new(),
@@ -163,6 +174,14 @@ impl<D: Driven> Driver<D> {
     async fn serve(&mut self) -> Option<oneshot::Sender<()>> {
         self.publish_status(State::Idle);
         loop {
+            // Every request already sent is read before a turn is claimed,
+            // in the order sent: a stop sent before the next turn began
+            // finds what it gives back still waiting, never that turn.
+            while !self.orphaned
+                && let Ok(cmd) = self.rx.try_recv()
+            {
+                self.deferred.push_back(cmd);
+            }
             while let Some(cmd) = self.deferred.pop_front() {
                 if let Flow::Stop(reply) = self.between(cmd).await {
                     return reply;
@@ -172,9 +191,9 @@ impl<D: Driven> Driver<D> {
                 return None;
             }
             if self.holds == 0
-                && let Some((input, waiters)) = self.next_turn()
+                && let Some(next) = self.next_turn()
             {
-                self.turn(input, waiters).await;
+                self.turn(next).await;
                 continue;
             }
             wake(&mut self.idle);
@@ -207,43 +226,6 @@ impl<D: Driven> Driver<D> {
         }
     }
 
-    /// The next turn to run, and who waits for it: what the last turn left
-    /// unread, then the next turn nobody asked for
-    /// ([`Driven::next_agent_turn`]), then the queued inputs in order (a
-    /// person's through `human_turn`, another program's through the gate).
-    fn next_turn(&mut self) -> Option<(TurnInput, Vec<Waiter>)> {
-        if let Some(left) = self.leftover.take() {
-            match self.driven.take_unread() {
-                Some(text) if left.human => {
-                    return Some((TurnInput::HumanRewritten(text), left.waiters));
-                }
-                Some(text) => match self.driven.gate_agent(text) {
-                    Some(text) => return Some((TurnInput::Ready(text), left.waiters)),
-                    None => fail(left.waiters, || SessionError::Held),
-                },
-                // A request between turns took it: it went with that turn.
-                None => {
-                    for w in left.waiters {
-                        let _ = w.send(Ok(left.outcome.clone()));
-                    }
-                }
-            }
-        }
-        if let Some(text) = self.driven.next_agent_turn() {
-            return Some((TurnInput::Ready(text), Vec::new()));
-        }
-        while let Some((input, waiters)) = self.queue.pop_front() {
-            match input.origin {
-                Origin::Human => return Some((TurnInput::Human(input.text), waiters)),
-                Origin::Agent => match self.driven.gate_agent(input.text) {
-                    Some(text) => return Some((TurnInput::Ready(text), waiters)),
-                    None => fail(waiters, || SessionError::Held),
-                },
-            }
-        }
-        None
-    }
-
     /// One request, between turns.
     async fn between(&mut self, cmd: Command<D>) -> Flow {
         match cmd {
@@ -254,7 +236,11 @@ impl<D: Driven> Driver<D> {
                 }
             }
             Command::Control { control, reply } => {
+                let stop = matches!(control, Control::Interrupt);
                 let done = self.change(control).await;
+                if stop {
+                    self.stop_between();
+                }
                 // The status frame saying what changed goes out first.
                 self.refresh();
                 let _ = reply.send(done);
@@ -295,11 +281,13 @@ impl<D: Driven> Driver<D> {
 
     /// A host's job. What is asked meanwhile waits for its end, in order,
     /// but a snapshot is answered at once, as during a turn (a peer's
-    /// `hello` never waits on host code), and a close stops the job: its
-    /// future is dropped where it waits, and its caller reads Closed. (A job
-    /// whose caller gave up stops itself:
+    /// `hello` never waits on host code), an input sent for a turn is
+    /// published as it arrives (a status listing it among what waits), and
+    /// a close stops the job: its future is dropped where it waits, and its
+    /// caller reads Closed. (A job whose caller gave up stops itself:
     /// [`SessionHandle::with`](crate::SessionHandle::with).)
     async fn job(&mut self, job: Job<D>) {
+        self.inside = Inside::of(&self.driven);
         let mut run = job(&mut self.driven);
         loop {
             tokio::select! {
@@ -307,11 +295,20 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let _ = tx.send(last_said(&self.status, &self.queue, &self.deferred, &self.hub));
+                        let (queue, deferred) = (&self.queue, &self.deferred);
+                        let now = last_said(&self.status, queue, deferred, &self.inside, &self.hub);
+                        let _ = tx.send(now);
                     }
                     Some(cmd) => {
                         let close = matches!(cmd, Command::Close(_));
+                        let input = matches!(cmd, Command::Submit { .. });
                         self.deferred.push_back(cmd);
+                        if input {
+                            let (queue, deferred) = (&self.queue, &self.deferred);
+                            let now =
+                                last_said(&self.status, queue, deferred, &self.inside, &self.hub);
+                            self.hub.publish(Path::main(), Outbound::Status(now));
+                        }
                         if close {
                             self.closing = true;
                             return;
@@ -334,9 +331,12 @@ impl<D: Driven> Driver<D> {
         }
     }
 
-    fn snapshot(&self, state: State) -> Snapshot {
-        let queued = queued(&self.queue, &self.deferred);
-        snapshot(&self.status, state, queued, self.hub.last_seq())
+    /// The conversation now, as a peer reads it, with what waits inside it
+    /// asked anew.
+    fn snapshot(&mut self, state: State) -> Snapshot {
+        self.inside = Inside::of(&self.driven);
+        let waits = waits(&self.queue, &self.deferred, &self.inside);
+        snapshot(&self.status, state, waits, self.hub.last_seq())
     }
 
     fn publish_status(&mut self, state: State) {
@@ -352,7 +352,8 @@ impl<D: Driven> Driver<D> {
             fail(waiters, || SessionError::Closed);
         }
         if let Some(left) = self.leftover.take() {
-            fail(left.waiters, || SessionError::Closed);
+            let waiters = left.steers.into_iter().flat_map(|s| s.done);
+            fail(waiters.collect(), || SessionError::Closed);
         }
         self.driven.close().await;
         self.hub.close();
@@ -378,7 +379,7 @@ impl Drop for EndsTheStream {
 }
 
 /// The conversation now, as a peer reads it.
-fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -> Snapshot {
+fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) -> Snapshot {
     // Every field named and no `..` (this crate defines `DrivenStatus`, so
     // `#[non_exhaustive]` allows it): a field `DrivenStatus` gains fails
     // this build until the wire's snapshot carries it.
@@ -403,7 +404,10 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
-    now.queued = queued;
+    now.queued = waits.inputs + waits.waiting;
+    now.inputs = waits.inputs;
+    now.held = waits.held;
+    now.waiting = waits.texts;
     now.messages = *messages;
     now.context = *context;
     now.window = *window;
@@ -416,25 +420,25 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
     now
 }
 
-/// What the stream last said, for a snapshot asked while the conversation is
-/// busy between turns (a host's job, an idle tick): what that changes is
-/// published once it ends.
+/// What the stream last said, with what waits now (`queue` and `deferred`,
+/// and `inside` as read when the work began), while the conversation is
+/// busy between turns (a host's job, an idle tick): what that work changes
+/// is published once it ends. Its state is the stream's too: `compacting`
+/// while a host's /compact runs ([`Hub::set_compacting`]).
 fn last_said<D>(
     status: &DrivenStatus,
     queue: &VecDeque<(Input, Vec<Waiter>)>,
     deferred: &VecDeque<Command<D>>,
+    inside: &Inside,
     hub: &Hub,
 ) -> Snapshot {
-    snapshot(status, State::Idle, queued(queue, deferred), hub.last_seq())
+    let waits = waits(queue, deferred, inside);
+    snapshot(status, hub.last_state(), waits, hub.last_seq())
 }
 
-/// Inputs that wait for a turn of their own: those queued, and those sent
-/// while a job ran, which wait for its end.
-fn queued<D>(queue: &VecDeque<(Input, Vec<Waiter>)>, deferred: &VecDeque<Command<D>>) -> usize {
-    let sent = deferred
-        .iter()
-        .filter(|cmd| matches!(cmd, Command::Submit { .. }));
-    queue.len() + sent.count()
+/// The running turn as a peer reads it, with what waits as `waits` says.
+fn running(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
+    snapshot(status, State::Running, waits, hub.last_seq())
 }
 
 /// Everyone waiting here is told.
@@ -448,5 +452,12 @@ fn wake(waiting: &mut Vec<oneshot::Sender<()>>) {
 fn fail(waiters: Vec<Waiter>, why: impl Fn() -> SessionError) {
     for w in waiters {
         let _ = w.send(Err(why()));
+    }
+}
+
+/// Every waiter gets `outcome`.
+fn answer(waiters: impl IntoIterator<Item = Waiter>, outcome: &TurnOutcome) {
+    for w in waiters {
+        let _ = w.send(Ok(outcome.clone()));
     }
 }
