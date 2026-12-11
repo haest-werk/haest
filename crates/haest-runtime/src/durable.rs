@@ -6,14 +6,12 @@
 //! (the waker rings), when its event is sent ([`Durable::wake`]), or when a
 //! message comes in first.
 
-use std::io;
-
 use haest_code::{BackgroundCode, CodeTool};
 use haest_core::{
     Agent, AgentControl, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
-    run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
+    run::{RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
     tool::ToolContext,
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
