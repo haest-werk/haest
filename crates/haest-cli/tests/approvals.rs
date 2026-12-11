@@ -118,10 +118,11 @@ impl SocketPeer {
 }
 
 /// Types `keys` once the question takes keys (it drops what was typed
-/// before it, [`Pty::wait_for_flushes`]): the frame in which `peer` sees
-/// the ask answered.
-fn answer_at(pty: &mut Pty, keys: &str, peer: &SocketPeer) -> Value {
-    let takes = pty.wait_for_flushes(Duration::from_secs(30), 1);
+/// before it, [`Pty::wait_for_flushes`]: one more drop than `since`, the
+/// count taken before it was asked): the frame in which `peer` sees the ask
+/// answered.
+fn answer_at(pty: &mut Pty, keys: &str, peer: &SocketPeer, since: usize) -> Value {
+    let takes = pty.wait_for_flushes(Duration::from_secs(30), since + 1);
     assert!(takes, "the question never took a key:\n{}", pty.screen());
     pty.type_keys(keys);
     peer.until(|f| ty(f) == "approval_answered").pop().unwrap()
@@ -176,13 +177,14 @@ fn the_terminal_answers_and_the_peer_is_told() {
     let (home, _model, victim) = victim_run("ask-term");
     let dir = ControlDir::new("askterm");
     let (mut pty, end) = Pty::open();
+    let flushed = pty.flushes();
     let mut child = at_the_terminal(&home, &dir, &end);
     let mut peer = SocketPeer::follow(&dir);
 
     let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    let frame = answer_at(&mut pty, "n\n", &peer);
+    let frame = answer_at(&mut pty, "n\n", &peer, flushed);
     assert_eq!(
         (&frame["ask"], &frame["answer"], &frame["by"]),
         (&asked["ask"], &json!("deny"), &json!("terminal")),
@@ -207,13 +209,14 @@ fn a_key_then_ctrl_d_is_no_answer() {
     let (home, _model, victim) = victim_run("ask-eof");
     let dir = ControlDir::new("askeof");
     let (mut pty, end) = Pty::open();
+    let flushed = pty.flushes();
     let mut child = at_the_terminal(&home, &dir, &end);
     let peer = SocketPeer::follow(&dir);
 
     let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    let frame = answer_at(&mut pty, "y\x04", &peer);
+    let frame = answer_at(&mut pty, "y\x04", &peer, flushed);
     assert_eq!(
         (&frame["ask"], &frame["answer"], &frame["by"]),
         (&asked["ask"], &json!("deny"), &json!("terminal")),

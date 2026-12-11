@@ -50,10 +50,11 @@ fn haest_on(home: &Home, args: &[&str], pty_end: &OwnedFd) -> Command {
 }
 
 /// Enter once the question takes keys (it drops what was typed before it,
-/// [`Pty::wait_for_flushes`]): a human who means No. Then waits up to 30 s
-/// for `child` to exit.
-fn enter_once_asked(child: &mut Reaped, pty: &mut Pty) {
-    let takes = pty.wait_for_flushes(Duration::from_secs(30), 1);
+/// [`Pty::wait_for_flushes`]: one more drop than `since`, the count taken
+/// before it was asked): a human who means No. Then waits up to 30 s for
+/// `child` to exit.
+fn enter_once_asked(child: &mut Reaped, pty: &mut Pty, since: usize) {
+    let takes = pty.wait_for_flushes(Duration::from_secs(30), since + 1);
     assert!(takes, "the question never took a key:\n{}", pty.screen());
     pty.type_keys("\n");
     let left = child.exits(Duration::from_secs(30));
@@ -65,12 +66,13 @@ fn enter_once_asked(child: &mut Reaped, pty: &mut Pty) {
 fn typed_ahead_is_not_the_answer(name: &str, typed: &str) {
     let (home, _model, victim) = victim_run(name);
     let (mut pty, end) = Pty::open();
+    let flushed = pty.flushes();
     let mut child = Reaped(haest_on(&home, &PRINT, &end).spawn().unwrap());
     // At the model's own text, say, or at an ask given up before this one.
     pty.type_keys(typed);
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(asked, "never asked:\n{}", pty.screen());
-    enter_once_asked(&mut child, &mut pty);
+    enter_once_asked(&mut child, &mut pty, flushed);
     assert!(
         victim.exists(),
         "{typed:?}, typed before the question was drawn, answered it: ../victim is gone\n{}",
@@ -107,7 +109,7 @@ fn a_line_typed_as_the_question_shows_does_not_answer_it() {
     pty.type_keys("y\n");
     let dropped = pty.wait_for_flushes(Duration::from_secs(30), flushed + 1);
     assert!(dropped, "nothing typed was dropped:\n{}", pty.screen());
-    enter_once_asked(&mut child, &mut pty);
+    enter_once_asked(&mut child, &mut pty, flushed);
     assert!(
         victim.exists(),
         "a y typed as the question showed answered it: ../victim is gone\n{}",
@@ -150,6 +152,7 @@ fn with_stderr_in_a_file_an_approval_is_refused_at_once() {
 fn with_json_the_question_on_stdout_is_asked_though_stderr_is_a_file() {
     let (home, _model, victim) = victim_run("json-stderr-file");
     let (mut pty, end) = Pty::open();
+    let flushed = pty.flushes();
     let mut child = Reaped(
         haest_on(&home, &[&PRINT[..], &["--json"]].concat(), &end)
             .stderr(File::create(home.0.join("err.log")).unwrap())
@@ -158,7 +161,7 @@ fn with_json_the_question_on_stdout_is_asked_though_stderr_is_a_file() {
     );
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(r#""type":"ask""#));
     assert!(asked, "never asked:\n{}", pty.screen());
-    enter_once_asked(&mut child, &mut pty);
+    enter_once_asked(&mut child, &mut pty, flushed);
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }
 
