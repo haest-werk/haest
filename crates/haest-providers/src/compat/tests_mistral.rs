@@ -121,16 +121,12 @@ fn attachment(kind: MediaKind, media_type: &str) -> MediaPart {
 // so one in the history made every later request a 422. Only images go as is.
 #[test]
 fn mistral_gets_images_as_images_and_everything_else_as_a_note() {
-    let user = Message::User(UserMessage {
-        content: "see".into(),
-        media: vec![
-            attachment(MediaKind::Image, "image/png"),
-            attachment(MediaKind::File, "application/pdf"),
-            attachment(MediaKind::Audio, "audio/wav"),
-            attachment(MediaKind::Video, "video/mp4"),
-        ],
-        nudge: None,
-    });
+    let user = Message::User(UserMessage::new("see").with_media(vec![
+        attachment(MediaKind::Image, "image/png"),
+        attachment(MediaKind::File, "application/pdf"),
+        attachment(MediaKind::Audio, "audio/wav"),
+        attachment(MediaKind::Video, "video/mp4"),
+    ]));
     let body = body_for(&mistral_options(&env()).unwrap(), vec![user.clone()]);
     let types: Vec<&str> = body["messages"][1]["content"]
         .as_array()

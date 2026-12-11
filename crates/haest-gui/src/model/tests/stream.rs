@@ -294,13 +294,13 @@ fn a_history_draws_a_nudge_as_its_notice_and_no_hidden_reply() {
     let mut kept = AssistantMessage::start("p", "m");
     kept.content.push(AssistantPart::text("<!-- empty -->"));
     kept.hidden = true;
+    // The loop's quiet nudge, as the session file holds it.
+    let mut nudge = UserMessage::new("Act, or reply with nothing.");
+    nudge.nudge = Some(Nudge::Quiet);
     let history = [
         Message::user("go"),
         Message::Assistant(shown),
-        Message::User(UserMessage::nudged(
-            "Act, or reply with nothing.",
-            Nudge::Quiet,
-        )),
+        Message::User(nudge),
         Message::Assistant(kept),
     ];
     let s = Stream::from_history(&history, None);

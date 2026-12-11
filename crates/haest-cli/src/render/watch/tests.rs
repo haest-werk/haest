@@ -7,11 +7,7 @@ use crate::render::Renderer;
 /// A user message with `text`, as the stream carries it.
 fn user(text: &str) -> LoopEvent {
     LoopEvent::User {
-        message: haest::UserMessage {
-            content: text.into(),
-            media: vec![],
-            nudge: None,
-        },
+        message: haest::UserMessage::new(text),
     }
 }
 

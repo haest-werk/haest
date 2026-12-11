@@ -51,11 +51,7 @@ fn a_step_goes_thinking_then_each_tool_call_then_working() {
     let at = |s: u64| t0 + Duration::from_secs(s);
     let mut status = TurnStatus::default();
     let input = LoopEvent::User {
-        message: haest::UserMessage {
-            content: "go".into(),
-            media: vec![],
-            nudge: None,
-        },
+        message: haest::UserMessage::new("go"),
     };
     status.on(&input, at(0));
     assert_eq!(status.phase(), working_since(at(0)).as_ref());

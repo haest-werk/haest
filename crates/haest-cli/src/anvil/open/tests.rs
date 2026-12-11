@@ -219,13 +219,13 @@ fn an_answer_followed_by_the_quiet_nudge_is_still_asked() {
     let mut quiet = AssistantMessage::start("p", "m");
     quiet.content.push(AssistantPart::text("<!-- empty -->"));
     quiet.hidden = true;
+    // The loop's quiet nudge, as the session file holds it.
+    let mut nudge = UserMessage::new("Act, or reply with nothing.");
+    nudge.nudge = Some(Nudge::Quiet);
     let history = [
         Message::user("go"),
         said(ENV),
-        Message::User(UserMessage::nudged(
-            "Act, or reply with nothing.",
-            Nudge::Quiet,
-        )),
+        Message::User(nudge),
         Message::Assistant(quiet),
     ];
     let mut questions = asking(AnvilKinds::ALL);

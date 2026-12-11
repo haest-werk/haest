@@ -36,11 +36,7 @@ fn pdf() -> MediaPart {
 }
 
 fn user(text: &str, media: Vec<MediaPart>) -> Message {
-    Message::User(UserMessage {
-        content: text.into(),
-        media,
-        nudge: None,
-    })
+    Message::User(UserMessage::new(text).with_media(media))
 }
 
 fn tool(id: &str, content: &str, media: Vec<MediaPart>) -> Message {

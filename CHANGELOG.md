@@ -65,8 +65,8 @@ terminal's question apart from an approval (Fixes, below).
   haest-tools' `JobHub::begin_turn` and `JobHub::running_this_turn` (a
   job is its turn's, by turn: a durable run's resume takes the jobs that
   run started, in another process too, as its own), `messages::Nudge`
-  (`guard`, `empty_reprompt`, `quiet`), `UserMessage::nudged`,
-  `Message::from_loop`, `messages::last_answer` (the answer that ended
+  (`guard`, `empty_reprompt`, `quiet`), `Message::from_loop`,
+  `messages::last_answer` (the answer that ended
   the turn, past the loop's own messages), a providers.json key
   `nudgeTextEnd: {"<model id>": bool}` that stands in place of the row's
   or opts in a model the catalog does not list
@@ -826,10 +826,12 @@ terminal's question apart from an approval (Fixes, below).
   `AssistantMessage` gains `hidden: bool` (T135, PLAN D101): the loop
   marks the user messages it writes itself (the turn guard's reminder
   and the wind-down notice, the empty-reply re-prompt, the quiet nudge)
-  and the reply to the quiet nudge it kept from the human. A struct
-  literal names them (`nudge: None`, `hidden: false`), or builds the
-  message with `Message::user`, `UserMessage::nudged` or
-  `AssistantMessage::start`. A reader of the answer that ended a turn
+  and the reply to the quiet nudge it kept from the human. Both structs
+  are `#[non_exhaustive]` now, so a field they gain later breaks no
+  host: outside haest-core a struct literal no longer compiles. Build a
+  user message with `UserMessage::new(text)` (new) and
+  `.with_media(media)` (new), or `Message::user`; an answer with
+  `AssistantMessage::start`; and set a field on the value. A reader of the answer that ended a turn
   goes past both (`messages::last_answer`), where it read the history's
   last message. The session file and `--json` are additive: each is
   written only when set (`"nudge": "quiet"`, `"hidden": true`), so a

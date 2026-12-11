@@ -27,11 +27,7 @@ fn terminal(to: Option<Target>) -> (Tty, Renderer<Pipe, Pipe>) {
 
 fn user() -> LoopEvent {
     LoopEvent::User {
-        message: UserMessage {
-            content: "run it".into(),
-            media: vec![],
-            nudge: None,
-        },
+        message: UserMessage::new("run it"),
     }
 }
 

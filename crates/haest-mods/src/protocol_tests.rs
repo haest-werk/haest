@@ -100,11 +100,7 @@ fn a_message_crosses_without_media_bytes_signatures_or_provider_state() {
         data: "QUJD".repeat(1_000),
         name: "photo.png".into(),
     };
-    let asked = Message::User(UserMessage {
-        content: "what is this?".into(),
-        media: vec![photo],
-        nudge: None,
-    });
+    let asked = Message::User(UserMessage::new("what is this?").with_media(vec![photo]));
     let before = ModelBeforePayload::new(&agent_with(vec![asked]));
     let v = before.last_message.unwrap();
     assert_eq!(v["content"], "what is this?");

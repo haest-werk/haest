@@ -178,16 +178,12 @@ fn an_edit_of_a_history_since_replaced_is_refused() {
 }
 
 fn picture(data: &str) -> Message {
-    Message::User(UserMessage {
-        content: "look".into(),
-        media: vec![MediaPart {
-            kind: MediaKind::Image,
-            media_type: "image/png".into(),
-            data: data.into(),
-            name: "shot.png".into(),
-        }],
-        nudge: None,
-    })
+    Message::User(UserMessage::new("look").with_media(vec![MediaPart {
+        kind: MediaKind::Image,
+        media_type: "image/png".into(),
+        data: data.into(),
+        name: "shot.png".into(),
+    }]))
 }
 
 /// The file holds a placeholder, never the bytes; an edit that keeps it

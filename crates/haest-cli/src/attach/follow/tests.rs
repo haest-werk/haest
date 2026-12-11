@@ -50,11 +50,7 @@ fn a_line_whose_echo_wait_an_input_ended_still_comes_back() {
     }
     // Another terminal's line, then one no line claims: each ends a wait.
     for input in ["same", "theirs"] {
-        let message = UserMessage {
-            content: input.into(),
-            media: vec![],
-            nudge: None,
-        };
+        let message = UserMessage::new(input);
         term.event(&LoopEvent::User { message }, Instant::now());
     }
     for id in ["1", "2"] {

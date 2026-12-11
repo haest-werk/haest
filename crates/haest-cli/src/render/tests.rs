@@ -274,11 +274,7 @@ fn an_answer_whose_pieces_were_not_seen_is_written_whole_and_a_streamed_one_once
 #[test]
 fn a_watcher_sees_the_input_a_terminal_does_not_echo() {
     let user = LoopEvent::User {
-        message: haest::UserMessage {
-            content: "fix the test".into(),
-            media: vec![],
-            nudge: None,
-        },
+        message: haest::UserMessage::new("fix the test"),
     };
     let (_, err) = render(false, std::slice::from_ref(&user));
     assert!(err.is_empty(), "the human typed it: {err}");
@@ -295,11 +291,7 @@ fn a_watcher_sees_the_input_a_terminal_does_not_echo() {
 fn a_watcher_sees_an_anvil_answer_as_the_block_it_answered() {
     let stamp = "<stamp block=\"env\" kind=\"choice\" value=\"prod\" label=\"Production\">I picked Production.</stamp>";
     let user = LoopEvent::User {
-        message: haest::UserMessage {
-            content: crate::anvil::tests::sent(stamp),
-            media: vec![],
-            nudge: None,
-        },
+        message: haest::UserMessage::new(crate::anvil::tests::sent(stamp)),
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     Renderer::new(&mut out, &mut err, false, false)

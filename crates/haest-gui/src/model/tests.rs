@@ -37,11 +37,7 @@ fn main_path() -> Path {
 
 fn user(text: &str) -> LoopEvent {
     LoopEvent::User {
-        message: UserMessage {
-            content: text.into(),
-            media: Vec::new(),
-            nudge: None,
-        },
+        message: UserMessage::new(text),
     }
 }
 

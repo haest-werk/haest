@@ -1,5 +1,5 @@
 //! What the loop itself put in a history, apart from what a person and the
-//! model said: a user message it wrote ([`UserMessage::nudged`]) and an
+//! model said: a user message it wrote ([`UserMessage::nudge`]) and an
 //! answer kept from the human ([`AssistantMessage::hidden`]). A reader of
 //! "the answer that ended the turn" goes past both ([`last_answer`]).
 
@@ -7,7 +7,7 @@ use super::{AssistantMessage, Message, UserMessage};
 
 crate::word_enum! {
     /// Which of the loop's own user messages one is
-    /// ([`UserMessage::nudged`]). A person reads each as a notice
+    /// ([`UserMessage::nudge`]). A person reads each as a notice
     /// ([`LoopEvent::Guard`](crate::LoopEvent::Guard)), never as their own
     /// input.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,11 +32,10 @@ impl crate::words::Unknown for Nudge {
 
 impl UserMessage {
     /// A user message the loop writes itself: `text`, as `nudge`.
-    pub fn nudged(text: impl Into<String>, nudge: Nudge) -> Self {
+    pub(crate) fn nudged(text: impl Into<String>, nudge: Nudge) -> Self {
         Self {
-            content: text.into(),
-            media: Vec::new(),
             nudge: Some(nudge),
+            ..Self::new(text)
         }
     }
 }
@@ -63,12 +62,15 @@ impl Message {
 ///
 /// let mut answer = AssistantMessage::start("p", "m");
 /// answer.content.push(AssistantPart::text("Here it is."));
+/// // The loop's quiet nudge, and the reply to it it kept from the human.
+/// let mut nudge = UserMessage::new("Act, or reply with nothing.");
+/// nudge.nudge = Some(Nudge::Quiet);
 /// let mut kept = AssistantMessage::start("p", "m");
 /// kept.hidden = true;
 /// let history = vec![
 ///     Message::user("question"),
 ///     Message::Assistant(answer),
-///     Message::User(UserMessage::nudged("Act, or reply with nothing.", Nudge::Quiet)),
+///     Message::User(nudge),
 ///     Message::Assistant(kept),
 /// ];
 /// assert_eq!(last_answer(&history).map(AssistantMessage::text).as_deref(), Some("Here it is."));

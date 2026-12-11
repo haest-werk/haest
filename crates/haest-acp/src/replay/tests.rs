@@ -20,9 +20,12 @@ async fn a_nudge_is_told_as_its_notice_and_a_hidden_reply_not_at_all() {
     let mut kept = AssistantMessage::start("p", "m");
     kept.content.push(AssistantPart::text("<!-- empty -->"));
     kept.hidden = true;
+    // The loop's quiet nudge, as the session file holds it.
+    let mut nudge = UserMessage::new(NUDGE);
+    nudge.nudge = Some(Nudge::Quiet);
     let history = [
         Message::Assistant(shown.clone()),
-        Message::User(UserMessage::nudged(NUDGE, Nudge::Quiet)),
+        Message::User(nudge),
         Message::Assistant(kept),
     ];
     let tools = ToolSourceRef::new(Tools::new());

@@ -14,11 +14,7 @@ use crate::render::{
 
 fn user(text: &str) -> LoopEvent {
     LoopEvent::User {
-        message: UserMessage {
-            content: text.into(),
-            media: vec![],
-            nudge: None,
-        },
+        message: UserMessage::new(text),
     }
 }
 

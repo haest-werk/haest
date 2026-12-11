@@ -226,13 +226,13 @@ fn a_nudge_is_drawn_as_its_notice_and_a_hidden_reply_not_at_all() {
         unreachable!()
     };
     kept.hidden = true;
+    // The loop's quiet nudge, as the session file holds it.
+    let mut nudge = UserMessage::new("Act, or reply with nothing.");
+    nudge.nudge = Some(Nudge::Quiet);
     let messages = vec![
         said("go"),
         answered("Here it is."),
-        Message::User(UserMessage::nudged(
-            "Act, or reply with nothing.",
-            Nudge::Quiet,
-        )),
+        Message::User(nudge),
         Message::Assistant(kept),
     ];
     let drawn: Vec<String> = (super::super::transcript::events(messages).iter())

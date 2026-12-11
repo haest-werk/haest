@@ -165,7 +165,11 @@ pub struct MediaPart {
 /// Input to the model in the user's seat: what the human typed, and also what
 /// the loop sends on their behalf (steering, the turn guard's nudge, a
 /// compaction summary).
+///
+/// Build one with [`UserMessage::new`] (or [`Message::user`]); fields may be
+/// added, so a struct literal outside haest-core does not compile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserMessage {
     /// The text, always: media is additive, so every text-only reader stays right.
     pub content: String,
@@ -176,9 +180,9 @@ pub struct UserMessage {
         deserialize_with = "known_media"
     )]
     pub media: Vec<MediaPart>,
-    /// Which of the loop's own messages this is, when the loop wrote it
-    /// (a nudge, [`UserMessage::nudged`](Self::nudged)); None for a person's
-    /// input, steering and a host hook's continuation. A reader of what the
+    /// Which of the loop's own messages this is, when the loop wrote it (a
+    /// nudge); None for a person's input, steering and a host hook's
+    /// continuation. A reader of what the
     /// person said goes past one ([`Message::from_loop`]). Written only
     /// when set.
     #[serde(
@@ -214,6 +218,7 @@ pub struct WebSource {
 /// A call that failed is an answer too: `stop_reason` [`StopReason::Error`]
 /// and the reason in `error_message`, so every failure has one code path.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantMessage {
     /// The answer's blocks, in stream order. Read from a session file or an
@@ -339,13 +344,27 @@ pub enum Message {
 }
 
 impl Message {
-    /// A user message with `text` and no media.
+    /// A user message with `text` and no media ([`UserMessage::new`]).
     pub fn user(text: impl Into<String>) -> Self {
-        Message::User(UserMessage {
+        Message::User(UserMessage::new(text))
+    }
+}
+
+impl UserMessage {
+    /// A message with `text`, no media, not the loop's own.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
             content: text.into(),
             media: Vec::new(),
             nudge: None,
-        })
+        }
+    }
+
+    /// This message with `media` attached.
+    #[must_use]
+    pub fn with_media(mut self, media: Vec<MediaPart>) -> Self {
+        self.media = media;
+        self
     }
 }
 
