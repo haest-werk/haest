@@ -12,7 +12,7 @@ use std::{
 
 use serde_json::Value;
 
-use super::stub::{Stub, echo, echo_held_off, interrupt};
+use super::stub::{Stub, echo, echo_held_off, interrupt, isig_off};
 use super::*;
 use crate::support::first_user;
 
@@ -381,6 +381,10 @@ fn ctrl_c_typed_during_the_wait_is_read_by_the_prompt_after_it() {
         "ECHO was never held off at attach's start:\n{}",
         pty.screen()
     );
+    // ISIG off with ECHO: the byte below queues instead of raising
+    // SIGINT, which the watch above would also survive — without
+    // this the test would pass on the signal path.
+    assert!(isig_off(&end), "ISIG was not held off at attach's start");
     pty.type_keys("\x03");
     // Negative check as above: time enough for a kill to land.
     std::thread::sleep(Duration::from_millis(300));
@@ -389,14 +393,36 @@ fn ctrl_c_typed_during_the_wait_is_read_by_the_prompt_after_it() {
         "the Ctrl+C byte killed attach while it waited:\n{}",
         pty.screen()
     );
-    assert!(
-        !stub.seen().iter().any(|t| t == "control"),
-        "a control reached the session: {:?}",
-        stub.seen()
-    );
     stub.open_snapshot();
     stub.open_events();
     prompt_after(&pty, "the earlier answer");
+    // The byte was read: the read it interrupted ended (bracketed
+    // paste off) and the next read began (on again). A byte dropped
+    // by the mode change would leave one read, not two.
+    let reread = pty.wait_for(Duration::from_secs(30), |s| {
+        s.matches("\x1b[?2004h").count() >= 2
+    });
+    assert!(
+        reread,
+        "no second read after the Ctrl+C byte:\n{}",
+        pty.screen()
+    );
+    // The prompt reads on past it: a line typed now goes in, and no
+    // control ever reached the session for the byte.
+    pty.type_keys("marker line\n");
+    let read = pty.wait_for(Duration::from_secs(30), |s| {
+        s.rfind("marker line").is_some()
+    });
+    assert!(
+        read,
+        "the line typed after the Ctrl+C byte was never read:\n{}",
+        pty.screen()
+    );
+    let seen = stub.seen();
+    assert!(
+        seen.iter().any(|t| t == "turn") && !seen.iter().any(|t| t == "control"),
+        "requests reached the session: {seen:?}"
+    );
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }

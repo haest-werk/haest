@@ -203,6 +203,23 @@ pub(crate) fn echo(end: &OwnedFd) -> bool {
     modes.c_lflag & libc::ECHO != 0
 }
 
+/// Whether `end`'s ISIG bit is off, as its modes stand: a typed
+/// Ctrl+C then queues as a byte instead of raising SIGINT.
+#[expect(
+    unsafe_code,
+    reason = "tcgetattr(3) reads the pty slave's modes back off its own descriptor"
+)]
+pub(crate) fn isig_off(end: &OwnedFd) -> bool {
+    use std::os::fd::AsRawFd;
+
+    // SAFETY: `termios` is plain data, zeroed before `tcgetattr` fills it.
+    let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: `modes` is a valid out-pointer for the call.
+    let got = unsafe { libc::tcgetattr(end.as_raw_fd(), &raw mut modes) };
+    assert_eq!(got, 0);
+    modes.c_lflag & libc::ISIG == 0
+}
+
 /// Waits until `end` stops echoing, up to 5 s.
 pub(crate) fn echo_held_off(end: &OwnedFd) -> bool {
     let until = Instant::now() + Duration::from_secs(5);

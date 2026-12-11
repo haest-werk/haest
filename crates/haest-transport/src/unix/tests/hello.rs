@@ -26,8 +26,7 @@ async fn a_socket_that_never_says_hello_times_out() {
     };
     std::fs::write(dir.0.join("s1.json"), serde_json::to_vec(&silent).unwrap()).unwrap();
     // Accept, hold until this test ends, say nothing.
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let _release = &release;
+    let (_release, held) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         let _accepted = listener.accept();
         let _ = held.recv();

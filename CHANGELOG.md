@@ -683,9 +683,10 @@ below).
   `LinkError::Unread` is that reply. `LinkError::NotSent`: a request
   that never reached the haest; a turn answered so goes back into the
   composer too, and an approval answer leaves its ask open. Its source,
-  `Unsent`, says why: the connection did not open (`Connect`), it took no
-  `hello` in time (`NoHello`), the request waited behind one whose
-  connection failed (`Behind`), or its write failed (`Write`).
+  `Unsent`, says why: the connection did not open, or the session said
+  no `hello` in time (`Connect`, carrying `HelloTimeout`), the request
+  waited behind one whose connection failed (`Behind`), or its write
+  failed (`Write`).
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
 - haest-transport: `reply_result`, what a `reply` says of its request as
