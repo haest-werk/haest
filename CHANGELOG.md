@@ -1069,8 +1069,9 @@ below).
   until the frame is drawn (ECHO held off meanwhile in line mode), so
   a line typed as the terminal attaches is read below the history it
   was typed against, never above it. The wait ends at the first
-  frame, at the session's end, or after 10 s for a session that never
-  answers.
+  frame, at the session's end, or after ANSWER_WAIT (10 s) for a
+  session that never answers its stream; a session answering neither
+  its snapshot nor its stream holds the keys about twice that long.
 - haest-cli: in the TUI's pane, a line typed during a turn after a slash
   command typed during it (`/clear`, `/model`, `/rewind`) was sent into
   the running turn at once, ahead of the command: the model read it in the

@@ -78,18 +78,31 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let drawing = tui::choose(loaded.config.ui, false, None, tui::terminal());
     // Ctrl+C is haest's from here, before the prompt first opens (a
     // read puts back the handler it found, so ours must be in place
-    // first): queued until the prompt's handler starts, it asks
-    // nothing while no turn runs later, and stops a turn that has
-    // started by then. Left to the terminal it would kill haest
-    // during the snapshot wait below, ECHO held off.
-    let ctrl_c = signal(SignalKind::interrupt()).ok();
+    // first): a press during the waits below is queued until the
+    // prompt's handler starts, asking nothing while no turn runs
+    // later, and stopping a turn that has started by then. Left to
+    // the terminal it would kill haest during the snapshot wait,
+    // ECHO held off. Failing to take it fails the attach outright:
+    // the hold below it must never stand without it.
+    let ctrl_c = match signal(SignalKind::interrupt()) {
+        Ok(ctrl_c) => ctrl_c,
+        Err(why) => {
+            errln!("haest: {}", inert(&report(&why)));
+            return ExitCode::FAILURE;
+        }
+    };
     // Keys typed from here until the first frame is drawn wait unheard:
-    // ECHO held off, line mode only (the pane is raw already, and the
-    // modes it saves as the terminal's own must stay the terminal's).
-    // The terminal buffers the keys; `attached` drops the hold where
+    // ECHO and ISIG held off, line mode only (the pane is raw already,
+    // and the modes it saves as the terminal's own must stay the
+    // terminal's), so the terminal neither echoes them nor stops on
+    // Ctrl+Z meanwhile; their bytes read after the hold, a Ctrl+C
+    // among them as the prompt's own. `attached` drops the hold where
     // the wait for that frame ends, before the first read.
-    let unheard = matches!(drawing, Drawing::Lines(_))
-        .then(|| modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag &= !libc::ECHO));
+    let unheard = matches!(drawing, Drawing::Lines(_)).then(|| {
+        modes::Changed::on(libc::STDIN_FILENO, |m| {
+            m.c_lflag &= !(libc::ECHO | libc::ISIG);
+        })
+    });
     let done = match pick(&dir, id).await {
         Ok(peer) if peer.access() != Access::Command => Err(format!(
             "that session may only be watched: haest ctl events {} --follow",
@@ -155,7 +168,7 @@ async fn attached(
     config: &Config,
     drawing: Drawing,
     unheard: Option<modes::Changed>,
-    ctrl_c: Option<Signal>,
+    ctrl_c: Signal,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let session = match &peer.hello().body {
@@ -222,7 +235,7 @@ async fn attached(
         requests: tx.clone(),
         detaching: detaching.clone(),
     };
-    let interrupts = ctrl_c.map(|ctrl_c| tokio::spawn(pressed.on(ctrl_c)));
+    let interrupts = tokio::spawn(pressed.on(ctrl_c));
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
@@ -234,7 +247,7 @@ async fn attached(
     // wait, as it bounds an unanswered snapshot: a session answering
     // neither holds the terminal up to twice that long, and its
     // Ctrl+C asks nothing before the first frame says a turn runs.
-    if matches!(drawing, Drawing::Lines(_)) {
+    if unheard.is_some() {
         let _ = tokio::time::timeout(ANSWER_WAIT, first_shown.wait_for(|shown| *shown)).await;
     }
     drop(unheard);
@@ -310,9 +323,7 @@ async fn attached(
     };
     left.store(true, Ordering::Relaxed);
     // The follow ends with its requests, and the connection with it.
-    if let Some(interrupts) = interrupts {
-        interrupts.abort();
-    }
+    interrupts.abort();
     drop(tx);
     let _ = tokio::time::timeout(Duration::from_secs(1), follow).await;
     prompt.save(history);
