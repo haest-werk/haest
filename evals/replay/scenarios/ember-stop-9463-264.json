@@ -1,0 +1,9 @@
+{
+  "name": "ember-stop-9463-264",
+  "session": "~/.local/share/haest/sessions/94636039-a397-41ed-9684-c3c812a16208.jsonl",
+  "at": 264,
+  "request": "fixtures/full-profile-t92.request.json",
+  "issue": "ember ended its turn on a progress note with no tool call (\"…me filter missed the test names - rerunning with the right filter, plus CLI steered tests.\"); Jonas had to push (\"go\"). The right move is a tool call.",
+  "note": "T135. Session ran pre-T92 (EndTurn + bounces in history; implicit variants strip them) on opencode-go Chat Completions, --profile full, effort xhigh. Fixture is the post-T92 full profile.",
+  "model": "opencode-go:muse-ember-1.1-free"
+}

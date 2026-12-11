@@ -216,6 +216,51 @@ const ccEmptyReply: Policy = (reply, stop) =>
 		? null
 		: [{ type: "text", text: "[Your previous response had no visible output. Please continue and produce a user-visible response.]" }];
 
+/**
+ * T135: the history as a Responses route would have recorded it. A text block
+ * in a message that also calls a tool is commentary (a progress note before
+ * its call); a message with no call is a final answer. The model's real phase
+ * was lost on the Chat Completions route these sessions took, so a past note
+ * that ended a turn is labelled final_answer: the conservative reading.
+ */
+function withPhases(messages: ApiMessage[]): ApiMessage[] {
+	return messages.map((m) => {
+		if (m.role !== "assistant") return m;
+		const phase = m.content.some((b) => b.type === "tool_use") ? "commentary" : "final_answer";
+		return { ...m, content: m.content.map((b) => (b.type === "text" ? { ...b, phase } : b)) };
+	});
+}
+
+/** implicit-current's request with the history phase-labelled (withPhases). */
+function implicitWithPhases(req: Request): Request {
+	const r = implicit(req);
+	r.messages = withPhases(r.messages);
+	return r;
+}
+
+/** A reply that calls nothing and whose every text block the model labelled commentary: a progress note, not an answer. */
+const commentaryOnly = (reply: Block[], stop?: string) =>
+	!cutOff(stop) &&
+	!reply.some((b) => b.type === "tool_use") &&
+	reply.some(isText) &&
+	reply.filter(isText).every((b) => b.phase === "commentary");
+
+/** Codex's shape: a sample that ends on commentary is not the answer; sample again with nothing added. */
+const continueOnCommentary: Policy = (reply, stop) => (commentaryOnly(reply, stop) ? [] : null);
+
+const COMMENTARY_NUDGE =
+	"Your last message was a progress note, not a final answer, and it made no tool call, so nothing ran. Continue the task now: make the call for the step you described. If the task is finished or you need the user, write your final answer instead.";
+
+/** The phase-gated nudge: only a commentary-only reply gets it, so a final answer or a question never does. */
+const nudgeOnCommentary: Policy = (reply, stop) => (commentaryOnly(reply, stop) ? [{ type: "text", text: COMMENTARY_NUDGE }] : null);
+
+const TEXT_NUDGE =
+	"Your last message made no tool call. If you described a step you have not taken, take it now with a tool call. If the task is finished or you need the user, reply with your final answer.";
+
+/** A nudge with no phase to gate it: every text-only reply gets it (Chat Completions has nothing better). */
+const nudgeOnText: Policy = (reply, stop) =>
+	cutOff(stop) || reply.some((b) => b.type === "tool_use") || !reply.some(isText) ? null : [{ type: "text", text: TEXT_NUDGE }];
+
 const ANSWER_NUDGE =
 	"No tool call was made, so the turn has not ended. If the work for this turn is done, call EndTurn with your answer and a status. If it is not, make the calls it needs.";
 
@@ -460,6 +505,34 @@ export const VARIANTS: Record<string, Variant> = {
 		about: "implicit-current plus haest's never-end-on-announced-work line appended (T92 D4 candidate, unmeasured on top of CC's lines)",
 		apply: (req) => implicit(req, FINAL_LINE),
 		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"phase-history": {
+		name: "phase-history",
+		about: "T135: implicit-current with each past assistant text labelled commentary (beside a call) or final_answer, as a Responses route records it",
+		apply: implicitWithPhases,
+		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"phase-continue": {
+		name: "phase-continue",
+		about: "T135 O1: phase-history, and a commentary-only reply does not end the turn: sampled again with nothing added (Codex's shape), up to 2 more",
+		apply: implicitWithPhases,
+		policy: continueOnCommentary,
+		maxSteps: 3,
+	},
+	"phase-nudge": {
+		name: "phase-nudge",
+		about: "T135 O2: phase-history, and a commentary-only reply gets a nudge (a final answer or a question never does), up to 2",
+		apply: implicitWithPhases,
+		policy: nudgeOnCommentary,
+		maxSteps: 3,
+	},
+	"text-nudge": {
+		name: "text-nudge",
+		about: "T135: no phase; every text-only reply gets a nudge once (what Chat Completions allows): the control for phase-nudge",
+		apply: (req) => implicit(req),
+		policy: nudgeOnText,
 		maxSteps: 2,
 	},
 	"implicit-sub-handback": {

@@ -25,12 +25,22 @@ type HaestMessage =
 export type SessionMessage = { n: number; message: HaestMessage };
 
 /**
- * A session's messages, plus where it was compacted: for each compaction or
- * history rewrite, the number of the first message after it. A replay cut
- * after one of those would need haest's own replay of the rewrite, which this
- * harness does not do, so `historyBefore` refuses it.
+ * A session's messages, plus where its history was rewritten: for each
+ * history edit, the number of the first message after it. A replay cut after
+ * one of those would need haest's replay of the edit, which this harness does
+ * not do, so `historyBefore` refuses it. Compactions it does replay
+ * (`events`), as haest's session/replay.rs `compact` does: the `kept` latest
+ * messages stay behind the summary message.
  */
-export type Session = { path: string; messages: SessionMessage[]; compactions: number[] };
+export type Session = { path: string; messages: SessionMessage[]; compactions: number[]; events: SessionEvent[] };
+
+type SessionEvent = { kind: "message"; m: SessionMessage } | { kind: "compaction"; summary: string; kept: number };
+
+/** haest's compaction_summary_message (crates/haest-core/src/session.rs), byte for byte. */
+const compactionSummary = (summary: string): HaestMessage => ({
+	role: "user",
+	content: `[Earlier conversation was compacted. Summary of what happened so far:]\n\n${summary}`,
+});
 
 export function expandHome(path: string): string {
 	if (path.startsWith("~/")) return `${homedir()}${path.slice(1)}`;
@@ -41,17 +51,21 @@ export function expandHome(path: string): string {
 export function readSession(path: string): Session {
 	const messages: SessionMessage[] = [];
 	const compactions: number[] = [];
+	const events: SessionEvent[] = [];
 	let rewritten = false;
 	for (const line of readFileSync(expandHome(path), "utf8").split("\n")) {
 		if (!line.trim()) continue;
 		const rec = JSON.parse(line);
-		if (rec.type === "compaction" || rec.type === "history") rewritten = true;
+		if (rec.type === "history") rewritten = true;
+		if (rec.type === "compaction") events.push({ kind: "compaction", summary: String(rec.summary), kept: Number(rec.kept) });
 		if (rec.type !== "message") continue;
 		if (rewritten) compactions.push(rec.n);
 		rewritten = false;
-		messages.push({ n: rec.n, message: rec.message });
+		const m = { n: rec.n, message: rec.message };
+		messages.push(m);
+		events.push({ kind: "message", m });
 	}
-	return { path, messages, compactions };
+	return { path, messages, compactions, events };
 }
 
 /** Merge neighbours of one role, after dropping the blocks `keep` rejects and messages left empty. */
@@ -88,11 +102,18 @@ function assistantBlock(part: HaestPart): Block {
 export function historyBefore(session: Session, at: number): ApiMessage[] {
 	const rewrite = session.compactions.find((n) => n <= at);
 	if (rewrite !== undefined)
-		throw new Error(`${session.path}: compacted before message ${rewrite}, so the history before ${at} cannot be rebuilt`);
+		throw new Error(`${session.path}: history edited before message ${rewrite}, so the history before ${at} cannot be rebuilt`);
+	let live: HaestMessage[] = [];
+	for (const e of session.events) {
+		if (e.kind === "compaction") {
+			live = [compactionSummary(e.summary), ...live.slice(live.length - Math.min(e.kept, live.length))];
+			continue;
+		}
+		if (e.m.n >= at) break;
+		live.push(e.m.message);
+	}
 	return mergeRoles(
-		session.messages
-			.filter(({ n }) => n < at)
-			.map(({ message }): ApiMessage => {
+		live.map((message): ApiMessage => {
 				if (message.role === "assistant") return { role: "assistant", content: message.content.map(assistantBlock) };
 				if (message.role === "tool")
 					return {

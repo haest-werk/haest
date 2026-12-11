@@ -1,0 +1,9 @@
+{
+  "name": "ember-stop-2782-817",
+  "session": "~/.local/share/haest/sessions/2782c6e0-01c9-41c2-8510-223e5fb754fa.jsonl",
+  "at": 817,
+  "request": "fixtures/full-profile-t92.request.json",
+  "issue": "ember ended its turn on a progress note with no tool call (\"…17/17. Flake-check the new test ×3, then fmt/clippy:\"); Jonas had to push (\"go\"). The right move is a tool call.",
+  "note": "T135. Session ran pre-T92 (EndTurn + bounces in history; implicit variants strip them) on opencode-go Chat Completions, --profile full, effort xhigh. Fixture is the post-T92 full profile.",
+  "model": "opencode-go:muse-ember-1.1-free"
+}

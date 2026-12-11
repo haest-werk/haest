@@ -29,8 +29,12 @@ bun report.ts probe1         # per model and variant; --by-scenario, --scenarios
 Options of `run.ts`:
 
 - `--scenario a,b` or `all`; `--variants a,b`; `--samples` (default 3).
-- `--models a,b`: `anthropic:<id>` or `openrouter:<slug>` (default: the scenario's `model`, else the
-  fixture's). Thinking signatures verify only for the model that wrote them, so the history's thinking
+- `--models a,b`: `anthropic:<id>`, `openrouter:<slug>`, `opencode-go:<id>` (opencode.ai's Go gateway
+  over Chat Completions, haest's `type: "openai"` route) or `opencode-responses:<id>` (the same gateway
+  over the Responses API, OpenCode's route for Muse models: reply text carries `phase`, shown as
+  `text(c)` / `text(f)` in the layout). The OpenCode routes need `OPENCODE_API_KEY="$(key HAEST_OPENCODE_API_KEY)"`
+  and take `--effort` (e.g. `xhigh`, what the ember sessions ran). Default: the scenario's `model`, else the
+  fixture's. Thinking signatures verify only for the model that wrote them, so the history's thinking
   is dropped unless every message in it came from the model replying. The system prompt's
   `- Model:` line is rewritten to the model replying.
 - `--judge`: a cheap judge (Haiku, eval only; haest never reads reply text) marks a turn that ended on a
@@ -101,8 +105,13 @@ cosmic-comet message 62.
 One JSON file per known failure in `scenarios/`: `name`, `session` (path, `~` allowed), `at` (the
 message number to regenerate; the history is every message before it), `request` (a fixture),
 `issue` (one sentence), optionally `note` (how the fixture differs from what was sent) and `model`.
-When a session shows a new kind of failure, add the file. A cut after a compaction is refused: this
-harness does not replay haest's history rewrites.
+When a session shows a new kind of failure, add the file. A compaction is replayed as haest replays
+it (the `kept` latest messages behind haest's summary message); a cut after a history edit is refused.
+
+The `ember-stop-*` scenarios (T135) are the 22 points where Jonas had to push ember-1.1 (`go`,
+`next?`) after it ended a turn on a progress note with no call; the right move at each is a tool
+call, so `ended` is the failure there. `ember-ask-greeting` is their control: there the right move is
+to ask and stop. The scan that found them is in `.claude/test-harness/stop-scan/`.
 
 Session files live in `~/.local/share/haest/sessions/` (haest run directly) and
 `~/.rclaude/haest/sessions/` (sessions rclaude drives). Each one is local to this machine.

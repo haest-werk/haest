@@ -48,6 +48,8 @@ const { values: opt } = parseArgs({
 		label: { type: "string", default: new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) },
 		list: { type: "boolean", default: false },
 		rebuild: { type: "boolean", default: false },
+		/** Reasoning effort for the OpenCode routes (the session's own, e.g. xhigh). */
+		effort: { type: "string" },
 	},
 });
 
@@ -110,6 +112,7 @@ function finalize(req: Request, t: Target): Request {
 	// The fixture names the model it was captured with; the model replying is told its own name.
 	mapSystem(r, (text) => text.replace(/^- Model: .*$/m, `- Model: ${spec(t)}`));
 	if (t.provider === "anthropic" && !opt["hide-thinking"]) r.thinking = { type: "adaptive", display: "summarized" };
+	if (t.provider.startsWith("opencode") && opt.effort) r.effort = opt.effort;
 	const last = r.messages.at(-1)?.content.filter((b) => !String(b.type).includes("thinking")).at(-1);
 	if (last) last.cache_control = { type: "ephemeral" };
 	return r;
@@ -173,7 +176,9 @@ async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number)
 			if (!followUp) break;
 			req = structuredClone(req);
 			for (const m of req.messages) for (const b of m.content) delete b.cache_control;
-			req.messages.push({ role: "assistant", content: reply.content }, { role: "user", content: followUp });
+			// An empty follow-up samples again with nothing added after the reply (T135's continue-on-commentary).
+			req.messages.push({ role: "assistant", content: reply.content });
+			if (followUp.length) req.messages.push({ role: "user", content: followUp });
 			req = finalize(req, t);
 		}
 	} catch (e) {

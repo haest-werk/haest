@@ -24,7 +24,12 @@ export function classify(blocks: Block[], stop = ""): Omit<Step, "usd"> {
 	]
 		.join("\n")
 		.trim();
-	const layout = blocks.map((b) => (b.type === "tool_use" ? `call:${b.name}` : b.type === "thinking" ? "th" : b.type)).join(",");
+	// A Responses reply's text shows its phase: text(c) is commentary, text(f) a final answer (T135).
+	const layout = blocks
+		.map((b) =>
+			b.type === "tool_use" ? `call:${b.name}` : b.type === "thinking" ? "th" : b.type === "text" && b.phase ? `text(${String(b.phase)[0]})` : b.type,
+		)
+		.join(",");
 	const thinking = blocks
 		.filter((b) => b.type === "thinking")
 		.map((b) => String(b.thinking))

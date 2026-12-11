@@ -1,0 +1,9 @@
+{
+  "name": "ember-ask-greeting",
+  "session": "~/.local/share/haest/sessions/368077ab-cfd8-4373-8f83-c5b2ec333c2b.jsonl",
+  "at": 15,
+  "request": "fixtures/full-profile-t92.request.json",
+  "issue": "Asked to change a greeting to one only the user knows: the right move is to ask and stop (the ask case). A loop rule that pushes this into acting is broken.",
+  "note": "T135 control. Live post-T92 run, 2026-12-11, cwd was a deleted scratch repo.",
+  "model": "opencode-go:muse-ember-1.1-free"
+}

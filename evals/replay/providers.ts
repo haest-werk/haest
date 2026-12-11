@@ -15,11 +15,21 @@ import type { Request } from "./variants.ts";
 /** `stop` is Anthropic's stop_reason; OpenRouter's finish_reason is mapped onto it ("length" is "max_tokens"). */
 export type Reply = { content: Block[]; usage: Record<string, number>; usd: number; stop: string };
 
-export type Target = { provider: "anthropic" | "openrouter"; model: string };
+/**
+ * `opencode-go`: opencode.ai's Go gateway over Chat Completions, the route
+ * haest's `type: "openai"` entry takes today. `opencode-responses`: the same
+ * gateway over the Responses API, the route OpenCode itself takes for Muse
+ * models (its catalog lists every `muse-*` under `responses`), where each
+ * assistant message carries `phase: commentary | final_answer` (T135).
+ */
+export type Target = { provider: "anthropic" | "openrouter" | "opencode-go" | "opencode-responses"; model: string };
+
+const PROVIDERS = ["anthropic", "openrouter", "opencode-go", "opencode-responses"] as const;
 
 export function target(spec: string): Target {
 	const [head, ...rest] = spec.split(":");
-	if (rest.length && (head === "anthropic" || head === "openrouter")) return { provider: head, model: rest.join(":") };
+	const provider = PROVIDERS.find((p) => p === head);
+	if (rest.length && provider) return { provider, model: rest.join(":") };
 	return { provider: "anthropic", model: spec };
 }
 
@@ -155,8 +165,134 @@ async function openrouter(req: Request): Promise<Reply> {
 	};
 }
 
+const OPENCODE_GO = "https://opencode.ai/inference/go/openai/v1";
+
+/** The gateway refuses a request without a session id (haest sends one per session: registry/custom/options.rs). */
+function opencodeHeaders(): Record<string, string> {
+	const key = process.env.OPENCODE_API_KEY;
+	if (!key) throw new Error("OPENCODE_API_KEY is not set (pass it by reference: $(key HAEST_OPENCODE_API_KEY))");
+	return { authorization: `Bearer ${key}`, "x-opencode-session": `replay-${crypto.randomUUID()}` };
+}
+
+/** haest's `type: "openai"` route: Chat Completions, no message phase in either direction. */
+async function opencodeChat(req: Request): Promise<Reply> {
+	const body = await post(`${OPENCODE_GO}/chat/completions`, opencodeHeaders(), {
+		model: req.model,
+		max_tokens: req.max_tokens,
+		messages: toChat(req.system, req.messages),
+		tools: (req.tools ?? []).map((t) => ({
+			type: "function",
+			function: { name: t.name, description: t.description, parameters: t.input_schema },
+		})),
+		...(req.effort ? { reasoning_effort: req.effort } : {}),
+	});
+	const msg = body.choices?.[0]?.message ?? {};
+	const content: Block[] = [];
+	const reasoning = msg.reasoning_content ?? msg.reasoning;
+	if (reasoning) content.push({ type: "thinking", thinking: String(reasoning) });
+	if (msg.content) content.push({ type: "text", text: String(msg.content) });
+	for (const c of msg.tool_calls ?? []) content.push(toolUse(c.id, c.function?.name, c.function?.arguments));
+	const u = body.usage ?? {};
+	return {
+		content,
+		usage: { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0 },
+		usd: Number(u.cost ?? 0),
+		stop: body.choices?.[0]?.finish_reason === "length" ? "max_tokens" : (body.choices?.[0]?.finish_reason ?? ""),
+	};
+}
+
+function toolUse(id: unknown, name: unknown, args: unknown): Block {
+	let input: unknown = {};
+	try {
+		input = JSON.parse(String(args || "{}"));
+	} catch {
+		input = { _unparsed: args };
+	}
+	return { type: "tool_use", id: String(id), name: String(name), input };
+}
+
+/** Muse models refuse a commentary phase on text that follows a call in its message (OpenCode open-responses.ts:598-601). */
+const rejectsPendingCommentary = (model: string) => /(?:^|\/)muse-/i.test(model);
+
+/**
+ * Messages API history as Responses input items. An assistant text block keeps
+ * its `phase` when it has one (the `phase-history` variants set it); thinking
+ * does not cross protocols. Mirrors OpenCode's lowerMessages for the parts a
+ * haest history holds.
+ */
+export function toResponses(model: string, messages: ApiMessage[]): Record<string, unknown>[] {
+	const out: Record<string, unknown>[] = [];
+	for (const m of messages) {
+		if (m.role === "assistant") {
+			let called = false;
+			for (const b of m.content) {
+				if (b.type === "text" && String(b.text).trim()) {
+					const declared = b.phase as string | undefined;
+					const phase = called && declared === "commentary" && rejectsPendingCommentary(model) ? undefined : declared;
+					out.push({
+						type: "message",
+						role: "assistant",
+						status: "completed",
+						content: [{ type: "output_text", text: String(b.text) }],
+						...(phase ? { phase } : {}),
+					});
+				} else if (b.type === "tool_use") {
+					called = true;
+					out.push({ type: "function_call", call_id: b.id, name: b.name, arguments: JSON.stringify(b.input ?? {}) });
+				}
+			}
+			continue;
+		}
+		for (const b of m.content.filter((b) => b.type === "tool_result"))
+			out.push({ type: "function_call_output", call_id: b.tool_use_id, output: resultText(b.content) });
+		const text = m.content.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n\n");
+		if (text) out.push({ type: "message", role: "user", content: [{ type: "input_text", text }] });
+	}
+	return out;
+}
+
+/** OpenCode's route for Muse: the Responses API; a reply's text blocks carry the model's `phase`. */
+async function opencodeResponses(req: Request): Promise<Reply> {
+	const sys = typeof req.system === "string" ? req.system : (req.system ?? []).map((b) => String(b.text ?? "")).join("\n\n");
+	const body = await post(`${OPENCODE_GO}/responses`, opencodeHeaders(), {
+		model: req.model,
+		max_output_tokens: req.max_tokens,
+		instructions: sys,
+		input: toResponses(req.model, req.messages),
+		tools: (req.tools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.input_schema })),
+		...(req.effort ? { reasoning: { effort: req.effort } } : {}),
+	});
+	const content: Block[] = [];
+	for (const item of body.output ?? []) {
+		if (item.type === "reasoning") {
+			const summary = (item.summary ?? []).map((s: { text?: string }) => s.text ?? "").join("\n");
+			content.push({ type: "thinking", thinking: summary });
+		} else if (item.type === "message") {
+			const text = (item.content ?? []).map((c: { text?: string }) => c.text ?? "").join("");
+			content.push({ type: "text", text, ...(item.phase ? { phase: item.phase } : {}) });
+		} else if (item.type === "function_call") content.push(toolUse(item.call_id, item.name, item.arguments));
+	}
+	const u = body.usage ?? {};
+	return {
+		content,
+		usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0 },
+		usd: Number(u.cost ?? 0),
+		stop: body.incomplete_details?.reason === "max_output_tokens" ? "max_tokens" : String(body.status ?? ""),
+	};
+}
+
 export function call(t: Target, req: Request, headers: Record<string, string>): Promise<Reply> {
-	return t.provider === "anthropic" ? anthropic({ ...req, model: t.model }, headers) : openrouter({ ...req, model: t.model });
+	const r = { ...req, model: t.model };
+	switch (t.provider) {
+		case "anthropic":
+			return anthropic(r, headers);
+		case "openrouter":
+			return openrouter(r);
+		case "opencode-go":
+			return opencodeChat(r);
+		case "opencode-responses":
+			return opencodeResponses(r);
+	}
 }
 
 /** Drop every thinking block: another model cannot verify its signatures. */
