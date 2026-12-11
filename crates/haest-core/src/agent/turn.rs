@@ -1,9 +1,9 @@
-//! The inside of one turn: steps and model calls, and how a turn ends on
-//! its own: a reply with no tool call. The step boundary, where steering
-//! input and the guard's nudge ride in, is in boundary.rs; the race
-//! against the turn's time cap, in in_time.rs. The tools a step runs are
-//! answered in delivery.rs; what the loop asks the host's hooks, in
-//! hooks.rs.
+//! The inside of one turn: steps and model calls. How a turn ends on its
+//! own (a reply with no tool call), with the re-prompt and the quiet nudge
+//! it may get first, is in ending.rs; the step boundary, where steering
+//! input and the guard's nudge ride in, in boundary.rs; the race against
+//! the turn's time cap, in in_time.rs. The tools a step runs are answered
+//! in delivery.rs; what the loop asks the host's hooks, in hooks.rs.
 
 use std::time::Instant;
 
@@ -17,7 +17,7 @@ use crate::{
     error::report,
     events::{EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
-    messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
+    messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
@@ -25,15 +25,13 @@ use crate::{
 };
 
 mod boundary;
+mod ending;
 mod in_time;
 mod journaled;
 mod stream;
 
+pub(super) use ending::{EMPTY_REPROMPT, QuietNudge};
 pub(super) use in_time::timed_out;
-
-/// Claude Code's one re-prompt after a reply with no visible text: the
-/// human saw nothing, so the turn is asked once more for a visible answer.
-pub(super) const EMPTY_REPROMPT: &str = "[Your previous response had no visible output. Please continue and produce a user-visible response.]";
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -62,6 +60,8 @@ pub(super) struct Turn<'s> {
     pub(super) waiting: bool,
     /// This turn already spent its one empty-reply re-prompt.
     pub(super) empty_reprompted: bool,
+    /// Where this turn is with its one quiet nudge (ending.rs).
+    pub(super) quiet_nudge: QuietNudge,
 }
 
 impl<'s> Turn<'s> {
@@ -81,6 +81,7 @@ impl<'s> Turn<'s> {
             refused_by: None,
             waiting: false,
             empty_reprompted: false,
+            quiet_nudge: QuietNudge::Unsent,
         }
     }
 
@@ -253,6 +254,7 @@ impl Agent {
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
         let calls: Vec<ToolCall> = answer.tool_calls().cloned().collect();
+        let nudge_reply = t.quiet_nudge.answer();
         if let Some(end) = self.ask_after_model_call(answer, t).await {
             let why = if t.cancel.is_cancelled() {
                 CANCELLED
@@ -263,30 +265,7 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            // A reply with no tool call ends the turn, and that reply is
-            // the answer: nothing is sent back. Steered input first keeps
-            // the turn going in its place: the model has something new to
-            // answer.
-            if self.inject_queued(t).await {
-                return None;
-            }
-            // The one exception (T92 D3): a finished reply the human
-            // cannot see (thinking only, or empty or white-space text)
-            // gets one re-prompt. A cut or refused reply is not asked
-            // again: a re-prompt would not change why it said nothing. A
-            // winding-down turn concludes as it is.
-            if !t.empty_reprompted
-                && answer.stop_reason == StopReason::EndTurn
-                && t.guard.winding().is_none()
-                && !t.cut.is_cancelled()
-                && !has_visible_text(answer)
-            {
-                t.empty_reprompted = true;
-                self.inject_nudge(Some(EMPTY_REPROMPT.to_string()), t);
-                return None;
-            }
-            let ended = TurnOutcome::new(answer.stop_reason);
-            return self.at_turn_end(ended, t).await;
+            return self.without_calls(answer, nudge_reply, t).await;
         }
         self.tools_then_boundary(&[], &calls, t).await
     }
@@ -318,8 +297,11 @@ impl Agent {
         self.cache.last_plan = Some(req.cache.clone());
         let sent_at = self.deps.shared().clock().now_ms();
         let hooks = self.deps.shared().hooks();
+        // The reply to the quiet nudge is held from the human until it
+        // calls a tool, and never shown if it does not (ending.rs).
+        let quiet = t.quiet_nudge.call();
         let msg = t
-            .stream(&resolved, req, &mut self.call_ids, hooks.as_ref())
+            .stream(&resolved, req, &mut self.call_ids, hooks.as_ref(), quiet)
             .await;
         if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
@@ -346,9 +328,11 @@ impl Agent {
         );
         self.publish();
         self.show_calls(&msg, t);
-        t.sink.emit(LoopEvent::Assistant {
-            message: msg.clone(),
-        });
+        if !(quiet && ending::stays_quiet(&msg)) {
+            t.sink.emit(LoopEvent::Assistant {
+                message: msg.clone(),
+            });
+        }
         msg
     }
 
@@ -372,17 +356,6 @@ impl Agent {
 
 /// The kind of a call of a tool that is not there.
 const UNKNOWN_KIND: &str = "agent.unknown";
-
-/// Whether a reply shows the human anything: a text part with more than
-/// white space in it. Thinking is not the human's to read. (Not
-/// `tool_changes::says_something`: that counts signed thinking, for the
-/// tool-change placement gate.)
-fn has_visible_text(answer: &AssistantMessage) -> bool {
-    answer
-        .content
-        .iter()
-        .any(|p| matches!(p, AssistantPart::Text { text, .. } if !text.trim().is_empty()))
-}
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,
 /// and history must stay replayable.

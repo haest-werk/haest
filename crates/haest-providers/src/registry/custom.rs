@@ -57,6 +57,7 @@ pub enum Dialect ("provider type") {
 /// | `reasoningEffort` | [`reasoning_effort`](Self::reasoning_effort) | `{ "efforts": [...], "mandatory": bool }` |
 /// | `pricing` | [`pricing`](Self::pricing) | `{ "<model id>": { "input", "cachedInput", "output", "cacheWrite"?, "cacheWrite1h"? } }` |
 /// | `cache` | [`cache`](Self::cache) | `{ "<model id>": { "minCacheableTokens"?, "ttl1h"?, "prewarmMaxTokens"?, "toolChanges"? } }` |
+/// | `nudgeTextEnd` | [`nudge_text_end`](Self::nudge_text_end) | `{ "<model id>": bool }` |
 ///
 /// A key this table does not list is refused
 /// ([`EntryProblem::UnknownKeys`](super::EntryProblem::UnknownKeys),
@@ -87,6 +88,12 @@ pub enum Dialect ("provider type") {
 /// row's for that model: haest checks a request's cache breakpoints
 /// against it and keeps a conversation warm only where it says a pre-warm
 /// goes out ([`CatalogFacts`](crate::CatalogFacts) answers with both).
+/// `nudgeTextEnd` opts a model in (or out) of the quiet nudge, in place of
+/// the catalog row's `nudgeTextEnd`
+/// ([`ModelInfo::nudge_text_end`](haest_core::catalog::ModelInfo::nudge_text_end)):
+/// a text reply that would end its turn gets one nudge to act first, for a
+/// model that ends turns on a progress note. A model the catalog has no
+/// row for gets it only from here.
 ///
 /// A host builds one in Rust as well, from [`openai`](Self::openai),
 /// [`anthropic`](Self::anthropic) or
@@ -162,6 +169,8 @@ pub struct CustomProviderConfig {
     pub pricing: HashMap<String, ModelPricing>,
     /// `cache`: what each model's prompt cache can do, by model id.
     pub cache: HashMap<String, CacheFacts>,
+    /// `nudgeTextEnd`: whether each model gets the quiet nudge, by model id.
+    pub nudge_text_end: HashMap<String, bool>,
 }
 
 impl fmt::Debug for CustomProviderConfig {
@@ -179,6 +188,7 @@ impl fmt::Debug for CustomProviderConfig {
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("cache", &self.cache)
+            .field("nudge_text_end", &self.nudge_text_end)
             .finish()
     }
 }
@@ -277,6 +287,18 @@ impl CustomProviderConfig {
             .into_iter()
             .map(|(model, facts)| (model.into(), facts));
         self.cache.extend(rows);
+        self
+    }
+
+    /// This entry with `nudgeTextEnd` added, by model id, over the ones
+    /// already set: whether each model gets the quiet nudge.
+    #[must_use]
+    pub fn with_nudge_text_end(
+        mut self,
+        nudges: impl IntoIterator<Item = (impl Into<String>, bool)>,
+    ) -> Self {
+        let rows = nudges.into_iter().map(|(model, on)| (model.into(), on));
+        self.nudge_text_end.extend(rows);
         self
     }
 

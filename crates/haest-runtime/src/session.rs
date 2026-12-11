@@ -19,7 +19,7 @@ use haest_core::{
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_settings::QueuedInput;
-use haest_tools::{Job, JobHub, JobStatus, SubagentEvent};
+use haest_tools::{Job, JobStatus, SubagentEvent};
 use haest_wire::{
     CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound, Path,
     SubagentStarted, TaskInfo, TaskState,
@@ -135,16 +135,15 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.next_arrival().await;
     }
 
-    /// A subagent's answer is still due: between turns, a background one's;
-    /// or a Code program's in the background ([`Runtime::background_code`]);
-    /// or a Monitor's lines and end ([`JobHub::monitoring`]), never a plain
-    /// background job's end, which may never come (a server).
-    /// None is after a durable turn this process suspended: no turn starts
+    /// An answer is still due (hooks/wakers.rs `due`): a subagent's
+    /// (between turns, a background one's), a Code program's in the
+    /// background ([`Runtime::background_code`]), or a Monitor's lines and
+    /// end; never a plain background job's end, which may never come (a
+    /// server). None is after a durable turn this process suspended: no turn starts
     /// on an answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
-        let programs = (self.background_code.as_ref()).is_some_and(|b| !b.idle());
-        let monitors = self.jobs.as_ref().is_some_and(JobHub::monitoring);
-        !self.turn_suspended() && (!self.subagents.idle() || programs || monitors)
+        let (jobs, code) = (self.jobs.as_ref(), self.background_code.as_ref());
+        !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code)
     }
 
     /// Main's prompt cache's next tick

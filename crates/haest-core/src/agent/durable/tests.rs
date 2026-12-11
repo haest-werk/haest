@@ -3,7 +3,8 @@
 //! before effects (effects.rs), the hooks around an answer (hooks.rs), a
 //! tool's own records (records.rs), a call that waits (waits.rs), a
 //! provider that repeats call ids (ids.rs), how a stop ends a run
-//! (stops.rs), steering at an explicit end (steering.rs).
+//! (stops.rs), steering at an explicit end (steering.rs), the turn's one
+//! re-prompt and quiet nudge across a resume (quiet_nudge.rs).
 //! Shared fakes here.
 
 mod edges;
@@ -11,6 +12,7 @@ mod effects;
 mod hooks;
 mod ids;
 mod inner;
+mod quiet_nudge;
 mod records;
 mod resume;
 mod shortcut;

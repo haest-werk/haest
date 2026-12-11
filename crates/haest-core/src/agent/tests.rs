@@ -7,6 +7,7 @@ mod clamped;
 mod loop_hooks;
 mod plug_points;
 mod prefix;
+mod quiet_nudge;
 mod stops;
 mod thinking_display;
 mod turn_end;

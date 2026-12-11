@@ -37,6 +37,27 @@ terminal's question apart from an approval (Fixes, below).
   `muse-`, as OpenCode tells them) a commentary text that follows a call
   of the same answer goes without its phase: those models refuse a
   commentary replayed while a call waits for its output.
+- haest-core, haest-providers and haest-runtime: the quiet nudge (T135,
+  PLAN D101). A model whose catalog row says `"nudgeTextEnd": true` (every
+  Muse row: `openrouter:meta/muse-*`, `opencode-go:muse-ember-1.1-free`)
+  gets one user message when a reply with visible text and no tool call
+  would end its turn at a real end, asking it to take a step it only
+  described or to reply with nothing. A real end: no steering landed, the
+  turn not stopped, out of time or winding down, the conversation's main
+  agent, and nothing it started can still wake it (a subagent, a
+  background job, a Monitor, a Code program). Once a turn, a durable
+  resume included. The reply stays in history and is shown only if it
+  calls a tool: its text and thinking are held until its first call
+  streams, and a reply with no call gets no `LoopEvent::Assistant` (it
+  does not get the empty-reply re-prompt either). The nudge shows as a
+  notice (`LoopEvent::Guard`), as the re-prompt does. New:
+  `ModelInfo::nudge_text_end` and `with_nudge_text_end`,
+  `ModelFacts::nudge_text_end` (default: the row's, else false),
+  `AgentHooks::can_wake` (default false; the runtime's main hooks answer
+  it), a providers.json key `nudgeTextEnd: {"<model id>": bool}` that
+  stands in place of the row's or opts in a model the catalog does not
+  list (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
+  `EntryProblem::NudgeTextEnd`).
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
   gets no hello within two seconds fails with it, where
   `connect_session` waited forever (`running_sessions` already

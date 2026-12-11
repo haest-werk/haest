@@ -186,6 +186,7 @@ fn an_entry_deserializes_as_from_json_reads_it() {
         "reasoningEffort": {"efforts": ["low", "high"], "mandatory": true},
         "pricing": {"m": {"input": 1.0, "cachedInput": 0.1, "output": 2.0}},
         "cache": {"m": {"ttl1h": true}},
+        "nudgeTextEnd": {"m": true},
     });
     let every_key = custom::ENTRY_KEYS.len();
     assert_eq!(raw.as_object().map(|o| o.len()), Some(every_key));
@@ -199,7 +200,8 @@ fn an_entry_deserializes_as_from_json_reads_it() {
         .with_session_header("x-session")
         .with_reasoning_effort(Reasoning::new(efforts).with_mandatory(true))
         .with_pricing([("m", ModelPricing::new(1.0, 0.1, 2.0))])
-        .with_cache([("m", CacheFacts::new().with_ttl_1h(true))]);
+        .with_cache([("m", CacheFacts::new().with_ttl_1h(true))])
+        .with_nudge_text_end([("m", true)]);
     assert_eq!(read, typed);
     let typo = serde_json::from_value::<CustomProviderConfig>(json!({"type": "anthropc"}));
     assert!(typo.unwrap_err().to_string().contains("anthropc"));

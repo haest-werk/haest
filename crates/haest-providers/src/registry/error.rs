@@ -84,6 +84,14 @@ pub enum EntryProblem {
         /// What reading the row failed with.
         source: serde_json::Error,
     },
+    /// A `nudgeTextEnd` row is not a boolean.
+    #[error("providers.json nudgeTextEnd.{model} cannot be read")]
+    NudgeTextEnd {
+        /// The model id the row is for.
+        model: String,
+        /// What reading the row failed with.
+        source: serde_json::Error,
+    },
 }
 
 /// A key a providers.json entry has that no entry takes

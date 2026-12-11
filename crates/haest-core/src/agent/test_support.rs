@@ -30,6 +30,20 @@ use crate::{
 
 pub(crate) use asking::{Asked, Asking, logging_tool};
 
+/// Facts that opt the test agent's model (`fake:m1`) into the quiet nudge
+/// ([`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end)),
+/// and no other.
+pub(crate) struct Nudges;
+
+impl crate::catalog::ModelFacts for Nudges {
+    fn nudge_text_end(&self, spec: &str) -> bool {
+        spec == "fake:m1"
+    }
+}
+
+/// The quiet nudge, word for word, as the tests pin it.
+pub(crate) const NUDGE: &str = "Your last message made no tool call, so the turn ends here unless you act. If you described a step you have not taken, take it now with a tool call. If you asked the user something, are waiting on them, or are finished, reply with an empty message: they already have your last message.";
+
 /// Every cap off; a test turns on the one it is about.
 pub(crate) fn uncapped() -> TurnCaps {
     TurnCaps::default()

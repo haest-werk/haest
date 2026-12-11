@@ -110,3 +110,27 @@ async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
     jobs.kill_all();
     rt.shut_down().await;
 }
+
+/// T135: main's hooks say the conversation can still be woken while a
+/// background job runs, a plain one too (its end is a notice to the inbox),
+/// so a text reply there is no real end and gets no quiet nudge. A
+/// subagent's hooks are not these.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_job_running_can_wake_main() {
+    let dir = tempfile::tempdir().unwrap();
+    let (rt, _hub, ctx) = real(dir.path(), false).await;
+    let hooks = rt.agent().deps().shared().hooks().clone();
+    assert!(!hooks.can_wake(), "nothing started yet");
+
+    let jobs = rt.jobs().expect("real bash runs background jobs").clone();
+    let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
+    assert!(hooks.can_wake(), "its end is still to come");
+
+    assert!(jobs.kill(&plain.id));
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while hooks.can_wake() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!hooks.can_wake(), "a killed job wakes nothing");
+    rt.shut_down().await;
+}

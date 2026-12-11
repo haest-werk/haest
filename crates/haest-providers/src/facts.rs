@@ -10,11 +10,12 @@ use haest_core::catalog::{
 use crate::{Catalog, CustomProviderConfig, CustomProviders};
 
 /// The [`ModelFacts`] of the built-in [`Catalog`] with a providers.json over
-/// it: a model's row is the catalog's, and an entry's `pricing` and `cache`
-/// for one of its models stand in place of that row's. A model only an
-/// entry lists has no row ([`model_info`](ModelFacts::model_info) None) but
-/// is priced, and its cache known, from the entry. An entry that cannot be
-/// read adds nothing (resolving its provider says why).
+/// it: a model's row is the catalog's, and an entry's `pricing`, `cache` and
+/// `nudgeTextEnd` for one of its models stand in place of that row's. A
+/// model only an entry lists has no row
+/// ([`model_info`](ModelFacts::model_info) None) but is priced, its cache
+/// known and its nudge set from the entry. An entry that cannot be read
+/// adds nothing (resolving its provider says why).
 ///
 /// ```
 /// use haest_core::catalog::ModelFacts;
@@ -61,12 +62,13 @@ impl CatalogFacts {
 }
 
 /// Answers from the built-in catalog, but for a providers.json entry's
-/// `pricing` and `cache`.
+/// `pricing`, `cache` and `nudgeTextEnd`.
 impl ModelFacts for CatalogFacts {
     fn model_info(&self, spec: &str) -> Option<ModelInfo> {
         let mut row = Catalog::builtin().model(spec)?.clone();
         row.pricing = self.pricing(spec);
         row.cache = self.cache_facts(spec);
+        row.nudge_text_end = self.nudge_text_end(spec);
         Some(row)
     }
 
@@ -88,5 +90,12 @@ impl ModelFacts for CatalogFacts {
         let row = || Catalog::builtin().model(spec)?.cache.clone();
         self.entry(spec, |e, model| e.cache.remove(model))
             .or_else(row)
+    }
+
+    fn nudge_text_end(&self, spec: &str) -> bool {
+        let row = || Some(Catalog::builtin().model(spec)?.nudge_text_end);
+        (self.entry(spec, |e, model| e.nudge_text_end.remove(model)))
+            .or_else(row)
+            .unwrap_or(false)
     }
 }

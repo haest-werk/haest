@@ -170,6 +170,10 @@ impl AgentHooks for ModLoopHooks {
         Ok(self.mods.turn_end(agent, outcome, cancel).await)
     }
 
+    fn can_wake(&self) -> bool {
+        self.inner.can_wake()
+    }
+
     async fn attach_media(
         &self,
         text: &str,

@@ -36,6 +36,8 @@ mod tests_file;
 #[cfg(test)]
 mod tests_headers;
 #[cfg(test)]
+mod tests_nudge;
+#[cfg(test)]
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;

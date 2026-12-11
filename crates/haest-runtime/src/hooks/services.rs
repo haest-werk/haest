@@ -41,8 +41,8 @@ impl TurnCapsSource for RuntimeHooks {
 }
 
 /// The facts are the built-in catalog's rows.
-/// The catalog's answers, with providers.json's prices and cache facts over
-/// them ([`CatalogFacts`](haest_providers::CatalogFacts)).
+/// The catalog's answers, with providers.json's prices, cache facts and
+/// nudges over them ([`CatalogFacts`](haest_providers::CatalogFacts)).
 #[warn(clippy::missing_trait_methods)]
 impl ModelFacts for RuntimeHooks {
     fn model_info(&self, spec: &str) -> Option<ModelInfo> {
@@ -63,6 +63,10 @@ impl ModelFacts for RuntimeHooks {
 
     fn cache_facts(&self, spec: &str) -> Option<CacheFacts> {
         self.0.facts.cache_facts(spec)
+    }
+
+    fn nudge_text_end(&self, spec: &str) -> bool {
+        self.0.facts.nudge_text_end(spec)
     }
 }
 

@@ -279,6 +279,18 @@ pub trait AgentHooks: Send + Sync {
         Ok(None)
     }
 
+    /// Whether work the conversation started can still bring it input
+    /// once the turn ends: a subagent still out, a background job or a
+    /// watch whose end or lines are still to come. Asked when a reply with
+    /// no tool call would end the turn: an end the host will be woken from
+    /// is not a real end, and the loop does not ask the model to go on
+    /// there (a model whose replies get the quiet nudge,
+    /// [`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end)).
+    /// Default: nothing can.
+    fn can_wake(&self) -> bool {
+        false
+    }
+
     /// The media a user turn's text points at (attachment links), plus a note per link that failed.
     ///
     /// Called for every user message the loop adds (the turn's input,

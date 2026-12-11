@@ -84,6 +84,13 @@ pub trait ModelFacts: Send + Sync {
     fn cache_facts(&self, spec: &str) -> Option<CacheFacts> {
         self.model_info(spec)?.cache
     }
+
+    /// Whether a reply of the spec's that ends a turn on text alone gets
+    /// one quiet nudge to act ([`ModelInfo::nudge_text_end`]); unknown =
+    /// false, the turn ends on the reply.
+    fn nudge_text_end(&self, spec: &str) -> bool {
+        self.model_info(spec).is_some_and(|m| m.nudge_text_end)
+    }
 }
 
 crate::plug_ref! {
@@ -178,6 +185,14 @@ pub struct ModelInfo {
     /// request's cache breakpoints as planned and keeps nothing warm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<CacheFacts>,
+    /// Whether a reply that would end a turn on text alone (no tool call)
+    /// gets one nudge first, at a real end, once a turn: take a step you
+    /// only described, or answer with nothing. The reply to it is kept in
+    /// history but not shown unless it calls a tool. For a model that ends
+    /// turns on a progress note ("Now I'll run the tests.") without acting
+    /// (Meta's Muse models, measured in T135). Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nudge_text_end: bool,
 }
 
 impl ModelInfo {
@@ -197,6 +212,7 @@ impl ModelInfo {
             reasoning: None,
             pricing: None,
             cache: None,
+            nudge_text_end: false,
         }
     }
 
@@ -255,6 +271,14 @@ impl ModelInfo {
         self.cache = Some(cache);
         self
     }
+
+    /// Whether a text-only reply that would end a turn gets one quiet nudge
+    /// ([`nudge_text_end`](Self::nudge_text_end)).
+    #[must_use]
+    pub fn with_nudge_text_end(mut self, nudges: bool) -> Self {
+        self.nudge_text_end = nudges;
+        self
+    }
 }
 
 /// A labelled group of models, as a picker shows them (by vendor, say).
@@ -293,6 +317,7 @@ mod tests {
                     .with_reasoning(Reasoning::new([OpenRouterEffort::High]).with_mandatory(true))
                     .with_pricing(ModelPricing::new(1.0, 0.1, 2.0))
                     .with_cache(CacheFacts::new().with_min_cacheable_tokens(1_024))
+                    .with_nudge_text_end(true)
             })
         }
     }
@@ -309,5 +334,25 @@ mod tests {
         assert_eq!(Rows.reasoning("local:other"), None);
         assert_eq!(Rows.pricing("local:other"), None);
         assert_eq!(Rows.cache_facts("local:other"), None);
+        assert!(Rows.nudge_text_end("local:m"));
+        assert!(!Rows.nudge_text_end("local:other"), "unknown: no nudge");
+    }
+
+    /// `nudgeTextEnd` is read from a row and written only when set.
+    #[test]
+    fn a_row_says_nudge_text_end_only_when_it_nudges() {
+        let row = r#"{"spec": "a:m", "label": "M", "input": ["text"], "contextWindow": 1000"#;
+        let on: ModelInfo =
+            serde_json::from_str(&format!(r#"{row}, "nudgeTextEnd": true}}"#)).unwrap();
+        assert_eq!(
+            on,
+            ModelInfo::new("a:m", 1000)
+                .with_label("M")
+                .with_nudge_text_end(true)
+        );
+        let off: ModelInfo = serde_json::from_str(&format!("{row}}}")).unwrap();
+        assert!(!off.nudge_text_end);
+        let written = serde_json::to_value(&off).unwrap();
+        assert!(written.get("nudgeTextEnd").is_none(), "{written}");
     }
 }

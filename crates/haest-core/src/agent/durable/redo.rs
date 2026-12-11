@@ -4,7 +4,10 @@
 //! cap, then the step loop goes on as usual.
 
 use crate::{
-    agent::{Agent, turn::Turn},
+    agent::{
+        Agent,
+        turn::{EMPTY_REPROMPT, QuietNudge, Turn},
+    },
     compaction::last_context_tokens,
     events::TurnOutcome,
     messages::{Message, ToolCall},
@@ -24,13 +27,13 @@ impl Agent {
         input: &str,
         t: &mut Turn<'_>,
     ) -> TurnOutcome {
-        // The turn's one empty-reply re-prompt stays spent across the
-        // resume (T92 review F5): a run stopped after it landed does not
-        // get a second one for the same turn. Read from the run's own
-        // messages: an earlier turn's re-prompt is that turn's.
-        t.empty_reprompted = run.messages.iter().any(
-            |m| matches!(m, Message::User(u) if u.content == crate::agent::turn::EMPTY_REPROMPT),
-        );
+        // The turn's one empty-reply re-prompt and one quiet nudge stay
+        // spent across the resume (T92 review F5): a run stopped after one
+        // landed does not get a second one for the same turn. Read from the
+        // run's own messages: an earlier turn's are that turn's.
+        t.empty_reprompted = (run.messages.iter())
+            .any(|m| matches!(m, Message::User(u) if u.content == EMPTY_REPROMPT));
+        t.quiet_nudge = QuietNudge::resumed(&run.messages);
         self.history.truncate(run.base);
         let last = run.messages.last().cloned();
         self.history.extend(std::mem::take(&mut run.messages));

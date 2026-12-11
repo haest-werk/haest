@@ -119,6 +119,11 @@ impl AgentHooks for ChildHooks {
     ) -> Result<Option<String>, BoxError> {
         Ok(None)
     }
+    /// Not the conversation's turn: what can wake the conversation wakes
+    /// its main agent, never a subagent whose turn ended.
+    fn can_wake(&self) -> bool {
+        false
+    }
     /// Nothing persisted, so nothing to flush before its tools' effects.
     async fn before_effects(&self) {}
     async fn attach_media(

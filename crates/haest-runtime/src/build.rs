@@ -26,7 +26,7 @@ use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
-    hooks::MainHooks,
+    hooks::{MainHooks, Wakers},
     image::image_options,
     inbox, mods,
     parent::RuntimeParent,
@@ -386,6 +386,14 @@ where
     let code_behind = main_tools.code_behind();
     let deferral = ToolDeferral::new(s.deferred_tools);
     let tools = refused.deferred(main_tools, deferral.clone());
+    // Main's hooks also say whether the work it started can still wake the
+    // conversation; the subagents' deps (cloned above) keep the hooks
+    // without it, so the hub holds no handle on itself.
+    let main_hooks = MainHooks::new(hooks.clone(), mods.clone()).with_wakers(Wakers {
+        subagents: subagents.clone(),
+        jobs: jobs.clone(),
+        background_code: background_code.clone(),
+    });
     let main_prompt = AgentPrompt {
         prompt,
         model_spec: None,
@@ -393,7 +401,7 @@ where
         prompt_note: hooks.prompt_note(),
     };
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
-    let deps = AgentDeps::new(shared, tools, system_prompt);
+    let deps = AgentDeps::new(shared, tools, system_prompt).with_hooks(main_hooks);
 
     // The session id routes the conversation's requests to the upstream
     // holding its prompt cache; a /clear keeps it, since the new

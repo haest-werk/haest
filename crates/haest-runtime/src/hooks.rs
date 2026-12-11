@@ -14,6 +14,7 @@ mod meter;
 mod numbering;
 mod overrides;
 mod services;
+mod wakers;
 
 use std::{
     collections::HashSet,
@@ -39,6 +40,9 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use self::before_call::MainHooks;
 pub(crate) use self::compact::Compact;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
+pub(crate) use self::wakers::Wakers;
+#[cfg(feature = "session")]
+pub(crate) use self::wakers::due;
 use self::{history::HistoryFile, meter::Meter, numbering::Numbering};
 use crate::Ui;
 

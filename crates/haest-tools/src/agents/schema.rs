@@ -223,6 +223,9 @@ impl AgentHooks for SchemaHooks {
         let retried = self.retried.fetch_add(1, Ordering::SeqCst);
         Ok((retried < self.retries).then(|| told(&why, self.retries - retried - 1)))
     }
+    fn can_wake(&self) -> bool {
+        self.hooks.can_wake()
+    }
     async fn before_effects(&self) {
         self.hooks.before_effects().await;
     }

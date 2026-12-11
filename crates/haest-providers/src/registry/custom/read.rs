@@ -11,7 +11,7 @@ use super::{CustomProviderConfig, Dialect};
 use crate::registry::{EntryProblem, UnknownKey};
 
 /// The keys a providers.json entry has, in the order its docs list them.
-pub(in crate::registry) const ENTRY_KEYS: [&str; 9] = [
+pub(in crate::registry) const ENTRY_KEYS: [&str; 10] = [
     "type",
     "baseURL",
     "apiKey",
@@ -21,6 +21,7 @@ pub(in crate::registry) const ENTRY_KEYS: [&str; 9] = [
     "reasoningEffort",
     "pricing",
     "cache",
+    "nudgeTextEnd",
 ];
 
 /// The entry key `key` is a misspelling of, if one is close: the same
@@ -100,7 +101,7 @@ fn reasoning(v: Option<&Value>) -> Result<Option<Reasoning>, EntryProblem> {
     Ok(Some(Reasoning::new(efforts).with_mandatory(mandatory)))
 }
 
-/// A `{ "<model id>": row }` object (`pricing`, `cache`), each row read as
+/// A `{ "<model id>": row }` object (`pricing`, `cache`, `nudgeTextEnd`), each row read as
 /// `T`; one that does not read is `problem(model, why)`.
 fn by_model<T: DeserializeOwned>(
     v: Option<&Value>,
@@ -138,7 +139,8 @@ impl CustomProviderConfig {
     /// a `pricing` row lacks a numeric `input`, `cachedInput` or `output`, or
     /// has a `cacheWrite` or `cacheWrite1h` that is not a number, or a
     /// `cache` row has a key [`CacheFacts`](haest_core::catalog::CacheFacts)
-    /// does not list or a value of the wrong kind.
+    /// does not list or a value of the wrong kind, or a `nudgeTextEnd` row
+    /// is not a boolean.
     ///
     /// ```
     /// use haest_providers::{CustomProviderConfig, Dialect, EntryProblem};
@@ -192,6 +194,9 @@ impl CustomProviderConfig {
             cache: by_model(v.get("cache"), |model, source| EntryProblem::Cache {
                 model,
                 source,
+            })?,
+            nudge_text_end: by_model(v.get("nudgeTextEnd"), |model, source| {
+                EntryProblem::NudgeTextEnd { model, source }
             })?,
         })
     }

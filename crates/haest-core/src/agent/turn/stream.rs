@@ -1,10 +1,10 @@
 //! One model call's stream, told the host as it comes.
 
-use super::Turn;
+use super::{Turn, ending::stays_quiet};
 use crate::{
     agent::call_ids::CallIds,
     deps::AgentHooks,
-    events::LoopEvent,
+    events::{EventSink, LoopEvent},
     messages::{AssistantMessage, AssistantPart, StopReason},
     provider::{ProviderEvent, ProviderRequest, ResolvedModel, clamped_warning},
 };
@@ -15,23 +15,34 @@ impl Turn<'_> {
     /// host hears of a call under the id its answer and its result carry. A
     /// call the provider sent again at a lower output cap is a warning to
     /// the human, through `hooks`.
+    ///
+    /// A `quiet` call (the reply to the quiet nudge, ending.rs) holds its
+    /// text and thinking until its first tool call streams, then tells them
+    /// and goes on as any other; an answer that ends with no call and did
+    /// not fail never tells them.
     pub(in crate::agent) async fn stream(
         &mut self,
         resolved: &ResolvedModel,
         req: ProviderRequest,
         ids: &mut CallIds,
         hooks: &dyn AgentHooks,
+        quiet: bool,
     ) -> AssistantMessage {
         let mut ids = ids.answer();
+        let mut held = quiet.then(Vec::new);
+        let sink = &mut *self.sink;
         let mut msg = resolved
             .complete_streaming(req, |ev| match ev {
-                ProviderEvent::TextDelta(text) => self.sink.emit(LoopEvent::TextDelta { text }),
+                ProviderEvent::TextDelta(text) => {
+                    tell(sink, &mut held, LoopEvent::TextDelta { text })
+                }
                 ProviderEvent::ThinkingDelta(text) => {
-                    self.sink.emit(LoopEvent::ThinkingDelta { text });
+                    tell(sink, &mut held, LoopEvent::ThinkingDelta { text });
                 }
                 ProviderEvent::ToolCallStart { id, name } => {
+                    release(sink, held.take());
                     let id = ids.start(id, &name);
-                    self.sink.emit(LoopEvent::ToolCallStart { id, name });
+                    sink.emit(LoopEvent::ToolCallStart { id, name });
                 }
                 ProviderEvent::MaxTokensClamped { from, to } => {
                     hooks.on_warning(&clamped_warning(from, to));
@@ -48,6 +59,24 @@ impl Turn<'_> {
         } else {
             ids.finish(&mut msg);
         }
+        if !stays_quiet(&msg) {
+            release(&mut *self.sink, held);
+        }
         msg
+    }
+}
+
+/// `ev` told now, or held while the call is quiet.
+fn tell(sink: &mut dyn EventSink, held: &mut Option<Vec<LoopEvent>>, ev: LoopEvent) {
+    match held {
+        Some(held) => held.push(ev),
+        None => sink.emit(ev),
+    }
+}
+
+/// What a quiet call held, told in order.
+fn release(sink: &mut dyn EventSink, held: Option<Vec<LoopEvent>>) {
+    for ev in held.into_iter().flatten() {
+        sink.emit(ev);
     }
 }

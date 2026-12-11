@@ -13,7 +13,7 @@ use haest_core::{
 use haest_mods::{ModLoopHooks, Mods};
 use tokio_util::sync::CancellationToken;
 
-use super::{Compact, RuntimeHooks, compact::compaction_failed, history, meter};
+use super::{Compact, RuntimeHooks, Wakers, compact::compaction_failed, history, meter};
 
 impl RuntimeHooks {
     /// What main's system prompt says of the history file and the meter;
@@ -50,19 +50,30 @@ impl RuntimeHooks {
 /// Main's loop hooks: the mods' ([`ModLoopHooks`]) over the runtime's, and,
 /// before each model call, main's history written to its file after both,
 /// so a mod's change to the history in its `model.before` (a compaction,
-/// say) is in the file too. A subagent's loop never asks them.
+/// say) is in the file too. With its [`Wakers`], it says whether the work
+/// main started can still wake the conversation. A subagent's loop never
+/// asks them.
 pub(crate) struct MainHooks {
     loop_hooks: ModLoopHooks,
     hooks: RuntimeHooks,
+    wakers: Option<Wakers>,
 }
 
 impl MainHooks {
-    /// `hooks`, with `mods`' loop events after them.
+    /// `hooks`, with `mods`' loop events after them; nothing it knows of
+    /// can wake the conversation.
     pub(crate) fn new(hooks: RuntimeHooks, mods: Mods) -> Self {
         Self {
             loop_hooks: ModLoopHooks::new(hooks.clone(), mods),
             hooks,
+            wakers: None,
         }
+    }
+
+    /// These hooks, asking `wakers` whether the conversation can be woken.
+    pub(crate) fn with_wakers(mut self, wakers: Wakers) -> Self {
+        self.wakers = Some(wakers);
+        self
     }
 }
 
@@ -107,6 +118,11 @@ impl AgentHooks for MainHooks {
         self.loop_hooks
             .before_turn_end(agent, outcome, cancel)
             .await
+    }
+
+    /// Main's own work that reports back, or what the hooks under it say.
+    fn can_wake(&self) -> bool {
+        self.wakers.as_ref().is_some_and(Wakers::can_wake) || self.loop_hooks.can_wake()
     }
 
     async fn attach_media(
