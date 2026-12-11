@@ -60,7 +60,9 @@ pub(super) enum Kept {
 /// object whose `field` is a whole number that fits a `u32` (a request that
 /// set no cap is not given one), or `to` is 0 or not below that cap.
 pub(super) fn clamped(req: &Request, field: &str, to: u32) -> Result<(Request, u32), Kept> {
-    let mut body: Value = serde_json::from_slice(&req.body).map_err(|_| Kept::Nothing)?;
+    // A body that is no JSON has no cap to read: nothing to lower.
+    let parsed = serde_json::from_slice::<Value>(&req.body).ok();
+    let mut body = parsed.ok_or(Kept::Nothing)?;
     let map = body.as_object_mut().ok_or(Kept::Nothing)?;
     let from = map.get(field).and_then(Value::as_u64);
     let from = from
