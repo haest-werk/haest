@@ -314,7 +314,15 @@ async fn a_haest_that_never_says_hello_answers_every_request_queued_not_sent() {
         Err(LinkError::NotSent { source }) => Some(source),
         _ => None,
     };
-    assert!(matches!(why(0), Some(Unsent::NoHello { .. })), "{got:?}");
+    assert!(
+        matches!(
+            why(0),
+            Some(Unsent::Connect {
+                source: TransportError::HelloTimeout
+            })
+        ),
+        "{got:?}"
+    );
     assert!(matches!(why(1), Some(Unsent::Behind)), "{got:?}");
     assert!(matches!(why(2), Some(Unsent::Behind)), "{got:?}");
 }

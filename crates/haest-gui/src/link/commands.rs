@@ -10,7 +10,7 @@ use haest::wire::{Outbound, Request};
 use serde_json::Value;
 use tokio::{
     sync::mpsc,
-    time::{Instant, timeout},
+    time::Instant,
 };
 
 use super::{ANSWER_WAIT, Event, LinkError, Tag, Unsent, no_answer};
@@ -31,7 +31,7 @@ struct Waiting {
 /// fails, without waiting for the reply before it; each reply goes out as
 /// it comes. A request the connection cannot take, and every one waiting
 /// when it fails, is answered with why. When the connection does not open
-/// (the socket refuses it, or haest says no `hello` in [`ANSWER_WAIT`]),
+/// (the socket refuses it, or the session says no `hello`),
 /// the request that opened it and every one asked by then are answered
 /// [`LinkError::NotSent`]: nothing of them was written, so a turn's text
 /// goes back to the composer; so is a request whose own write fails, and
@@ -104,21 +104,13 @@ impl Commands {
         let turn = matches!(request, Request::Turn { .. });
         let peer = match &mut self.peer {
             Some(peer) => peer,
-            None => {
-                let opens = timeout(ANSWER_WAIT, connect_session(&self.dir, &self.sid));
-                match opens.await {
-                    Ok(Ok(peer)) => self.peer.insert(peer),
-                    Ok(Err(source)) => {
-                        self.not_sent(tag, Unsent::Connect { source }).await;
-                        return false;
-                    }
-                    Err(_) => {
-                        let secs = ANSWER_WAIT.as_secs();
-                        self.not_sent(tag, Unsent::NoHello { secs }).await;
-                        return false;
-                    }
+            None => match connect_session(&self.dir, &self.sid).await {
+                Ok(peer) => self.peer.insert(peer),
+                Err(source) => {
+                    self.not_sent(tag, Unsent::Connect { source }).await;
+                    return false;
                 }
-            }
+            },
         };
         match peer.send(request).await {
             Ok(id) => {
