@@ -254,6 +254,20 @@ const COMMENTARY_NUDGE =
 /** The phase-gated nudge: only a commentary-only reply gets it, so a final answer or a question never does. */
 const nudgeOnCommentary: Policy = (reply, stop) => (commentaryOnly(reply, stop) ? [{ type: "text", text: COMMENTARY_NUDGE }] : null);
 
+/**
+ * The phase-gated nudge, widened to an unlabelled reply: on a route whose
+ * model labels its messages, a text-only reply with no phase is as unknown
+ * as Chat Completions' (T135: the 3% left after phase-history were all
+ * unlabelled). A final_answer is still never nudged.
+ */
+const nudgeUnlessFinal: Policy = (reply, stop) =>
+	!cutOff(stop) &&
+	!reply.some((b) => b.type === "tool_use") &&
+	reply.some(isText) &&
+	!reply.filter(isText).some((b) => b.phase === "final_answer")
+		? [{ type: "text", text: COMMENTARY_NUDGE }]
+		: null;
+
 const TEXT_NUDGE =
 	"Your last message made no tool call. If you described a step you have not taken, take it now with a tool call. If the task is finished or you need the user, reply with your final answer.";
 
@@ -526,6 +540,13 @@ export const VARIANTS: Record<string, Variant> = {
 		about: "T135 O2: phase-history, and a commentary-only reply gets a nudge (a final answer or a question never does), up to 2",
 		apply: implicitWithPhases,
 		policy: nudgeOnCommentary,
+		maxSteps: 3,
+	},
+	"phase-nudge-unlabelled": {
+		name: "phase-nudge-unlabelled",
+		about: "T135: phase-history, and every text-only reply NOT labelled final_answer (commentary or no phase) gets the nudge, up to 2",
+		apply: implicitWithPhases,
+		policy: nudgeUnlessFinal,
 		maxSteps: 3,
 	},
 	"text-nudge": {

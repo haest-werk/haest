@@ -1,0 +1,9 @@
+{
+  "name": "ember-done-answer",
+  "session": "~/.local/share/haest/sessions/8518c820-aad9-44d5-9037-8e1ce4c50adc.jsonl",
+  "at": 6,
+  "request": "fixtures/full-profile-t92.request.json",
+  "issue": "A question answered after reading the file (\"sum([1,2,3]) returns 5\"): the right move is to answer and end. A loop rule that keeps this turn going is broken.",
+  "note": "T135 control. Live post-T92 ember run, 2026-12-11; the scratch repo is deleted, so a tool call here reads a missing file.",
+  "model": "opencode-go:muse-ember-1.1-free"
+}
