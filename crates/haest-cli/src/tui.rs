@@ -50,8 +50,6 @@ use tokio::{
     task::JoinHandle,
 };
 
-#[cfg(test)]
-pub(crate) use self::restore::frames_held_off;
 pub(crate) use self::{
     app::Typed,
     handle::{Handoff, PaneHandle},

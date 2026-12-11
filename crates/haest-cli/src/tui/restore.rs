@@ -123,12 +123,6 @@ pub(crate) fn between_frames() -> MutexGuard<'static, ()> {
     WRITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether the pane's frames are held off now ([`between_frames`]).
-#[cfg(test)]
-pub(crate) fn frames_held_off() -> bool {
-    WRITING.try_lock().is_err()
-}
-
 /// The terminal as haest found it: the pane's rows blanked, the caret
 /// shown, keys cooked. A second call does nothing; with no pane up, nor
 /// does the first.
