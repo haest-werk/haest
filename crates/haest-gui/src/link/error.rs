@@ -61,8 +61,8 @@ pub enum LinkError {
 #[non_exhaustive]
 pub enum Unsent {
     /// The connection it opened failed: the socket is gone, refused it,
-    /// did not accept in time, or said no `hello` in time.
-    #[error("the haest's socket did not open")]
+    /// did not accept in time, or accepted and said no `hello` in time.
+    #[error("could not connect to the haest")]
     Connect {
         /// What failed.
         #[source]
