@@ -115,6 +115,51 @@ async fn a_compaction_has_a_status_of_its_own_until_it_ends() {
     session.close().await;
 }
 
+/// Input sent while a host's job runs (the human's /compact) waits for the
+/// job's end, and the stream says so as it arrives (T96 F2): a status, still
+/// `compacting`, that lists it by its text, so a front end that announces
+/// what waits (line mode) hears of it then, not once the job is over.
+#[tokio::test]
+async fn input_sent_during_a_compaction_is_listed_as_it_arrives() {
+    use std::sync::Arc;
+
+    use haest_wire::{Outbound, State};
+    use tokio::sync::Notify;
+
+    use crate::{Body, Frame};
+
+    let status = |frame: &Frame, state: State, text: &str| {
+        matches!(&frame.body, Body::Wire(Outbound::Status(s))
+            if s.state == state && s.waiting.iter().all(|t| t == text) && s.waiting.len() == usize::from(!text.is_empty()))
+    };
+    let model = answers(&["done"]);
+    let hub = hub();
+    let mut stream = hub.subscribe(0);
+    let session = start(agent(&model, Tools::new()), hub.clone());
+    let release = Arc::new(Notify::new());
+    let job = tokio::spawn({
+        let (ui, release, session) = (hub.clone(), release.clone(), session.clone());
+        async move {
+            session
+                .with(move |_| {
+                    Box::pin(async move {
+                        ui.set_compacting(true);
+                        release.notified().await;
+                        ui.set_compacting(false);
+                    })
+                })
+                .await
+        }
+    });
+    until(&mut stream, |f| status(f, State::Compacting, "")).await;
+    let later = session.send_input(Input::human("later")).unwrap();
+    until(&mut stream, |f| status(f, State::Compacting, "later")).await;
+    release.notify_one();
+    within(job).await.unwrap().unwrap();
+    assert_eq!(within(later).await.unwrap().error, None, "ran after it");
+    session.close().await;
+}
+
 /// A compaction is said only between turns: a turn's status stays its own,
 /// since saying `running` again would move where the ring keeps the turn
 /// from, and nothing a turn runs says it compacts.

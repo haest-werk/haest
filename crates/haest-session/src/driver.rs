@@ -281,9 +281,10 @@ impl<D: Driven> Driver<D> {
 
     /// A host's job. What is asked meanwhile waits for its end, in order,
     /// but a snapshot is answered at once, as during a turn (a peer's
-    /// `hello` never waits on host code), and a close stops the job: its
-    /// future is dropped where it waits, and its caller reads Closed. (A job
-    /// whose caller gave up stops itself:
+    /// `hello` never waits on host code), an input sent for a turn is
+    /// published as it arrives (a status listing it among what waits), and
+    /// a close stops the job: its future is dropped where it waits, and its
+    /// caller reads Closed. (A job whose caller gave up stops itself:
     /// [`SessionHandle::with`](crate::SessionHandle::with).)
     async fn job(&mut self, job: Job<D>) {
         self.inside = Inside::of(&self.driven);
@@ -299,7 +300,13 @@ impl<D: Driven> Driver<D> {
                     }
                     Some(cmd) => {
                         let close = matches!(cmd, Command::Close(_));
+                        let input = matches!(cmd, Command::Submit { .. });
                         self.deferred.push_back(cmd);
+                        if input {
+                            let waits = waits(&self.queue, &self.deferred, &self.inside);
+                            let now = last_said(&self.status, waits, &self.hub);
+                            self.hub.publish(Path::main(), Outbound::Status(now));
+                        }
                         if close {
                             self.closing = true;
                             return;

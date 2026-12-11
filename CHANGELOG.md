@@ -982,6 +982,11 @@ below).
   the running turn at once, ahead of the command: the model read it in the
   context the command then changed or wiped. It now waits behind the
   command and runs after it, in the order typed (T96).
+- haest-session: input sent while a host's job ran (the human's
+  `/compact`) waited for the job's end without a `status` frame saying so,
+  so `waiting` never listed it until the job was over and the line prompt
+  never announced it. The session now publishes a status as such an input
+  arrives (T96).
 - haest-acp: a subagent's name and description, and a saved session's
   preview in the session list, reach the editor escaped and squeezed
   like a call's title (`shown`), where they went raw: a bidi override
