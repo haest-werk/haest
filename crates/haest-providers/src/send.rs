@@ -30,7 +30,7 @@ pub(crate) use request::{
     AuthScheme, OPENAI_URL, configured, endpoint, host_is, is_openai_api, json_post,
     with_session_header,
 };
-pub(crate) use shell::{endpoint_options, sender_provider};
+pub(crate) use shell::{Endpoint, endpoint_options, sender_provider};
 
 /// How long one try of a model call waits for its status and headers unless
 /// a provider or the registry is told otherwise (`with_headers_timeout`;

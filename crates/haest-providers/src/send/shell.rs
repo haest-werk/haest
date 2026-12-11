@@ -4,9 +4,20 @@
 //! constructor, setters, id and [`Provider`](haest_core::Provider) impl
 //! ([`sender_provider`]).
 
+/// What a providers.json entry sets on the options of any dialect: where
+/// requests go, the headers, the session header and the prices. Each options
+/// type takes it whole with its `with_endpoint`.
+pub(crate) struct Endpoint {
+    pub(crate) base_url: Option<String>,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) session_header: Option<String>,
+    pub(crate) pricing: std::collections::HashMap<String, haest_core::catalog::ModelPricing>,
+}
+
 /// The options type `$name` of a dialect that takes an id, a key, a base URL,
 /// headers and prices: the struct, `new`, `id`, `base_url`, `with_base_url`,
-/// `with_header`, `with_session_header`, `with_pricing`, and a Debug that
+/// `with_header`, `with_session_header`, `with_pricing`, the crate's
+/// `with_endpoint` ([`Endpoint`]), and a Debug that
 /// shows neither the key, nor a header's value (nor a pasted header line
 /// past its name), nor a `user:password@` in the base URL.
 ///
@@ -104,6 +115,16 @@ macro_rules! endpoint_options {
             #[must_use]
             pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
                 self.session_header = Some(name.into());
+                self
+            }
+
+            /// These options sending where `endpoint` says, with its headers,
+            /// session header and prices in place of these options' own.
+            pub(crate) fn with_endpoint(mut self, endpoint: $crate::send::Endpoint) -> Self {
+                self.base_url = endpoint.base_url;
+                self.headers = endpoint.headers;
+                self.session_header = endpoint.session_header;
+                self.pricing = endpoint.pricing;
                 self
             }
 

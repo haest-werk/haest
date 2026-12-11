@@ -8,7 +8,7 @@ use haest_core::catalog::{ModelPricing, Reasoning};
 use super::CompatFlavor;
 use crate::{
     routing::RoutingScopes,
-    send::{HeaderNames, REDACTED, UrlDebug, shown_header_name},
+    send::{Endpoint, HeaderNames, REDACTED, UrlDebug, shown_header_name},
 };
 
 /// How a [`CompatProvider`](super::CompatProvider) reaches its server and what it sends.
@@ -69,6 +69,16 @@ impl CompatOptions {
     /// `https://api.openai.com/v1` ([`with_base_url`](Self::with_base_url)).
     pub fn base_url(&self) -> Option<&str> {
         self.base_url.as_deref()
+    }
+
+    /// These options sending where `endpoint` says, with its headers,
+    /// session header and prices in place of these options' own.
+    pub(crate) fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
+        self.base_url = endpoint.base_url;
+        self.headers = endpoint.headers;
+        self.session_header = endpoint.session_header;
+        self.pricing = endpoint.pricing;
+        self
     }
 
     /// These options with OpenRouter's extras, Mistral's narrower body, or the plain body.

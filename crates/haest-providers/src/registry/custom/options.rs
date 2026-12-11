@@ -11,7 +11,7 @@ use crate::{
     compat::{CompatFlavor, CompatOptions},
     registry::error::{Refused, SetBy},
     responses::ResponsesOptions,
-    send::host_is,
+    send::{Endpoint, host_is},
 };
 
 /// What a custom provider sends when it has no key: a local server takes any.
@@ -67,55 +67,47 @@ impl CustomProviderConfig {
         })
     }
 
-    /// A `type: "anthropic"` entry as the options of the provider `name`: the
-    /// entry's URL, key ([`key`](Self::key)), headers and session header. Its
-    /// prices are the built-in catalog's for `name:` models, then the entry's
-    /// own over them.
-    pub(crate) fn anthropic_options(&self, name: &str, keys: &dyn KeySource) -> AnthropicOptions {
-        let opts = AnthropicOptions {
+    /// What every dialect's options take from this entry, as the provider
+    /// `name`: its URL, headers and session header, and its prices: the
+    /// built-in catalog's for `name:` models, then the entry's own over them.
+    fn endpoint(&self, name: &str) -> Endpoint {
+        let mut pricing = Catalog::builtin().provider_pricing(name);
+        pricing.extend(self.pricing.clone());
+        Endpoint {
             base_url: self.base_url.clone(),
             headers: self.headers.clone(),
             session_header: self.resolved_session_header(),
-            pricing: Catalog::builtin().provider_pricing(name),
-            ..AnthropicOptions::new(name, self.sent_key(keys))
-        };
-        opts.with_pricing(self.pricing.clone())
+            pricing,
+        }
     }
 
-    /// A `type: "openai"` entry as the options of the provider `name`, the
-    /// plain body: the entry's URL, key ([`key`](Self::key)), headers, session
-    /// header and effort levels. Its prices are the built-in catalog's for
-    /// `name:` models, then the entry's own over them.
+    /// A `type: "anthropic"` entry as the options of the provider `name`: its
+    /// key ([`key`](Self::key)) and [`endpoint`](Self::endpoint).
+    pub(crate) fn anthropic_options(&self, name: &str, keys: &dyn KeySource) -> AnthropicOptions {
+        AnthropicOptions::new(name, self.sent_key(keys)).with_endpoint(self.endpoint(name))
+    }
+
+    /// A `type: "openai"` entry as the options of the provider `name`: its
+    /// key, [`endpoint`](Self::endpoint) and effort levels, the plain body
+    /// (Mistral's under `mistral.ai`).
     pub(crate) fn compat_options(&self, name: &str, keys: &dyn KeySource) -> CompatOptions {
         let mistral = (self.base_url.as_deref()).is_some_and(|base| host_is(base, "mistral.ai"));
+        let flavor = if mistral {
+            CompatFlavor::Mistral
+        } else {
+            CompatFlavor::Generic
+        };
         let opts = CompatOptions {
-            flavor: if mistral {
-                CompatFlavor::Mistral
-            } else {
-                CompatFlavor::Generic
-            },
-            base_url: self.base_url.clone(),
-            headers: self.headers.clone(),
-            session_header: self.resolved_session_header(),
+            flavor,
             reasoning_effort: self.reasoning_effort.clone(),
-            pricing: Catalog::builtin().provider_pricing(name),
             ..CompatOptions::new(name, self.sent_key(keys))
         };
-        opts.with_pricing(self.pricing.clone())
+        opts.with_endpoint(self.endpoint(name))
     }
 
     /// A `type: "openai-responses"` entry as the options of the provider
-    /// `name`: the entry's URL, key ([`key`](Self::key)), headers and session
-    /// header. Its prices are the built-in catalog's for `name:` models, then
-    /// the entry's own over them.
+    /// `name`: its key and [`endpoint`](Self::endpoint).
     pub(crate) fn responses_options(&self, name: &str, keys: &dyn KeySource) -> ResponsesOptions {
-        let opts = ResponsesOptions {
-            base_url: self.base_url.clone(),
-            headers: self.headers.clone(),
-            session_header: self.resolved_session_header(),
-            pricing: Catalog::builtin().provider_pricing(name),
-            ..ResponsesOptions::new(name, self.sent_key(keys))
-        };
-        opts.with_pricing(self.pricing.clone())
+        ResponsesOptions::new(name, self.sent_key(keys)).with_endpoint(self.endpoint(name))
     }
 }
