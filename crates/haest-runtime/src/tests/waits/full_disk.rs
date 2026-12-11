@@ -28,6 +28,10 @@ struct Fills {
     /// The next append lands whole but reports failure (its newline
     /// stripped): the record is in the file anyway (T91, reverse).
     misfires: Arc<AtomicBool>,
+    /// After an append holding this marker lands, this many reads
+    /// fail (T91): stages "sync passed, read-back fails" and "the
+    /// arming read after a waiting turn fails".
+    fail_reads_after: Option<(&'static str, usize)>,
 }
 
 impl Fills {
@@ -39,6 +43,7 @@ impl Fills {
             loses: None,
             fail_reads: Arc::new(AtomicUsize::new(0)),
             misfires: Arc::new(AtomicBool::new(false)),
+            fail_reads_after: None,
         }
     }
 
@@ -72,6 +77,11 @@ impl Fs for Fills {
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.check()?;
         let record = String::from_utf8_lossy(data);
+        if let Some((marker, reads)) = self.fail_reads_after
+            && record.contains(marker)
+        {
+            self.fail_reads.store(reads, Ordering::SeqCst);
+        }
         if self.loses.is_some_and(|text| record.contains(text)) {
             return Ok(());
         }
@@ -282,14 +292,14 @@ async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back(
 
 /// T91: the wake record lands but the first read-back read fails.
 /// The retry reads it, the turn wakes, and no second wake record is
-/// written (a second wake is refused as already woken). Two failed
-/// reads are armed: the wake's sync read takes the first, read-back
-/// attempt 1 the second; attempt 2 succeeds.
+/// written (a second wake is refused as already woken). The
+/// failure is armed when the wake record lands, so the sync before
+/// the write still passes and read-back attempt 1 takes it.
 #[tokio::test]
 async fn a_wake_whose_read_back_fails_once_still_wakes() {
     let full = Arc::new(AtomicBool::new(false));
-    let fs = Fills::new(&full);
-    let fail_reads = fs.fail_reads.clone();
+    let mut fs = Fills::new(&full);
+    fs.fail_reads_after = Some((r#""wait":"event""#, 1));
     let mem = fs.fs.clone();
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("went"));
@@ -299,7 +309,6 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
         .unwrap();
     turn_that_waits(&mut rt).await;
 
-    fail_reads.store(2, Ordering::SeqCst);
     rt.wake("go", json!({"build": 7})).await.unwrap();
     assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
     let again = rt.wake("go", json!({"build": 8})).await;
@@ -317,19 +326,17 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
 }
 
 /// T91: the wake record is lost (its write reported success but it
-/// never landed) and the first read-back read fails. Two failed
-/// reads are armed: the wake's sync read takes the first, read-back
-/// attempt 1 the second; the retry reads the file and shows the
-/// wait not woken, so the wake is refused as unwritten and the turn
-/// still waits. Without the retry the unreadable first attempt
-/// would take the write as truth and wake on a record that is not
-/// there.
+/// never landed) and the first read-back read fails. The retry
+/// reads the file and shows the wait not woken, so the wake is
+/// refused as unwritten and the turn still waits. Without the
+/// retry the unreadable first attempt would take the write as
+/// truth and wake on a record that is not there.
 #[tokio::test]
 async fn a_wake_whose_record_is_lost_and_read_back_fails_once_is_refused() {
     let full = Arc::new(AtomicBool::new(false));
     let mut fs = Fills::new(&full);
     fs.loses = Some(r#""wait":"event""#);
-    let fail_reads = fs.fail_reads.clone();
+    fs.fail_reads_after = Some((r#""wait":"event""#, 1));
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("never"));
     let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
@@ -338,7 +345,6 @@ async fn a_wake_whose_record_is_lost_and_read_back_fails_once_is_refused() {
         .unwrap();
     turn_that_waits(&mut rt).await;
 
-    fail_reads.store(2, Ordering::SeqCst);
     let woke = rt.wake("go", json!({"build": 7})).await;
     assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
     assert!(
@@ -354,7 +360,12 @@ async fn a_wake_whose_record_is_lost_and_read_back_fails_once_is_refused() {
 #[tokio::test]
 async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
     let full = Arc::new(AtomicBool::new(false));
-    let fs = Fills::new(&full);
+    let mut fs = Fills::new(&full);
+    // Once the wake record lands, every read fails: the sync before
+    // the write still passes, each read-back attempt fails, and
+    // memory notes the write. (The event path, not human_turn: its
+    // resume reads would fail too while the failures last.)
+    fs.fail_reads_after = Some((r#""wait":"event""#, 1000));
     let fail_reads = fs.fail_reads.clone();
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("read it"));
@@ -364,10 +375,6 @@ async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
         .unwrap();
     turn_that_waits(&mut rt).await;
 
-    // Every read fails: each read-back attempt fails, memory notes
-    // the write. (The event path, not human_turn: its resume reads
-    // would fail too while the failures last.)
-    fail_reads.store(usize::MAX, Ordering::SeqCst);
     rt.wake("go", json!({"build": 7})).await.unwrap();
     assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
     let again = rt.wake("go", json!({"build": 8})).await;
@@ -413,17 +420,15 @@ async fn a_wake_whose_append_failed_after_landing_still_wakes() {
     assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
 }
 
-/// T91 reverse, reads also failing: the append lands but reports
-/// failure and no read-back can show it, so the wake is refused as
-/// unknown (`WakeError::Unknown`): whether it was taken cannot be
-/// told. Once reads work, memory syncs from the file: the wait
-/// shows woken, a second wake answers `Woken` and writes nothing
-/// more, and the turn goes on with the first.
+/// T91: the wake's sync read cannot read the file, so whether an
+/// earlier wake is already there is unknown: the wake is refused
+/// as unknown (`WakeError::Unknown`) and nothing is written. Once
+/// reads work, the same wake is written once and the turn goes on
+/// with it.
 #[tokio::test]
-async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_until_read() {
+async fn a_wake_whose_sync_cannot_read_is_refused_as_unknown_and_writes_nothing() {
     let full = Arc::new(AtomicBool::new(false));
     let fs = Fills::new(&full);
-    let misfires = fs.misfires.clone();
     let fail_reads = fs.fail_reads.clone();
     let mem = fs.fs.clone();
     let model = waits(json!({"event": "go", "reason": "the go"}));
@@ -434,28 +439,26 @@ async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_unti
         .unwrap();
     turn_that_waits(&mut rt).await;
 
-    misfires.store(true, Ordering::SeqCst);
     fail_reads.store(usize::MAX, Ordering::SeqCst);
     let woke = rt.wake("go", json!({"build": 7})).await;
     assert!(matches!(woke, Err(WakeError::Unknown)), "{woke:?}");
     assert!(rt.waiting().is_some_and(|w| !w.woken), "still waiting");
-
-    fail_reads.store(0, Ordering::SeqCst);
-    let again = rt.wake("go", json!({"build": 8})).await;
-    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
-    assert!(
-        rt.waiting().is_some_and(|w| w.woken),
-        "synced from the file"
-    );
     let path = rt.hooks().store().path().to_path_buf();
     let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
-    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":7"), "{file}");
     assert!(!file.contains("\"build\":8"), "{file}");
+
+    fail_reads.store(0, Ordering::SeqCst);
+    rt.wake("go", json!({"build": 8})).await.unwrap();
+    assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert!(!file.contains("\"build\":7"), "{file}");
+    assert_eq!(file.matches("\"build\":8").count(), 1, "{file}");
 
     let input = rt.next_agent_turn().expect("goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
-    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":8"));
 }
 
 /// T91: a wake record is already in the file while memory still
@@ -502,6 +505,97 @@ async fn an_earlier_wake_in_the_file_is_found_by_the_sync_and_answered_woken() {
     let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
     assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
     assert!(!file.contains("\"build\":8"), "{file}");
+
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+}
+
+/// T91: an earlier wake is in the file and the sync read fails
+/// once: whether the earlier wake is there is unknown, so nothing
+/// is written (a blind write would leave two wake records). Once
+/// reads work, the sync finds the earlier wake and answers `Woken`.
+#[tokio::test]
+async fn a_wake_whose_sync_fails_writes_no_second_record_over_an_earlier_wake() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let fail_reads = fs.fail_reads.clone();
+    let mem = fs.fs.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    let waiting = rt.waiting().unwrap().clone();
+
+    // The earlier wake lands in the file behind memory's back.
+    let path = rt.hooks().store().path().to_path_buf();
+    let key = waiting
+        .run
+        .effect_key(&waiting.call_id)
+        .as_str()
+        .to_string();
+    let earlier = format!(
+        "{{\"type\":\"tool_state\",\"t\":999,\"key\":\"{key}\",\"callId\":\"{}\",\"state\":{{\"wait\":\"event\",\"event\":\"go\",\"payload\":{{\"build\":7}}}}}}\n",
+        waiting.call_id
+    );
+    mem.append(&path, earlier.as_bytes()).await.unwrap();
+
+    // The wake's sync read takes the one failure.
+    fail_reads.store(1, Ordering::SeqCst);
+    let woke = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(woke, Err(WakeError::Unknown)), "{woke:?}");
+    assert!(
+        rt.waiting().is_some_and(|w| !w.woken),
+        "memory unchanged: the sync never read"
+    );
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
+
+    let again = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
+}
+
+/// T91: the arming read at the waiting turn's end fails, so memory
+/// holds no waiting run while the file does. A wake reloads from
+/// the file: a wrong event is refused there and writes nothing,
+/// the right one wakes, and the turn goes on with it.
+#[tokio::test]
+async fn a_wake_reloads_a_waiting_run_the_failed_arm_left_only_in_the_file() {
+    let full = Arc::new(AtomicBool::new(false));
+    let mut fs = Fills::new(&full);
+    // The one read after the waiting record lands (the arming read)
+    // fails: the turn waits in the file only.
+    fs.fail_reads_after = Some((r#""wait":"waiting""#, 1));
+    let mem = fs.fs.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    assert!(rt.waiting().is_none(), "memory holds nothing");
+
+    let wrong = rt.wake("stop", json!({"build": 9})).await;
+    assert!(
+        matches!(wrong, Err(WakeError::OtherEvent { .. })),
+        "{wrong:?}"
+    );
+    rt.wake("go", json!({"build": 7})).await.unwrap();
+    assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
+
+    let path = rt.hooks().store().path().to_path_buf();
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":9"), "{file}");
 
     let input = rt.next_agent_turn().expect("goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;

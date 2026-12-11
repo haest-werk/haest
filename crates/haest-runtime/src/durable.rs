@@ -29,8 +29,14 @@ fn wake_failed(error: haest_durable::Wake) -> WakeError {
     match error {
         haest_durable::Wake::AlreadyWoken => WakeError::Woken,
         haest_durable::Wake::NotWaiting => WakeError::NotWaiting,
+        haest_durable::Wake::OtherEvent { event, waits_for } => {
+            WakeError::OtherEvent { event, waits_for }
+        }
         haest_durable::Wake::Unknown => WakeError::Unknown,
         haest_durable::Wake::Write(error) => WakeError::Record(error),
+        // Fail closed: an outcome this haest does not know is not
+        // taken as known, so its sender is not told to resend blind.
+        _ => WakeError::Unknown,
     }
 }
 
@@ -258,17 +264,19 @@ impl Durable {
     /// (recorded first, so a restart before it does keeps it). A payload
     /// over [`MAX_PAYLOAD_BYTES`] of JSON is refused.
     pub(crate) async fn wake(&mut self, event: &str, payload: Value) -> Result<(), WakeError> {
-        let Some(waiting) = self.session.waiting() else {
-            return Err(WakeError::NotWaiting);
-        };
-        if waiting.woken {
-            return Err(WakeError::Woken);
-        }
-        if !waiting.waits_for(event) {
-            return Err(WakeError::OtherEvent {
-                event: event.to_string(),
-                waits_for: waiting.event.clone(),
-            });
+        // Memory's wait is only a fast path: the session syncs with
+        // the file (reloading when memory holds nothing) and
+        // refuses a wrong event or an empty file there.
+        if let Some(waiting) = self.session.waiting() {
+            if waiting.woken {
+                return Err(WakeError::Woken);
+            }
+            if !waiting.waits_for(event) {
+                return Err(WakeError::OtherEvent {
+                    event: event.to_string(),
+                    waits_for: waiting.event.clone(),
+                });
+            }
         }
         let bytes = payload.to_string().len();
         if bytes > MAX_PAYLOAD_BYTES {
@@ -399,9 +407,12 @@ impl Durable {
     ) -> TurnOutcome {
         let control = agent.control();
         // An earlier wake already in the file ends the wait the same
-        // way: `input` steers in and the turn goes on.
+        // way, and so does the file showing nothing waits any more:
+        // `input` steers in and the turn goes on.
         match self.session.wake(Woken::Message).await {
-            Ok(()) | Err(haest_durable::Wake::AlreadyWoken) => {}
+            Ok(())
+            | Err(haest_durable::Wake::AlreadyWoken)
+            | Err(haest_durable::Wake::NotWaiting) => {}
             Err(error) => {
                 let error = wake_failed(error);
                 // One string for the human here and the turn's end, which is

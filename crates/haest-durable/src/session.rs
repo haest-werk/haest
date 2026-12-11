@@ -14,9 +14,10 @@ use crate::{SessionRunStore, Waiting, Woken};
 /// takes the write as the truth (T91).
 const READ_BACK_ATTEMPTS: usize = 3;
 
-/// Why recording a wake failed: the two states own their variants,
+/// Why recording a wake failed: the states own their variants,
 /// never disguised as a disk failure (T91).
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Wake {
     /// The wait is already woken in the file.
     #[error("the wait is already woken")]
@@ -24,6 +25,14 @@ pub enum Wake {
     /// Nothing waits.
     #[error("nothing waits")]
     NotWaiting,
+    /// The wait is for another event, or only for a time.
+    #[error("the wait is for {}, not the event \"{event}\"", waits_for.as_deref().map_or_else(|| "a time".to_string(), |e| format!("the event \"{e}\"")))]
+    OtherEvent {
+        /// The event sent.
+        event: String,
+        /// The one it waits for; None when it waits only for a time.
+        waits_for: Option<String>,
+    },
     /// The write reported failure and the file cannot be read to
     /// tell whether it landed: whether the wake was taken is
     /// unknown.
@@ -158,32 +167,58 @@ impl DurableSession {
     /// The file is the truth: a record the file shows was taken
     /// however its write reported (an append that landed whole but
     /// reported failure, its newline lost), and one the file shows
-    /// absent was not. A read back that keeps failing after a landed
-    /// write notes the write in memory instead of leaving the turn
-    /// waiting against the file; after a failed write the same
-    /// unreadable file means the outcome is unknown ([`Wake::Unknown`],
-    /// T91).
+    /// absent was not. Memory holding nothing reloads from the file
+    /// first (a failed arming read can leave a waiting run only
+    /// there), and a failed sync refuses as unknown before anything
+    /// is written: an earlier wake may already be in the file, and
+    /// writing blind could add a second. A read back that keeps
+    /// failing after a landed write notes the write in memory
+    /// instead of leaving the turn waiting against the file; after
+    /// a failed write the same unreadable file means the outcome is
+    /// unknown ([`Wake::Unknown`], T91).
     ///
     /// # Errors
     ///
-    /// [`Wake`] in its variants: [`Wake::NotWaiting`] and
-    /// [`Wake::AlreadyWoken`] for the two states, [`Wake::Unknown`]
-    /// when the write reported failure and the file cannot be read
-    /// to tell whether it landed, [`Wake::Write`] when the record
-    /// could not be written or the file does not show it after.
+    /// [`Wake`] in its variants: [`Wake::NotWaiting`],
+    /// [`Wake::AlreadyWoken`] and [`Wake::OtherEvent`] for the
+    /// states, [`Wake::Unknown`] when the file cannot be read to
+    /// tell (before writing, or after a failed write),
+    /// [`Wake::Write`] when the record could not be written or the
+    /// file does not show it after.
     pub async fn wake(&mut self, woken: Woken) -> Result<(), Wake> {
-        let Some(key) = self.waiting.as_ref().map(|waiting| waiting.run.clone()) else {
-            return Err(Wake::NotWaiting);
-        };
-        // Sync memory with the file first: a wake already there is
-        // not this write's, and must not make a failed write look
-        // landed. A failed sync leaves memory as it was.
-        let _ = self.waits(&key).await;
+        // Nothing waits in memory: the file may still hold a
+        // waiting run (the arming read at the last turn's end
+        // failed, leaving memory empty). Reload before answering
+        // not-waiting; an unreadable file is unknown, not empty.
+        if self.waiting.is_none() && self.read().await.is_err() {
+            return Err(Wake::Unknown);
+        }
         let Some(waiting) = self.waiting.clone() else {
             return Err(Wake::NotWaiting);
         };
         if waiting.woken {
             return Err(Wake::AlreadyWoken);
+        }
+        // Sync memory with the file: a wake already there is not
+        // this write's, and must not make a failed write look
+        // landed. A failed sync writes nothing: whether an earlier
+        // wake is in the file is then unknown.
+        if self.waits(&waiting.run).await.is_err() {
+            return Err(Wake::Unknown);
+        }
+        let Some(waiting) = self.waiting.clone() else {
+            return Err(Wake::NotWaiting);
+        };
+        if waiting.woken {
+            return Err(Wake::AlreadyWoken);
+        }
+        if let Woken::Event { event, .. } = &woken
+            && !waiting.waits_for(event)
+        {
+            return Err(Wake::OtherEvent {
+                event: event.clone(),
+                waits_for: waiting.event.clone(),
+            });
         }
         let store = RunStoreRef::new(self.store.clone());
         match waiting.wake(&store, woken).await {

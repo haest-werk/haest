@@ -271,7 +271,11 @@ Sessions:
   when its write reported failure. When the write reported failure
   and the file cannot be read to tell, the wake is refused as
   unknown (`WakeError::Unknown`): do not send it again until the
-  file can be read. A host's own waker
+  file can be read. If such a wake did land and the process
+  restarts before it is sent again, the resumed turn still answers
+  the Wait from the file (a message came, though the sender was
+  told not to send it): the cost of never sending it twice. A
+  host's own waker
   that rings early prints "The wait is over" on each early ring.
 - Durable runs, as built: a run whose input never landed (killed right
   after its `run` record) that plain turns then went past (durable turns
