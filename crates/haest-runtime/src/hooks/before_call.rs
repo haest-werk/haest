@@ -120,9 +120,13 @@ impl AgentHooks for MainHooks {
             .await
     }
 
-    /// Main's own work that reports back, or what the hooks under it say.
+    /// Main's own work that reports back, as this host wakes on it, or
+    /// what the hooks under it say.
     fn can_wake(&self, turn_started: std::time::Instant) -> bool {
-        self.wakers.as_ref().is_some_and(Wakers::can_wake) || self.loop_hooks.can_wake(turn_started)
+        let job_ends_wake = self.hooks.job_ends_wake();
+        let wakers = self.wakers.as_ref();
+        wakers.is_some_and(|w| w.can_wake(turn_started, job_ends_wake))
+            || self.loop_hooks.can_wake(turn_started)
     }
 
     async fn attach_media(

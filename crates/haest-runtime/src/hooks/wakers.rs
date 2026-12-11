@@ -1,6 +1,8 @@
 //! What can still wake the conversation once a turn ends ([`Wakers`]): the
 //! work main started that reports back through the inbox.
 
+use std::time::Instant;
+
 use haest_code::BackgroundCode;
 use haest_tools::{JobHub, SubagentHub};
 
@@ -17,14 +19,21 @@ pub(crate) struct Wakers {
 }
 
 impl Wakers {
-    /// Whether anything can still wake the conversation: an answer that is
-    /// due ([`due`]), or a background job's end, whose exit notice goes to
-    /// the inbox. A job that never ends (a server) counts as long as it
-    /// runs.
-    pub(crate) fn can_wake(&self) -> bool {
+    /// Whether anything can still wake the conversation, as this host
+    /// wakes it: an answer that is due ([`due`]) always; a plain background
+    /// job's end only when `job_ends_wake` (the host runs a turn on its exit
+    /// notice, [`Runtime::set_job_ends_wake`](crate::Runtime::set_job_ends_wake))
+    /// and the job started in the turn that began at `turn_started`. A job
+    /// an earlier turn started (a server left running) is not this turn's
+    /// to wait on.
+    pub(crate) fn can_wake(&self, turn_started: Instant, job_ends_wake: bool) -> bool {
         let jobs = self.jobs.as_ref();
+        let started_now = || {
+            let running = jobs.map(JobHub::running).unwrap_or_default();
+            running.iter().any(|j| j.started >= turn_started)
+        };
         due(&self.subagents, jobs, self.background_code.as_ref())
-            || jobs.is_some_and(|j| !j.running().is_empty())
+            || (job_ends_wake && started_now())
     }
 }
 

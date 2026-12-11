@@ -165,6 +165,9 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
         Ok(watch) => watch,
         Err((code, why)) => return stream.ended(code, why).await,
     };
+    // Print mode ends once nothing is due: a plain job's end, still to
+    // come then, wakes nothing (`Runtime::set_job_ends_wake`).
+    rt.set_job_ends_wake(how.input.is_none());
     let brakes = Arc::new(Brakes::of(&rt, durable));
     // Held here, the sandbox lives until haest exits, also when a peer
     // closes the conversation first.

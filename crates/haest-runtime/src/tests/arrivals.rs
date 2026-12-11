@@ -205,3 +205,30 @@ async fn a_background_answer_racing_the_end_of_mains_turn_reaches_main_once() {
         rt.shut_down().await;
     }
 }
+
+/// T135: a background subagent still running can wake main in any host, a
+/// host whose job ends wake nothing included (its answer is due, and print
+/// mode waits for it): a text reply then is no real end, and gets no quiet
+/// nudge. Once its answer was handed back, nothing can.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_subagent_running_can_wake_main_in_any_host() {
+    let free = Arc::new(Notify::new());
+    let mut rt = built(Path::Idle, &free).await;
+    rt.set_job_ends_wake(false);
+    let hooks = rt.agent().deps().shared().hooks().clone();
+    let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    assert!(
+        hooks.can_wake(std::time::Instant::now()),
+        "the scout still runs"
+    );
+
+    free.notify_one();
+    let wait = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait());
+    assert_eq!(wait.await, Ok(true), "the answer arrives");
+    let next = rt.next_agent_turn().unwrap_or_default();
+    let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    assert!(!hooks.can_wake(std::time::Instant::now()), "nothing is out");
+    rt.shut_down().await;
+}

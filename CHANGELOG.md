@@ -44,9 +44,11 @@ terminal's question apart from an approval (Fixes, below).
   would end its turn at a real end, asking it to take a step it only
   described or to reply with nothing. A real end: no steering landed, the
   turn not stopped, out of time or winding down, the conversation's main
-  agent, and nothing it started can still wake it (a subagent, a
-  background job, a Monitor, a Code program). Once a turn, a durable
-  resume included. The
+  agent, and nothing it started can still wake it as this host wakes it:
+  an answer that is due (a subagent, a Monitor, a Code program in the
+  background) always; a plain background job only where its exit notice
+  runs a turn (not print mode, which ends once nothing is due) and only
+  one the turn started. Once a turn, a durable resume included. The
   reply stays in history, marked `hidden`, and is shown only if it calls
   a tool: its text and thinking are held until its first call streams,
   and a reply with no call that did not fail gets no
@@ -58,7 +60,8 @@ terminal's question apart from an approval (Fixes, below).
   hidden reply not at all. New: `ModelInfo::nudge_text_end` and
   `with_nudge_text_end`, `ModelFacts::nudge_text_end` (default: the
   row's, else false), `AgentHooks::can_wake(turn_started)` (default
-  false; the runtime's main hooks answer it), `messages::Nudge`
+  false; the runtime's main hooks answer it), `Runtime::set_job_ends_wake`
+  (on unless set; haest's print mode sets it off), `messages::Nudge`
   (`guard`, `empty_reprompt`, `quiet`), `UserMessage::nudged`,
   `Message::from_loop`, `messages::last_answer` (the answer that ended
   the turn, past the loop's own messages), a providers.json key

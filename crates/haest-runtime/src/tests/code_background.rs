@@ -164,3 +164,26 @@ async fn a_program_running_is_an_answer_due() {
     rt.shut_down().await;
     assert!(!rt.expecting());
 }
+
+/// T135: a Code program running in the background can wake main in any
+/// host (its result is due, and print mode waits for it): a text reply
+/// then is no real end, and gets no quiet nudge.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_running_can_wake_main_in_any_host() {
+    let script = [behind("while (true) {}"), text_answer("started")];
+    let model = Fan::new(script, 1);
+    let mut rt = built(on(), &model).await;
+    rt.set_job_ends_wake(false);
+    let hooks = rt.agent().deps().shared().hooks().clone();
+    assert!(
+        !hooks.can_wake(std::time::Instant::now()),
+        "nothing started yet"
+    );
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert!(
+        hooks.can_wake(std::time::Instant::now()),
+        "its program still runs"
+    );
+    rt.shut_down().await;
+    assert!(!hooks.can_wake(std::time::Instant::now()));
+}

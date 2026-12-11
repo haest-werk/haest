@@ -111,35 +111,37 @@ async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
     rt.shut_down().await;
 }
 
-/// T135: main's hooks say the conversation can still be woken while a
-/// background job runs, a plain one too (its end is a notice to the inbox),
-/// so a text reply there is no real end and gets no quiet nudge. A
-/// subagent's hooks are not these.
+/// T135: a plain background job's end wakes the conversation only where
+/// the host runs a turn on its exit notice (on unless set off), and only a
+/// job the turn started: while one runs, a text reply is no real end and
+/// gets no quiet nudge. In print mode (off), and for a job an earlier turn
+/// started (a server left running), the reply gets it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_background_job_running_can_wake_main() {
+async fn a_background_job_wakes_main_only_where_its_end_runs_a_turn() {
+    use std::time::Instant;
+
     let dir = tempfile::tempdir().unwrap();
     let (rt, _hub, ctx) = real(dir.path(), false).await;
     let hooks = rt.agent().deps().shared().hooks().clone();
-    assert!(
-        !hooks.can_wake(std::time::Instant::now()),
-        "nothing started yet"
-    );
+    let turn = Instant::now();
+    assert!(!hooks.can_wake(turn), "nothing started yet");
 
     let jobs = rt.jobs().expect("real bash runs background jobs").clone();
     let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
+    assert!(hooks.can_wake(turn), "its end is still to come");
     assert!(
-        hooks.can_wake(std::time::Instant::now()),
-        "its end is still to come"
+        !hooks.can_wake(Instant::now()),
+        "a job an earlier turn started is not the next turn's to wait on"
     );
+    rt.set_job_ends_wake(false);
+    assert!(!hooks.can_wake(turn), "print mode never waits for its end");
+    rt.set_job_ends_wake(true);
 
     assert!(jobs.kill(&plain.id));
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while hooks.can_wake(std::time::Instant::now()) && std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while hooks.can_wake(turn) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(
-        !hooks.can_wake(std::time::Instant::now()),
-        "a killed job wakes nothing"
-    );
+    assert!(!hooks.can_wake(turn), "a killed job wakes nothing");
     rt.shut_down().await;
 }
