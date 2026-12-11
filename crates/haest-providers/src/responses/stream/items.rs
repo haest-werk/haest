@@ -14,7 +14,12 @@ use crate::{
 };
 
 impl ResponsesFold {
-    pub(super) fn append_to(&mut self, index: u64, thinking: bool, delta: &str) -> Option<ProviderEvent> {
+    pub(super) fn append_to(
+        &mut self,
+        index: u64,
+        thinking: bool,
+        delta: &str,
+    ) -> Option<ProviderEvent> {
         match (&mut self.items.get_mut(&index)?.part, thinking) {
             (AssistantPart::Text { text, .. }, false) => {
                 text.push_str(delta);
