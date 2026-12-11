@@ -106,6 +106,15 @@ impl WebFetchModel for FetchModel {
                     .into());
             }
             StopReason::Aborted => return Err("the prompt model was interrupted".into()),
+            // Cut at the output cap: not an answer, a partial one -- say
+            // so with the partial text attached, never pass it off whole.
+            StopReason::MaxTokens => {
+                return Err(format!(
+                    "the prompt model stopped at its output limit; partial answer: {}",
+                    msg.text()
+                )
+                .into());
+            }
             _ => {}
         }
         let text = msg.text();
@@ -185,6 +194,26 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("401 Unauthorized"), "{err}");
+    }
+
+    /// A call cut at its output cap is an error carrying the partial
+    /// text, never a silent partial answer.
+    #[tokio::test]
+    async fn a_cut_model_call_says_so_with_its_partial_text() {
+        let mut cut = haest_core::AssistantMessage::start("scripted", "m");
+        cut.stop_reason = haest_core::StopReason::MaxTokens;
+        cut.content.push(haest_core::AssistantPart::Text {
+            text: "half an ans".into(),
+        });
+        let provider = ScriptedProvider::new([cut]);
+        let shared = SharedDeps::new(provider.resolver(), "/", ShutWorkspace);
+        let model = scripted(shared.models().clone(), "scripted:m");
+        let err = model
+            .answer("what?", "page", &CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("output limit"), "{err}");
+        assert!(err.to_string().contains("half an ans"), "{err}");
     }
 
     #[tokio::test]
