@@ -25,6 +25,9 @@ struct Fills {
     /// Reads still forced to fail, one per read (T91): armed by a
     /// test after its turn waits, so only the reads that follow pay.
     fail_reads: Arc<AtomicUsize>,
+    /// The next append lands whole but reports failure (its newline
+    /// stripped): the record is in the file anyway (T91, reverse).
+    misfires: Arc<AtomicBool>,
 }
 
 impl Fills {
@@ -35,6 +38,7 @@ impl Fills {
             fills_after: &[],
             loses: None,
             fail_reads: Arc::new(AtomicUsize::new(0)),
+            misfires: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -70,6 +74,11 @@ impl Fs for Fills {
         let record = String::from_utf8_lossy(data);
         if self.loses.is_some_and(|text| record.contains(text)) {
             return Ok(());
+        }
+        if self.misfires.swap(false, Ordering::SeqCst) {
+            let landed = data.strip_suffix(b"\n").unwrap_or(data);
+            self.fs.append(path, landed).await?;
+            return Err(io::Error::other("append failed after landing (injected)"));
         }
         self.fs.append(path, data).await?;
         let fills = &self.fills_after;
@@ -279,6 +288,7 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
     let full = Arc::new(AtomicBool::new(false));
     let fs = Fills::new(&full);
     let fail_reads = fs.fail_reads.clone();
+    let mem = fs.fs.clone();
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("went"));
     let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
@@ -292,6 +302,11 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
     assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
     let again = rt.wake("go", json!({"build": 8})).await;
     assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+    // And the file holds exactly the one wake record.
+    let path = rt.hooks().store().path().to_path_buf();
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
 
     let input = rt.next_agent_turn().expect("goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
@@ -317,9 +332,9 @@ async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
     turn_that_waits(&mut rt).await;
     let asked = model.requests().len();
 
-    // As many failures as the read-back retries (3): each retry's
+    // As many failures as the read-back attempts: each attempt's
     // read fails, memory notes the write, later reads succeed.
-    fail_reads.store(3, Ordering::SeqCst);
+    fail_reads.store(haest_durable::READ_BACK_ATTEMPTS, Ordering::SeqCst);
     let end = rt
         .human_turn("never mind the go", &mut |_: LoopEvent| {})
         .await;
@@ -335,4 +350,37 @@ async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
             .contains("never mind the go")
     });
     assert!(read, "the input was read: {:?}", last.messages);
+}
+
+/// T91 reverse: the wake append reports failure after the whole
+/// record landed (only its newline lost). The file shows the wake,
+/// so it is taken: no second wake record, the turn goes on.
+#[tokio::test]
+async fn a_wake_whose_append_failed_after_landing_still_wakes() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let misfires = fs.misfires.clone();
+    let mem = fs.fs.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+
+    misfires.store(true, Ordering::SeqCst);
+    rt.wake("go", json!({"build": 7})).await.unwrap();
+    assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
+    let again = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+    let path = rt.hooks().store().path().to_path_buf();
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
+
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
 }

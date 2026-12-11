@@ -97,7 +97,7 @@ pub enum SessionFileError {
 }
 
 /// EXPERIMENTAL (feature `durable`): why an event did not wake the
-/// conversation ([`Runtime::wake`](crate::Runtime::wake)). Nothing changed.
+/// conversation ([`Runtime::wake`](crate::Runtime::wake)).
 ///
 /// A `match` on it has a `_` arm: haest may add a cause in a minor release.
 #[cfg(feature = "durable")]
@@ -146,11 +146,6 @@ pub enum WakeError {
     /// the turn still waits for it.
     #[error("the wait's end could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
-    /// The session file could not be read back after the wait's end was
-    /// written, and nothing waits in memory to take that write as the
-    /// truth.
-    #[error("the session file cannot be read")]
-    Read(#[source] io::Error),
 }
 
 /// A tool name [`Runtime::set_tool_refused`](crate::Runtime::set_tool_refused)

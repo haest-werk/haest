@@ -4,11 +4,15 @@ use std::{io, path::PathBuf};
 
 use haest_core::{
     fs::FsRef,
-    run::{ReplayedRun, RunKey, RunStore, last_session_run},
+    run::{RecordError, ReplayedRun, RunKey, RunStore, RunStoreRef, last_session_run},
     session::{SessionRecord, SessionSinkRef},
 };
 
-use crate::{SessionRunStore, Waiting};
+use crate::{SessionRunStore, Waiting, Woken};
+
+/// Attempts at reading a wake back after recording it, before memory
+/// takes the write as the truth (T91).
+pub const READ_BACK_ATTEMPTS: usize = 3;
 
 /// One conversation's durable turns: the [`SessionRunStore`] over its
 /// session file, the key each turn runs under (`<session id>/<n>`, one
@@ -122,17 +126,62 @@ impl DurableSession {
         Ok(self.waiting.as_ref())
     }
 
-    /// The waiting run's end was recorded and reading the file back
-    /// keeps failing: memory notes the write as the truth, so the
-    /// turn goes on with it instead of waiting on against the file.
-    /// Whether anything waits.
-    pub fn note_woken(&mut self) -> bool {
-        match &mut self.waiting {
-            Some(waiting) => {
-                waiting.woken = true;
-                true
+    /// Record `woken` on the waiting run's behalf and read it back as
+    /// woken. The file is the truth: a record the file shows was taken
+    /// however its write reported (an append that landed whole but
+    /// reported failure, its newline lost), and one it does not show
+    /// was not. A read back that keeps failing after a landed write
+    /// notes the write in memory instead of leaving the turn waiting
+    /// against the file (T91).
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Write`] when the record could not be written, or
+    /// the file does not show it after.
+    pub async fn wake(&mut self, key: &RunKey, woken: Woken) -> Result<(), RecordError> {
+        let Some(waiting) = self.waiting.clone() else {
+            return Err(RecordError::Write(io::Error::other("nothing waits")));
+        };
+        let store = RunStoreRef::new(self.store.clone());
+        match waiting.wake(&store, woken).await {
+            Ok(()) => self.read_back(key).await,
+            Err(e) => match self.waits(key).await {
+                Ok(Some(shown)) if shown.woken => Ok(()),
+                _ => Err(e),
+            },
+        }
+    }
+
+    /// `key` read back as woken, retrying a failed read; memory notes
+    /// a landed write when the reads keep failing.
+    async fn read_back(&mut self, key: &RunKey) -> Result<(), RecordError> {
+        let mut failures = 0;
+        loop {
+            match self.waits(key).await {
+                Ok(_) => break,
+                Err(_) => {
+                    failures += 1;
+                    if failures == READ_BACK_ATTEMPTS {
+                        self.note_woken();
+                        break;
+                    }
+                }
             }
-            None => false,
+        }
+        if self.waiting().is_some_and(|w| w.woken) {
+            Ok(())
+        } else {
+            Err(RecordError::Write(io::Error::other(
+                "the wait's end is not in the session file",
+            )))
+        }
+    }
+
+    /// Memory notes the recorded write as the truth (see
+    /// [`wake`](Self::wake)).
+    fn note_woken(&mut self) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.woken = true;
         }
     }
 

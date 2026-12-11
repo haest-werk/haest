@@ -25,10 +25,6 @@ use crate::{RuntimeHooks, WakeError, hooks::begin_turn, main_input::MainInput};
 
 mod alarm;
 
-/// Reads of the session file retried after a wake was recorded,
-/// before memory takes the write as the truth (T91).
-const READ_BACK_TRIES: usize = 3;
-
 /// The conversation's durable turns over its session file.
 #[derive(Debug)]
 pub(crate) struct Durable {
@@ -278,35 +274,15 @@ impl Durable {
         self.woken(&run, woken).await
     }
 
-    /// The wait of `run` ended so, recorded and read back as woken. One the
-    /// file does not show was not taken, whatever the write said. A read
-    /// back that keeps failing after the write landed does not roll
-    /// memory back to waiting: the record is in the file, so memory
-    /// notes the write as the truth (T91).
+    /// The wait of `run` ended so: recorded and read back as woken by
+    /// the session itself ([`DurableSession::wake`]): the file is the
+    /// truth, so a landed record wakes the turn however its write or
+    /// read-back reported (T91).
     async fn woken(&mut self, run: &RunKey, woken: Woken) -> Result<(), WakeError> {
-        let Some(waiting) = self.session.waiting() else {
+        if self.session.waiting().is_none() {
             return Err(WakeError::NotWaiting);
-        };
-        waiting.wake(&self.run_store(), woken).await?;
-        let mut failures = 0;
-        loop {
-            match self.session.waits(run).await {
-                Ok(_) => break,
-                Err(e) => {
-                    failures += 1;
-                    if failures == READ_BACK_TRIES {
-                        if self.session.note_woken() {
-                            return Ok(());
-                        }
-                        return Err(WakeError::Read(e));
-                    }
-                }
-            }
         }
-        if !self.session.waiting().is_some_and(|w| w.woken) {
-            let lost = io::Error::other("the wait's end is not in the session file");
-            return Err(WakeError::Record(RecordError::Write(lost)));
-        }
+        self.session.wake(run, woken).await?;
         Ok(())
     }
 
