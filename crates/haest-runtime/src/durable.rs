@@ -268,19 +268,8 @@ impl Durable {
             event: event.to_string(),
             payload,
         };
-        let run = waiting.run.clone();
-        self.woken(&run, woken).await
-    }
-
-    /// The wait of `run` ended so: recorded and read back as woken by
-    /// the session itself ([`DurableSession::wake`]): the file is the
-    /// truth, so a landed record wakes the turn however its write or
-    /// read-back reported (T91).
-    async fn woken(&mut self, run: &RunKey, woken: Woken) -> Result<(), WakeError> {
-        if self.session.waiting().is_none() {
-            return Err(WakeError::NotWaiting);
-        }
-        self.session.wake(run, woken).await?;
+        let waiting = waiting.clone();
+        self.session.wake(&waiting, woken).await?;
         Ok(())
     }
 
@@ -396,7 +385,7 @@ impl Durable {
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
-        if let Err(e) = self.woken(&waiting.run, Woken::Message).await {
+        if let Err(e) = self.session.wake(waiting, Woken::Message).await {
             // One string for the human here and the turn's end, which is
             // all a peer sees of it.
             let why = format!(

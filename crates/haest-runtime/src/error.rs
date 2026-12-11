@@ -142,8 +142,10 @@ pub enum WakeError {
         max: usize,
     },
     /// The wait's end could not be written to the session file (a full
-    /// disk), or the file does not show it after: it was not taken, and
-    /// the turn still waits for it.
+    /// disk), or the file does not show it after a write that reported
+    /// success: it was not taken, and the turn still waits for it. A
+    /// write that reported failure but landed whole is taken when the
+    /// file shows it.
     #[error("the wait's end could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
 }

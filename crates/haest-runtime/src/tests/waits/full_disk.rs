@@ -314,10 +314,10 @@ async fn a_wake_whose_read_back_fails_once_still_wakes() {
     assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
 }
 
-/// T91: reading the wake back keeps failing (every retry). Memory
-/// takes the written record as the truth: the human's input ends
-/// the wait and is read, where before it reported the end unwritten
-/// while the file already showed it, and a second end followed.
+/// T91: reading the wake back keeps failing (every attempt).
+/// Memory takes the written record as the truth and the turn wakes,
+/// where before it reported the end unwritten while the file
+/// already showed it, and a second end followed.
 #[tokio::test]
 async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
     let full = Arc::new(AtomicBool::new(false));
@@ -330,26 +330,21 @@ async fn a_wait_whose_read_back_keeps_failing_ends_on_the_written_record() {
         .await
         .unwrap();
     turn_that_waits(&mut rt).await;
-    let asked = model.requests().len();
 
-    // As many failures as the read-back attempts: each attempt's
-    // read fails, memory notes the write, later reads succeed.
-    fail_reads.store(haest_durable::READ_BACK_ATTEMPTS, Ordering::SeqCst);
-    let end = rt
-        .human_turn("never mind the go", &mut |_: LoopEvent| {})
-        .await;
-    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
-    assert!(!end.input_unread, "{end:?}");
-    assert!(rt.waiting().is_none(), "the wait is over");
-    assert_eq!(model.requests().len(), asked + 1, "the input was read");
-    let requests = model.requests();
-    let last = requests.last().unwrap();
-    let read = last.messages.iter().any(|m| {
-        serde_json::to_string(m)
-            .unwrap_or_default()
-            .contains("never mind the go")
-    });
-    assert!(read, "the input was read: {:?}", last.messages);
+    // Every read fails: each read-back attempt fails, memory notes
+    // the write. (The event path, not human_turn: its resume reads
+    // would fail too while the failures last.)
+    fail_reads.store(usize::MAX, Ordering::SeqCst);
+    rt.wake("go", json!({"build": 7})).await.unwrap();
+    assert!(rt.waiting().is_some_and(|w| w.woken), "it woke");
+    let again = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+
+    fail_reads.store(0, Ordering::SeqCst);
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
 }
 
 /// T91 reverse: the wake append reports failure after the whole
@@ -379,6 +374,99 @@ async fn a_wake_whose_append_failed_after_landing_still_wakes() {
     assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
     assert!(!file.contains("\"build\":8"), "{file}");
 
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+}
+
+/// T91 reverse, reads also failing: the append lands but reports
+/// failure and no read-back can show it, so the wake is refused as
+/// unwritten (the landed record is unknown, not taken). Once reads
+/// work, memory syncs from the file: the wait shows woken, a second
+/// wake writes nothing more, and the turn goes on with the first.
+#[tokio::test]
+async fn a_wake_whose_append_failed_after_landing_and_reads_fail_is_refused_until_read() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let misfires = fs.misfires.clone();
+    let fail_reads = fs.fail_reads.clone();
+    let mem = fs.fs.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+
+    misfires.store(true, Ordering::SeqCst);
+    fail_reads.store(usize::MAX, Ordering::SeqCst);
+    let woke = rt.wake("go", json!({"build": 7})).await;
+    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "still waiting");
+
+    fail_reads.store(0, Ordering::SeqCst);
+    let again = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(again, Err(WakeError::Record(_))), "{again:?}");
+    assert!(
+        rt.waiting().is_some_and(|w| w.woken),
+        "synced from the file"
+    );
+    let path = rt.hooks().store().path().to_path_buf();
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
+
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":7"));
+}
+
+/// T91 S1: a wake record is already in the file while memory still
+/// waits (another writer landed it). A new wake whose own write
+/// fails must not claim that older record as its landing.
+#[tokio::test]
+async fn a_wake_already_in_the_file_is_not_claimed_by_a_failed_write() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let mem = fs.fs.clone();
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    let waiting = rt.waiting().unwrap().clone();
+    assert!(!waiting.woken);
+
+    // The earlier wake lands in the file behind memory's back.
+    let path = rt.hooks().store().path().to_path_buf();
+    let key = waiting
+        .run
+        .effect_key(&waiting.call_id)
+        .as_str()
+        .to_string();
+    let earlier = format!(
+        "{{\"type\":\"tool_state\",\"t\":999,\"key\":\"{key}\",\"callId\":\"{}\",\"state\":{{\"wait\":\"event\",\"event\":\"go\",\"payload\":{{\"build\":7}}}}}}\n",
+        waiting.call_id
+    );
+    mem.append(&path, earlier.as_bytes()).await.unwrap();
+
+    full.store(true, Ordering::SeqCst);
+    let woke = rt.wake("go", json!({"build": 8})).await;
+    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(
+        rt.waiting().is_some_and(|w| w.woken),
+        "synced from the file"
+    );
+    let file = String::from_utf8_lossy(&mem.read(&path).await.unwrap()).into_owned();
+    assert_eq!(file.matches("\"build\":7").count(), 1, "{file}");
+    assert!(!file.contains("\"build\":8"), "{file}");
+
+    full.store(false, Ordering::SeqCst);
     let input = rt.next_agent_turn().expect("goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);

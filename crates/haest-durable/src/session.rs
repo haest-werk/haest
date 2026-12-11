@@ -12,7 +12,14 @@ use crate::{SessionRunStore, Waiting, Woken};
 
 /// Attempts at reading a wake back after recording it, before memory
 /// takes the write as the truth (T91).
-pub const READ_BACK_ATTEMPTS: usize = 3;
+const READ_BACK_ATTEMPTS: usize = 3;
+
+/// A wake read back from the file: shown as woken or not, or
+/// unreadable after every attempt.
+enum ReadBack {
+    Shown(bool),
+    Unreadable,
+}
 
 /// One conversation's durable turns: the [`SessionRunStore`] over its
 /// session file, the key each turn runs under (`<session id>/<n>`, one
@@ -138,43 +145,48 @@ impl DurableSession {
     ///
     /// [`RecordError::Write`] when the record could not be written, or
     /// the file does not show it after.
-    pub async fn wake(&mut self, key: &RunKey, woken: Woken) -> Result<(), RecordError> {
+    pub async fn wake(&mut self, waiting: &Waiting, woken: Woken) -> Result<(), RecordError> {
+        // Sync memory with the file first: a wake already there is
+        // not this write's, and must not make a failed write look
+        // landed. A failed sync leaves memory as it was.
+        let _ = self.waits(&waiting.run).await;
         let Some(waiting) = self.waiting.clone() else {
             return Err(RecordError::Write(io::Error::other("nothing waits")));
         };
+        if waiting.woken {
+            return Err(RecordError::Write(io::Error::other(
+                "the wait is already woken",
+            )));
+        }
         let store = RunStoreRef::new(self.store.clone());
         match waiting.wake(&store, woken).await {
-            Ok(()) => self.read_back(key).await,
-            Err(e) => match self.waits(key).await {
-                Ok(Some(shown)) if shown.woken => Ok(()),
+            Ok(()) => match self.read_back(&waiting.run).await {
+                ReadBack::Shown(true) => Ok(()),
+                ReadBack::Shown(false) => Err(RecordError::Write(io::Error::other(
+                    "the wait's end is not in the session file",
+                ))),
+                ReadBack::Unreadable => {
+                    self.note_woken();
+                    Ok(())
+                }
+            },
+            Err(e) => match self.read_back(&waiting.run).await {
+                ReadBack::Shown(shown) if shown && !waiting.woken => Ok(()),
                 _ => Err(e),
             },
         }
     }
 
-    /// `key` read back as woken, retrying a failed read; memory notes
-    /// a landed write when the reads keep failing.
-    async fn read_back(&mut self, key: &RunKey) -> Result<(), RecordError> {
-        let mut failures = 0;
-        loop {
-            match self.waits(key).await {
-                Ok(_) => break,
-                Err(_) => {
-                    failures += 1;
-                    if failures == READ_BACK_ATTEMPTS {
-                        self.note_woken();
-                        break;
-                    }
-                }
+    /// `key` read back, retrying a failed read: shown as woken or
+    /// not, or unreadable after every attempt (whether the record is
+    /// there is then unknown).
+    async fn read_back(&mut self, key: &RunKey) -> ReadBack {
+        for _ in 0..READ_BACK_ATTEMPTS {
+            if let Ok(shown) = self.waits(key).await {
+                return ReadBack::Shown(shown.is_some_and(|w| w.woken));
             }
         }
-        if self.waiting().is_some_and(|w| w.woken) {
-            Ok(())
-        } else {
-            Err(RecordError::Write(io::Error::other(
-                "the wait's end is not in the session file",
-            )))
-        }
+        ReadBack::Unreadable
     }
 
     /// Memory notes the recorded write as the truth (see

@@ -264,9 +264,10 @@ Sessions:
   landed is answered as interrupted, as any call with side effects is.
   ACP has no waiting stop: a turn that waits ends there as `end_turn`. A
   keep-warm ping answers the open Wait as interrupted, in the ping's
-  request only (the history keeps it open). `Runtime::wake` can say
-  `WakeError::Record` after an earlier record failed to land although
-  the event itself landed (it reads the file back). A host's own waker
+  request only (the history keeps it open). `Runtime::wake` says
+  `WakeError::Record` when the wake could not be written or the file
+  does not show it after; a record that landed whole is taken even
+  when its write reported failure. A host's own waker
   that rings early prints "The wait is over" on each early ring.
 - Durable runs, as built: a run whose input never landed (killed right
   after its `run` record) that plain turns then went past (durable turns
