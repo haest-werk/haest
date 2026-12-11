@@ -21,8 +21,10 @@ pub(super) fn affordable(message: &str) -> Option<u32> {
     let end = after
         .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))
         .unwrap_or(after.len());
-    // A full stop ends the sentence; any other dot or comma is part of it.
-    let number = after[..end].strip_suffix('.').unwrap_or(&after[..end]);
+    // A full stop or a comma ends the clause; any other is part of the number.
+    let number = after[..end]
+        .strip_suffix(['.', ','])
+        .unwrap_or(&after[..end]);
     let rest = &after[number.len()..];
     if rest.starts_with(|c: char| c.is_alphanumeric()) {
         return None;
@@ -67,7 +69,19 @@ mod tests {
         assert_eq!(said("39904"), Some(39904));
         assert_eq!(said("12.9"), Some(12));
         assert_eq!(said("0"), Some(0));
-        for unread in ["1,234", "1k", "lots", "", "-5", "99999999999", ".5"] {
+        // A comma ending the clause is punctuation, as a full stop is.
+        assert_eq!(said("39904,"), Some(39904));
+        assert_eq!(said("12.9,"), Some(12));
+        for unread in [
+            "1,234",
+            "1,234,",
+            "1k",
+            "lots",
+            "",
+            "-5",
+            "99999999999",
+            ".5",
+        ] {
             assert_eq!(said(unread), None, "{unread}");
         }
         assert_eq!(affordable("Insufficient credits"), None);
