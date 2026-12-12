@@ -19,8 +19,8 @@ terminal's question apart from an approval (Fixes, below).
   It fails with `haest_durable::WakeError` (`#[non_exhaustive]`): the
   states (`Woken`, `NotWaiting`, `OtherEvent`), `TooBig` (an event's
   payload over `MAX_PAYLOAD_BYTES`), `Read` (the file could not be read
-  first, nothing written), `Write` and
-  `NotShown` (the record is not in the file), and `Unknown`.
+  first, nothing written), `Write` and `NotShown` (the record is not in
+  the file), and `Unknown`.
   haest-runtime: `WakeError::Unknown`, the wake may or may not be
   recorded because a write reported failure and the session file
   cannot be read to tell.
@@ -1481,7 +1481,8 @@ terminal's question apart from an approval (Fixes, below).
   never joined by a blind second one), and a waiting run held only in
   the file (its arming read failed) is reloaded before a wake is
   answered. Typed input over a turn whose run the file shows ended runs
-  as a turn of its own, where it came back unread. `WakeError::Record`
+  as a turn of its own, where the input came back unread with an error.
+  `WakeError::Record`
   now reads "the wait's end could not be recorded".
 - haest-core: an idle tick's pre-warm that never came back (a half-open
   connection) held the conversation's agent with no end, and so held its

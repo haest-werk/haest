@@ -232,24 +232,27 @@ mod tests {
         (durable, fs, path)
     }
 
-    /// An event's payload over [`MAX_PAYLOAD_BYTES`] is refused before
-    /// anything is written, after the state checks (a wrong event says so
-    /// first). A message wake carries no payload and is never measured.
+    /// An event's payload over [`MAX_PAYLOAD_BYTES`] of JSON is refused
+    /// before anything is written, after the state checks (a wrong event
+    /// says so first), and the wait stays intact: one exactly at the cap
+    /// wakes it.
     #[tokio::test]
     async fn an_event_payload_over_the_cap_is_refused_and_writes_nothing() {
         let (mut durable, fs, path) = waiting_on_go().await;
-        let big = serde_json::Value::String("x".repeat(MAX_PAYLOAD_BYTES));
-        let event = |event: &str| Woken::Event {
+        // A JSON string is its characters and two quotes.
+        let sized = |bytes: usize| serde_json::Value::String("x".repeat(bytes - 2));
+        let event = |event: &str, bytes: usize| Woken::Event {
             event: event.into(),
-            payload: big.clone(),
+            payload: sized(bytes),
         };
+        let over = MAX_PAYLOAD_BYTES + 1;
 
-        let wrong = durable.wake(event("stop")).await;
+        let wrong = durable.wake(event("stop", over)).await;
         assert!(
             matches!(wrong, Err(WakeError::OtherEvent { .. })),
             "{wrong:?}"
         );
-        let woke = durable.wake(event("go")).await;
+        let woke = durable.wake(event("go", over)).await;
         assert!(matches!(woke, Err(WakeError::TooBig { .. })), "{woke:?}");
         let file = String::from_utf8(fs.read(&path).await.unwrap()).unwrap();
         assert!(!file.contains(r#""wait":"event""#), "{file}");
@@ -258,10 +261,7 @@ mod tests {
             "it still waits"
         );
 
-        durable.wake(Woken::Message).await.unwrap();
-        assert!(
-            durable.waiting().is_some_and(|w| w.woken),
-            "a message woke it"
-        );
+        durable.wake(event("go", MAX_PAYLOAD_BYTES)).await.unwrap();
+        assert!(durable.waiting().is_some_and(|w| w.woken), "it woke");
     }
 }
