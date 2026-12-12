@@ -14,6 +14,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-tools: with `tool_guidance` on (the `claude` and `full`
+  profiles), Bash's description asks for its optional `description` on
+  every call, a few words of active voice on what the command does, as
+  Claude Code asks of its Bash (T164). Off, Bash reads as in 0.8.0.
 - haest-durable: `DurableSession::wake(Woken)`, new: records a wake on
   the waiting run and reads it back in one call, the file as the truth.
   It fails with `haest_durable::WakeError` (`#[non_exhaustive]`): the

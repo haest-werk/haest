@@ -367,7 +367,7 @@ flag          --agents
 
 ### `tool_guidance`
 
-The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps.
+The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps. Bash also asks for its `description` on every call: a few words on what the command does.
 On, the system prompt's tool guide also has a line for every other tool (WebFetch, Monitor, Agent, ...), saying when to use it. Off, Agent, Bash and the guide read as they did in 0.8.0.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`

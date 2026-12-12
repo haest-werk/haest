@@ -191,8 +191,15 @@ impl Tool for BashTool {
         } else {
             String::new()
         };
+        // With guidance on, every call says what it does, as Claude Code
+        // asks of its Bash: the human reads that line, not the command.
+        let describe = if self.guidance {
+            " Set description on every call: what the command does, in a few clear words of active voice (\"Run the workspace tests\", \"Show the working tree status\")."
+        } else {
+            ""
+        };
         format!(
-            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}{yield_text} Prefer Read/Grep/Glob for reading and searching files.",
+            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}{yield_text}{describe} Prefer Read/Grep/Glob for reading and searching files.",
             self.default_timeout.as_secs(),
             self.max_timeout.as_secs()
         )

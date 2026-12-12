@@ -87,12 +87,13 @@ async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
     );
 }
 
-/// T81: `tool_guidance` changes what Agent says, and nothing else: no other
-/// tool's text, and no tool's schema. Bash changes too where it runs
-/// background jobs, which this sandboxed build has none of
+/// T81: `tool_guidance` changes what Agent says, and Bash (T164: it asks
+/// for a `description` on every call), and nothing else: no other tool's
+/// text, and no tool's schema. Bash's background-job text changes too
+/// where it runs them, which this sandboxed build has none of
 /// (`tools_tests::tool_guidance_reaches_bash_with_background_jobs`).
 #[tokio::test]
-async fn tool_guidance_changes_only_the_agent_description() {
+async fn tool_guidance_changes_only_the_agent_and_bash_descriptions() {
     let (off, on) = (specs(false).await, specs(true).await);
     let (Value::Array(off), Value::Array(on)) = (off, on) else {
         panic!("a list of tools")
@@ -109,5 +110,5 @@ async fn tool_guidance_changes_only_the_agent_description() {
         }
     }
     changed.sort();
-    assert_eq!(changed, ["Agent"]);
+    assert_eq!(changed, ["Agent", "Bash"]);
 }
