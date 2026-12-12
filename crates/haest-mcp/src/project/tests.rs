@@ -58,8 +58,11 @@ async fn interactive_tools_are_read_from_a_server_entry() {
         }
     }));
     let cfg = load(&fs).await.unwrap().servers;
-    assert_eq!(cfg[0].interactive_tools, BTreeSet::from(["dialog".into()]));
-    assert!(cfg[1].interactive_tools.is_empty());
+    // By name: the file's order is serde_json's to keep or not.
+    let server = |name: &str| cfg.iter().find(|s| s.name == name).unwrap();
+    let dialog = BTreeSet::from(["dialog".into()]);
+    assert_eq!(server("rclaude").interactive_tools, dialog);
+    assert!(server("plain").interactive_tools.is_empty());
 
     let bad = fs_with(json!({"mcpServers": {"s": {"command": "x", "interactiveTools": "dialog"}}}));
     let err = load(&bad).await.unwrap_err().to_string();
