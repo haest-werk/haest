@@ -7,17 +7,19 @@ use std::sync::{
 };
 
 use haest_core::{
-    AssistantPart,
+    AssistantPart, Message,
+    fs::{Fs, MemFs},
     run::{MemoryRunStore, RunKey, RunStore},
 };
 use serde_json::json;
 use tokio::{sync::Notify, time::sleep};
 
+use super::super::super::fake::Host;
 use super::{
     super::super::support::{Rig, Script, agent, call, say, spawns},
     MSG, NAME, reopenable, starts_in_background,
 };
-use crate::agents::{AgentError, MAIN_AGENT};
+use crate::agents::{AgentError, MAIN_AGENT, Sidechains, sidechain::Meta};
 use std::time::Duration;
 
 const SCOUT: &str = "scout-1";
@@ -107,5 +109,54 @@ async fn a_durable_background_member_suspended_by_the_hub_is_not_kept() {
     assert!(
         r.for_main().is_empty(),
         "a suspended member hands nothing back"
+    );
+}
+
+/// A durable member suspended with the hub leaves no copy of any earlier
+/// member of its name on disk: its durable run is its one owner, and a
+/// restart must never offer a stale one beside it (T144 review F16).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_durable_member_suspended_by_the_hub_leaves_no_copy_on_disk() {
+    let fs = Arc::new(MemFs::new());
+    let side = Sidechains::new(fs.clone(), "/s/1.d/agents");
+    // What an earlier process left under this name, never restored here.
+    let stale = Meta {
+        depth: 1,
+        description: NAME.into(),
+        subagent_type: None,
+        model_spec: "fake:m".into(),
+        last_turn: String::new(),
+        reopened: 0,
+    };
+    let history = [Message::user("stale")];
+    side.save(NAME, &stale, Some(&history)).await.unwrap();
+
+    let store = MemoryRunStore::new();
+    let reached = Arc::new(Notify::new());
+    let go_on = Arc::new(AtomicBool::new(false));
+    let host = Host {
+        sidechains: Some(side),
+        ..Host::default()
+    };
+    let mut r = Rig::with_host(
+        starts_in_background(),
+        globs_then_hangs(&reached, &go_on),
+        reopenable(2),
+        host,
+    );
+    let runs = store.clone();
+    r.adjust(move |d| d.with_run_store(runs.clone()));
+    let turn = RunKey::new("s1/1");
+    r.main
+        .run_durable(&turn, "go", &mut r.events)
+        .await
+        .unwrap();
+    reached.notified().await;
+    assert_eq!(r.hub.suspend_all().suspended, 1);
+    assert!(r.hub.settled(Duration::from_secs(10)).await);
+    let left = fs.read_dir(std::path::Path::new("/s/1.d/agents")).await;
+    assert!(
+        left.unwrap_or_default().is_empty(),
+        "a copy was left on disk"
     );
 }

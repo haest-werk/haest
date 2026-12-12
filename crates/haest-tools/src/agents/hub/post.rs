@@ -72,15 +72,17 @@ impl SubagentHub {
             members.take_kept(to, caps, run_id, from_main, hold)?
         else {
             // Its turn has just ended and the hub is deciding whether to keep
-            // it: the message waits for that, never refused.
-            if let Some(id) = members.queue_closing(to, body) {
+            // it: the message waits for that, never refused (a peer's is, as
+            // it is a moment later), and main's resumes it once it is kept.
+            if let Some((id, resumes)) = members.queue_closing(&message, body, from_main)? {
                 drop(members);
                 let said = format!(
-                    "Delivered to \"{to}\": its turn has just ended, so it reads this when it is resumed."
+                    "Delivered to \"{to}\": its turn has just ended; it resumes with this message once it is kept, or reads it when it is resumed."
                 );
-                self.0
-                    .parent
-                    .on_subagent(&id, SubagentEvent::Message(message));
+                if !resumes {
+                    let event = SubagentEvent::Message(message);
+                    self.0.parent.on_subagent(&id, event);
+                }
                 return Ok(said);
             }
             let (name, running) = (to.to_string(), members.reachable());

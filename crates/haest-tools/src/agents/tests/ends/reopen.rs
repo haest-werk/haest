@@ -4,11 +4,13 @@
 //! background answer does (`ended`: the same for any other ending, T144).
 //! On the matrix's harness, on paused time.
 
+mod closing;
 mod disk;
 mod durable;
 mod ended;
 mod kept;
 mod limits;
+mod nudged;
 mod order;
 mod raised;
 mod rules;

@@ -181,7 +181,7 @@ async fn a_history_that_cannot_be_read_is_told_and_the_member_stays_kept() {
     let seen = Arc::default();
     let again = rig(&fs, &seen, 2);
     assert_eq!(again.hub.restore_ended().await, 1);
-    let history = Path::new(DIR).join(format!("{NAME}.json"));
+    let history = Path::new(DIR).join(format!("{NAME}.0.json"));
     fs.write(&history, b"not json").await.unwrap();
     let said = again.deliver(agent(MAIN_AGENT), NAME, MSG);
     assert!(said.is_ok(), "{said:?}");
@@ -196,4 +196,146 @@ async fn a_history_that_cannot_be_read_is_told_and_the_member_stays_kept() {
     let mended = serde_json::to_vec(&[Message::user(BRIEF)]).unwrap();
     fs.write(&history, &mended).await.unwrap();
     assert!(again.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
+}
+
+/// A member that used every resume, after a restart, says so (not "no such
+/// agent"): its meta is kept with its count, its history is not.
+#[tokio::test(start_paused = true)]
+async fn a_used_up_member_after_a_restart_says_used_up() {
+    let fs = Arc::new(MemFs::new());
+    let first = rig(&fs, &Arc::default(), 1);
+    start(&first, NAME).await;
+    resume(&first, NAME).await;
+    drop(first);
+    let files = names_in(&fs).await;
+    assert_eq!(files, [format!("{NAME}.meta.json")], "no history is kept");
+
+    let again = rig(&fs, &Arc::default(), 1);
+    again.hub.restore_ended().await;
+    let said = again.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(
+        matches!(said, Err(AgentError::ResumesUsedUp { .. })),
+        "{said:?}"
+    );
+}
+
+/// The file names in the sidechain directory, sorted.
+async fn names_in(fs: &Arc<MemFs>) -> Vec<String> {
+    let entries = fs.read_dir(Path::new(DIR)).await.unwrap_or_default();
+    let mut names: Vec<String> = entries.into_iter().map(|e| e.name).collect();
+    names.sort();
+    names
+}
+
+/// Each turn writes its own generation of the history and leaves only that
+/// one; the meta names its fields in camelCase, the format D95 fixes.
+#[tokio::test(start_paused = true)]
+async fn each_turn_leaves_one_generation_and_a_camel_case_meta() {
+    let fs = Arc::new(MemFs::new());
+    let r = rig(&fs, &Arc::default(), 3);
+    start(&r, NAME).await;
+    assert_eq!(
+        names_in(&fs).await,
+        [format!("{NAME}.0.json"), format!("{NAME}.meta.json")]
+    );
+    resume(&r, NAME).await;
+    assert_eq!(
+        names_in(&fs).await,
+        [format!("{NAME}.1.json"), format!("{NAME}.meta.json")]
+    );
+    let meta = fs
+        .read_to_string(&Path::new(DIR).join(format!("{NAME}.meta.json")))
+        .await
+        .unwrap();
+    for key in [
+        "\"modelSpec\"",
+        "\"lastTurn\"",
+        "\"subagentType\"",
+        "\"reopened\":1",
+    ] {
+        assert!(meta.contains(key), "{key} missing from {meta}");
+    }
+}
+
+/// A crash after a turn's history was written and before its meta leaves the
+/// last turn's history and the count its meta names: the new file is never
+/// read (it could be one resume past the cap), and the next write drops it.
+#[tokio::test(start_paused = true)]
+async fn a_crash_before_the_meta_resumes_from_the_last_committed_turn() {
+    let fs = Arc::new(MemFs::new());
+    let first = rig(&fs, &Arc::default(), 2);
+    start(&first, NAME).await;
+    resume(&first, NAME).await;
+    drop(first);
+    // The second resume's turn wrote its history, then the process died.
+    let orphan = Path::new(DIR).join(format!("{NAME}.2.json"));
+    fs.write(&orphan, b"not even json").await.unwrap();
+
+    let seen = Arc::default();
+    let again = rig(&fs, &seen, 2);
+    assert_eq!(again.hub.restore_ended().await, 1);
+    resume(&again, NAME).await;
+    let seen: Vec<_> = seen.lock().unwrap().clone();
+    assert_eq!(seen, [(true, true)], "it did not resume from turn 1");
+    // That was its last resume; the orphan went with the write.
+    assert_eq!(names_in(&fs).await, [format!("{NAME}.meta.json")]);
+}
+
+/// The diagnostic log's lines.
+#[derive(Default)]
+struct Log(Mutex<Vec<String>>);
+
+impl haest_core::tool::ToolServices for Log {
+    fn debug(&self, message: &str) {
+        self.0.lock().unwrap().push(message.to_string());
+    }
+}
+
+/// A meta that does not parse, or a directory that cannot be listed, is
+/// skipped, and said in the log (not swallowed).
+#[tokio::test(start_paused = true)]
+async fn what_cannot_be_read_back_is_logged_not_swallowed() {
+    let fs = Arc::new(MemFs::new());
+    let first = rig(&fs, &Arc::default(), 2);
+    start(&first, NAME).await;
+    drop(first);
+    let bad = Path::new(DIR).join("broken.meta.json");
+    fs.write(&bad, b"{").await.unwrap();
+
+    let log = Arc::new(Log::default());
+    let mut again = rig(&fs, &Arc::default(), 2);
+    let lines = log.clone();
+    again.adjust(move |d| d.with_services(lines.clone()));
+    assert_eq!(again.hub.restore_ended().await, 1);
+    let said = log.0.lock().unwrap().join("\n");
+    assert!(said.contains("broken.meta.json"), "{said:?}");
+
+    // A directory that is a file cannot be listed: said too.
+    let file_fs = Arc::new(MemFs::new());
+    file_fs.create_dir_all(Path::new("/s/1.d")).await.unwrap();
+    file_fs.write(Path::new(DIR), b"x").await.unwrap();
+    let log = Arc::new(Log::default());
+    let mut third = rig(&file_fs, &Arc::default(), 2);
+    let lines = log.clone();
+    third.adjust(move |d| d.with_services(lines.clone()));
+    assert_eq!(third.hub.restore_ended().await, 0);
+    assert!(
+        log.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("could not be listed")),
+        "{:?}",
+        log.0.lock().unwrap()
+    );
+}
+
+/// `restore_ended` is called from a host's async code on any runtime thread:
+/// its future must be `Send` (compile-only).
+#[tokio::test]
+async fn restore_ended_is_send() {
+    fn is_send<T: Send>(_: &T) {}
+    let r = rig(&Arc::new(MemFs::new()), &Arc::default(), 1);
+    let future = r.hub.restore_ended();
+    is_send(&future);
 }

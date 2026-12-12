@@ -21,10 +21,11 @@ use super::{
 };
 use crate::agents::{AgentError, MAIN_AGENT};
 
-/// The host hears a member's end before a reopen starts it again: a
+/// The host hears a member's end before a reopen starts it again: main's
 /// message while the host's end of its capped turn still runs is queued,
-/// never refused, and read by the reopen a later message starts. The host's
-/// steps never overlap: start, end, start, end.
+/// never refused, and resumes the member once it is kept (T144 F11), the
+/// resumed turn reading it. The host's steps never overlap: start, end,
+/// start, end.
 #[tokio::test(start_paused = true)]
 async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
     let ends = Arc::new(Notify::new());
@@ -33,10 +34,12 @@ async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
         ..Lifecycle::default()
     });
     let main = starts_in_background();
-    let member = now(|req, n| match (told(req, MSG), told(req, EARLY)) {
-        (true, true) => say("done with it"),
-        (true, false) => say("done without it"),
-        _ => glob(n),
+    let member = now(|req, n| {
+        if told(req, EARLY) {
+            say("done with it")
+        } else {
+            glob(n)
+        }
     });
     let mut r = Rig::with_lifecycle(main, member, reopenable(1), l.clone());
     r.turn("go").await;
@@ -48,8 +51,7 @@ async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
     ends.notify_one();
     let first = answers_after(&r, 1).await;
     assert!(first.len() == 1 && stopped_early(&first[0]), "{first:?}");
-    let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
-    assert!(said.is_ok(), "{said:?}");
+    // The resume starts after the end was heard, and ends the same way.
     sleep(Duration::from_secs(60)).await;
     ends.notify_one();
     let all = answers_after(&r, 2).await;

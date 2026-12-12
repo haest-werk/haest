@@ -13,7 +13,7 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{Seat, SubagentHub};
+use super::{Seat, SubagentHub, close::Over};
 use crate::agents::{
     Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend, SubagentBudget,
     SubagentEvent,
@@ -238,48 +238,18 @@ impl SubagentHub {
             Some(_) => format!("No answer that matches the schema.\n\n{answer}"),
             None => answer.clone(),
         };
-        let cost_usd = out.spend.usd();
-        let ending = out.ending.clone();
         let end = MemberEnd {
             ending: out.ending,
             answer,
             spend: out.spend,
         };
-        self.end_run(member, end, &run.id).await;
-        // Kept only now: a reopen starts a new run of the host's, which must
-        // come after this one's end. One kept says it can be reopened.
-        // A member whose durable run goes on later is not kept: that run
-        // is its one owner (a second, stale copy would be reopened beside it).
-        let left = if keeps_unread {
-            // Its durable run is its one owner: no copy of it on disk either.
-            self.unpersist(&run.me.name).await;
-            0
-        } else {
-            self.keep(&run, &agent, &ending).await
-        };
-        // What reached it as it ended and was not kept with it is told as
-        // any message after its end is: unread.
-        let queued = self.lock_members().release(&run.me.name);
-        let after = if keeps_unread {
-            String::new()
-        } else {
-            unread_after(&run.me.name, &queued)
-        };
-        let late = if keeps_unread {
-            merged(late, queued)
-        } else {
-            late
-        };
-        let text = text + &after + &self.reopen_note(&run, left, &ending);
-        let resumable = run.key.is_some();
-        let out = SpawnOutcome {
+        let over = Over {
             text,
-            cost_usd,
-            resumable,
             value,
-            ending,
+            late,
+            keeps_unread,
         };
-        (out, keeps_unread.then_some(late))
+        self.close_run(&run, &agent, member, end, over).await
     }
 
     /// [`build`](Self::build), a panic in the host's callbacks caught: the
@@ -323,21 +293,4 @@ impl SubagentHub {
             self.0.parent.deps().services().debug(&log);
         }
     }
-}
-
-/// What reached `name` as its turn ended, told after its answer.
-fn unread_after(name: &str, queued: &[String]) -> String {
-    if queued.is_empty() {
-        return String::new();
-    }
-    format!(
-        "\n\n[messages that reached \"{name}\" as it finished, unread:]\n{}",
-        queued.join("\n")
-    )
-}
-
-/// `late` and `queued`, one text; None when neither says anything.
-fn merged(late: Option<String>, queued: Vec<String>) -> Option<String> {
-    let all: Vec<String> = late.into_iter().chain(queued).collect();
-    (!all.is_empty()).then(|| all.join("\n"))
 }

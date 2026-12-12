@@ -89,7 +89,6 @@ fn a_stopped_member_still_winding_down_counts_toward_max_concurrent() {
 fn kept(name: &str) -> Kept {
     Kept {
         persisted: false,
-        on_disk: false,
         me: AgentRef {
             name: name.into(),
             depth: 1,
@@ -97,10 +96,19 @@ fn kept(name: &str) -> Kept {
         description: "work".into(),
         subagent_type: None,
         model_spec: "fake:m".into(),
-        history: Vec::new(),
+        history: Some(Vec::new()),
         last_turn: String::new(),
         reopened: 0,
         pending: Vec::new(),
+    }
+}
+
+/// A member a restart brought back: its card, its history on disk.
+fn card(name: &str) -> Kept {
+    Kept {
+        history: None,
+        persisted: true,
+        ..kept(name)
     }
 }
 
@@ -140,7 +148,7 @@ fn at_most_kept_max_members_are_kept_the_oldest_leaving_first() {
 #[test]
 fn a_member_seated_again_by_its_durable_run_is_no_longer_kept() {
     let mut members = Members::default();
-    assert!(members.restore_kept(kept("scout"), 2));
+    assert!(members.restore_kept(card("scout"), 2));
     assert_eq!(members.reopened_of("scout"), Some(0));
     members.restore("scout", 1, "r", None).unwrap();
     assert_eq!(members.reopened_of("scout"), None);
@@ -157,7 +165,7 @@ fn a_restored_member_reopened_as_often_as_allowed_is_used_up() {
     let mut members = Members::default();
     let used = Kept {
         reopened: 2,
-        ..kept("scout")
+        ..card("scout")
     };
     assert!(!members.restore_kept(used, 2));
     let taken = members.take_kept("scout", &caps, "r", true, || Ok(None));

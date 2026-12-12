@@ -61,14 +61,18 @@ impl Seat {
     /// A reopen's kept history, its new turn's start; empty for a spawn's.
     pub(super) fn history(&self) -> &[Message] {
         match &self.state {
-            State::Reopened(kept) => &kept.history,
+            State::Reopened(kept) => kept.history.as_deref().unwrap_or_default(),
             State::Reserved | State::Started => &[],
         }
     }
 
-    /// A reopen's history is on disk, not here: read it before the run starts.
-    pub(super) fn on_disk(&self) -> bool {
-        matches!(&self.state, State::Reopened(kept) if kept.on_disk)
+    /// A reopen's history is on disk, not here: the generation to read
+    /// before the run starts.
+    pub(super) fn on_disk(&self) -> Option<u32> {
+        match &self.state {
+            State::Reopened(kept) if kept.history.is_none() => Some(kept.reopened),
+            _ => None,
+        }
     }
 
     /// Its run starts: from here on it leaves, never forgotten.

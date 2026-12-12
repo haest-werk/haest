@@ -1318,8 +1318,9 @@ terminal's question apart from an approval (Fixes, below).
   `KEPT_MAX`; with no sidechains one pushed out by newer ones is refused as
   let go (`AgentError::LetGo`, new), not as finished. A subagent that ended
   is kept on disk too: with `subagent_resumes` above 0 its history goes to
-  `<session id>.d/agents/<name>.json` and what its next turn is told to
-  `<name>.meta.json` (new files, private, written at the end of each of its
+  `<session id>.d/agents/<name>.<n>.json` (`n`: how often it was resumed)
+  and what its next turn is told to `<name>.meta.json` (camelCase keys,
+  written after the history, the one commit) (new files, private, written at the end of each of its
   turns), and `haest --resume` brings it back, so a message resumes it after a
   restart, with the resumes it had used still counted. One that went on from
   its durable run is kept again when it ends. haest-tools: `Sidechains`,
@@ -1337,7 +1338,15 @@ terminal's question apart from an approval (Fixes, below).
   the default sees no change (the 0.8.0 tool listing is byte for byte as
   before). At most 32 members are kept at once, not eight, since every
   ended subagent is kept now. `AgentError::Refused` for a peer's message to
-  an ended subagent says it "has ended" (was "stopped at a cap").
+  an ended subagent says it "has ended" (was "stopped at a cap"). A
+  message from main that reaches a subagent in the moment between its
+  turn's end and its keeping resumes it once it is kept (it was answered
+  "Delivered" and then never read); a peer's there is refused as it is a
+  moment later, and a subagent that ends across `/clear` is not kept into the
+  new conversation. A subagent resumed as often as it may be keeps its meta
+  on disk, so after a restart a message to it says its resumes are used up. A
+  durable run taking a subagent over deletes its copy on disk at once. The
+  files keep this one format; a change needs a reader for the old one.
 - haest-gui: the stream drew a person's line, the model's answer and
   thinking, a tool's result, the guard's nudge and the lines the window
   says itself (a refusal's reason a haest gave) as they came, so a bidi

@@ -17,6 +17,7 @@ use super::{
     tools::agent_tools,
 };
 
+mod close;
 mod durable;
 mod member_run;
 mod post;

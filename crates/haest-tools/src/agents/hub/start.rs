@@ -85,6 +85,11 @@ impl SubagentHub {
         // Given back however this spawn or the member's run stops, its USD
         // free again before its answer is read.
         let seat = Seat::reserved(self, &run.me.name, held);
+        // (After the seat, so a dropped future still gives it back.) Its durable run owns it from here: a copy of it kept on disk is
+        // dropped now, never left beside a run that may be killed (F16).
+        if resumed.is_some() {
+            self.unpersist(&run.me.name).await;
+        }
         // The parent is asked with the table unlocked: it may call the hub back.
         let (main_spec, effort) = self.0.parent.default_model();
         let start = MemberStart {

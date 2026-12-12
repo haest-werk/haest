@@ -227,10 +227,11 @@ Sessions:
   those files. A run file is never removed, as the session file is not.
 - Resuming a subagent that ended (`subagent_resumes`): its history is kept
   in memory and, in a session haest runs (the runtime), on disk too, in
-  `<session id>.d/agents/` beside the session file (`<name>.json` its
-  history, `<name>.meta.json` what its next turn is told; 0600 files in a
-  0700 dir, written whole at the end of each of its turns, and never
-  removed, as the session file is not). A resume of the session
+  `<session id>.d/agents/` beside the session file (`<name>.<n>.json` its
+  history after its `n`th resume, `<name>.meta.json` what its next turn is
+  told, which names `n`; 0600 files in a 0700 dir, written at the end of
+  each of its turns: the meta last, then the older histories go. Never
+  removed otherwise, as the session file is not). A resume of the session
   (`haest --resume`) brings them back: a message from main resumes one on
   its whole history. After `/clear` (one still running then included,
   resumed or not) a message to one is refused like one to any finished
@@ -245,7 +246,8 @@ Sessions:
   once: one more pushes the oldest out to its file on disk and it is read
   back when it is resumed (a host with no sidechains lets it go instead, and a
   message to it is refused as let go). A subagent resumed as often as it may
-  be is not restored after a restart. Only main resumes one (the person's
+  be keeps its meta only, so after a restart a message to it says its resumes
+  are used up. Only main resumes one (the person's
   message counts as main's); another subagent's message to it is refused,
   telling it to ask main. A resume whose host start refuses it
   (`start_member`) stays kept and main is told why, as a background

@@ -18,8 +18,9 @@ impl SubagentHub {
         self.0.parent.sidechains()
     }
 
-    /// Write `kept`'s history and meta; whether they landed. A failure is
-    /// logged, never raised: the member is kept in memory all the same.
+    /// Write `kept`'s history (when it has one here) and meta; whether the
+    /// history landed. A failure is logged, never raised: the member is
+    /// kept in memory all the same.
     pub(super) async fn persist(&self, kept: &Kept) -> bool {
         let Some(side) = self.sidechains() else {
             return false;
@@ -33,8 +34,8 @@ impl SubagentHub {
             reopened: kept.reopened,
         };
         let name = &kept.me.name;
-        match side.save(name, &meta, &kept.history).await {
-            Ok(()) => true,
+        match side.save(name, &meta, kept.history.as_deref()).await {
+            Ok(()) => kept.history.is_some(),
             Err(e) => {
                 let log = format!("subagent {name}: its history was not kept on disk: {e}");
                 self.0.parent.deps().services().debug(&log);
@@ -50,16 +51,17 @@ impl SubagentHub {
         }
     }
 
-    /// The history of the member `name` that was kept on disk, as it ended.
+    /// The history of the member `name` that was kept on disk, as its turn
+    /// number `generation` ended.
     ///
     /// # Errors
     ///
     /// Why it cannot be read, as main reads it.
-    pub(super) async fn load(&self, name: &str) -> Result<Vec<Message>, String> {
+    pub(super) async fn load(&self, name: &str, generation: u32) -> Result<Vec<Message>, String> {
         let Some(side) = self.sidechains() else {
             return Err("its history is on disk and this conversation keeps none".into());
         };
-        side.load(name)
+        side.load(name, generation)
             .await
             .map_err(|e| format!("its history could not be read back: {e}"))
     }
@@ -72,7 +74,12 @@ impl SubagentHub {
         let Some(side) = self.sidechains() else {
             return 0;
         };
-        let found = side.list().await;
+        let listing = side.list().await;
+        for problem in &listing.problems {
+            let log = format!("subagents kept on disk: {problem}");
+            self.0.parent.deps().services().debug(&log);
+        }
+        let found = listing.found;
         let max = self.0.caps.resumes;
         let mut members = self.lock_members();
         let mut back = 0;
@@ -85,9 +92,8 @@ impl SubagentHub {
                 description: meta.description,
                 subagent_type: meta.subagent_type,
                 model_spec: meta.model_spec,
-                history: Vec::new(),
+                history: None,
                 persisted: true,
-                on_disk: true,
                 last_turn: meta.last_turn,
                 reopened: meta.reopened,
                 pending: Vec::new(),

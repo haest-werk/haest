@@ -84,13 +84,12 @@ impl SubagentHub {
     async fn reopened(&self, seat: Seat, run: Run, start: MemberStart) {
         let (_, effort) = self.0.parent.default_model();
         // One kept on disk only: its history is read before anything starts.
-        let history = if seat.on_disk() {
-            match self.load(&run.me.name).await {
+        let history = match seat.on_disk() {
+            Some(generation) => match self.load(&run.me.name, generation).await {
                 Ok(history) => history,
                 Err(why) => return self.not_reopened(seat, &run, &why),
-            }
-        } else {
-            seat.history().to_vec()
+            },
+            None => seat.history().to_vec(),
         };
         let started = self.0.parent.start_member(&start, &run.stop);
         let member = match AssertUnwindSafe(started).catch_unwind().await {
@@ -146,12 +145,6 @@ impl SubagentHub {
         let Some(reopened) = run.reopened.filter(|_| on) else {
             return 0;
         };
-        if reopened >= max {
-            self.lock_members().use_up(&run.me.name);
-            // Not kept on disk as one more resume (a restart would offer it).
-            self.unpersist(&run.me.name).await;
-            return 0;
-        }
         // One let go (a fresh conversation began) is never kept, nor written.
         if !self.lock_members().keeps(&run.me.name) {
             return 0;
@@ -161,13 +154,20 @@ impl SubagentHub {
             description: run.description.clone(),
             subagent_type: run.subagent_type.clone(),
             model_spec: agent.model_spec().to_string(),
-            history: agent.history().to_vec(),
+            history: None,
             persisted: false,
-            on_disk: false,
             last_turn: last_turn(ending),
             reopened,
             pending: Vec::new(),
         };
+        if reopened >= max {
+            self.lock_members().use_up(&run.me.name);
+            // Its meta alone is kept on disk, so a restart still says why
+            // it cannot go on; its history is dropped.
+            self.persist(&kept).await;
+            return 0;
+        }
+        kept.history = Some(agent.history().to_vec());
         // Written before it can be reopened, so no older copy lands later.
         kept.persisted = self.persist(&kept).await;
         self.lock_members().keep(kept, max)

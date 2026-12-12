@@ -26,15 +26,13 @@ pub(in crate::agents) struct Kept {
     pub subagent_type: Option<String>,
     /// The model it ran on.
     pub model_spec: String,
-    /// Its history as its last turn ended; empty while it is only on disk
-    /// (`on_disk`).
-    pub history: Vec<Message>,
-    /// Its history, as `history` is or was, is on disk: it may leave memory,
-    /// and a restart keeps it.
+    /// Its history as its last turn ended; None while only its card is in
+    /// memory and the history is on disk, read when it is resumed (such a
+    /// card does not count toward [`KEPT_MAX`]).
+    pub history: Option<Vec<Message>>,
+    /// Its history is on disk: it may leave memory, and a restart keeps it.
+    /// Always true for a card with no history here.
     pub persisted: bool,
-    /// Only its card is in memory: its history is read from disk when it is
-    /// resumed. Does not count toward [`KEPT_MAX`].
-    pub on_disk: bool,
     /// How its last turn ended, as its next turn is told it.
     pub last_turn: String,
     /// How many times it was reopened before it stopped.
@@ -42,13 +40,6 @@ pub(in crate::agents) struct Kept {
     /// Messages that reached it while a reopen's start ran, which the host
     /// then refused: steered into the next reopen.
     pub pending: Vec<String>,
-}
-
-/// A member whose turn ended and whose keeping is not decided yet: its
-/// card, and the messages that reached it meanwhile.
-pub(in crate::agents) struct Closing {
-    pub id: String,
-    pub queue: Vec<String>,
 }
 
 impl Members {
@@ -68,18 +59,14 @@ impl Members {
             return 0;
         }
         let left = max.saturating_sub(kept.reopened);
-        if let Some(c) = self.closing.remove(&kept.me.name) {
-            kept.pending.extend(c.queue);
-        }
+        kept.pending.extend(self.take_queue(&kept.me.name));
         self.kept.retain(|k| k.me.name != kept.me.name);
-        let loaded = self.kept.iter().filter(|k| !k.on_disk).count();
-        if !kept.on_disk && loaded >= KEPT_MAX {
-            let at = self.kept.iter().position(|k| !k.on_disk);
+        let loaded = self.kept.iter().filter(|k| k.history.is_some()).count();
+        if kept.history.is_some() && loaded >= KEPT_MAX {
+            let at = self.kept.iter().position(|k| k.history.is_some());
             if let Some(at) = at {
                 if self.kept[at].persisted {
-                    let old = &mut self.kept[at];
-                    old.history = Vec::new();
-                    old.on_disk = true;
+                    self.kept[at].history = None;
                 } else {
                     let gone = self.kept.remove(at);
                     self.evicted.insert(gone.me.name);
@@ -93,8 +80,9 @@ impl Members {
     /// A member a restart brought back from disk, its history not read: kept
     /// as one that ended is, unless it is running, kept already, or was
     /// reopened as often as one may be (then a message to it says so). Its
-    /// name is taken. Whether it is kept.
-    pub(in crate::agents) fn restore_kept(&mut self, mut kept: Kept, max: u32) -> bool {
+    /// name is taken. `kept` is a card: no history, on disk. Whether it is
+    /// kept.
+    pub(in crate::agents) fn restore_kept(&mut self, kept: Kept, max: u32) -> bool {
         let name = kept.me.name.clone();
         if self.live.iter().any(|m| m.me.name == name)
             || self.kept.iter().any(|k| k.me.name == name)
@@ -106,8 +94,6 @@ impl Members {
             self.used_up.insert(name);
             return false;
         }
-        kept.persisted = true;
-        kept.on_disk = true;
         self.kept.push(kept);
         true
     }
@@ -133,6 +119,9 @@ impl Members {
         self.evicted.clear();
         let running = self.live.iter().map(|m| m.me.name.clone());
         self.let_go.extend(running);
+        // One whose turn just ended, its keeping not decided, belongs to the
+        // conversation that is gone too.
+        self.let_go.extend(self.closing.keys().cloned());
     }
 
     /// The kept member `name` takes its seat again under its own name, at
@@ -166,9 +155,7 @@ impl Members {
             return Ok(None);
         };
         if !from_main {
-            return Err(AgentError::Refused(format!(
-                "agent \"{name}\" has ended; only main can resume it: ask main (SendMessage to \"main\")"
-            )));
+            return Err(only_main(name));
         }
         let running = self.live.len();
         if running >= caps.max_concurrent {
@@ -193,4 +180,11 @@ pub(in crate::agents) struct Reseated<'a> {
     pub member: &'a Member,
     pub kept: Kept,
     pub held: Option<Hold>,
+}
+
+/// A peer's message to a member that ended: only main resumes one (D95).
+pub(super) fn only_main(name: &str) -> AgentError {
+    AgentError::Refused(format!(
+        "agent \"{name}\" has ended; only main can resume it: ask main (SendMessage to \"main\")"
+    ))
 }
