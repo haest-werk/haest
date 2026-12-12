@@ -409,7 +409,7 @@ model once to take the step it only described, or to reply with nothing
 shown after a notice that says why work started again; a reply that does
 not is kept from you, so a finished answer shows nothing more. It costs one
 more model call at such an end. Turn it off for some models with
-`quiet_nudge_off = ["anthropic:claude-haiku-*"]` (`*` for every model), or
+`quiet_nudge_off = ["local:qwen3-coder"]` (`*` for every model), or
 for a providers.json entry's model with `"nudgeTextEnd": {"<model>": false}`.
 An MCP tool that asks you something and returns before you answer (a
 dialog) belongs in its server's `interactiveTools` in `.mcp.json`

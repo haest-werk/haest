@@ -145,9 +145,9 @@ fn patterns(raw: &str, of: PatternOf) -> Result<String, String> {
     let (names, one, two, prefix) = match of {
         PatternOf::Models => (
             "model spec",
-            "anthropic:claude-haiku-5-5",
+            "local:qwen3-coder",
             "`a:x|a:y` is two specs",
-            "openrouter:meta/*",
+            "openrouter:mistralai/*",
         ),
         _ => (
             "tool's name",

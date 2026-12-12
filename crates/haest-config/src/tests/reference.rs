@@ -76,7 +76,7 @@ fn takes(def: &Def) -> String {
         ),
         Kind::List(None) => "a list: comma-separated, or a TOML array; `none` is empty".into(),
         Kind::Patterns => "a list of names, each exact (`Bash`) or a prefix ending in `*` (`mcp__github__*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused (`Edit|Write` is two names), and so is a `*` anywhere but the end".into(),
-        Kind::ModelPatterns => "a list of model specs, each exact (`anthropic:claude-haiku-5-5`) or a prefix ending in `*` (`openrouter:meta/*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused, and so is a `*` anywhere but the end".into(),
+        Kind::ModelPatterns => "a list of model specs, each exact (`local:qwen3-coder`) or a prefix ending in `*` (`openrouter:mistralai/*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused, and so is a `*` anywhere but the end".into(),
         Kind::Vars => {
             "`NAME=VALUE`, or `NAME` for haest's own value; repeat the flag for more".into()
         }

@@ -177,14 +177,14 @@ flag          --clamp-max-tokens
 Models that get no quiet nudge (exact spec, or prefix*; `*` for every model): when a reply with text and no tool call would end a turn, haest otherwise asks the model once to take a step it only described or to reply with nothing.
 The quiet nudge is on for every model: a model that ends its turn on a progress note ("Now I'll run the tests.") is asked once, as a user message, to take the step it described with a tool call, or to reply with nothing when it asked you something, waits on you, or is done. A reply that calls a tool is shown, after a notice that says why work started again; a reply with no call is kept from you, so a finished answer shows nothing more. It costs one more model call at the end of such a turn. It is not sent while something the agent started can still wake it, while the turn winds down, right after a tool that asked you (an MCP server's `interactiveTools`), or more than once a turn. A model matched here gets none; so does one whose catalog row or providers.json entry says `"nudgeTextEnd": false`. Subagents are nudged too, on the same models.
 
-- Takes: a list of model specs, each exact (`anthropic:claude-haiku-5-5`) or a prefix ending in `*` (`openrouter:meta/*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused, and so is a `*` anywhere but the end
+- Takes: a list of model specs, each exact (`local:qwen3-coder`) or a prefix ending in `*` (`openrouter:mistralai/*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused, and so is a `*` anywhere but the end
 - Default: none
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   quiet_nudge_off = ["anthropic:claude-haiku-*", "openrouter:meta/*"]
-variable      HAEST_QUIET_NUDGE_OFF='anthropic:claude-haiku-*,openrouter:meta/*'
-flag          --quiet-nudge-off 'anthropic:claude-haiku-*,openrouter:meta/*'
+config.toml   quiet_nudge_off = ["local:qwen3-coder", "openrouter:mistralai/*"]
+variable      HAEST_QUIET_NUDGE_OFF='local:qwen3-coder,openrouter:mistralai/*'
+flag          --quiet-nudge-off 'local:qwen3-coder,openrouter:mistralai/*'
 ```
 
 ## Context
