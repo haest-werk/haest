@@ -2,7 +2,7 @@
 //! a provider whose providers.json entry names a `sessionHeader` (opencode
 //! go's `x-opencode-session`, which refuses a request without it) gets the
 //! header from main and from each subagent alike, and OpenRouter its
-//! `session_id`. A subagent's key is its own (the session id, then its id),
+//! `session_id`. A subagent's key is its own (the session id, then its name),
 //! so its prompt cache routes with itself, not with main's. Claude Code's
 //! session header on a Claude.ai subscription names the conversation
 //! instead: main's session id for every agent. Only the HTTP client is a

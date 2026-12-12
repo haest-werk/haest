@@ -5,6 +5,7 @@
 
 use super::ask;
 use crate::{
+    Agent, AgentDeps, AgentOptions, SharedDeps, ShutWorkspace, Tools,
     agent::test_support::{Opts, agent_with},
     cache::{CachePlan, CacheTtl},
     events::LoopEvent,
@@ -12,6 +13,24 @@ use crate::{
     provider::{Effort, WebSearchEngine, WebSearchOptions},
     testing::{ScriptedProvider, text_answer},
 };
+
+/// T143: a subagent's side question goes as its turns go: the
+/// conversation's routing key and the subagent's name, from its view.
+#[tokio::test]
+async fn a_subagents_side_request_names_it_as_its_turns_do() {
+    let provider = ScriptedProvider::new([text_answer("ok"), text_answer("side")]);
+    let shared = SharedDeps::new(provider.resolver(), "/", ShutWorkspace).with_routing_key("s-1");
+    let deps = AgentDeps::new(shared, Tools::new(), "sys");
+    let mut agent = Agent::new(deps, AgentOptions::new("scripted:m").with_agent("helper-1"));
+    let turn = agent.run("hello", &mut Vec::<LoopEvent>::new()).await;
+    assert_eq!(turn.stop_reason, StopReason::EndTurn);
+    ask(&agent.view(), "what did I say?").await.unwrap();
+    let routed: Vec<_> = (provider.requests().into_iter())
+        .map(|r| (r.routing_key, r.agent))
+        .collect();
+    let both = (Some("s-1".to_string()), Some("helper-1".to_string()));
+    assert_eq!(routed, [both.clone(), both]);
+}
 
 #[tokio::test]
 async fn the_side_request_is_the_next_turns_request_up_to_its_last_message() {

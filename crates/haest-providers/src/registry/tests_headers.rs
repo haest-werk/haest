@@ -97,26 +97,35 @@ async fn an_entry_sends_the_session_id_in_the_header_it_names() {
 }
 
 /// T143: a gateway's session header routes each agent, so a subagent's
-/// request on an Anthropic-dialect route sends its own key there
-/// (`<routing key>/<agent>`), and none of Claude Code's headers.
+/// request sends its own key there (`<routing key>/<agent>`), and none of
+/// Claude Code's headers: on every dialect, whether the entry names the
+/// header or an `opencode.ai` URL brings it.
 #[tokio::test]
 async fn a_gateways_session_header_carries_a_subagents_own_key() {
-    let t = FakeHttp::new([FakeReply::status(400, "")]);
+    let t = FakeHttp::new((0..4).map(|_| FakeReply::status(400, "")));
     let custom = entries(json!({
-        "go": {"type": "anthropic", "baseURL": "https://opencode.ai/inference/go/anthropic"},
+        "go-claude": {"type": "anthropic", "baseURL": "https://opencode.ai/inference/go/anthropic"},
+        "go-muse": {"type": "openai-responses", "baseURL": "https://opencode.ai/inference/go/openai/v1"},
+        "named-responses": {"type": "openai-responses", "baseURL": "http://routed/v1", "sessionHeader": "x-opencode-session"},
+        "named-chat": {"type": "openai", "baseURL": "http://routed/v1", "sessionHeader": "x-opencode-session"},
     }));
     let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
-    let r = reg.resolve("go:claude").unwrap();
-    let req = request(r.model())
-        .with_routing_key("session-1")
-        .with_agent("helper-1");
-    collect(r.provider().stream(req)).await;
-    let sent = t.requests().pop().expect("one request");
-    assert_eq!(
-        sent.header("x-opencode-session"),
-        Some("session-1/helper-1")
-    );
-    assert_eq!(sent.header("x-claude-code-agent-id"), None);
+    for spec in [
+        "go-claude:m",
+        "go-muse:m",
+        "named-responses:m",
+        "named-chat:m",
+    ] {
+        let r = reg.resolve(spec).unwrap();
+        let req = request(r.model())
+            .with_routing_key("session-1")
+            .with_agent("helper-1");
+        collect(r.provider().stream(req)).await;
+        let sent = t.requests().pop().expect("one request");
+        let header = sent.header("x-opencode-session");
+        assert_eq!(header, Some("session-1/helper-1"), "{spec}");
+        assert_eq!(sent.header("x-claude-code-agent-id"), None, "{spec}");
+    }
 }
 
 /// The session header goes on last: it replaces a static header of the same
