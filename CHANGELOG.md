@@ -14,6 +14,11 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-durable: `DurableSession::wake`, new: records a wake on the
+  waiting run and reads it back in one call, the file as the truth,
+  with its own `Wake` error (T91). haest-runtime: `WakeError::Unknown`,
+  the wake may or may not be recorded because the session file cannot
+  be read to tell.
 - haest-providers: GPT-6.3 Astra has a catalog row, over OpenRouter
   (`openrouter:openai/gpt-6.3-astra`) and direct (`openai:gpt-6.3-astra`), so
   a direct run books its spend and the TUI budget footer counts it (it booked
@@ -985,6 +990,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-runtime: `WakeError::Read` is gone (feature `durable`): a
+  wake whose record landed is no longer reported as a read failure.
+- haest-durable: `Waiting::wake` is crate-private now: a wake goes
+  through `DurableSession::wake`, which syncs and reads back (T91).
 - haest-core: `SubagentCaps` gains `omit_context: bool` (T157, Added above;
   true by default); a struct literal that lists every field adds it. The
   Agent tool of a conversation whose `context` names files, bare with
@@ -1460,6 +1469,15 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-runtime, haest-durable: a wake written but not read back was reported
+  unwritten while the turn still waited, and the next input wrote a
+  second wake record. The read-back is retried, then memory takes
+  the written record; a write that reported failure but landed
+  whole is likewise taken. A wake whose sync read fails writes
+  nothing (an earlier wake in the file is never joined by a blind
+  second one), and a waiting run held only in the file (its arming
+  read failed) is reloaded before a wake is answered. `WakeError::Record`
+  now reads "the wait's end could not be recorded".
 - haest-core: an idle tick's pre-warm that never came back (a half-open
   connection) held the conversation's agent with no end, and so held its
   next idle tick. `Agent::cache_tick` now stops a ping still out when the
