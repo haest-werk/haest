@@ -13,7 +13,7 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::super::{MemberCaps, SubagentEvent, SubagentParentRef};
+use super::super::{InstructionFiles, MemberCaps, SubagentEvent, SubagentParentRef};
 
 /// A member's own deps (a host's run's), routing by the conversation's key
 /// and caching by its policy where they name none (T143, T152).
@@ -40,9 +40,9 @@ pub(in crate::agents) struct ChildPrompt {
     pub model_spec: String,
     pub tools: ToolSourceRef,
     pub note: String,
-    /// Its prompt leaves out the instruction files
+    /// Whether its prompt leaves out the instruction files
     /// ([`SpawnInput::omit_context`](crate::SpawnInput::omit_context)).
-    pub omit_context: bool,
+    pub files: InstructionFiles,
 }
 
 #[async_trait]
@@ -50,7 +50,7 @@ impl SystemPrompt for ChildPrompt {
     async fn system_prompt(&self) -> String {
         let base = self
             .parent
-            .system_prompt(&self.model_spec, &self.tools.tools(), self.omit_context)
+            .system_prompt(&self.model_spec, &self.tools.tools(), self.files)
             .await;
         format!("{base}\n\n{}", self.note)
     }

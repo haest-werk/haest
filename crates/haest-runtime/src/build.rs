@@ -21,6 +21,7 @@ use haest_core::{
 use haest_mods::{ApprovalGate, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
 use haest_settings::Settings;
+use haest_tools::InstructionFiles;
 
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
@@ -412,7 +413,7 @@ where
         model_spec: None,
         tools: tools.clone(),
         prompt_note: hooks.prompt_note(),
-        omit_context: false,
+        files: InstructionFiles::Keep,
     };
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
     let deps = AgentDeps::new(shared, tools, system_prompt).with_hooks(main_hooks);

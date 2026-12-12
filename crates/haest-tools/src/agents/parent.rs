@@ -18,6 +18,26 @@ haest_core::plug_ref! {
     pub struct SubagentParentRef(dyn SubagentParent);
 }
 
+/// Whether a subagent's system prompt carries the instruction files
+/// (`AGENTS.md`, `CLAUDE.md`) the `context` setting names: what the hub tells
+/// [`SubagentParent::system_prompt`] (T157, the Agent tool's `omit_context`).
+///
+/// ```
+/// use haest_tools::InstructionFiles;
+///
+/// assert_eq!(InstructionFiles::default(), InstructionFiles::Keep);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum InstructionFiles {
+    /// The files are in the prompt, as they are in main's.
+    #[default]
+    Keep,
+    /// The files are left out and everything else stays: the subagent takes
+    /// all it needs from its brief.
+    Omit,
+}
+
 /// The parent conversation's side of the default hub
 /// ([`SubagentHub`](super::SubagentHub)): what a subagent is built from, and
 /// where its activity goes.
@@ -38,15 +58,15 @@ pub trait SubagentParent: Inbox {
     fn base_tools(&self) -> Tools;
     /// The system prompt for an agent on `model_spec` with `tools`; the hub
     /// appends the subagent note. Built again before every model call.
-    /// `omit_context` is the subagent's choice
+    /// `files` is the subagent's choice
     /// ([`SpawnInput::omit_context`](super::SpawnInput::omit_context), T157):
-    /// true leaves the instruction files (`AGENTS.md`, `CLAUDE.md`) out and
+    /// [`Omit`](InstructionFiles::Omit) leaves the instruction files out and
     /// keeps everything else; a host that puts none in its prompt ignores it.
     async fn system_prompt(
         &self,
         model_spec: &str,
         tools: &[ToolRef],
-        omit_context: bool,
+        files: InstructionFiles,
     ) -> String;
     /// What a subagent runs on when its call names no model, and the effort
     /// it runs at: the conversation's own, or a model the host picks for
@@ -137,8 +157,8 @@ pub trait SubagentParent: Inbox {
     ///     workspace::ShutWorkspace,
     /// };
     /// use haest_tools::{
-    ///     AgentDirectory, AgentError, AgentRef, Ending, Inbox, Member, MemberEnd, MemberRun,
-    ///     MemberStart, SpawnInput, SubagentHub, SubagentParent,
+    ///     AgentDirectory, AgentError, AgentRef, Ending, Inbox, InstructionFiles, Member, MemberEnd,
+    ///     MemberRun, MemberStart, SpawnInput, SubagentHub, SubagentParent,
     /// };
     /// use tokio_util::sync::CancellationToken;
     ///
@@ -171,7 +191,7 @@ pub trait SubagentParent: Inbox {
     ///     fn base_tools(&self) -> Tools {
     ///         Tools::new()
     ///     }
-    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
+    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _files: InstructionFiles) -> String {
     ///         "You are a helper.".into()
     ///     }
     ///     fn default_model(&self) -> (String, Option<Effort>) {
@@ -236,7 +256,8 @@ pub trait SubagentParent: Inbox {
     ///     workspace::ShutWorkspace,
     /// };
     /// use haest_tools::{
-    ///     AgentDirectory, AgentRef, Inbox, MemberStart, SpawnInput, SubagentHub, SubagentParent,
+    ///     AgentDirectory, AgentRef, Inbox, InstructionFiles, MemberStart, SpawnInput, SubagentHub,
+    ///     SubagentParent,
     /// };
     /// use tokio_util::sync::CancellationToken;
     ///
@@ -254,7 +275,7 @@ pub trait SubagentParent: Inbox {
     ///     fn base_tools(&self) -> Tools {
     ///         Tools::new()
     ///     }
-    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
+    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _files: InstructionFiles) -> String {
     ///         "You help a person.".into()
     ///     }
     ///     fn default_model(&self) -> (String, Option<Effort>) {

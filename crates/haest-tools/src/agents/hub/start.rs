@@ -22,8 +22,9 @@ impl SubagentHub {
     fn omits_context(&self, input: &SpawnInput) -> bool {
         input.omit_context.unwrap_or_else(|| {
             let types = self.0.parent.agent_tool_options().types;
+            // As the Agent tool names the default kind for a call that names none.
             let kind = input.subagent_type.as_deref();
-            types.zip(kind).is_some_and(|(t, k)| t.omits_context(k))
+            types.is_some_and(|t| t.omits_context(kind.unwrap_or_else(|| t.default_kind())))
         })
     }
 
@@ -54,12 +55,9 @@ impl SubagentHub {
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
-        // Settled once: the call's choice, else its kind's, and a member a
-        // restart goes on with keeps what it started with.
-        let omit_context = match &resumed {
-            Some(r) => r.omit_context,
-            None => self.omits_context(&input),
-        };
+        // Settled once: the call's choice, else its kind's. A member a
+        // restart takes on comes with the choice its record kept.
+        let omit_context = self.omits_context(&input);
         let input = SpawnInput {
             omit_context: Some(omit_context),
             ..input

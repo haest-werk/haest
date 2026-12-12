@@ -100,7 +100,9 @@ pub(crate) use weak::WeakHub;
 ///     testing::{ScriptedProvider, text_answer},
 ///     workspace::ShutWorkspace,
 /// };
-/// use haest_tools::{AgentDirectory, AgentRef, Inbox, SpawnInput, SubagentHub, SubagentParent};
+/// use haest_tools::{
+///     AgentDirectory, AgentRef, Inbox, InstructionFiles, SpawnInput, SubagentHub, SubagentParent,
+/// };
 /// use tokio_util::sync::CancellationToken;
 ///
 /// struct Parent(ScriptedProvider);
@@ -119,7 +121,7 @@ pub(crate) use weak::WeakHub;
 ///     fn base_tools(&self) -> Tools {
 ///         Tools::new()
 ///     }
-///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
+///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _files: InstructionFiles) -> String {
 ///         "You are a helper.".into()
 ///     }
 ///     fn default_model(&self) -> (String, Option<Effort>) {

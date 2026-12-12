@@ -15,8 +15,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Seat, SubagentHub, close::Over};
 use crate::agents::{
-    Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend, SubagentBudget,
-    SubagentEvent,
+    Ending, InstructionFiles, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend,
+    SubagentBudget, SubagentEvent,
     budget::{self, Reach},
     run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive, or_conversations},
     schema::{SchemaHooks, answer_value},
@@ -145,7 +145,10 @@ impl SubagentHub {
             model_spec: model_spec.clone(),
             tools: source.clone(),
             note,
-            omit_context: start.input.omit_context == Some(true),
+            files: match start.input.omit_context {
+                Some(true) => InstructionFiles::Omit,
+                _ => InstructionFiles::Keep,
+            },
         };
         // Its calls carry its id: a provider that numbers its calls per
         // answer gives them the ids its parent's have.

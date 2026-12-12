@@ -51,3 +51,40 @@ async fn a_member_taken_on_after_a_stop_keeps_its_choice() {
         r.hub.stop_all();
     }
 }
+
+/// A record an older haest wrote has no key for the choice: its member is
+/// taken on with the files kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_without_the_key_reads_as_the_files_kept() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let bg = json!({
+        "description": "scout", "prompt": "find txt",
+        "run_in_background": true, "omit_context": true
+    });
+    background_member_suspended_by(&store, bg).await;
+    let mut saved = records(&store, &key());
+    let mut stripped = 0;
+    for record in &mut saved {
+        stripped += strip(&mut record.state, "omit_context");
+    }
+    assert_eq!(stripped, 1, "the record had the key");
+
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let r = durable(now(|_, _| say("ok")), hangs_noting(&seen), &store);
+    assert_eq!(r.hub.adopt(&saved, &at), ["scout-1"]);
+    until(5000, || !seen.lock().unwrap().is_empty()).await;
+    assert!(!seen.lock().unwrap()[0].contains(OMITTED));
+    r.hub.stop_all();
+}
+
+/// Remove `key` wherever it is in `value`; how many were removed.
+fn strip(value: &mut serde_json::Value, key: &str) -> usize {
+    match value {
+        serde_json::Value::Object(map) => {
+            let own = usize::from(map.remove(key).is_some());
+            own + map.values_mut().map(|v| strip(v, key)).sum::<usize>()
+        }
+        _ => 0,
+    }
+}

@@ -81,8 +81,9 @@ async fn offered_the_parameter_is_a_boolean_that_warns_and_a_call_sets_it_or_lea
         "{said}"
     );
     assert!(on.prompt_guide().unwrap().contains("omit_context"));
-    let taught = tool(&dir, offered().with_guidance(true));
-    assert!(taught.description().contains("omit_context"));
+    // The description does not repeat it: the parameter and the guide line do.
+    let guided = |opts: AgentToolOptions| tool(&dir, opts.with_guidance(true)).description();
+    assert_eq!(guided(offered()), guided(AgentToolOptions::default()));
     // It stays optional, as Claude Code's schema has it.
     let required = on.parameters()["required"].clone();
     assert_eq!(required, json!(["description", "prompt"]));
@@ -223,6 +224,28 @@ async fn spawn_one(r: &Rig, input: SpawnInput) {
         .spawn(&AgentRef::main(), input, &CancellationToken::new())
         .await;
     assert!(out.is_ok(), "{out:?}");
+}
+
+/// A Rust call that names no kind gets the default kind's omission, as the
+/// Agent tool's call does (C2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rust_call_naming_no_kind_gets_the_default_kinds_omission() {
+    let host = Host {
+        kinds: Some(explore_omitting()),
+        ..Host::default()
+    };
+    let r = Rig::with_host(
+        now(|_, _| say("-")),
+        now(|_, _| say("done")),
+        SubagentCaps::default(),
+        host,
+    );
+    let ask = |name: &str| SpawnInput::new(name).with_description(name);
+    spawn_one(&r, ask("a")).await;
+    spawn_one(&r, ask("b").with_subagent_type("general")).await;
+    let systems = r.parent.provider.sub_systems.lock().unwrap().clone();
+    let omitted: Vec<bool> = systems.iter().map(|s| s.contains(OMITTED)).collect();
+    assert_eq!(omitted, [true, false]);
 }
 
 /// `explore` (the default kind) omits the files; `general` does not.

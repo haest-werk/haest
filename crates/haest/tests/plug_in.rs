@@ -194,7 +194,7 @@ impl SubagentParent for App {
         &self,
         _model_spec: &str,
         _tools: &[ToolRef],
-        _omit_context: bool,
+        _files: haest_tools::InstructionFiles,
     ) -> String {
         self.prompt()
     }

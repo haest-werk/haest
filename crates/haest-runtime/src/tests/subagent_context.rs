@@ -147,6 +147,19 @@ async fn a_subagent_that_omits_the_context_has_no_instruction_file_and_the_rest_
     assert_eq!(format!("{}{}", &kept[..start], &kept[end..]), b.system);
 }
 
+/// With `context` naming no files there is nothing to leave out: the
+/// parameter is not offered, though the setting is on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_no_instruction_files_named_the_tool_has_no_parameter() {
+    let none = Settings {
+        context: ContextSources::NONE,
+        ..settings(SubagentCaps::default())
+    };
+    assert!(none.subagents.omit_context, "the setting stays on");
+    let calls = run(none).await;
+    assert_eq!(of(&calls, "main").offered, None);
+}
+
 /// With `subagent_omit_context` off the Agent tool has no such parameter,
 /// and every subagent reads the file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

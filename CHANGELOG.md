@@ -959,40 +959,44 @@ terminal's question apart from an approval (Fixes, below).
   started with it true has a system prompt without the instruction files
   the `context` setting names (AGENTS.md, CLAUDE.md); the tool guide, the
   workspace note, skills, the appended text and the subagent's own note
-  stay. Its description and the Agent guide line tell the model to set it
-  only for a self-contained, read-only task (search, read, summarize) whose
+  stay. The parameter's description and the Agent guide line tell the model
+  to set it only for a self-contained, read-only task (search, read, summarize) whose
   prompt carries everything it needs, and never for one that edits files,
   builds, runs tests or commits, as the instruction files hold the rules for
   those. A subagent keeps its choice when main resumes it, from disk after a
-  restart (the sidechain meta) and when a durable run takes it on again
-  (the member's record). Claude Code's `omitClaudeMd` is the same switch on
+  restart and when a durable run takes it on again: the sidechain meta and
+  the durable member record each gain a field for it, which files written
+  before read as false (the files kept). Claude Code's `omitClaudeMd` is the same switch on
   an agent definition (its Explore agent sets it); haest has no agent
   definitions, so the model chooses per call. A new setting,
   `subagent_omit_context` (`SubagentCaps::omit_context`, `HAEST_SUBAGENT_OMIT_CONTEXT`,
   `--subagent-omit-context`), decides whether the parameter is offered at
-  all: on in every profile, bare included (PLAN D22's exception), `false`
-  turns it off and the Agent tool's schema is as it was. In haest-tools:
+  all: on in every profile, bare included (PLAN D22's exception), and
+  offered only when `context` names files (with `context = none` there is
+  nothing to leave out and the schema is as it was); `false` turns it off.
+  In haest-tools: `InstructionFiles` (`Keep`, `Omit`),
   `SpawnInput::omit_context` and `with_omit_context`,
   `SubagentTypes::with_kinds_omitting_context` and `omits_context` (a host's
   kind that omits the files unless the call says false), and
-  `AgentToolOptions::with_omit_context`. Every Agent tool listing and the
-  Agent line of the system prompt's tool guide change, so the bare golden of
-  tool descriptions (`tools-0.8.0.json`) is re-blessed.
+  `AgentToolOptions::with_omit_context`. With `context` naming files, the
+  Agent tool's listing and its line in the system prompt's tool guide
+  change. A Rust call that names no kind gets the default kind's omission,
+  as the Agent tool's call does.
 
 ### Breaking changes
 
 - haest-core: `SubagentCaps` gains `omit_context: bool` (T157, Added above;
   true by default); a struct literal that lists every field adds it. The
-  Agent tool of every conversation, bare included, gains the optional
-  `omit_context` parameter, which a program that checks the tool's schema
-  sees; `subagent_omit_context = false` keeps the schema as it was.
+  Agent tool of a conversation whose `context` names files, bare with
+  `context` set included, gains the optional `omit_context` parameter, which
+  a program that checks the tool's schema sees; `subagent_omit_context =
+  false` keeps the schema as it was.
 - haest-tools: `SubagentParent::system_prompt` takes a third parameter,
-  `omit_context: bool` (T157): true leaves the instruction files out of
-  that subagent's prompt. A host that puts none in its prompt ignores it;
+  `files: InstructionFiles` (T157): `Omit` leaves the instruction files out
+  of that subagent's prompt. A host that puts none in its prompt ignores it;
   haest-runtime's parent reads it. `SpawnInput` (and so
   `MemberStart::input`) gains the field `omit_context: Option<bool>`, which
-  the hub settles to a `Some` before the host's `start_member` sees it, and
-  `AgentToolOptions` gains the `omit_context` option.
+  the hub settles to a `Some` before the host's `start_member` sees it.
 - haest-core: `SubagentCaps` gains `wake_after: WakeAfter` (T148,
   T154, Added, above); a struct literal that lists every field adds it
   (`..SubagentCaps::default()` needs nothing). `WakeAfter` is

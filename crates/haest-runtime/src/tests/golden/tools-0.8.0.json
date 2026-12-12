@@ -388,10 +388,6 @@
           "description": "Address for SendMessage (optional; derived from description)",
           "type": "string"
         },
-        "omit_context": {
-          "description": "Leave the instruction files (AGENTS.md, CLAUDE.md) out of the subagent's system prompt, for a subagent that takes everything it needs from your prompt (optional; defaults to false). Set it only for a self-contained, read-only task (search, read, summarize) whose prompt carries everything it needs. Never set it for a subagent that edits files, builds, runs tests or commits: the instruction files hold the rules for those.",
-          "type": "boolean"
-        },
         "prompt": {
           "description": "The complete brief: goal, what you know, what to return",
           "type": "string"

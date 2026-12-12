@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use haest_core::fs::MemFs;
+use haest_core::fs::{Fs, MemFs};
+use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -111,4 +112,30 @@ async fn a_restored_member_keeps_its_choice() {
         resume(&again, NAME).await;
         assert_eq!(omitted(&again), [omits], "restored, then resumed");
     }
+}
+
+/// A meta written before the field existed has no key for it: it reads as
+/// kept, and a meta that has the key says so.
+#[tokio::test(start_paused = true)]
+async fn a_meta_without_the_key_reads_as_the_files_kept() {
+    let fs = Arc::new(MemFs::new());
+    let first = rig(&fs, None);
+    start(&first, SpawnInput::new("p").with_omit_context(true)).await;
+    drop(first);
+
+    let meta = Path::new(DIR).join(format!("{NAME}.meta.json"));
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&fs.read(&meta).await.unwrap()).unwrap();
+    let object = json.as_object_mut().unwrap();
+    assert_eq!(
+        object.remove("omitContext"),
+        Some(true.into()),
+        "the key was written"
+    );
+    fs.write(&meta, json.to_string().as_bytes()).await.unwrap();
+
+    let again = rig(&fs, None);
+    assert_eq!(again.hub.restore_ended().await, 1);
+    resume(&again, NAME).await;
+    assert_eq!(omitted(&again), [false]);
 }

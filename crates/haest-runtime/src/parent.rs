@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use haest_core::{
-    Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, deferred_tools::ToolDeferral,
-    fs::FsRef, tool::ToolSource,
+    Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, caps::SubagentCaps,
+    deferred_tools::ToolDeferral, fs::FsRef, tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, Inbox, JobHub, Sidechains, SubagentEvent, SubagentHub,
-    SubagentParent,
+    AGENT_TOOLS, AgentToolOptions, Inbox, InstructionFiles, JobHub, Sidechains, SubagentEvent,
+    SubagentHub, SubagentParent,
 };
 
 use crate::{
@@ -60,9 +60,15 @@ pub(crate) struct RuntimeParent {
 
 impl RuntimeParent {
     /// The hub, capped by the settings' `subagents` (how deep they nest, how
-    /// many run at once, each one's spend, steps and time).
+    /// many run at once, each one's spend, steps and time). The Agent tool
+    /// offers `omit_context` only when `context` names instruction files:
+    /// with none there is nothing to leave out (T157).
     pub(crate) fn hub(self) -> SubagentHub {
-        let caps = self.hooks.settings().subagents;
+        let s = self.hooks.settings();
+        let caps = SubagentCaps {
+            omit_context: s.subagents.omit_context && !s.context.is_empty(),
+            ..s.subagents
+        };
         SubagentHub::new(self, caps)
     }
 }
@@ -91,14 +97,14 @@ impl SubagentParent for RuntimeParent {
         &self,
         model_spec: &str,
         tools: &[ToolRef],
-        omit_context: bool,
+        files: InstructionFiles,
     ) -> String {
         let prompt = AgentPrompt {
             prompt: self.prompt.clone(),
             model_spec: Some(model_spec.to_string()),
             tools: Tools::from(tools.to_vec()).into(),
             prompt_note: None,
-            omit_context,
+            files,
         };
         ModSystemPrompt::new(prompt, self.mods.clone())
             .system_prompt()

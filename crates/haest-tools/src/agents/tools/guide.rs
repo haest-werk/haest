@@ -24,8 +24,8 @@ pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in
 /// delegation prompt"): when to set it and, above all, when never.
 pub(super) const OMIT_CONTEXT: &str = "Leave the instruction files (AGENTS.md, CLAUDE.md) out of the subagent's system prompt, for a subagent that takes everything it needs from your prompt (optional; defaults to false). Set it only for a self-contained, read-only task (search, read, summarize) whose prompt carries everything it needs. Never set it for a subagent that edits files, builds, runs tests or commits: the instruction files hold the rules for those.";
 
-/// What the Agent tool's guide line and, with guidance on, its description
-/// add when `omit_context` is offered: the same rule, short.
+/// What the Agent tool's guide line adds when `omit_context` is offered: the
+/// same rule, short. The parameter's description carries it too.
 const OMIT_CONTEXT_RULE: &str = "Set `omit_context` only for a self-contained, read-only subagent (search, read, summarize) whose prompt carries everything it needs: it then runs without the instruction files (AGENTS.md, CLAUDE.md). Never for one that edits files, builds, runs tests or commits.";
 
 /// What the description says with guidance on, before how to wait: what a
@@ -81,12 +81,7 @@ pub(super) fn description(opts: &AgentToolOptions, main: bool) -> String {
         return PLAIN.into();
     }
     let waits = if main { MAIN_WAITS } else { SUBAGENT_WAITS };
-    let omit = if opts.omit_context {
-        format!("\n\n{OMIT_CONTEXT_RULE}")
-    } else {
-        String::new()
-    };
-    format!("{ABOUT}{waits}{REACH}{}{}{omit}", reach(opts), stops(opts))
+    format!("{ABOUT}{waits}{REACH}{}{}", reach(opts), stops(opts))
 }
 
 /// What follows [`REACH`]: with resuming on, that SendMessage continues an

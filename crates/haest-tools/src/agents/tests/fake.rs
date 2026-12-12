@@ -21,8 +21,8 @@ use super::{lifecycle::Lifecycle, script::Roles};
 use crate::{
     GlobTool,
     agents::{
-        AgentError, AgentMessage, AgentToolOptions, Member, MemberStart, Sender, Sidechains,
-        SubagentEvent, SubagentParent, SubagentTypes, hub::WeakHub, subagent_note,
+        AgentError, AgentMessage, AgentToolOptions, InstructionFiles, Member, MemberStart, Sender,
+        Sidechains, SubagentEvent, SubagentParent, SubagentTypes, hub::WeakHub, subagent_note,
     },
     inbox::Inbox,
     testkit::TestWorkspace,
@@ -194,10 +194,13 @@ impl SubagentParent for FakeParent {
         &self,
         model_spec: &str,
         tools: &[ToolRef],
-        omit_context: bool,
+        files: InstructionFiles,
     ) -> String {
         let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
-        let files = if omit_context { OMITTED } else { "" };
+        let files = match files {
+            InstructionFiles::Omit => OMITTED,
+            _ => "",
+        };
         format!(
             "You are haest.\n- Model: {model_spec}\n- Tools: {}{files}",
             names.join(", ")
