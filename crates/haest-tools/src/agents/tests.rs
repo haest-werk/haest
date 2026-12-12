@@ -10,6 +10,7 @@ mod lifecycle;
 mod loop_hooks;
 mod options;
 mod post;
+mod quiet_nudge;
 mod rules;
 mod schema;
 mod script;

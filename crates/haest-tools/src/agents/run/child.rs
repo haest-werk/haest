@@ -119,8 +119,12 @@ impl AgentHooks for ChildHooks {
     ) -> Result<Option<String>, BoxError> {
         Ok(None)
     }
-    /// Not the conversation's turn: what can wake the conversation wakes
-    /// its main agent, never a subagent whose turn ended.
+    /// Nothing wakes a subagent's run once its turn ends: its run is that
+    /// one turn, and what it started tells it only while it runs (its
+    /// background jobs and Monitors, a background subagent of its own),
+    /// then main ([`SubagentHub`](crate::SubagentHub)); a Code program's
+    /// report goes to main always. So its text reply is a real end, and its
+    /// model's gets the quiet nudge (T142).
     fn can_wake(&self) -> bool {
         false
     }

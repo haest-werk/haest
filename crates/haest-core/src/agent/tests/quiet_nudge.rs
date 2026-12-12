@@ -191,17 +191,19 @@ async fn no_nudge_while_winding_down() {
     assert!(!guards(&events).contains(&NUDGE));
 }
 
-/// A subagent's text reply goes back to its parent as its answer: no
-/// nudge (the conversation's main agent only).
+/// A subagent's text reply ends its run and is its answer to its parent,
+/// with nobody there to tell it to go on: it is nudged as main is (T142),
+/// its hooks saying whether anything can wake its run.
 #[tokio::test]
-async fn a_subagent_is_not_nudged() {
-    let p = ScriptedProvider::new([text_answer("The answer."), text_answer("x")]);
+async fn a_subagent_is_nudged_too() {
+    let p = ScriptedProvider::new([text_answer("Running the gates."), text_answer("")]);
     let mut agent = nudged(&p);
     agent.map_deps(|d| d.with_subagent("helper-1"));
     let mut events = Vec::new();
     let _ = agent.run("look", &mut events).await;
 
-    assert_eq!(p.requests().len(), 1);
+    assert_eq!(p.requests().len(), 2);
+    assert_eq!(guards(&events), [NUDGE]);
 }
 
 /// One nudge a turn: each turn gets its own.

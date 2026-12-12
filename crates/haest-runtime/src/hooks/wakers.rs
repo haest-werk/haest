@@ -9,7 +9,8 @@ use haest_tools::{JobHub, SubagentHub};
 /// inbox: its subagents, its background jobs (Monitors among them) and its
 /// Code programs in the background. Held by main's hooks only
 /// ([`MainHooks`](super::MainHooks)): main's tools hold the same hub, so
-/// holding it adds no cycle, and a subagent's hooks never ask.
+/// holding it adds no cycle. A subagent's hooks never ask: they answer
+/// for its own run, which nothing wakes once its turn ends.
 #[derive(Clone)]
 pub(crate) struct Wakers {
     pub(crate) subagents: SubagentHub,

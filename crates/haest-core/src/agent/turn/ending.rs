@@ -7,12 +7,14 @@
 //!
 //! A real end is a reply with no tool call that nothing else keeps going:
 //! no steering waits (the caller landed none), the person did not stop the
-//! turn and it is not out of time, it is not winding down, the agent is the
-//! conversation's own (a subagent's reply goes back to its parent), and
-//! nothing the conversation started can wake it later
-//! ([`AgentHooks::can_wake`](crate::AgentHooks::can_wake)). Today the one
-//! continuation is the quiet nudge (T135); the open-task reminder (T79) is
-//! meant to be sent from the same place, under the same conditions.
+//! turn and it is not out of time, it is not winding down, and nothing the
+//! agent started can wake it later
+//! ([`AgentHooks::can_wake`](crate::AgentHooks::can_wake), asked of the
+//! agent's own hooks). A subagent's end is one too (T142): its reply goes
+//! back to its parent as its answer, and nobody is there to tell it to go
+//! on. Today the one continuation is the quiet nudge (T135); the open-task
+//! reminder (T79) is meant to be sent from the same place, under the same
+//! conditions.
 //!
 //! The quiet nudge: a model the facts opt in
 //! ([`ModelFacts::nudge_text_end`](crate::catalog::ModelFacts::nudge_text_end))
@@ -198,9 +200,7 @@ impl Agent {
     /// Whether `answer`, with no tool call and no steering landed, ends the
     /// turn for real (the module doc's conditions).
     fn real_end(&self, answer: &AssistantMessage, t: &Turn<'_>) -> bool {
-        ends_on_its_own(answer, t)
-            && self.deps.subagent().is_none()
-            && !self.deps.shared().hooks().can_wake()
+        ends_on_its_own(answer, t) && !self.deps.shared().hooks().can_wake()
     }
 }
 

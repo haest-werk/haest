@@ -278,8 +278,9 @@ pub trait AgentHooks: Send + Sync {
         Ok(None)
     }
 
-    /// Whether work the conversation started can still bring it input
-    /// once the turn ends, as THIS host wakes the conversation: a subagent
+    /// Whether work this agent started can still bring it input once the
+    /// turn ends, as THIS host wakes it (a subagent's hooks answer for its
+    /// own run, main's for the conversation): a subagent
     /// still out, a watch whose lines are still to come, or (for a host
     /// that runs a turn on a background job's end) a job the current turn
     /// started. Asked when a reply with no tool call would end the turn,
