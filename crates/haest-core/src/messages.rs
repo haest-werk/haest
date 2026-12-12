@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(crate) use from_loop::last_shown_text;
-pub use from_loop::{Nudge, last_answer};
+pub use from_loop::{Nudge, last_answer, went_by};
 use known::known_types;
 pub(crate) use known::{has_variant, known_media};
 pub use part::{AssistantPart, TextPhase, ToolCall};

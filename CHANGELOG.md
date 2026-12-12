@@ -60,17 +60,24 @@ terminal's question apart from an approval (Fixes, below).
   a tool: its text and thinking are held until its first call streams,
   and a reply with no call that did not fail gets no
   `LoopEvent::Assistant` (it does not get the empty-reply re-prompt
-  either). The nudge shows as a notice (`LoopEvent::Guard`), as the
-  re-prompt does. `turn.end`'s `answer`, the anvil questions, and a
-  history drawn again (`haest attach`, haest-gui, an ACP `session/load`)
-  read past the loop's own messages: a nudge is drawn as its notice, a
-  hidden reply not at all. New: `ModelInfo::nudge_text_end` (absent
+  either). The nudge's notice (`LoopEvent::Guard`) is held with its
+  reply: told right before the reply's text once it calls a tool (or
+  fails), so the human sees why work started again, and never for a
+  hidden reply, so a finished answer shows nothing more, live in every
+  front-end (the CLI, `haest attach`, haest-gui, ACP, the JSON event
+  stream) (T142). The empty-reply re-prompt's notice is told as it is
+  sent. `turn.end`'s `answer`, the anvil questions, and a history drawn
+  again (`haest attach`, haest-gui, an ACP `session/load`) read past the
+  loop's own messages, as the turn went by (`messages::went_by`): a
+  nudge is drawn as its notice, a quiet nudge only before a reply that
+  showed, a hidden reply not at all. New: `ModelInfo::nudge_text_end` (absent
   from a row: true; `ModelInfo::new` sets it) and `with_nudge_text_end`,
   `ModelFacts::nudge_text_end` (default: the row's, and false for a spec
   with no row, as every answer of a host that knows nothing of a model
   leaves the loop as it is; haest's `CatalogFacts` answers true for one),
   `AgentHooks::can_wake` (default false; the runtime's main hooks answer
   it, and a subagent's own hooks answer for its run),
+  `messages::went_by` (whether a history drawn again draws a message),
   `Tool::interactive` (default false; no built-in tool is: ExitPlanMode's
   approval is its own call's answer), haest-mcp's
   `McpServerConfig::interactive_tools` and `with_interactive_tools` (an

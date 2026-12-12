@@ -131,8 +131,45 @@ async fn an_earlier_turns_nudge_leaves_a_resumed_turn_its_own() {
     let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
 
     assert_eq!(resumed.stop_reason, StopReason::EndTurn);
-    assert_eq!(guards(&events), [NUDGE]);
     assert_eq!(p.requests().len(), 1);
+    let quiet = |m: &&Message| matches!(m, Message::User(u) if u.nudge == Some(Nudge::Quiet));
+    assert_eq!(
+        agent.history().iter().filter(quiet).count(),
+        2,
+        "the earlier one and its own"
+    );
+    assert_eq!(guards(&events), Vec::<&str>::new(), "its reply was hidden");
+}
+
+/// Stopped once the nudge landed, and the resumed reply acts: the nudge's
+/// notice, as the run wrote it, is told right before the reply (T142).
+#[tokio::test]
+async fn a_resumed_reply_to_the_nudge_that_acts_shows_the_notice() {
+    let key = RunKey::new("job");
+    let store = shell(
+        &key,
+        &[
+            Message::user("go"),
+            Message::Assistant(text_answer("Now I'll run the tests.")),
+            nudge(),
+        ],
+    );
+    let p = ScriptedProvider::new([
+        tool_answer(&[("c1", "Echo", json!({"v": 1}))]),
+        text_answer("All green."),
+        text_answer("unused"),
+    ]);
+    let mut agent = nudged(&p, &store, Vec::new());
+    let mut events = Vec::new();
+
+    let resumed = agent.run_durable(&key, "go", &mut events).await.unwrap();
+
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+    assert_eq!(guards(&events), [NUDGE]);
+    let at = |f: &dyn Fn(&LoopEvent) -> bool| events.iter().position(f).unwrap();
+    let notice = at(&|e| matches!(e, LoopEvent::Guard { .. }));
+    let call = at(&|e| matches!(e, LoopEvent::ToolCallStart { .. }));
+    assert!(notice < call, "{events:?}");
 }
 
 /// Stopped on a reply to the nudge that failed: the resume asks the model

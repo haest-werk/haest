@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use haest::{
     LoopEvent, Message, ToolCall, ToolOutput,
+    core::messages::went_by,
     session::{Body, Frame},
     wire::Outbound,
 };
@@ -112,22 +113,26 @@ fn still_open(f: &Frame, over: &HashSet<u64>) -> bool {
     }
 }
 
-/// `messages` as the events the renderer draws them by, as they went by: a
-/// person's input, the loop's own nudge as its notice, an answer (never
-/// one the loop kept from the human), and a tool's result with the call it
-/// answers (its block). What only the stream carried is not in a history,
+/// `messages` as the events the renderer draws them by, as they went by
+/// ([`went_by`]): a person's input, the loop's own nudge as its notice (a
+/// quiet nudge only before a reply that showed), an answer (never one the
+/// loop kept from the human), and a tool's result with the call it answers
+/// (its block). What only the stream carried is not in a history,
 /// so a block from it lacks it: what a tool tells the terminal alone (a
 /// diff, a command's exit code) and how long the call took; and no line
 /// ends a turn.
 pub(super) fn events(messages: Vec<Message>) -> Vec<LoopEvent> {
     let mut calls: HashMap<String, ToolCall> = HashMap::new();
-    (messages.into_iter())
+    let shown: Vec<bool> = (0..messages.len())
+        .map(|at| went_by(&messages, at))
+        .collect();
+    (messages.into_iter().zip(shown))
+        .filter_map(|(message, shown)| shown.then_some(message))
         .filter_map(|message| match message {
             Message::User(message) if message.nudge.is_some() => Some(LoopEvent::Guard {
                 text: message.content,
             }),
             Message::User(message) => Some(LoopEvent::User { message }),
-            Message::Assistant(message) if message.hidden => None,
             Message::Assistant(message) => {
                 calls.extend(message.tool_calls().map(|c| (c.id.clone(), c.clone())));
                 Some(LoopEvent::Assistant { message })

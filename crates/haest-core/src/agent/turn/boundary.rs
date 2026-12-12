@@ -99,7 +99,9 @@ impl Agent {
 
     /// The loop's own nudge (`kind`) goes to the model as input, marked as
     /// the loop's ([`UserMessage::nudge`]); the human sees it as a notice,
-    /// not as their own message.
+    /// not as their own message. The quiet nudge's notice waits for its
+    /// reply instead, and is told with it only if the reply calls a tool
+    /// (ending.rs).
     pub(in crate::agent) fn inject_nudge(
         &mut self,
         text: Option<String>,
@@ -113,7 +115,9 @@ impl Agent {
             t.journal.as_ref(),
             Message::User(UserMessage::nudged(text.clone(), kind)),
         );
-        t.sink.emit(LoopEvent::Guard { text });
+        if kind != Nudge::Quiet {
+            t.sink.emit(LoopEvent::Guard { text });
+        }
     }
 
     /// The turn's thresholds at a step boundary: the reminders (the guard's

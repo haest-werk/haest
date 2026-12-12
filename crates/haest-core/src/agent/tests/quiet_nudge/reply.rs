@@ -9,7 +9,8 @@ use crate::{
 };
 
 /// A reply to the nudge with no tool call ends the turn: it stays in
-/// history, and no event shows its text or its thinking.
+/// history, and no event shows its text, its thinking or the nudge's
+/// notice (T142).
 #[tokio::test]
 async fn a_text_reply_to_the_nudge_ends_the_turn_kept_but_not_shown() {
     let p = ScriptedProvider::new([
@@ -38,10 +39,16 @@ async fn a_text_reply_to_the_nudge_ends_the_turn_kept_but_not_shown() {
         ["Here is the answer.", "Here is the answer."],
         "the first reply's delta and answer only"
     );
+    assert_eq!(
+        guards(&events),
+        Vec::<&str>::new(),
+        "no notice of the nudge"
+    );
 }
 
 /// A reply to the nudge that calls a tool goes on as any step, shown
-/// whole: its text, its thinking and its call. The turn's next text reply
+/// whole: the nudge's notice right before it (T142), so the human sees why
+/// work started again, then its thinking, its text and its call. The turn's next text reply
 /// ends it, with no second nudge.
 #[tokio::test]
 async fn a_tool_reply_to_the_nudge_goes_on_and_is_shown() {
@@ -69,11 +76,23 @@ async fn a_tool_reply_to_the_nudge_goes_on_and_is_shown() {
         );
     }
     let at = |f: &dyn Fn(&LoopEvent) -> bool| events.iter().position(f).unwrap();
+    let notice = at(&|e| matches!(e, LoopEvent::Guard { .. }));
     let text = at(&|e| matches!(e, LoopEvent::TextDelta { text } if text == "Running them."));
     let call = at(&|e| matches!(e, LoopEvent::ToolCallStart { name, .. } if name == "Echo"));
     assert!(
-        text < call,
-        "the held text is told before the call it held for"
+        notice < text && text < call,
+        "the held notice, then the held text, before the call they held for"
+    );
+    let between = &events[notice + 1..call];
+    let delta = |e: &LoopEvent| {
+        matches!(
+            e,
+            LoopEvent::TextDelta { .. } | LoopEvent::ThinkingDelta { .. }
+        )
+    };
+    assert!(
+        between.iter().all(delta),
+        "only the reply's own deltas stand between the notice and its call: {between:?}"
     );
 }
 
@@ -92,11 +111,13 @@ async fn an_empty_reply_to_the_nudge_ends_without_the_re_prompt() {
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
     assert_eq!(p.requests().len(), 2);
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(nudges(agent.history()), 1);
+    assert_eq!(guards(&events), Vec::<&str>::new());
 }
 
 /// A reply to the nudge that failed is the human's to see: its error is
-/// told, and it is not marked hidden.
+/// told, after the nudge's notice that explains the call, and it is not
+/// marked hidden.
 #[tokio::test]
 async fn a_failed_reply_to_the_nudge_is_shown() {
     let p = ScriptedProvider::new([
@@ -114,6 +135,7 @@ async fn a_failed_reply_to_the_nudge_is_shown() {
             if message.error_message.as_deref() == Some("overloaded"))
     });
     assert!(told, "the failed reply was not told: {events:?}");
+    assert_eq!(guards(&events), [NUDGE]);
     assert!(matches!(agent.history().last(),
         Some(Message::Assistant(a)) if !a.hidden));
 }
@@ -171,9 +193,14 @@ async fn steering_after_a_hidden_reply_is_answered_and_shown() {
     let mut agent = nudged(&p);
     let control = agent.control();
     let mut events = Vec::new();
+    // Steered as the second call (the reply to the nudge) starts.
+    let mut calls = 0;
     let mut sink = |ev: LoopEvent| {
-        if matches!(ev, LoopEvent::Guard { .. }) {
-            control.steer("one more thing");
+        if matches!(ev, LoopEvent::ModelStart { .. }) {
+            calls += 1;
+            if calls == 2 {
+                control.steer("one more thing");
+            }
         }
         events.push(ev);
     };
@@ -184,7 +211,7 @@ async fn steering_after_a_hidden_reply_is_answered_and_shown() {
     assert_eq!(requests.len(), 3);
     assert!(matches!(requests[2].messages.last(),
         Some(Message::User(u)) if u.content == "one more thing" && u.nudge.is_none()));
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(guards(&events), Vec::<&str>::new());
     let shown = shown(&events);
     assert!(shown.iter().any(|s| s == "steered answer"), "{shown:?}");
     assert!(!shown.iter().any(|s| s.contains("empty")), "{shown:?}");

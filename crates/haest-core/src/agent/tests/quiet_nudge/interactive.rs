@@ -60,7 +60,7 @@ async fn a_reply_right_after_an_interactive_call_is_not_nudged() {
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
     assert_eq!(p.requests().len(), 2);
-    assert_eq!(guards(&events), Vec::<&str>::new());
+    assert_eq!(nudges(agent.history()), 0);
 }
 
 /// The dialog in a batch beside other calls still asked.
@@ -93,7 +93,7 @@ async fn an_interactive_call_then_more_work_then_a_text_stop_is_nudged() {
     let _ = agent.run("fix it", &mut events).await;
 
     assert_eq!(p.requests().len(), 4);
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(nudges(agent.history()), 1);
 }
 
 /// A dialog opened last turn asks nothing in this one: the person's input
@@ -112,7 +112,7 @@ async fn an_interactive_call_of_an_earlier_turn_does_not_count() {
     let _ = agent.run("main", &mut events).await;
 
     assert_eq!(p.requests().len(), 4);
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(nudges(agent.history()), 1);
 }
 
 /// A tool is not interactive unless it says so.

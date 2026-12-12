@@ -82,6 +82,42 @@ pub fn last_answer(history: &[Message]) -> Option<&AssistantMessage> {
     }
 }
 
+/// Whether the human saw `history[at]` as the turn went by, so a history
+/// drawn again (an attach, a GUI, an ACP client loading a session) draws
+/// it: not a reply the loop kept from them ([`AssistantMessage::hidden`]),
+/// and not a quiet nudge ([`Nudge::Quiet`]) whose reply is kept or not in
+/// yet, as its notice is told only with a reply that shows (T142). Every
+/// other message went by, the loop's other nudges as their notices.
+/// False past the end.
+///
+/// ```
+/// use haest_core::{AssistantMessage, AssistantPart, Message, UserMessage, messages::{Nudge, went_by}};
+///
+/// let mut nudge = UserMessage::new("Act, or reply with nothing.");
+/// nudge.nudge = Some(Nudge::Quiet);
+/// let mut kept = AssistantMessage::start("p", "m");
+/// kept.hidden = true;
+/// let mut acts = AssistantMessage::start("p", "m");
+/// acts.content.push(AssistantPart::text("Running them."));
+/// let quiet = [Message::User(nudge.clone()), Message::Assistant(kept)];
+/// assert!(!went_by(&quiet, 0) && !went_by(&quiet, 1));
+/// let acted = [Message::User(nudge), Message::Assistant(acts)];
+/// assert!(went_by(&acted, 0) && went_by(&acted, 1));
+/// ```
+pub fn went_by(history: &[Message], at: usize) -> bool {
+    match history.get(at) {
+        Some(Message::Assistant(a)) => !a.hidden,
+        Some(Message::User(u)) if u.nudge == Some(Nudge::Quiet) => {
+            let reply = history[at + 1..]
+                .iter()
+                .find(|m| !matches!(m, Message::ToolChange(_)));
+            matches!(reply, Some(Message::Assistant(a)) if !a.hidden)
+        }
+        Some(_) => true,
+        None => false,
+    }
+}
+
 /// The text of the last answer in `messages` the human was shown, wherever
 /// it stands (a run stopped in its tools ends on their results); empty
 /// with none. A reply the loop kept from them is never it.

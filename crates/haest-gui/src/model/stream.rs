@@ -13,7 +13,7 @@ mod turn_end;
 
 use haest::core::{
     LoopEvent,
-    messages::{Message, ToolCall},
+    messages::{Message, ToolCall, went_by},
 };
 use haest::mods::approval_preview;
 use serde_json::Map;
@@ -216,13 +216,15 @@ impl Stream {
         }
     }
 
-    /// The conversation as `history` has it, as it went by: the stream
-    /// starts over from its messages (the loop's own nudge as its notice,
-    /// no answer the loop kept from the human), and says that frames were
-    /// lost.
+    /// The conversation as `history` has it, as it went by
+    /// ([`went_by`]): the stream starts over from its messages (the loop's
+    /// own nudge as its notice, a quiet nudge only before a reply that
+    /// showed, no answer the loop kept from the human), and says that
+    /// frames were lost.
     pub fn from_history(messages: &[Message], missed: Option<u64>) -> Self {
         let mut s = Self::new();
-        for message in messages {
+        let shown = (messages.iter().enumerate()).filter(|&(at, _)| went_by(messages, at));
+        for (_, message) in shown {
             match message {
                 Message::User(u) if u.nudge.is_some() => s.push(ItemKind::Guard {
                     text: u.content.clone(),
@@ -230,7 +232,6 @@ impl Stream {
                 Message::User(u) => s.push(ItemKind::User {
                     text: u.content.clone(),
                 }),
-                Message::Assistant(a) if a.hidden => {}
                 Message::Assistant(a) => s.parts(a),
                 Message::Tool(t) => {
                     let call = ToolCall {

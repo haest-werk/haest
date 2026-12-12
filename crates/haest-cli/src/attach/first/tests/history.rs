@@ -215,25 +215,36 @@ fn a_summary_and_a_message_this_haest_cannot_read_are_left_out() {
     assert_eq!(drawn(&first), all);
 }
 
-/// The history the ring lost is drawn as the turn went by: the loop's own
-/// nudge as the notice it was ([`LoopEvent::Guard`]), never as the
-/// person's words, and the reply it kept from the human not at all.
+/// The history the ring lost is drawn as the turn went by: the loop's
+/// re-prompt as the notice it was ([`LoopEvent::Guard`]), never as the
+/// person's words; a quiet nudge and the reply it kept from the human not
+/// at all; and a quiet nudge whose reply acted as its notice, then the
+/// reply (T142).
 #[test]
-fn a_nudge_is_drawn_as_its_notice_and_a_hidden_reply_not_at_all() {
+fn a_nudge_is_drawn_as_it_went_by_and_a_hidden_reply_not_at_all() {
     use haest::{UserMessage, core::messages::Nudge};
 
     let Message::Assistant(mut kept) = answered("<!-- empty -->") else {
         unreachable!()
     };
     kept.hidden = true;
-    // The loop's quiet nudge, as the session file holds it.
-    let mut nudge = UserMessage::new("Act, or reply with nothing.");
-    nudge.nudge = Some(Nudge::Quiet);
+    // The loop's nudges, as the session file holds them.
+    let nudged = |text: &str, kind| {
+        let mut nudge = UserMessage::new(text);
+        nudge.nudge = Some(kind);
+        Message::User(nudge)
+    };
     let messages = vec![
         said("go"),
+        answered(""),
+        nudged("Say something.", Nudge::EmptyReprompt),
         answered("Here it is."),
-        Message::User(nudge),
+        nudged("Act, or reply with nothing.", Nudge::Quiet),
         Message::Assistant(kept),
+        said("again"),
+        answered("Now I'll run it."),
+        nudged("Act, or reply with nothing.", Nudge::Quiet),
+        answered("Running it."),
     ];
     let drawn: Vec<String> = (super::super::transcript::events(messages).iter())
         .map(|ev| match ev {
@@ -247,8 +258,13 @@ fn a_nudge_is_drawn_as_its_notice_and_a_hidden_reply_not_at_all() {
         drawn,
         [
             "user go",
+            "answer ",
+            "notice Say something.",
             "answer Here it is.",
-            "notice Act, or reply with nothing."
+            "user again",
+            "answer Now I'll run it.",
+            "notice Act, or reply with nothing.",
+            "answer Running it.",
         ]
     );
 }

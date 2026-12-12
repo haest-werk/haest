@@ -282,11 +282,11 @@ fn input_previews_say_what_a_call_does_on_one_line() {
     assert_eq!(one_line("a\nb", 10), "a b");
 }
 
-/// A history drawn again shows the turn as it went by: the loop's own
-/// nudge as its notice, never as the person's words, and the reply it kept
-/// from the human not at all.
+/// A history drawn again shows the turn as it went by: a quiet nudge as its
+/// notice only before a reply that showed (T142), never as the person's
+/// words, and the reply it kept from the human not at all.
 #[test]
-fn a_history_draws_a_nudge_as_its_notice_and_no_hidden_reply() {
+fn a_history_draws_a_nudge_as_it_went_by_and_no_hidden_reply() {
     use haest::core::messages::Nudge;
 
     let mut shown = AssistantMessage::start("p", "m");
@@ -297,11 +297,16 @@ fn a_history_draws_a_nudge_as_its_notice_and_no_hidden_reply() {
     // The loop's quiet nudge, as the session file holds it.
     let mut nudge = UserMessage::new("Act, or reply with nothing.");
     nudge.nudge = Some(Nudge::Quiet);
+    let mut acts = AssistantMessage::start("p", "m");
+    acts.content.push(AssistantPart::text("Running it."));
     let history = [
         Message::user("go"),
         Message::Assistant(shown),
-        Message::User(nudge),
+        Message::User(nudge.clone()),
         Message::Assistant(kept),
+        Message::user("again"),
+        Message::User(nudge),
+        Message::Assistant(acts),
     ];
     let s = Stream::from_history(&history, None);
     let texts: Vec<String> = (kinds(&s).into_iter())
@@ -317,7 +322,9 @@ fn a_history_draws_a_nudge_as_its_notice_and_no_hidden_reply() {
         [
             "user go",
             "answer Here it is.",
-            "notice Act, or reply with nothing."
+            "user again",
+            "notice Act, or reply with nothing.",
+            "answer Running it.",
         ]
     );
 }

@@ -299,11 +299,13 @@ impl Agent {
         self.cache.last_plan = Some(req.cache.clone());
         let sent_at = self.deps.shared().clock().now_ms();
         let hooks = self.deps.shared().hooks();
-        // The reply to the quiet nudge is held from the human until it
-        // calls a tool, and never shown if it does not (ending.rs).
+        // The reply to the quiet nudge, and the nudge's notice before it,
+        // are held from the human until it calls a tool, and never shown if
+        // it does not (ending.rs).
         let quiet = t.quiet_nudge.call();
+        let held = quiet.then(|| ending::quiet_notice(&self.history));
         let mut msg = t
-            .stream(&resolved, req, &mut self.call_ids, hooks.as_ref(), quiet)
+            .stream(&resolved, req, &mut self.call_ids, hooks.as_ref(), held)
             .await;
         // Marked in history (and the session file) as kept from the human,
         // so a reader of the turn's answer goes past it.

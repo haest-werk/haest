@@ -38,6 +38,13 @@ fn shown(events: &[LoopEvent]) -> Vec<String> {
     texts.filter(|t| !t.is_empty()).collect()
 }
 
+/// How many quiet nudges `history` holds: what the model was sent, shown
+/// or not.
+fn nudges(history: &[Message]) -> usize {
+    let quiet = |m: &&Message| matches!(m, Message::User(u) if u.nudge == Some(Nudge::Quiet));
+    history.iter().filter(quiet).count()
+}
+
 /// A reply with thinking and `text`, no tool call.
 fn thought(text: &str) -> AssistantMessage {
     let mut answer = text_answer(text);
@@ -53,8 +60,8 @@ fn thought(text: &str) -> AssistantMessage {
 }
 
 /// A text reply at a real end gets the nudge once, as a user message the
-/// loop marks as its own ([`Nudge::Quiet`]) and the human sees as a
-/// notice; the reply to it ends the turn.
+/// loop marks as its own ([`Nudge::Quiet`]); the reply to it ends the turn,
+/// and the human, shown neither, sees no notice of it (T142).
 #[tokio::test]
 async fn an_opted_in_text_reply_gets_exactly_one_nudge() {
     let p = ScriptedProvider::new([text_answer("Now I'll run the tests."), text_answer("")]);
@@ -63,7 +70,8 @@ async fn an_opted_in_text_reply_gets_exactly_one_nudge() {
     let end = agent.run("fix it", &mut events).await;
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(nudges(agent.history()), 1);
+    assert_eq!(guards(&events), Vec::<&str>::new());
     let requests = p.requests();
     assert_eq!(requests.len(), 2);
     assert!(matches!(requests[1].messages.last(),
@@ -93,7 +101,7 @@ async fn a_model_not_opted_in_is_not_nudged() {
     let _ = agent.run("fix it", &mut events).await;
 
     assert_eq!(p.requests().len(), 1);
-    assert_eq!(guards(&events), Vec::<&str>::new());
+    assert_eq!(nudges(agent.history()), 0);
 }
 
 /// A reply cut at its token limit, a refusal, and a reply from a turn the
@@ -120,7 +128,7 @@ async fn a_cut_refused_or_stopped_reply_is_not_nudged() {
         };
         let _ = agent.run("fix it", &mut sink).await;
         assert_eq!(p.requests().len(), 1, "{case}");
-        assert_eq!(guards(&events), Vec::<&str>::new(), "{case}");
+        assert_eq!(nudges(agent.history()), 0, "{case}");
     }
 }
 
@@ -135,7 +143,7 @@ async fn no_nudge_while_the_host_can_be_woken() {
     let _ = agent.run("build it", &mut events).await;
 
     assert_eq!(p.requests().len(), 1);
-    assert_eq!(guards(&events), Vec::<&str>::new());
+    assert_eq!(nudges(agent.history()), 0);
 }
 
 /// Input steered in before the reply ends the turn lands instead of the
@@ -188,7 +196,7 @@ async fn no_nudge_while_winding_down() {
 
     assert!(end.wound_down.is_some());
     assert_eq!(p.requests().len(), 2);
-    assert!(!guards(&events).contains(&NUDGE));
+    assert_eq!(nudges(agent.history()), 0);
 }
 
 /// A subagent's text reply ends its run and is its answer to its parent,
@@ -203,7 +211,7 @@ async fn a_subagent_is_nudged_too() {
     let _ = agent.run("look", &mut events).await;
 
     assert_eq!(p.requests().len(), 2);
-    assert_eq!(guards(&events), [NUDGE]);
+    assert_eq!(nudges(agent.history()), 1);
 }
 
 /// One nudge a turn: each turn gets its own.
@@ -216,10 +224,9 @@ async fn each_turn_gets_its_own_nudge() {
         text_answer(""),
     ]);
     let mut agent = nudged(&p);
-    for _ in 0..2 {
-        let mut events = Vec::new();
-        let _ = agent.run("question", &mut events).await;
-        assert_eq!(guards(&events), [NUDGE]);
+    for turn in 1..=2 {
+        let _ = agent.run("question", &mut Vec::new()).await;
+        assert_eq!(nudges(agent.history()), turn);
     }
     assert_eq!(p.requests().len(), 4);
 }
@@ -239,7 +246,9 @@ async fn a_re_prompt_and_the_nudge_in_one_turn() {
     let end = agent.run("fix it", &mut events).await;
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
-    assert_eq!(guards(&events), [EMPTY_REPROMPT, NUDGE]);
+    // The re-prompt's notice is told as it is sent; the nudge's is held
+    // with its hidden reply.
+    assert_eq!(guards(&events), [EMPTY_REPROMPT]);
     assert_eq!(p.requests().len(), 3);
     let marks: Vec<_> = (agent.history().iter())
         .filter_map(|m| match m {

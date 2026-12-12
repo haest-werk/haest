@@ -16,20 +16,20 @@ impl Turn<'_> {
     /// call the provider sent again at a lower output cap is a warning to
     /// the human, through `hooks`.
     ///
-    /// A `quiet` call (the reply to the quiet nudge, ending.rs) holds its
-    /// text and thinking until its first tool call streams, then tells them
-    /// and goes on as any other; an answer that ends with no call and did
-    /// not fail never tells them.
+    /// A quiet call (the reply to the quiet nudge, ending.rs) is given
+    /// `held`, the events already waiting on it (the nudge's notice), and
+    /// holds its text and thinking after them until its first tool call
+    /// streams, then tells them all and goes on as any other; an answer
+    /// that ends with no call and did not fail never tells them.
     pub(in crate::agent) async fn stream(
         &mut self,
         resolved: &ResolvedModel,
         req: ProviderRequest,
         ids: &mut CallIds,
         hooks: &dyn AgentHooks,
-        quiet: bool,
+        mut held: Option<Vec<LoopEvent>>,
     ) -> AssistantMessage {
         let mut ids = ids.answer();
-        let mut held = quiet.then(Vec::new);
         let sink = &mut *self.sink;
         let mut msg = resolved
             .complete_streaming(req, |ev| match ev {

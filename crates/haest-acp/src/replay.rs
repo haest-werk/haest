@@ -1,12 +1,13 @@
 //! A loaded session's history told the client again, as `session/load`
 //! asks: the user's messages, the agent's, every tool call and its result,
-//! then the task list. What the loop put in itself is told as it went by:
-//! its nudges as notices, a reply it kept from the human not at all.
+//! then the task list. What the loop put in itself is told as it went by
+//! ([`went_by`]): its nudges as notices (a quiet nudge only before a reply
+//! that showed), a reply it kept from the human not at all.
 
 use std::path::Path;
 
 use agent_client_protocol::v1::schema::{SessionUpdate, ToolCallStatus, ToolCallUpdate};
-use haest_core::{AssistantPart, Message, ToolSourceRef, task_board::Task};
+use haest_core::{AssistantPart, Message, ToolSourceRef, messages::went_by, task_board::Task};
 use haest_wire::Level;
 
 use crate::{
@@ -30,13 +31,12 @@ pub(crate) fn replay(
             .map(|t| t.kind().to_string())
             .unwrap_or_default()
     };
-    for message in history {
+    let shown = (history.iter().enumerate()).filter(|&(at, _)| went_by(history, at));
+    for (_, message) in shown {
         match message {
             // The loop's own nudge, as the live turn told it.
             Message::User(m) if m.nudge.is_some() => tell.notice(Level::Warning, &m.content),
             Message::User(m) => tell.tell(user_text(m.content.clone())),
-            // A reply the loop kept from the human, as live.
-            Message::Assistant(m) if m.hidden => {}
             Message::Assistant(m) => {
                 for part in &m.content {
                     match part {
