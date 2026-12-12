@@ -40,6 +40,9 @@ pub(in crate::agents) struct ChildPrompt {
     pub model_spec: String,
     pub tools: ToolSourceRef,
     pub note: String,
+    /// Its prompt leaves out the instruction files
+    /// ([`SpawnInput::omit_context`](crate::SpawnInput::omit_context)).
+    pub omit_context: bool,
 }
 
 #[async_trait]
@@ -47,7 +50,7 @@ impl SystemPrompt for ChildPrompt {
     async fn system_prompt(&self) -> String {
         let base = self
             .parent
-            .system_prompt(&self.model_spec, &self.tools.tools())
+            .system_prompt(&self.model_spec, &self.tools.tools(), self.omit_context)
             .await;
         format!("{base}\n\n{}", self.note)
     }

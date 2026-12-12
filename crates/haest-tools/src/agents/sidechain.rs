@@ -73,6 +73,10 @@ pub(super) struct Meta {
     pub depth: u32,
     pub description: String,
     pub subagent_type: Option<String>,
+    /// Its system prompt leaves out the instruction files (T157); a meta
+    /// written before it says nothing, which is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_context: bool,
     pub model_spec: String,
     pub last_turn: String,
     /// How many times it was resumed: also the generation of its history.

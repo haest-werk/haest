@@ -119,7 +119,7 @@ pub(crate) use weak::WeakHub;
 ///     fn base_tools(&self) -> Tools {
 ///         Tools::new()
 ///     }
-///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef]) -> String {
+///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
 ///         "You are a helper.".into()
 ///     }
 ///     fn default_model(&self) -> (String, Option<Effort>) {
@@ -202,8 +202,9 @@ impl SubagentHub {
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
     /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
     /// for main under `main`); main's SendMessage resumes a subagent that
-    /// ended when [`SubagentCaps::resumes`] is above 0. A program's Agent
-    /// line says `max_concurrent`.
+    /// ended when [`SubagentCaps::resumes`] is above 0; and the Agent tool
+    /// takes `omit_context` when [`SubagentCaps::omit_context`] is on. A
+    /// program's Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         self.tools_over(self.clone(), me)
     }
@@ -239,6 +240,7 @@ impl SubagentHub {
             reopen: caps.resumes > 0 && main,
             max_concurrent: Some(caps.max_concurrent),
             caps: Some(*caps),
+            omit_context: caps.omit_context,
             ..self.0.parent.agent_tool_options()
         }
     }

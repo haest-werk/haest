@@ -22,6 +22,7 @@ fn named(name: &str) -> SpawnInput {
         model_spec: None,
         background: true,
         subagent_type: None,
+        omit_context: None,
         budget: None,
         schema: None,
     }
@@ -121,6 +122,7 @@ fn kept(name: &str) -> Kept {
         },
         description: "work".into(),
         subagent_type: None,
+        omit_context: false,
         model_spec: "fake:m".into(),
         agent: Some(idle_agent()),
         last_turn: String::new(),

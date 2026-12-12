@@ -41,6 +41,9 @@ pub(super) struct Run {
     pub schema: Option<serde_json::Value>,
     /// Its kind ([`SpawnInput::subagent_type`]), for a reopen.
     pub subagent_type: Option<String>,
+    /// Its system prompt leaves out the instruction files
+    /// ([`SpawnInput::omit_context`], settled), for a reopen.
+    pub omit_context: bool,
     /// How many times it was reopened (T46); None when it ran before a
     /// restart, which is never kept to be reopened.
     pub reopened: Option<u32>,
@@ -48,7 +51,8 @@ pub(super) struct Run {
 
 impl Run {
     /// The run of `m`, just seated, for `parent`: no durable run, no typed
-    /// answer, stopped only by its own stop.
+    /// answer, the instruction files in its prompt, stopped only by its own
+    /// stop.
     pub(super) fn new(
         m: &super::members::Member,
         parent: String,
@@ -67,6 +71,7 @@ impl Run {
             key: None,
             schema: None,
             subagent_type,
+            omit_context: false,
             reopened,
         }
     }

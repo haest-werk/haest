@@ -11,6 +11,7 @@ mod ended;
 mod kept;
 mod limits;
 mod nudged;
+mod omitted;
 mod order;
 mod raised;
 mod rules;

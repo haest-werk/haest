@@ -27,6 +27,7 @@ impl Kept {
             depth: self.me.depth,
             description: self.description.clone(),
             subagent_type: self.subagent_type.clone(),
+            omit_context: self.omit_context,
             model_spec: self.model_spec.clone(),
             last_turn: self.last_turn.clone(),
             reopened: self.reopened,

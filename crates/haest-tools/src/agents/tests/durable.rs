@@ -27,6 +27,7 @@ use crate::{
 
 mod kept;
 mod newer;
+mod omitted;
 mod stored;
 
 fn key() -> RunKey {
@@ -229,8 +230,13 @@ async fn a_member_whose_run_ended_answers_from_it_without_a_model_call() {
 /// `scout-1`, which globs and is suspended on its next model call (a host
 /// that closes): nothing handed back.
 async fn background_member_suspended(store: &MemoryRunStore) {
-    let reached = Arc::new(Notify::new());
     let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
+    background_member_suspended_by(store, bg).await;
+}
+
+/// [`background_member_suspended`], started by the Agent call `bg`.
+async fn background_member_suspended_by(store: &MemoryRunStore, bg: Value) {
+    let reached = Arc::new(Notify::new());
     let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), store);
     let end = r
         .main

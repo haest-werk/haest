@@ -36,6 +36,8 @@ pub(in crate::agents) struct Kept {
     /// The Agent call's description.
     pub description: String,
     pub subagent_type: Option<String>,
+    /// Its system prompt leaves out the instruction files (T157).
+    pub omit_context: bool,
     /// The model it ran on.
     pub model_spec: String,
     /// Its agent as its last turn ended; None while only its card is in

@@ -95,6 +95,10 @@ pub(crate) struct MemberRecord {
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_type: Option<String>,
+    /// Its system prompt leaves out the instruction files (T157), as the
+    /// hub settled it when the member started.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_context: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
     #[serde(default)]
@@ -125,6 +129,7 @@ impl MemberRecord {
             model_spec: Some(self.model_spec.clone()),
             background: self.background,
             subagent_type: self.subagent_type.clone(),
+            omit_context: Some(self.omit_context),
             budget,
             schema: self.schema.clone(),
         }

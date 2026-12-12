@@ -19,6 +19,15 @@ pub(super) const PLAIN: &str = "Start a subagent: a separate agent with its own 
 /// The Agent tool's line in the system prompt's tool guide.
 pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in parallel, a wide search or side task you want out of your context, or any subagent the user asks for, on your model or another one. Never start another agent program through Bash instead.";
 
+/// The `omit_context` parameter's description, modeled on Claude Code's
+/// `omitClaudeMd` ("for agents that take everything they need from the
+/// delegation prompt"): when to set it and, above all, when never.
+pub(super) const OMIT_CONTEXT: &str = "Leave the instruction files (AGENTS.md, CLAUDE.md) out of the subagent's system prompt, for a subagent that takes everything it needs from your prompt (optional; defaults to false). Set it only for a self-contained, read-only task (search, read, summarize) whose prompt carries everything it needs. Never set it for a subagent that edits files, builds, runs tests or commits: the instruction files hold the rules for those.";
+
+/// What the Agent tool's guide line and, with guidance on, its description
+/// add when `omit_context` is offered: the same rule, short.
+const OMIT_CONTEXT_RULE: &str = "Set `omit_context` only for a self-contained, read-only subagent (search, read, summarize) whose prompt carries everything it needs: it then runs without the instruction files (AGENTS.md, CLAUDE.md). Never for one that edits files, builds, runs tests or commits.";
+
 /// What the description says with guidance on, before how to wait: what a
 /// subagent is, when to start one, and how to brief it.
 const ABOUT: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. This is how you run a subagent, on your model or another one (see `model`). Never start another agent program through Bash instead: it would run outside this conversation's caps and approvals, and SendMessage and TaskStop could not reach it.
@@ -53,6 +62,16 @@ const REACH_STOP: &str = "; TaskStop stops it.";
 /// goes on (T144; Jonas, 2026-12-12).
 const CONTINUE: &str = " A subagent whose final answer says it is still working on something, or what it will do next, stopped before it finished: continue it with SendMessage rather than reporting its work as done or redoing it yourself.";
 
+/// The Agent tool's line in the system prompt's tool guide under `opts`:
+/// [`GUIDE`], and with `omit_context` offered, when to set it.
+pub(super) fn prompt_guide(opts: &AgentToolOptions) -> String {
+    if opts.omit_context {
+        format!("{GUIDE} {OMIT_CONTEXT_RULE}")
+    } else {
+        GUIDE.into()
+    }
+}
+
 /// The Agent tool's description under `opts`, for main (`main`) or a
 /// subagent: [`PLAIN`] with guidance off; else [`ABOUT`], how this agent
 /// waits, how it reaches a subagent, and what stops each subagent when the
@@ -62,7 +81,12 @@ pub(super) fn description(opts: &AgentToolOptions, main: bool) -> String {
         return PLAIN.into();
     }
     let waits = if main { MAIN_WAITS } else { SUBAGENT_WAITS };
-    format!("{ABOUT}{waits}{REACH}{}{}", reach(opts), stops(opts))
+    let omit = if opts.omit_context {
+        format!("\n\n{OMIT_CONTEXT_RULE}")
+    } else {
+        String::new()
+    };
+    format!("{ABOUT}{waits}{REACH}{}{}{omit}", reach(opts), stops(opts))
 }
 
 /// What follows [`REACH`]: with resuming on, that SendMessage continues an

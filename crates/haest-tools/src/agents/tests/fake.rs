@@ -50,6 +50,10 @@ impl Tool for TaskCreate {
     }
 }
 
+/// What the parent's prompt says when it was asked to leave the instruction
+/// files out (its prompt has no files, so the line stands for them).
+pub(super) const OMITTED: &str = "\n- Instruction files: left out";
+
 /// What reached main, and through which door of its inbox.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ForMain {
@@ -186,10 +190,16 @@ impl SubagentParent for FakeParent {
     fn base_tools(&self) -> Tools {
         Tools::from_iter([ToolRef::new(GlobTool), ToolRef::new(TaskCreate)])
     }
-    async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String {
+    async fn system_prompt(
+        &self,
+        model_spec: &str,
+        tools: &[ToolRef],
+        omit_context: bool,
+    ) -> String {
         let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
+        let files = if omit_context { OMITTED } else { "" };
         format!(
-            "You are haest.\n- Model: {model_spec}\n- Tools: {}",
+            "You are haest.\n- Model: {model_spec}\n- Tools: {}{files}",
             names.join(", ")
         )
     }

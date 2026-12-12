@@ -53,6 +53,7 @@ impl SubagentHub {
             model_spec: Some(kept.model_spec.clone()),
             background: true,
             subagent_type: run.subagent_type.clone(),
+            omit_context: Some(run.omit_context),
             budget,
             schema: None,
         };
@@ -166,6 +167,7 @@ impl SubagentHub {
             me: run.me.clone(),
             description: run.description.clone(),
             subagent_type: run.subagent_type.clone(),
+            omit_context: run.omit_context,
             model_spec: agent.model_spec().to_string(),
             agent: None,
             persisted: false,

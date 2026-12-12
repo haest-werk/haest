@@ -145,6 +145,7 @@ impl SubagentHub {
             model_spec: model_spec.clone(),
             tools: source.clone(),
             note,
+            omit_context: start.input.omit_context == Some(true),
         };
         // Its calls carry its id: a provider that numbers its calls per
         // answer gives them the ids its parent's have.

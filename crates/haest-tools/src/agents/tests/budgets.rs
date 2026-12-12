@@ -271,7 +271,10 @@ async fn off_the_agent_tool_keeps_todays_schema_and_a_budget_changes_nothing() {
             _ => say("ok"),
         }),
         gated(&release),
-        caps(),
+        SubagentCaps {
+            omit_context: false,
+            ..caps()
+        },
         l.clone(),
     );
     cap_conversation(&r, 1.0);

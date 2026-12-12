@@ -87,12 +87,18 @@ impl SubagentParent for RuntimeParent {
         self.tools.tools()
     }
 
-    async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String {
+    async fn system_prompt(
+        &self,
+        model_spec: &str,
+        tools: &[ToolRef],
+        omit_context: bool,
+    ) -> String {
         let prompt = AgentPrompt {
             prompt: self.prompt.clone(),
             model_spec: Some(model_spec.to_string()),
             tools: Tools::from(tools.to_vec()).into(),
             prompt_note: None,
+            omit_context,
         };
         ModSystemPrompt::new(prompt, self.mods.clone())
             .system_prompt()

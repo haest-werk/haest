@@ -23,12 +23,18 @@ use super::{SCHEMA_RETRIES, SubagentBudget, budget::Reach};
 /// assert_eq!(kinds.names(), ["explore", "general"]);
 /// // A default left out of the kinds is one of them, first.
 /// assert_eq!(SubagentTypes::new("general").with_kinds(["explore"]).names(), ["general", "explore"]);
+///
+/// // A kind that only reads can skip the instruction files (AGENTS.md, CLAUDE.md).
+/// let kinds = kinds.with_kinds_omitting_context(["explore"]);
+/// assert!(kinds.omits_context("explore"));
+/// assert!(!kinds.omits_context("general"));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubagentTypes {
     names: Vec<String>,
     default: String,
     description: String,
+    omitting_context: Vec<String>,
 }
 
 impl SubagentTypes {
@@ -40,6 +46,7 @@ impl SubagentTypes {
             names: vec![default.clone()],
             default,
             description: String::new(),
+            omitting_context: Vec::new(),
         }
     }
 
@@ -67,6 +74,23 @@ impl SubagentTypes {
         self
     }
 
+    /// The same, a subagent of one of `kinds` started without its system
+    /// prompt's instruction files (`AGENTS.md`, `CLAUDE.md`, whatever the
+    /// `context` setting names) unless its call says otherwise
+    /// ([`SpawnInput::with_omit_context`](super::SpawnInput::with_omit_context)),
+    /// as Claude Code's Explore agent runs without `CLAUDE.md`. For a kind
+    /// whose task is self-contained and read-only; never one that edits
+    /// files, builds, runs tests or commits. A name that is not one of the
+    /// kinds does nothing.
+    #[must_use]
+    pub fn with_kinds_omitting_context(
+        mut self,
+        kinds: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.omitting_context = kinds.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// The kinds the model may name. An Agent call that names another is an
     /// input error.
     pub fn names(&self) -> &[String] {
@@ -82,6 +106,13 @@ impl SubagentTypes {
     pub fn description(&self) -> &str {
         &self.description
     }
+
+    /// Whether a subagent of `kind` starts without the instruction files
+    /// when its call says nothing of it
+    /// ([`with_kinds_omitting_context`](Self::with_kinds_omitting_context)).
+    pub fn omits_context(&self, kind: &str) -> bool {
+        self.omitting_context.iter().any(|k| k == kind)
+    }
 }
 
 /// PLUG POINT: what a host changes about the agent tools
@@ -90,6 +121,10 @@ impl SubagentTypes {
 /// The default: the Agent tool, haest's own `model` text, no kinds, no
 /// budgets. The `with_*` setters change each.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per on/off option of the Agent tool, each independent"
+)]
 pub struct AgentToolOptions {
     /// The Agent tool is there.
     pub(super) can_spawn: bool,
@@ -112,6 +147,8 @@ pub struct AgentToolOptions {
     pub(super) guidance: bool,
     /// How many times a typed answer that does not match is asked again.
     pub(super) schema_retries: usize,
+    /// Adds the `omit_context` parameter.
+    pub(super) omit_context: bool,
 }
 
 impl Default for AgentToolOptions {
@@ -127,6 +164,7 @@ impl Default for AgentToolOptions {
             caps: None,
             guidance: false,
             schema_retries: SCHEMA_RETRIES,
+            omit_context: false,
         }
     }
 }
@@ -233,6 +271,20 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_guidance(mut self, on: bool) -> Self {
         self.guidance = on;
+        self
+    }
+
+    /// The Agent tool takes `omit_context` (`true`): a call that sets it
+    /// starts a subagent whose system prompt leaves out the instruction
+    /// files (`AGENTS.md`, `CLAUDE.md`), for a self-contained, read-only task
+    /// whose brief carries everything it needs ([`SpawnInput::omit_context`](super::SpawnInput::omit_context)).
+    /// Off by default, and the Agent tool's parameters are Claude Code's.
+    /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) sets it from
+    /// [`SubagentCaps::omit_context`](haest_core::caps::SubagentCaps::omit_context)
+    /// (the `subagent_omit_context` setting).
+    #[must_use]
+    pub fn with_omit_context(mut self, on: bool) -> Self {
+        self.omit_context = on;
         self
     }
 

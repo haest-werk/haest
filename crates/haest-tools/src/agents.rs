@@ -69,9 +69,11 @@ impl AgentRef {
 /// let input = SpawnInput::new("List every TODO under src/ with its file and line.")
 ///     .with_description("find the TODOs")
 ///     .with_subagent_type("explore")
+///     .with_omit_context(true)
 ///     .with_background(true);
 /// assert!(input.background);
 /// assert_eq!(input.subagent_type.as_deref(), Some("explore"));
+/// assert_eq!(input.omit_context, Some(true));
 /// assert_eq!(input.name, None, "the hub names it from the description");
 ///
 /// // A host holding an `Option` sets what it has.
@@ -100,6 +102,16 @@ pub struct SpawnInput {
     /// None when the host has none. The default [`SubagentHub`] builds the
     /// subagent from that kind's tools ([`SubagentParent::subagent_tools`]).
     pub subagent_type: Option<String>,
+    /// The call's `omit_context` (T157): true leaves the instruction files
+    /// (`AGENTS.md`, `CLAUDE.md`) the `context` setting names out of the
+    /// subagent's system prompt, false keeps them, None says nothing and
+    /// the kind decides ([`SubagentTypes::omits_context`]; else they stay).
+    /// The Agent tool sets it only when it offers the parameter
+    /// ([`AgentToolOptions::with_omit_context`]). The default
+    /// [`SubagentHub`] settles it before the member starts, so the host's
+    /// [`start_member`](SubagentParent::start_member) reads a `Some`, and a
+    /// member that is resumed or restored keeps it.
+    pub omit_context: Option<bool>,
     /// The call's `budget`, each value already within the caps (or above
     /// them, for main under
     /// [`SubagentBudgets::Main`](haest_core::caps::SubagentBudgets::Main));
@@ -158,6 +170,18 @@ impl SpawnInput {
     #[must_use]
     pub fn with_subagent_type(mut self, subagent_type: impl Into<String>) -> Self {
         self.subagent_type = Some(subagent_type.into());
+        self
+    }
+
+    /// The same, leaving the instruction files out of the subagent's system
+    /// prompt (`true`) or keeping them (`false`), whatever its kind says
+    /// ([`SubagentTypes::omits_context`]). For a self-contained, read-only
+    /// task whose brief carries everything it needs; never for one that edits
+    /// files, builds, runs tests or commits, since the instruction files hold
+    /// the rules for those.
+    #[must_use]
+    pub fn with_omit_context(mut self, omit_context: bool) -> Self {
+        self.omit_context = Some(omit_context);
         self
     }
 

@@ -99,6 +99,7 @@ impl SubagentHub {
                 },
                 description: meta.description,
                 subagent_type: meta.subagent_type,
+                omit_context: meta.omit_context,
                 model_spec: meta.model_spec,
                 agent: None,
                 persisted: true,

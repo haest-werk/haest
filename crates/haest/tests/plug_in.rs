@@ -190,7 +190,12 @@ impl SubagentParent for App {
         tools.push(self.lookup.clone());
         tools
     }
-    async fn system_prompt(&self, _model_spec: &str, _tools: &[ToolRef]) -> String {
+    async fn system_prompt(
+        &self,
+        _model_spec: &str,
+        _tools: &[ToolRef],
+        _omit_context: bool,
+    ) -> String {
         self.prompt()
     }
     fn default_model(&self) -> (String, Option<Effort>) {

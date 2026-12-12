@@ -31,7 +31,7 @@ whole config files.
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes), [`subagent_omit_context`](#subagent_omit_context) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`queued_input`](#queued_input), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
@@ -998,6 +998,21 @@ A message to a subagent that ended resumes it on its whole history, and the mode
 config.toml   subagent_wake_minutes = 10
 variable      HAEST_SUBAGENT_WAKE_MINUTES=10
 flag          --subagent-wake-minutes 10
+```
+
+### `subagent_omit_context`
+
+Whether the Agent tool takes `omit_context`: a call that sets it true starts a subagent whose system prompt leaves out the instruction files `context` names (AGENTS.md, CLAUDE.md), for a self-contained read-only task whose prompt carries everything it needs.
+On by default in every profile, `bare` included: without it, every subagent reads the same instruction files as main, fresh on each model call, so a conversation with large AGENTS.md or CLAUDE.md files pays for them again in every subagent. Off, the Agent tool's parameters are Claude Code's. With it on, a call may set `omit_context` to true: that subagent's system prompt keeps everything else (the tool guide, the workspace note, skills, the appended text and the subagent's own note) and drops only the instruction files. The parameter's description tells the model to set it only for a self-contained, read-only task (search, read, summarize) whose prompt carries everything it needs, and never for a subagent that edits files, builds, runs tests or commits, since the instruction files hold the rules for those. A subagent keeps its choice when main resumes it (`subagent_resumes`), after a restart too. Claude Code's `omitClaudeMd` is the same switch on an agent definition (its Explore agent sets it); haest has no agent definitions, so the model chooses per call. A host that embeds haest can also mark a kind of subagent that omits them by default (`SubagentTypes::with_kinds_omitting_context`), whatever this setting says. With `context = none` there is nothing to leave out.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `true`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_omit_context = false
+variable      HAEST_SUBAGENT_OMIT_CONTEXT=false
+flag          --subagent-omit-context=false
 ```
 
 ## Watching and driving

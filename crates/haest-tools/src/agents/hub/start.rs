@@ -15,6 +15,18 @@ use crate::agents::{
 };
 
 impl SubagentHub {
+    /// Whether the member `input` starts leaves out the instruction files:
+    /// its call's choice, else its kind's
+    /// ([`SubagentTypes::omits_context`](crate::SubagentTypes::omits_context)),
+    /// else it keeps them.
+    fn omits_context(&self, input: &SpawnInput) -> bool {
+        input.omit_context.unwrap_or_else(|| {
+            let types = self.0.parent.agent_tool_options().types;
+            let kind = input.subagent_type.as_deref();
+            types.zip(kind).is_some_and(|(t, k)| t.omits_context(k))
+        })
+    }
+
     /// Run a member for `from` ([`AgentDirectory::spawn`](crate::AgentDirectory::spawn)),
     /// kept in its call's durable run when `journal` says so: recorded
     /// before it runs, its turn a durable run of its own, or, for a call
@@ -42,6 +54,16 @@ impl SubagentHub {
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
+        // Settled once: the call's choice, else its kind's, and a member a
+        // restart goes on with keeps what it started with.
+        let omit_context = match &resumed {
+            Some(r) => r.omit_context,
+            None => self.omits_context(&input),
+        };
+        let input = SpawnInput {
+            omit_context: Some(omit_context),
+            ..input
+        };
         // A budget is fitted here, whoever built the input: within the
         // per-agent caps, or above them only for main under
         // `subagent_budgets = main`. Its USD is held first, released when
@@ -79,6 +101,7 @@ impl SubagentHub {
             Run {
                 for_good: journal.as_ref().and_then(|j| j.for_good.clone()),
                 schema: input.schema.clone(),
+                omit_context,
                 ..Run::new(m, from.name.clone(), description, kind, reopened)
             }
         };
@@ -122,6 +145,7 @@ impl SubagentHub {
                 description: start.input.description.clone(),
                 prompt: start.input.prompt.clone(),
                 subagent_type: start.input.subagent_type.clone(),
+                omit_context,
                 budget: budget_of(&start.input),
                 background: start.input.background,
                 schema: start.input.schema.clone(),

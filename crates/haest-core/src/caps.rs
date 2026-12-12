@@ -163,6 +163,14 @@ pub struct SubagentCaps {
     /// history at full price (T148). The `subagent_wake_minutes` setting;
     /// by default each subagent's own cache decides (T154).
     pub wake_after: WakeAfter,
+    /// Whether the Agent tool offers `omit_context`: a subagent started
+    /// with it true gets a system prompt without the instruction files
+    /// (`AGENTS.md`, `CLAUDE.md`) the `context` setting names (T157). The
+    /// `subagent_omit_context` setting; on by default in every profile,
+    /// bare included (PLAN D22, T157); off, the Agent tool's parameters are
+    /// as they were. haest-runtime also leaves it off for a conversation
+    /// whose `context` names no files: there is nothing to leave out.
+    pub omit_context: bool,
 }
 
 /// When a message to a subagent that ended must say it wakes it up
@@ -239,6 +247,7 @@ impl Default for SubagentCaps {
             budgets: SubagentBudgets::Off,
             resumes: 8,
             wake_after: WakeAfter::FollowsCache,
+            omit_context: true,
         }
     }
 }

@@ -27,7 +27,7 @@ use crate::agents::{
     members::KEPT_MAX,
 };
 
-const DIR: &str = "/s/1.d/agents";
+pub(super) const DIR: &str = "/s/1.d/agents";
 
 /// What the member's first brief says: only its history can tell a resumed
 /// turn about it.
@@ -73,12 +73,12 @@ async fn start(r: &Rig, name: &str) {
 
 /// Main's message to `name`, saying it wakes the member up: one restored
 /// from disk has no known idle time and counts as cold (T148).
-fn woken(name: &str) -> AgentMessage {
+pub(super) fn woken(name: &str) -> AgentMessage {
     AgentMessage::new(agent(MAIN_AGENT), name, MSG).with_wake_up(true)
 }
 
 /// Resume `name` and wait for its answer to reach main.
-async fn resume(r: &Rig, name: &str) {
+pub(super) async fn resume(r: &Rig, name: &str) {
     let said = r.hub.deliver(woken(name));
     assert!(said.is_ok(), "{said:?}");
     assert!(r.hub.settled(Duration::from_secs(60)).await);

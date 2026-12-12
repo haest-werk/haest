@@ -124,6 +124,7 @@ async fn a_durable_member_suspended_by_the_hub_leaves_no_copy_on_disk() {
         depth: 1,
         description: NAME.into(),
         subagent_type: None,
+        omit_context: false,
         model_spec: "fake:m".into(),
         last_turn: String::new(),
         reopened: 0,

@@ -412,6 +412,7 @@ where
         model_spec: None,
         tools: tools.clone(),
         prompt_note: hooks.prompt_note(),
+        omit_context: false,
     };
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
     let deps = AgentDeps::new(shared, tools, system_prompt).with_hooks(main_hooks);

@@ -56,6 +56,17 @@ impl AgentTool {
         Ok(Some(kind.to_string()))
     }
 
+    /// The call's `omit_context`, when the tool offers it: None when the
+    /// call says nothing (its kind decides), so an explicit false still
+    /// overrides a kind that omits the instruction files.
+    fn omit_context(&self, input: &JsonMap) -> Result<Option<bool>, ToolError> {
+        let said = input.get("omit_context").is_some_and(|v| !v.is_null());
+        if !self.opts.omit_context || !said {
+            return Ok(None);
+        }
+        opt_bool(input, "omit_context").map(Some)
+    }
+
     /// The call's budget, when budgets are on; refused when its time does
     /// not fit what is left of this agent's turn. A member that ran before
     /// a stop goes on: its time was fitted when it started, and its turn's
@@ -107,7 +118,7 @@ impl Tool for AgentTool {
         guide::description(&self.opts, self.me.depth == 0)
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some(guide::GUIDE.into())
+        Some(guide::prompt_guide(&self.opts))
     }
     fn parameters(&self) -> Value {
         let model = self
@@ -131,6 +142,12 @@ impl Tool for AgentTool {
                 "type": "string",
                 "enum": types.names(),
                 "description": types.description()
+            });
+        }
+        if self.opts.omit_context {
+            params["properties"]["omit_context"] = json!({
+                "type": "boolean",
+                "description": guide::OMIT_CONTEXT
             });
         }
         if let Some(caps) = &self.opts.budget_caps {
@@ -209,6 +226,7 @@ impl Tool for AgentTool {
             model_spec: opt_str(&input, "model")?.map(Into::into),
             background,
             subagent_type: self.subagent_type(&input)?,
+            omit_context: self.omit_context(&input)?,
             budget: self.budget(&input, ctx)?,
             schema,
         };

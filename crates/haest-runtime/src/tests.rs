@@ -363,6 +363,7 @@ mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;
 mod subagent_cache;
+mod subagent_context;
 mod subagent_model;
 #[cfg(feature = "session")]
 mod tasks_wire;

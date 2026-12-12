@@ -38,7 +38,16 @@ pub trait SubagentParent: Inbox {
     fn base_tools(&self) -> Tools;
     /// The system prompt for an agent on `model_spec` with `tools`; the hub
     /// appends the subagent note. Built again before every model call.
-    async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String;
+    /// `omit_context` is the subagent's choice
+    /// ([`SpawnInput::omit_context`](super::SpawnInput::omit_context), T157):
+    /// true leaves the instruction files (`AGENTS.md`, `CLAUDE.md`) out and
+    /// keeps everything else; a host that puts none in its prompt ignores it.
+    async fn system_prompt(
+        &self,
+        model_spec: &str,
+        tools: &[ToolRef],
+        omit_context: bool,
+    ) -> String;
     /// What a subagent runs on when its call names no model, and the effort
     /// it runs at: the conversation's own, or a model the host picks for
     /// subagents (haest-runtime's `subagent_model` setting).
@@ -162,7 +171,7 @@ pub trait SubagentParent: Inbox {
     ///     fn base_tools(&self) -> Tools {
     ///         Tools::new()
     ///     }
-    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef]) -> String {
+    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
     ///         "You are a helper.".into()
     ///     }
     ///     fn default_model(&self) -> (String, Option<Effort>) {
@@ -245,7 +254,7 @@ pub trait SubagentParent: Inbox {
     ///     fn base_tools(&self) -> Tools {
     ///         Tools::new()
     ///     }
-    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef]) -> String {
+    ///     async fn system_prompt(&self, _model: &str, _tools: &[ToolRef], _omit_context: bool) -> String {
     ///         "You help a person.".into()
     ///     }
     ///     fn default_model(&self) -> (String, Option<Effort>) {

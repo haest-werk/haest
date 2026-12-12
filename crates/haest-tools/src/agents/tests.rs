@@ -8,6 +8,7 @@ mod fake;
 mod guide;
 mod lifecycle;
 mod loop_hooks;
+mod omit_context;
 mod options;
 mod post;
 mod quiet_nudge;

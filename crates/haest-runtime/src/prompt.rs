@@ -162,12 +162,14 @@ impl RuntimePrompt {
     /// can touch it, the instruction files read again now, the skill list
     /// with `skill_catalog` on, and the agent's own `prompt_note` before the
     /// host's appended text. With a template, the template's rendering of
-    /// them.
+    /// them. `omit_context` leaves the instruction files out and keeps the
+    /// rest.
     pub(crate) async fn build(
         &self,
         model: String,
         tools: &[ToolRef],
         prompt_note: Option<&str>,
+        omit_context: bool,
     ) -> String {
         let s = self.hooks.settings();
         let mut p = self.base.clone();
@@ -182,7 +184,10 @@ impl RuntimePrompt {
         if !touches_workspace(&p.tool_names) {
             p.workspace_note = None;
         }
-        p.instructions = find_instruction_files(self.fs.as_ref(), &instruction_options(s)).await;
+        if !omit_context {
+            p.instructions =
+                find_instruction_files(self.fs.as_ref(), &instruction_options(s)).await;
+        }
         if s.skill_catalog {
             p.skills = self.skills.list();
         }
@@ -209,6 +214,9 @@ pub(crate) struct AgentPrompt {
     /// What this agent's prompt says that no other's does: main's history
     /// file and meter ([`RuntimeHooks::prompt_note`]).
     pub(crate) prompt_note: Option<String>,
+    /// Leave the instruction files out (a subagent's `omit_context`, T157):
+    /// everything else stays.
+    pub(crate) omit_context: bool,
 }
 
 #[async_trait]
@@ -220,7 +228,12 @@ impl SystemPrompt for AgentPrompt {
             .unwrap_or_else(|| self.prompt.hooks.model_spec());
         let tools = self.tools.tools();
         (self.prompt)
-            .build(model, &tools, self.prompt_note.as_deref())
+            .build(
+                model,
+                &tools,
+                self.prompt_note.as_deref(),
+                self.omit_context,
+            )
             .await
     }
 }
@@ -290,11 +303,11 @@ mod tests {
         };
         let read = only("Read");
         let guide = tool_guide(&read).unwrap();
-        let with_files = prompt.build("m".into(), &read, None).await;
+        let with_files = prompt.build("m".into(), &read, None, false).await;
         assert!(with_files.contains(&guide) && with_files.contains(NOTE));
         // No file tool, no workspace note, and no line of Read's.
         let fetch = only("WebFetch");
-        let web = prompt.build("m".into(), &fetch, None).await;
+        let web = prompt.build("m".into(), &fetch, None, false).await;
         let read_line = read[0].prompt_guide().unwrap();
         assert!(!web.contains(&read_line) && !web.contains(NOTE));
     }
@@ -353,7 +366,7 @@ mod tests {
                 template: None,
             };
             let fetch = fetch.clone();
-            async move { prompt.build("m".into(), &fetch, None).await }
+            async move { prompt.build("m".into(), &fetch, None, false).await }
         };
         let (off, on) = (built(false).await, built(true).await);
         assert!(!off.contains(&line) && on.contains(&line));
@@ -377,15 +390,15 @@ mod tests {
         let template = PromptTemplate::new(source).unwrap();
         let prompt = new().await.with_template(Some(template));
         assert_eq!(
-            prompt.build(opus.into(), &[], None).await,
+            prompt.build(opus.into(), &[], None, false).await,
             "anthropic opus 5.5 in /w"
         );
 
         let broken = PromptTemplate::new("{{ nobody_set_this }}").unwrap();
         let prompt = new().await.with_template(Some(broken));
-        let built = new().await.build(opus.into(), &[], None).await;
-        assert_eq!(prompt.build(opus.into(), &[], None).await, built);
-        assert_eq!(prompt.build(opus.into(), &[], None).await, built);
+        let built = new().await.build(opus.into(), &[], None, false).await;
+        assert_eq!(prompt.build(opus.into(), &[], None, false).await, built);
+        assert_eq!(prompt.build(opus.into(), &[], None, false).await, built);
         let warned = ui.warnings();
         assert_eq!(warned.len(), 1, "{warned:?}");
         assert!(warned[0].contains("system prompt template failed"));

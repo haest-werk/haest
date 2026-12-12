@@ -31,6 +31,7 @@ async fn left_by_an_earlier_process(fs: &Arc<MemFs>, reopened: u32) {
         depth: 1,
         description: "scout".into(),
         subagent_type: None,
+        omit_context: false,
         model_spec: "fake:main-model".into(),
         last_turn: "Your last turn ended with your answer".into(),
         reopened,

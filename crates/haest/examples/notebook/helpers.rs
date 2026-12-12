@@ -176,7 +176,7 @@ impl SubagentParent for NodeHelpers {
     fn base_tools(&self) -> Tools {
         self.base.clone()
     }
-    async fn system_prompt(&self, _model: &str, tools: &[ToolRef]) -> String {
+    async fn system_prompt(&self, _model: &str, tools: &[ToolRef], _omit_context: bool) -> String {
         let reads_only = !tools
             .iter()
             .any(|t| t.name() == "Write" || t.name() == "Edit");
