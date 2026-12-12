@@ -326,24 +326,12 @@ impl Durable {
                 return unread(resumed);
             }
         }
-        self.new_turn(agent, &text, jobs, sink).await
-    }
-
-    /// `text` as a turn of its own, under the next key.
-    async fn new_turn(
-        &mut self,
-        agent: &mut Agent,
-        text: &str,
-        jobs: Option<&JobHub>,
-        sink: &mut dyn EventSink,
-    ) -> TurnOutcome {
-        let control = agent.control();
         // Stopped in the busy period before anything ran, `run_durable`
         // ends at once, journaling nothing, its input unread; the key it
         // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
         begin_turn(jobs, Some(&key));
-        let run = agent.run_durable(&key, text, sink).await;
+        let run = agent.run_durable(&key, &text, sink).await;
         self.ended(&key, run, &control, true).await
     }
 

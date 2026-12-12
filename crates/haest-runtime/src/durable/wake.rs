@@ -54,8 +54,8 @@ impl Durable {
     /// next thing the model reads. A turn that ends before it reads it, for
     /// any reason (the human's stop, a failure, a cap), leaves it queued:
     /// it is taken off again and comes back unread. A wake already in the
-    /// file ends the wait the same way. When the file shows nothing waits
-    /// any more, `input` runs as a turn of its own.
+    /// file ends the wait the same way, and so does the file showing the
+    /// run no longer waits.
     ///
     /// An end that cannot be recorded (the file cannot be read first,
     /// refuses the write, or does not show it read back) ends nothing:
@@ -73,11 +73,9 @@ impl Durable {
     ) -> TurnOutcome {
         let control = agent.control();
         match self.session.wake(Woken::Message).await.map_err(wake_failed) {
-            Ok(()) | Err(WakeError::Woken) => {}
-            Err(WakeError::NotWaiting) => {
-                self.disarm();
-                return self.new_turn(agent, &input.text(), jobs, sink).await;
-            }
+            // A wake already in the file ends the wait the same way, and so
+            // does the file showing the run no longer waits.
+            Ok(()) | Err(WakeError::Woken | WakeError::NotWaiting) => {}
             Err(error) => {
                 // One string for the human here and the turn's end, which is
                 // all a peer sees of it.

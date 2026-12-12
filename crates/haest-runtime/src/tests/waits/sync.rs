@@ -1,8 +1,8 @@
 //! What a wake reads before it writes: memory brought up to date with the
 //! session file. A read that fails then writes nothing and says so
 //! (`WakeError::Read`); a wake another writer already put in the file is
-//! found; a waiting run only the file holds is reloaded; and a run the
-//! file shows over runs typed input as a turn of its own.
+//! found; a waiting run only the file holds is reloaded; and typed input
+//! over a run the file shows ended still runs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -133,10 +133,10 @@ async fn a_reload_that_cannot_read_writes_nothing() {
 }
 
 /// Memory says the turn waits, but the file shows its run ended. The
-/// human's input then runs as a turn of its own: it is not steered into
-/// the ended run, nor handed back unread.
+/// wake's sync finds nothing waiting, and the human's input still runs:
+/// it is neither refused nor handed back unread.
 #[tokio::test]
-async fn input_over_a_run_the_file_shows_ended_runs_as_its_own_turn() {
+async fn input_over_a_run_the_file_shows_ended_still_runs() {
     let (mut rt, model, mem) = waiting_on_go(fills()).await;
     let run = rt.waiting().unwrap().run.as_str().to_string();
     let ended = json!({"type": "run_end", "t": 999, "key": run, "stop_reason": "end_turn"});

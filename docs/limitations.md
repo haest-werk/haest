@@ -268,7 +268,9 @@ Sessions:
   `WakeError::Record` when the wake is known not to be in the file
   (it could not be written, or the file does not show it after); a
   record that landed whole is taken when the file shows it, even
-  when its write reported failure. When the write reported failure
+  when its write reported failure. A file that cannot be read before
+  the write is `WakeError::Read`: nothing was written, and the event
+  can be sent again. When the write reported failure
   and the file cannot be read to tell, the wake is refused as
   unknown (`WakeError::Unknown`): do not send it again until the
   file can be read. If such a wake did land and the process
