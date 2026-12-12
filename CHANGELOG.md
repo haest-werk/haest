@@ -95,13 +95,14 @@ terminal's question apart from an approval (Fixes, below).
   for the entry's models (`false` turns one off; a model it does not
   name keeps the row's say, and one with no row is on)
   (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
-  `EntryProblem::NudgeTextEnd`), and the setting `quiet_nudge_off`
-  (`HAEST_QUIET_NUDGE_OFF`, `--quiet-nudge-off`; `Settings::quiet_nudge_off`):
-  the models that get no quiet nudge, each an exact spec or a prefix
-  ending in `*` (`*` for every model), the user's off switch for any
-  model, a built-in provider's included (T142, PLAN D102). Empty by
-  default, and in every profile. haest-config's `Kind::ModelPatterns`
-  is its kind: model-spec patterns, checked as `[cache.models]` keys are.
+  `EntryProblem::NudgeTextEnd`), and the setting `[quiet_nudge]`
+  (`HAEST_QUIET_NUDGE`, `--quiet-nudge`; haest-settings' `QuietNudge`,
+  `Settings::quiet_nudge`): `include` (default `["*"]`) and `exclude`
+  (default none; exclude wins), model-spec patterns checked as
+  `[cache.models]` keys are (an exact spec, or a prefix ending in `*`).
+  A model is nudged when it is included, not excluded, and its facts
+  allow it: the user's switch for any model, a built-in provider's
+  included (T142, PLAN D102). No profile sets either key.
   haest-core's scripted provider says "out of script on the quiet nudge"
   when its script runs out on one.
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
@@ -856,8 +857,10 @@ terminal's question apart from an approval (Fixes, below).
   `interactive_tools: &BTreeSet<String>`: the server's tools that ask
   the human, as a config's `interactive_tools` names them (T142, PLAN
   D102). A host with none passes `&BTreeSet::new()`.
-- haest-settings' `Settings` gains the field `quiet_nudge_off` (empty in
-  `Settings::bare`, T142): a struct literal without `..` names it.
+- haest-settings' `Settings` gains the field `quiet_nudge`, the
+  `[quiet_nudge]` table (`QuietNudge::default()` in `Settings::bare`:
+  include every model, exclude none; T142): a struct literal without `..`
+  names it.
 - haest-runtime: `BuildOptions` gains `settles_when_idle` (T135) and is
   `#[non_exhaustive]` now, so a field it gains later breaks no host
   (its all-public fields broke hosts in 0.2.0, 0.3.0 and here): outside

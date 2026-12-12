@@ -104,8 +104,7 @@ pub(crate) fn check(def: &Def, raw: &str) -> Result<String, String> {
             .map(|w| w.to_string())
             .ok_or_else(|| format!("\"{word}\" must be one of {}", words.join(", "))),
         Kind::List(allowed) => list(word, allowed, takes_all(def.key)),
-        Kind::Patterns => patterns(word, PatternOf::Tools),
-        Kind::ModelPatterns => patterns(word, PatternOf::Models),
+        Kind::Patterns => patterns(word),
         // A variable's value keeps its spaces.
         Kind::Vars => var(raw),
         Kind::Table => crate::table::check(raw),
@@ -136,38 +135,23 @@ pub(crate) fn var_parts(checked: &str) -> (&str, &str) {
     checked.split_once('=').unwrap_or((checked, ""))
 }
 
-/// A list of tool-name ([`Kind::Patterns`]) or model-spec
-/// ([`Kind::ModelPatterns`]) patterns, each checked by haest-core's one
-/// check: what a matcher would read as no name at all is refused here,
-/// where the human can see which setting holds it.
-fn patterns(raw: &str, of: PatternOf) -> Result<String, String> {
+/// A list of tool-name patterns ([`Kind::Patterns`]), each checked by
+/// haest-core's one check: what a matcher would read as no name at all is
+/// refused here, where the human can see which setting holds it.
+fn patterns(raw: &str) -> Result<String, String> {
     let checked = list(raw, None, false)?;
-    let (names, one, two, prefix) = match of {
-        PatternOf::Models => (
-            "model spec",
-            "local:qwen3-coder",
-            "`a:x|a:y` is two specs",
-            "openrouter:mistralai/*",
-        ),
-        _ => (
-            "tool's name",
-            "Bash",
-            "`Edit|Write` is two names",
-            "mcp__github__*",
-        ),
-    };
     for item in split_list(&checked) {
-        match check_pattern(&item, of) {
+        match check_pattern(&item, PatternOf::Tools) {
             Ok(()) => {}
             // The list is split at its commas, so a space is left.
             Err(BadPattern::List) => {
                 return Err(format!(
-                    "\"{item}\" holds a space, which no {names} does: the list's items are split by `,` (`{one},{prefix}`)"
+                    "\"{item}\" holds a space, which no tool's name does: the list's names are split by `,` (`Edit,Write`)"
                 ));
             }
             Err(_) => {
                 return Err(format!(
-                    "\"{item}\" is not haest's pattern: a name (`{one}`) or a prefix ending in `*` (`{prefix}`); a regular expression is not read ({two}), and `*` only ends a prefix"
+                    "\"{item}\" is not haest's pattern: a name (`Bash`) or a prefix ending in `*` (`mcp__github__*`); a regular expression is not read (`Edit|Write` is two names), and `*` only ends a prefix"
                 ));
             }
         }

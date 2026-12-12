@@ -89,6 +89,7 @@ mod code_catalog;
 mod limits;
 mod mod_reload;
 mod queued_input;
+mod quiet_nudge;
 mod sets;
 mod settings;
 #[cfg(test)]
@@ -103,6 +104,7 @@ pub use haest_core::{context::ContextSources, skills::SkillSources, words::WordS
 pub use limits::{JsLimits, LimitSettings};
 pub use mod_reload::ModReload;
 pub use queued_input::QueuedInput;
+pub use quiet_nudge::QuietNudge;
 pub use sets::{AnvilKinds, BuiltinTools};
 pub use settings::{DEFAULT_MODEL, Settings};
 pub use timeouts::{JsTimeouts, TimeoutSettings};

@@ -15,7 +15,7 @@ use haest_core::{
 use haest_mods::HookSettings;
 use haest_settings::{
     AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
-    QueuedInput, SkillSources, TimeoutSettings,
+    QueuedInput, QuietNudge, SkillSources, TimeoutSettings,
 };
 
 use super::{
@@ -60,7 +60,7 @@ macro_rules! table {
         }
     )+};
 }
-table!(CacheSettings, TimeoutSettings, LimitSettings);
+table!(CacheSettings, TimeoutSettings, LimitSettings, QuietNudge);
 
 /// `hooks`: a table, each layer's entries appended to the ones before
 /// ([`crate::table::merge`]). A layer is read alone first, so a refusal

@@ -5,9 +5,7 @@
 
 use std::{collections::BTreeMap, fmt, time::Duration};
 
-use haest_core::__private::{
-    BadPattern, DurationIn, PatternOf, TimeUnit, check_pattern, deserialize_in,
-};
+use haest_core::__private::{DurationIn, TimeUnit, deserialize_in};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
     de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
@@ -15,6 +13,7 @@ use serde::{
 };
 
 use super::{CacheOverride, CacheSettings, CompactBeforeExpire, MinContext};
+use crate::quiet_nudge::model_pattern;
 
 /// Every key that differs from the default, in the order the type lists them.
 impl Serialize for CacheSettings {
@@ -92,25 +91,7 @@ pub(super) fn models<'de, D: Deserializer<'de>>(
 ) -> Result<BTreeMap<String, CacheOverride>, D::Error> {
     let models = BTreeMap::<String, CacheOverride>::deserialize(d)?;
     for key in models.keys() {
-        match check_pattern(key, PatternOf::Models) {
-            Ok(()) => {}
-            Err(BadPattern::Empty) => {
-                return Err(de::Error::custom(
-                    "models.\"\": an empty pattern matches no model",
-                ));
-            }
-            Err(BadPattern::List) => {
-                return Err(de::Error::custom(format!(
-                    "models.\"{key}\" is a list, and a key is one model spec or one prefix: no spec holds a `,` or a space (one table per pattern)"
-                )));
-            }
-            // Not a pattern, and a refusal newer than this match.
-            Err(_) => {
-                return Err(de::Error::custom(format!(
-                    "models.\"{key}\" is not haest's pattern: a model spec (`anthropic:claude-opus-5-5`) or a prefix ending in `*` (`openrouter:google/*`); a regular expression is not read, and `*` only ends a prefix"
-                )));
-            }
-        }
+        model_pattern(key, &format!("models.\"{key}\"")).map_err(de::Error::custom)?;
     }
     Ok(models)
 }

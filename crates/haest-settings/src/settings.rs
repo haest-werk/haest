@@ -16,7 +16,7 @@ use haest_core::{
 
 use crate::{
     CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload, QueuedInput,
-    TimeoutSettings,
+    QuietNudge, TimeoutSettings,
     sets::{AnvilKinds, BuiltinTools},
 };
 
@@ -93,11 +93,11 @@ pub struct Settings {
     /// once more with its output cap lowered to N, and the human is told.
     /// Off by default: such a 402 ends the call.
     pub clamp_max_tokens: bool,
-    /// The models that get no quiet nudge (PLAN D101, D102): each an exact
-    /// spec or a prefix ending in `*` (`*` for every model). Bare: none, so
-    /// every model the catalog or providers.json does not turn off is
+    /// Which models get the quiet nudge (`[quiet_nudge]`, PLAN D102):
+    /// those `include` matches and `exclude` does not. Bare: every model,
+    /// so every model the catalog or providers.json does not turn off is
     /// nudged.
-    pub quiet_nudge_off: Vec<String>,
+    pub quiet_nudge: QuietNudge,
     /// Where skills are found (`~/.agents/skills`, `.claude/skills`, plugins).
     pub skills: SkillSources,
     /// List the skills in the system prompt, so the model picks them on its own.
@@ -265,7 +265,7 @@ impl Settings {
             context: ContextSources::NONE,
             skills: SkillSources::default(),
             clamp_max_tokens: false,
-            quiet_nudge_off: Vec::new(),
+            quiet_nudge: QuietNudge::default(),
             skill_catalog: false,
             history_file: false,
             meter: false,

@@ -68,35 +68,42 @@ async fn a_plain_turns_job_still_running_keeps_the_nudge_away() {
     rt.shut_down().await;
 }
 
-/// The user's own off switch (`quiet_nudge_off`, T142): a model it names
-/// gets no quiet nudge, whatever the catalog says; the same model unnamed
-/// is nudged (every model is, PLAN D102).
+/// The user's own switch (`[quiet_nudge]`, T142): by default every model
+/// is nudged (PLAN D102); `include` nudges only the models it matches; a
+/// model `exclude` matches is not nudged, whatever `include` says.
 #[tokio::test]
-async fn quiet_nudge_off_turns_the_nudge_off_for_the_models_it_names() {
-    for (off, requests) in [
-        (vec!["anthropic:claude-haiku-*".into()], 1),
-        (Vec::new(), 2),
-    ] {
+async fn the_quiet_nudge_table_says_which_models_are_nudged() {
+    use haest_settings::QuietNudge;
+
+    let anthropic = || QuietNudge::default().with_include(["anthropic:*"]);
+    let cases = [
+        ("default", QuietNudge::default(), "openai:gpt-5.5", 2),
+        ("included", anthropic(), "anthropic:claude-haiku-5-5", 2),
+        ("not included", anthropic(), "openai:gpt-5.5", 1),
+        (
+            "excluded",
+            anthropic().with_exclude(["anthropic:claude-haiku-5-5"]),
+            "anthropic:claude-haiku-5-5",
+            1,
+        ),
+    ];
+    for (case, quiet_nudge, spec, requests) in cases {
         let settings = Settings {
-            model_spec: "anthropic:claude-haiku-5-5".into(),
-            quiet_nudge_off: off.clone(),
+            model_spec: spec.into(),
+            quiet_nudge,
             ..Settings::bare("/w", "/h")
         };
         let model =
             ScriptedProvider::new([text_answer("Now I'll run the tests."), text_answer("")]);
-        let inputs = RuntimeInputs::new(settings, World::files(haest_core::fs::MemFs::new()))
-            .with_models(model.resolver());
+        let world = World::files(haest_core::fs::MemFs::new());
+        let inputs = RuntimeInputs::new(settings, world).with_models(model.resolver());
         let ui = Arc::new(Recorded::default());
         let mut rt = build(inputs, ui, Deny, BuildOptions::default())
             .await
             .unwrap();
         let end = rt.human_turn("fix it", &mut |_: LoopEvent| {}).await;
-        assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
-        assert_eq!(
-            model.requests().len(),
-            requests,
-            "quiet_nudge_off = {off:?}"
-        );
+        assert_eq!(end.stop_reason, StopReason::EndTurn, "{case}: {end:?}");
+        assert_eq!(model.requests().len(), requests, "{case}");
         rt.shut_down().await;
     }
 }

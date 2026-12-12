@@ -1,7 +1,7 @@
 //! Garbage is refused, never read as a default: the error names the setting
 //! (`key`) and the layer it was given in (`at`), so a host can point at it.
 
-use haest_settings::BreakpointTtl;
+use haest_settings::{BreakpointTtl, QuietNudge};
 
 use super::*;
 
@@ -197,34 +197,49 @@ async fn a_pattern_that_would_match_nothing_is_refused_naming_the_setting() {
     );
 }
 
-/// `quiet_nudge_off` holds model specs (T142): a prefix ending in `.*` is a
-/// spec's prefix (specs hold dots), read as written; a regular expression
-/// or a `*` inside is refused, naming the setting.
+/// `[quiet_nudge]` holds model-spec patterns (T142): a prefix ending in
+/// `.*` is a spec's prefix (specs hold dots), read as written; a file's
+/// `include` takes the default's place, not a place beside it; a regular
+/// expression, a `*` inside, or a key the table does not have is refused,
+/// naming the setting.
 #[tokio::test]
-async fn quiet_nudge_off_takes_model_spec_patterns() {
+async fn quiet_nudge_takes_model_spec_patterns() {
+    let s = run("/w", &[], &[], &[]).await.unwrap().config.settings;
+    assert_eq!(
+        s.quiet_nudge,
+        QuietNudge::default(),
+        "include all, exclude none"
+    );
     let good = [(
         USER_FILE,
-        "quiet_nudge_off = [\"openrouter:openai/gpt-6.*\", \"local:*\"]",
+        "[quiet_nudge]\ninclude = [\"anthropic:*\"]\nexclude = [\"openrouter:openai/gpt-6.*\", \"local:*\"]",
     )];
     let s = run("/w", &good, &[], &[]).await.unwrap().config.settings;
-    assert_eq!(s.quiet_nudge_off, ["openrouter:openai/gpt-6.*", "local:*"]);
+    assert_eq!(s.quiet_nudge.include, ["anthropic:*"]);
+    assert_eq!(
+        s.quiet_nudge.exclude,
+        ["openrouter:openai/gpt-6.*", "local:*"]
+    );
 
     let at = file(USER_FILE);
     for (text, says) in [
         (
-            "quiet_nudge_off = [\"openrouter:(google|openai)/*\"]",
+            "[quiet_nudge]\nexclude = [\"openrouter:(google|openai)/*\"]",
             "(google|openai)",
         ),
-        ("quiet_nudge_off = [\"a*b\"]", "a*b"),
+        ("[quiet_nudge]\ninclude = [\"a*b\"]", "a*b"),
     ] {
         let err = run("/w", &[(USER_FILE, text)], &[], &[]).await.unwrap_err();
-        assert_eq!(refused(&err), Some((&at, "quiet_nudge_off")), "{err}");
+        assert_eq!(refused(&err), Some((&at, "quiet_nudge")), "{err}");
         let shown = err.to_string();
         assert!(
             shown.contains(says) && shown.contains("prefix ending in `*`"),
             "{shown}"
         );
     }
+    let unknown = [(USER_FILE, "[quiet_nudge]\nonly = [\"anthropic:*\"]")];
+    let err = run("/w", &unknown, &[], &[]).await.unwrap_err();
+    assert_eq!(refused(&err), Some((&at, "quiet_nudge")), "{err}");
 }
 
 /// A count (steps, tokens) given a fraction must not quietly become a

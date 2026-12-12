@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 
 use haest_core::{
-    __private::name_matches,
     caps::{TurnCaps, TurnCapsSource},
     catalog::{CacheFacts, InputModality, ModelFacts, ModelInfo, ModelPricing, Reasoning},
     ledger::{LedgerHooks, LedgerSnapshot},
@@ -66,12 +65,11 @@ impl ModelFacts for RuntimeHooks {
         self.0.facts.cache_facts(spec)
     }
 
-    /// The facts' answer, but for a model the `quiet_nudge_off` setting
-    /// names: the user's own off switch, for any model, a built-in
-    /// provider's included.
+    /// The facts' answer, for a model the `[quiet_nudge]` setting lets
+    /// it reach (its `include`, less its `exclude`): the user's own
+    /// switch, for any model, a built-in provider's included.
     fn nudge_text_end(&self, spec: &str) -> bool {
-        let off = (self.0.settings.quiet_nudge_off.iter()).any(|p| name_matches(spec, p));
-        !off && self.0.facts.nudge_text_end(spec)
+        self.0.settings.quiet_nudge.nudges(spec) && self.0.facts.nudge_text_end(spec)
     }
 }
 
