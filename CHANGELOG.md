@@ -14,6 +14,16 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-providers: GPT-6.3 Astra has a catalog row, over OpenRouter
+  (`openrouter:openai/gpt-6.3-astra`) and direct (`openai:gpt-6.3-astra`), so
+  a direct run books its spend and the TUI budget footer counts it (it booked
+  $0 with no row). Both are priced as OpenAI's model page and OpenRouter's
+  `/api/v1/models` state (2026-12-12): $8 per 1M input tokens, $0.40 cached,
+  $10 for a cache write (the 30 minute tier) and $40 output, on a 1,050,000
+  token window; the direct row's output cap is 128,000. Not priced: the
+  over-272K-token band ($16 / $0.80 / $20 / $60), which `ModelPricing` has no
+  field for, so a prompt that long books at the base price; and the 12 hour
+  cache write ($20), which haest does not ask for.
 - haest-core, haest-config and haest-tools: main's SendMessage
   to a subagent that ended and has idled past `subagent_wake_minutes`
   (default 4.5 minutes, 4m30s) is refused unless it sets `wake_up: true`

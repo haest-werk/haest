@@ -161,7 +161,10 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
-    use haest_core::{catalog::OpenRouterEffort, provider::parse_model_spec};
+    use haest_core::{
+        catalog::{ModelPricing, OpenRouterEffort},
+        provider::parse_model_spec,
+    };
 
     use super::*;
 
@@ -302,6 +305,35 @@ mod tests {
                 assert!(hour.is_none_or(|h| h > write), "{id}");
             }
         }
+    }
+
+    /// GPT-6.3 Astra, over OpenRouter and direct, at OpenAI's page of
+    /// 2026-12-12 (OpenRouter's `/api/v1/models` agrees): a 1,050,000 token
+    /// window, a 128,000 token output cap, $8 in, $0.40 cached, $10 for a
+    /// 30 minute cache write and $40 out. `ModelPricing` has no band for
+    /// prompts over 272K tokens ($16 / $0.80 / $20 / $60), so those books at
+    /// the base price. No 12 hour write is priced (haest sends no
+    /// `prompt_cache_options`).
+    #[test]
+    fn gpt_6_3_astra_is_a_row_over_openrouter_and_direct_at_openais_price() {
+        let c = Catalog::builtin();
+        let price = ModelPricing::new(8.0, 0.4, 40.0).with_cache_write(10.0);
+        for spec in ["openrouter:openai/gpt-6.3-astra", "openai:gpt-6.3-astra"] {
+            let row = c.model(spec).unwrap();
+            assert_eq!(row.context_window, 1_050_000, "{spec}");
+            assert_eq!(row.generation, Some(6.3), "{spec}");
+            assert_eq!(row.tier.as_deref(), Some("astra"), "{spec}");
+            assert_eq!(c.pricing(spec), Some(&price), "{spec}");
+        }
+        let direct = c.model("openai:gpt-6.3-astra").unwrap();
+        assert_eq!(direct.max_output_tokens, Some(128_000));
+        let routed = c.model("openrouter:openai/gpt-6.3-astra").unwrap();
+        assert_eq!(routed.max_output_tokens, None);
+        assert!(
+            c.reasoning("openrouter:openai/gpt-6.3-astra")
+                .unwrap()
+                .mandatory
+        );
     }
 
     /// Every Claude model haest offers over OpenRouter is a direct row too,

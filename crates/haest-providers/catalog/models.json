@@ -155,6 +155,40 @@
       "label": "OpenAI",
       "models": [
         {
+          "spec": "openrouter:openai/gpt-6.3-astra",
+          "label": "GPT-6.3 Astra",
+          "family": "openai",
+          "tier": "astra",
+          "generation": 6.3,
+          "input": [
+            "text",
+            "file",
+            "image"
+          ],
+          "contextWindow": 1050000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "pricing": {
+            "input": 8,
+            "cachedInput": 0.4,
+            "output": 40,
+            "cacheWrite": 10
+          },
+          "cache": {
+            "minCacheableTokens": 1024,
+            "ttl1h": false,
+            "toolChanges": false
+          }
+        },
+        {
           "spec": "openrouter:openai/gpt-6.2-astra",
           "label": "GPT-6.2 Astra",
           "family": "openai",
@@ -1206,6 +1240,31 @@
             "ttl1h": true,
             "prewarmMaxTokens": 0,
             "toolChanges": true
+          }
+        },
+        {
+          "spec": "openai:gpt-6.3-astra",
+          "label": "OpenAI -- GPT-6.3 Astra",
+          "family": "openai",
+          "tier": "astra",
+          "generation": 6.3,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "pricing": {
+            "input": 8,
+            "cachedInput": 0.4,
+            "output": 40,
+            "cacheWrite": 10
+          },
+          "cache": {
+            "minCacheableTokens": 1024,
+            "ttl1h": false,
+            "toolChanges": false
           }
         },
         {
