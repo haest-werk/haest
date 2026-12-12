@@ -206,17 +206,23 @@ async fn a_pre_warm_elsewhere_is_refused_and_nothing_is_sent() {
     }
 }
 
-/// On OpenRouter a model that takes no breakpoint caches by itself; an
-/// Anthropic or a Google one caches only what its breakpoints mark, and
-/// another server's caching is not known (T154 review C4).
+/// On OpenRouter a model that takes no breakpoint is taken to cache by
+/// itself, but not a Qwen one, which caches only what a breakpoint marks;
+/// an Anthropic or a Google one caches only what its breakpoints mark. On
+/// OpenAI's own API every model caches by itself, by the same check that
+/// sends its `prompt_cache_key`, and another server's caching is not known
+/// (T154 review C4, re-review NS5 and NC3).
 #[test]
-fn only_an_openrouter_model_with_no_breakpoint_caches_by_itself() {
+fn an_openrouter_model_with_no_breakpoint_and_openais_own_api_cache_by_themselves() {
     use haest_core::Provider;
     let http = || haest_http::HttpClientRef::default();
     let provider = CompatProvider::new(openrouter(), http());
     assert!(provider.caches_by_itself("openai/gpt-6.1-sol"));
+    assert!(!provider.caches_by_itself("qwen/qwen3-coder"));
     assert!(!provider.caches_by_itself("anthropic/claude-sonnet-5"));
     assert!(!provider.caches_by_itself("google/gemini-3-pro"));
-    let local = CompatProvider::new(CompatOptions::new("local", "none"), http());
-    assert!(!local.caches_by_itself("openai/gpt-6.1-sol"));
+    let openai = CompatProvider::new(CompatOptions::new("openai", "k"), http());
+    assert!(openai.caches_by_itself("gpt-6.1-sol"), "OpenAI's own API");
+    let local = CompatOptions::new("local", "none").with_base_url("http://localhost:8080/v1");
+    assert!(!CompatProvider::new(local, http()).caches_by_itself("gpt-6.1-sol"));
 }

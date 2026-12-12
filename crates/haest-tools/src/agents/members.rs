@@ -26,6 +26,7 @@ use durable::Owed;
 pub(super) use kept::KEPT_MAX;
 pub(super) use kept::{Kept, KeptAgent, Reseated};
 pub(super) use wake::{HistoryCache, Moment, WAKE_MARGIN};
+pub(super) use warm::Warming;
 
 /// Unique per hub, so the same agent name in a revived host is a different id.
 pub(super) fn run_id() -> String {
@@ -129,6 +130,10 @@ pub(super) struct Members {
     /// start was refused (it never ran) frees its name and leaves this set
     /// (`forget`).
     let_go: HashSet<String>,
+    /// Model specs whose provider refused a pre-warm (T154 re-review NS6):
+    /// the human was told once, and no member on one is pinged again in
+    /// this conversation.
+    no_prewarm: HashSet<String>,
 }
 
 impl Members {

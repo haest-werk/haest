@@ -111,7 +111,7 @@ impl Drop for Seat {
                 drop(members);
                 // Kept again on its agent: its idle ticks go on (T154).
                 if with_agent {
-                    self.hub.kept_with_agent();
+                    self.hub.keep_warm(&name);
                 }
             }
         }

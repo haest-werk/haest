@@ -164,16 +164,12 @@ pub struct WarmOutcome {
     pub cache: WarmCache,
     /// What it cost: already on the conversation's ledger.
     pub usage: Usage,
-    /// When it was sent, in the agent's clock's milliseconds
-    /// ([`Clock::now_ms`](crate::deps::Clock::now_ms)): where the cache it
-    /// read or wrote lives from.
-    pub sent_at_ms: u64,
 }
 
 impl WarmOutcome {
-    /// The outcome of a pre-warm sent at `sent_at_ms` that took `usage`: a
-    /// write if it wrote anything, else a read if it read anything.
-    pub(crate) fn from_usage(usage: Usage, sent_at_ms: u64) -> Self {
+    /// The outcome of a pre-warm that took `usage`: a write if it wrote
+    /// anything, else a read if it read anything.
+    pub(crate) fn from_usage(usage: Usage) -> Self {
         let cache = if usage.cache_write > 0 {
             WarmCache::Wrote
         } else if usage.cache_read > 0 {
@@ -181,11 +177,7 @@ impl WarmOutcome {
         } else {
             WarmCache::Uncached
         };
-        Self {
-            cache,
-            usage,
-            sent_at_ms,
-        }
+        Self { cache, usage }
     }
 }
 

@@ -34,10 +34,14 @@ terminal's question apart from an approval (Fixes, below).
   and 59m30s with `[cache] history = "1h"`; a set
   `subagent_wake_minutes` overrides it, and a subagent whose requests
   cache no history (`history = "off"`) is never asked, since a resume
-  costs the same at any time, unless its provider caches by itself
-  (OpenAI's own API, OpenRouter's models that take no breakpoint): that
-  holds the history for its own five minutes, whatever the plan says
-  (`Provider::caches_by_itself`, new, false by default). A resume past it
+  costs the same at any time, unless its provider is taken to cache by
+  itself, for at least five minutes, whatever the plan says
+  (`Provider::caches_by_itself`, new, false by default): OpenAI's own API,
+  and OpenRouter's models that take no breakpoint but Qwen's. That is an
+  assumption, since OpenRouter does not promise which of its providers
+  cache: it errs towards asking for `wake_up` on a cache that may be cold.
+  The threshold counts from when the subagent's last model call started,
+  not from when its answer came back. A resume past it
   reads the whole history again at full price. The refusal
   (`AgentError::NeedsWakeUp`, new) says the cache is cold, about how many
   tokens a resume reads again (what the subagent's last model call read),
@@ -53,7 +57,8 @@ terminal's question apart from an approval (Fixes, below).
   `After(Duration)`; `Never`; `WakeAfter::checks`), the
   `subagent_wake_minutes` setting (unset by default; a
   number of minutes, a fraction too, as every time setting is; 0 is
-  `Never`), `CachePlan::history_ttl`,
+  `Never`, and so is `After(Duration::ZERO)`), `CachePlan::history_ttl`,
+  `Agent::cache_refreshed_ms`,
   `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
   `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
   Agent tool's descriptions teach it, so the tool listing changes.
@@ -62,18 +67,24 @@ terminal's question apart from an approval (Fixes, below).
   2026-12-12, ANVIL t152-followups Q8): with `[cache] keep_warm` on it is
   pinged before its cache expires, for at most `keep_warm_minutes` after
   its own last model call, and with `compact_before_expire` on it is
-  compacted, on disk too. The hub runs these on a timer of its own,
-  whatever main is doing: during main's turns too, and while a host holds
-  its session (a line prompt waiting). Each ping and compaction is on the
-  conversation's spend, as main's are; a ping keeps the cache warm from
-  when it was sent (`WarmOutcome::sent_at_ms`, new), so a subagent kept
-  warm needs no `wake_up` to be resumed. Its ticks stop when it is let go
-  (`/clear`, resumed as often as it may be, or pushed out of memory by
-  newer ones), a tick running then included, and the timer ends with the
-  hub. A resume while a ping or a compaction is out stops it and waits
-  for it. A subagent's own agent tools now hold its hub weakly, so one
+  compacted, on disk too. The hub runs each subagent's on a task of its
+  own, whatever main is doing: during main's turns too, and while a host
+  holds its session (a line prompt waiting). A ping that hangs is cut when
+  the cache it pings expires, and one that hangs or panics (logged, naming
+  the subagent) holds up no other subagent's. Each ping and compaction is
+  on the conversation's spend, as main's are; a ping keeps the cache warm
+  from when it was sent, so a subagent kept warm needs no `wake_up` to be
+  resumed. A provider that takes no pre-warm is told once per
+  conversation, and its subagents are not pinged again. Its ticks stop
+  when it is let go (`/clear`, resumed as often as it may be, or pushed
+  out of memory by newer ones), a tick running then included, and all of
+  them end with the hub, which a tick in flight does not keep alive. A
+  resume while a ping or a compaction is out stops it and waits for it. A subagent's own agent tools now hold its hub weakly, so one
   kept with its agent does not keep the hub alive. A warning from a
-  subagent's turn names it: `Subagent "scout-1": ...`.
+  subagent's turn names it: `Subagent "scout-1": ...`. A time the model
+  reads from the agent tools or Monitor that is not whole minutes says
+  minutes and seconds ("4 minutes 30 seconds"), no longer a count of
+  seconds ("270 seconds").
 - haest-core and haest-providers: a model's own output cap (T147). A
   catalog row takes `"maxOutputTokens"` (`ModelInfo::max_output_tokens`,
   set with `ModelInfo::with_max_output_tokens`; 0 clears it). A turn's
@@ -947,7 +958,8 @@ terminal's question apart from an approval (Fixes, below).
 
 - haest-core: `SubagentCaps` gains `wake_after: WakeAfter` (T148,
   T154, Added, above); a struct literal that lists every field adds it
-  (`..SubagentCaps::default()` needs nothing). A subagent that ended and
+  (`..SubagentCaps::default()` needs nothing). `WakeAfter` is
+  `#[non_exhaustive]`: a `match` on it outside haest-core needs a `_` arm. A subagent that ended and
   idled past its cache's lifetime less 30 seconds (4m30s by default) is
   now refused main's SendMessage without `wake_up`; set
   `subagent_wake_minutes = 0` to keep it as it was.

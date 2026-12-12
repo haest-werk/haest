@@ -1,5 +1,6 @@
-//! T154: the table's side of a kept member's idle ticks (hub/warm.rs): which
-//! are due, the tick a resume stops, and what a tick changed.
+//! T154: the table's side of a kept member's idle ticks (hub/warm.rs): the
+//! task that keeps one warm, what a tick changed, and the models whose
+//! provider takes no pre-warm.
 
 use std::sync::Arc;
 
@@ -8,11 +9,24 @@ use tokio_util::sync::CancellationToken;
 use super::{Kept, KeptAgent, Members, Moment};
 use crate::agents::sidechain::Meta;
 
+/// What the task that keeps one kept member warm runs on
+/// ([`Members::start_warm`]).
+pub(in crate::agents) struct Warming {
+    /// Its agent.
+    pub agent: KeptAgent,
+    /// Stops the task, and the tick it runs: a resume, its letting go, or
+    /// the hub's end fires it.
+    pub stop: CancellationToken,
+    /// Its provider took no pre-warm before: no ping is sent.
+    pub no_ping: bool,
+}
+
 impl Kept {
     /// When its agent's next idle tick is due, in its clock's milliseconds
     /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)); None
     /// when none is: its history is on disk only, its ticks ended, or a tick
     /// or a resume has its agent now.
+    #[cfg(test)]
     fn next_tick(&self) -> Option<u64> {
         self.agent.as_ref()?.try_lock().ok()?.next_cache_tick()
     }
@@ -32,44 +46,29 @@ impl Kept {
 
 impl Members {
     /// The earliest of the kept members' next idle ticks.
+    #[cfg(test)]
     pub(in crate::agents) fn next_cache_tick(&self) -> Option<u64> {
         self.kept.iter().filter_map(Kept::next_tick).min()
     }
 
-    /// The kept members whose idle tick is due at `now`, and the time due
-    /// is up to: each one's that has come, or else the earliest (the one a
-    /// caller woke for, on a clock that has not quite reached it).
-    pub(in crate::agents) fn due_ticks(&self, now: u64) -> (Vec<String>, u64) {
-        let Some(earliest) = self.next_cache_tick() else {
-            return (Vec::new(), now);
-        };
-        let due = now.max(earliest);
-        let names = self
-            .kept
-            .iter()
-            .filter(|k| k.next_tick().is_some_and(|at| at <= due));
-        (names.map(|k| k.me.name.clone()).collect(), due)
-    }
-
-    /// `name`'s idle tick starts, while it is still due by `due`: its agent,
-    /// and the token that stops it, which a resume fires
-    /// ([`take_kept`](Members::take_kept)) and so does `cancel`. None when it
-    /// is no longer kept here, its tick is no longer due (a turn ran it
-    /// meanwhile), or one is running on it already.
-    pub(in crate::agents) fn start_tick(
+    /// The task that keeps `name` warm starts, under `hub_stop`: the one
+    /// before it, if any, stops. None when it is not kept with its agent.
+    pub(in crate::agents) fn start_warm(
         &mut self,
         name: &str,
-        due: u64,
-        cancel: &CancellationToken,
-    ) -> Option<(KeptAgent, CancellationToken)> {
+        hub_stop: &CancellationToken,
+    ) -> Option<Warming> {
         let kept = self.kept.iter_mut().find(|k| k.me.name == name)?;
-        if kept.tick.is_some() || !kept.next_tick().is_some_and(|at| at <= due) {
-            return None;
-        }
         let agent = kept.agent.clone()?;
-        let token = cancel.child_token();
-        kept.tick = Some(token.clone());
-        Some((agent, token))
+        kept.stop_tick();
+        let stop = hub_stop.child_token();
+        kept.tick = Some(stop.clone());
+        let no_ping = self.no_prewarm.contains(&kept.model_spec);
+        Some(Warming {
+            agent,
+            stop,
+            no_ping,
+        })
     }
 
     /// `name`'s idle tick on `agent` ended, its cache refreshed at `warmed`
@@ -88,7 +87,6 @@ impl Members {
         if !kept.agent.as_ref().is_some_and(|a| Arc::ptr_eq(a, agent)) {
             return None;
         }
-        kept.tick = None;
         if warmed.is_some() {
             kept.cache_used = warmed;
         }
@@ -96,5 +94,11 @@ impl Members {
             kept.history_tokens = tokens;
         }
         Some(kept.meta())
+    }
+
+    /// `spec`'s provider refused a pre-warm: no member on it is pinged
+    /// again in this conversation.
+    pub(in crate::agents) fn takes_no_prewarm(&mut self, spec: &str) {
+        self.no_prewarm.insert(spec.to_string());
     }
 }

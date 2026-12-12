@@ -4,7 +4,10 @@
 //! A plan that caches no history needs no flag at any idle time, whatever
 //! the setting; a set one overrides the lifetime. On paused time.
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, atomic::AtomicU64},
+    time::Duration,
+};
 
 use haest_core::{
     Provider, ProviderRequest, ProviderStream,
@@ -13,15 +16,15 @@ use haest_core::{
     testing::{ScriptedProvider, text_answer},
 };
 use serde_json::json;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use super::{
     super::super::{
         fake::Host,
-        support::{Rig, agent},
+        support::{Rig, Script, agent, say},
     },
     MSG, NAME, answers,
-    wake::{main_sends_later, wake_after},
+    wake::{main_sends_later, wake_after, wall_clock},
 };
 use crate::agents::{AgentError, MAIN_AGENT, SubagentCaps, SubagentParent};
 
@@ -133,4 +136,27 @@ async fn a_provider_that_caches_by_itself_is_cold_past_its_own_five_minutes() {
         assert!(!refused_on(at, caps(), plan(), host()).await);
         assert!(refused_on(at + MS, caps(), plan(), host()).await);
     }
+}
+
+/// A final answer that takes two minutes: the member's cache was last used
+/// as that model call started, not as its turn ended, so three minutes after
+/// the end it is five minutes old, and cold (T154 re-review NS2).
+#[tokio::test(start_paused = true)]
+async fn a_slow_final_answer_ages_the_cache_from_when_it_was_asked() {
+    let slow: Script = Box::new(|_, _| {
+        Box::pin(async {
+            sleep(Duration::from_secs(120)).await;
+            say("done")
+        })
+    });
+    let mut r = Rig::new(main_sends_later(&json!({})), slow, SubagentCaps::default());
+    let (start, slept) = (Instant::now(), Arc::new(AtomicU64::new(0)));
+    r.adjust(move |deps| deps.with_clock(wall_clock(start, &slept)));
+    r.turn("go").await;
+    sleep(Duration::from_secs(180)).await;
+    let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(
+        matches!(said, Err(AgentError::NeedsWakeUp { .. })),
+        "{said:?}"
+    );
 }

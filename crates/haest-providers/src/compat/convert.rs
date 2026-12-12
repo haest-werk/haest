@@ -58,11 +58,27 @@ fn cache_marker(flavor: CompatFlavor, model: &str, ttl: CacheTtl) -> Option<Valu
     }
 }
 
-/// Whether OpenRouter's `model` caches by itself: one that takes no
-/// breakpoint ([`cache_marker`]). Another server's caching is not known.
-pub(super) fn caches_by_itself(flavor: CompatFlavor, model: &str) -> bool {
-    flavor == CompatFlavor::OpenRouter
-        && cache_marker(flavor, model, CacheTtl::FiveMinutes).is_none()
+/// Whether `model` is taken to cache by itself where `opts` send, for at
+/// least five minutes: every model on OpenAI's own API ([`openai_own`]),
+/// and on OpenRouter one that takes no breakpoint ([`cache_marker`]), but
+/// not a Qwen one, which caches only what a breakpoint marks. Taken, not
+/// known: OpenRouter does not say which of its providers cache by
+/// themselves, nor for how long. Erring towards true asks a resume to wake a
+/// member whose cache may be cold; erring the other way would let it read a
+/// cold history at full price unasked. Another server's caching is not
+/// known.
+pub(super) fn caches_by_itself(opts: &CompatOptions, model: &str) -> bool {
+    let flavor = opts.flavor;
+    openai_own(opts)
+        || (flavor == CompatFlavor::OpenRouter
+            && cache_marker(flavor, model, CacheTtl::FiveMinutes).is_none()
+            && !model.starts_with("qwen/"))
+}
+
+/// Whether `opts` send to OpenAI's own API ([`is_openai_api`]): the one
+/// check for what only it takes and does.
+fn openai_own(opts: &CompatOptions) -> bool {
+    opts.flavor != CompatFlavor::OpenRouter && is_openai_api(opts.base_url())
 }
 
 /// The last of `tools` (the function tools, before any server tool) with a
@@ -102,7 +118,7 @@ pub(super) fn key_extras(opts: &CompatOptions, req: &ProviderRequest) -> Map<Str
             extras.insert("session_id".into(), json!(key));
         }
         (CompatFlavor::OpenRouter, _, _) => {}
-        (_, _, Some(key)) if is_openai_api(opts.base_url()) => {
+        (_, _, Some(key)) if openai_own(opts) => {
             extras.insert("prompt_cache_key".into(), json!(key));
         }
         _ => {}

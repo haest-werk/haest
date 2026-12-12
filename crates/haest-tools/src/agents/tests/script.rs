@@ -82,7 +82,8 @@ impl Provider for Roles {
     /// A subagent's request may go out as a pre-warm (T154), main's not.
     fn check_prewarm(&self, req: &ProviderRequest) -> Result<(), PrewarmRefused> {
         if of_subagent(req) {
-            return Ok(());
+            // As the subagents' own model says, when there is one.
+            return (self.sub_model.as_ref()).map_or(Ok(()), |m| m.check_prewarm(req));
         }
         let provider = self.id().to_string();
         Err(PrewarmRefused::Unsupported { provider })

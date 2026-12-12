@@ -2,8 +2,8 @@
 //! into. A resume while a ping or a compaction is in flight stops the tick,
 //! waits for it (no deadlock), goes on from the history the tick left, and
 //! no write of the tick's lands after the resume's newer generation. A tick
-//! stopped from outside, or by a resume that did not start, leaves the
-//! member ticking. On paused time.
+//! stopped by a resume that did not start leaves the member ticking. On
+//! paused time.
 
 use std::{
     path::Path,
@@ -22,7 +22,6 @@ use haest_core::{
 use haest_settings::CacheSettings;
 use serde_json::json;
 use tokio::{sync::Notify, time::sleep};
-use tokio_util::sync::CancellationToken;
 
 use super::{
     super::super::{
@@ -223,26 +222,6 @@ async fn a_resume_while_a_compaction_is_in_flight_goes_on_from_what_it_left() {
     let meta = Path::new(DIR).join(format!("{NAME}.meta.json"));
     let meta = fs.read_to_string(&meta).await.unwrap();
     assert!(meta.contains("\"reopened\":1"), "{meta}");
-}
-
-/// A tick its caller stops mid-ping leaves the member ticking: the hub's
-/// timer pings it when its next tick is due.
-#[tokio::test(start_paused = true)]
-async fn an_outer_cancel_during_a_ping_keeps_the_member_ticking() {
-    let model = Gated::new(Hold::FirstPing, vec![text_answer("done")]);
-    let fs = Arc::new(MemFs::new());
-    let mut r = rig_on(&model, &fs, main_sends_later(&json!({})), keep_warm(HOUR));
-    r.turn("go").await;
-    // The earliest tick counts as due: this one goes out now.
-    let outer = CancellationToken::new();
-    let (hub, stop) = (r.hub.clone(), outer.clone());
-    let tick = tokio::spawn(async move { hub.cache_tick(&stop).await });
-    model.entered.notified().await;
-    outer.cancel();
-    tick.await.unwrap();
-    assert!(r.hub.next_cache_tick().is_some(), "still ticking");
-    sleep(Duration::from_secs(4 * 60 + 31)).await;
-    assert_eq!(pings(&r), 2, "the stopped ping, then the timer's");
 }
 
 /// A resume that does not start (the host refuses it) after it stopped the

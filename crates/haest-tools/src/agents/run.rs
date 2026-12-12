@@ -141,26 +141,33 @@ pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
 /// when it is set, else what each subagent's own cache says, its lifetime
 /// less [`WAKE_MARGIN`]. None when the check is off.
 pub(super) fn idle_said(wake_after: WakeAfter) -> Option<String> {
+    if !wake_after.checks() {
+        return None;
+    }
     let left = |ttl: CacheTtl| wall_clock(ttl.lifetime().saturating_sub(WAKE_MARGIN));
-    match wake_after {
-        WakeAfter::Never => None,
-        WakeAfter::After(after) => Some(format!("for more than {}", wall_clock(after))),
-        WakeAfter::FollowsCache => Some(format!(
+    Some(match wake_after {
+        WakeAfter::After(after) => format!("for more than {}", wall_clock(after)),
+        // FollowsCache, and any way a later haest-core adds.
+        _ => format!(
             "for longer than its prompt cache lives, less {} ({} on a five-minute cache, {} on an hour's)",
             wall_clock(WAKE_MARGIN),
             left(CacheTtl::FiveMinutes),
             left(CacheTtl::OneHour),
-        )),
-    }
+        ),
+    })
 }
 
-/// A wall clock as the model reads it: whole minutes, else seconds.
+/// A wall clock as the model reads it, in whole seconds: minutes, then
+/// what is left in seconds ("4 minutes 30 seconds").
 pub(crate) fn wall_clock(time: Duration) -> String {
-    match time.as_secs() {
-        60 => "1 minute".to_string(),
-        s if s % 60 == 0 => format!("{} minutes", s / 60),
-        1 => "1 second".to_string(),
-        s => format!("{s} seconds"),
+    let count = |n: u64, unit: &str| match n {
+        1 => format!("1 {unit}"),
+        n => format!("{n} {unit}s"),
+    };
+    match (time.as_secs() / 60, time.as_secs() % 60) {
+        (0, s) => count(s, "second"),
+        (m, 0) => count(m, "minute"),
+        (m, s) => format!("{} {}", count(m, "minute"), count(s, "second")),
     }
 }
 

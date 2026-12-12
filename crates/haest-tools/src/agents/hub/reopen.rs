@@ -145,9 +145,13 @@ impl SubagentHub {
     /// for one whose durable run goes on later. One reopened as often as one
     /// may be is used up, its history never copied.
     pub(super) async fn keep(&self, run: &Run, agent: Agent, ending: &Ending) -> u32 {
-        // Its idle time starts as its turn ends, not once its files are written.
+        // Its idle time starts as its turn ends, not once its files are
+        // written; its cache's age as its last model call started, not as
+        // the answer came back (T154 re-review NS2).
         let deps = self.0.parent.deps();
         let ended = Some(Moment::now(deps.clock()));
+        let refreshed = agent.cache_refreshed_ms();
+        let cache_used = refreshed.map(|ms| Moment::at(deps.clock(), ms)).or(ended);
         let max = self.0.caps.resumes;
         let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
@@ -167,7 +171,7 @@ impl SubagentHub {
             persisted: false,
             last_turn: last_turn(ending),
             ended,
-            cache_used: ended,
+            cache_used,
             cache,
             history_tokens: agent.context_tokens(),
             reopened,
@@ -187,7 +191,7 @@ impl SubagentHub {
         kept.agent = Some(Arc::new(Mutex::new(agent)));
         let left = self.lock_members().keep(kept, max);
         if left > 0 {
-            self.kept_with_agent();
+            self.keep_warm(name);
         }
         left
     }

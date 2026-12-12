@@ -22,8 +22,8 @@ pub(in crate::agents) const KEPT_MAX: usize = 32;
 
 /// A kept member's agent, its history and its prompt cache's state with it
 /// (T154): what a resume goes on from, and what an idle tick refreshes
-/// ([`Agent::cache_tick`]). Shared (`Arc`) by the hub's table and a tick that
-/// runs outside the table's lock; a tokio `Mutex` held across the tick's
+/// ([`Agent::cache_tick`]). Shared (`Arc`) by the hub's table and the task
+/// that keeps it warm, outside the table's lock; a tokio `Mutex` held across the tick's
 /// model call, so one tick or one resume has it at a time: single-flight is
 /// the point (RS-INT-5). A tick holds it across its write of the history
 /// it compacted too, on purpose: a resume that took the member meanwhile
@@ -64,8 +64,9 @@ pub(in crate::agents) struct Kept {
     /// Messages that reached it while a reopen's start ran, which the host
     /// then refused: steered into the next reopen.
     pub pending: Vec<String>,
-    /// Stops the idle tick running on its agent now, if one is: a resume
-    /// that takes the agent does not wait for a ping (T154).
+    /// Stops the task that keeps it warm, and the tick that task runs now,
+    /// if one does: a resume that takes the agent does not wait for a ping
+    /// (T154).
     pub tick: Option<CancellationToken>,
 }
 
@@ -76,7 +77,8 @@ impl Kept {
         Some(agent.lock().await.history().to_vec())
     }
 
-    /// The idle tick running on its agent, if one is, stops (T154).
+    /// The task that keeps it warm, if one does, stops, and so does the
+    /// tick it runs (T154).
     pub(in crate::agents) fn stop_tick(&mut self) {
         if let Some(tick) = self.tick.take() {
             tick.cancel();
@@ -167,6 +169,7 @@ impl Members {
         self.kept.iter_mut().for_each(Kept::drop_agent);
         self.kept.clear();
         self.evicted.clear();
+        self.no_prewarm.clear();
         let running = self.live.iter().map(|m| m.me.name.clone());
         self.let_go.extend(running);
         // One whose turn just ended, its keeping not decided, belongs to the

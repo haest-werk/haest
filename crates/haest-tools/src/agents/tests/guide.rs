@@ -90,6 +90,27 @@ fn wake_up_is_taught_only_while_the_check_is_on() {
     assert!(!send(off));
 }
 
+/// Unset, the thresholds read as a person says them: "4 minutes 30
+/// seconds", "59 minutes 30 seconds", not a count of seconds (T154
+/// re-review NC6).
+#[test]
+fn the_derived_thresholds_read_in_minutes_and_seconds() {
+    let opts = AgentToolOptions {
+        caps: Some(SubagentCaps::default()),
+        reopen: true,
+        ..AgentToolOptions::default()
+    };
+    let said = described(AgentRef::main(), opts);
+    assert!(
+        said.contains("4 minutes 30 seconds on a five-minute cache"),
+        "{said}"
+    );
+    assert!(
+        said.contains("59 minutes 30 seconds on an hour's"),
+        "{said}"
+    );
+}
+
 /// A cap of 0 is no cap: caps all 0 say what no caps say, and one cap on
 /// says only that one.
 #[test]

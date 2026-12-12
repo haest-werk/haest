@@ -302,11 +302,15 @@ pub trait Provider: Send + Sync {
         false
     }
 
-    /// Whether `model` caches the prompt by itself here, for the provider's
-    /// own time, whatever breakpoints a request's
-    /// [`cache`](ProviderRequest::cache) plan places (OpenAI's own API, and
-    /// OpenRouter's models that take no breakpoint): a request's history is
-    /// then cached with no breakpoint on it, for about five minutes.
+    /// Whether `model` is taken to cache the prompt by itself here, whatever
+    /// breakpoints a request's [`cache`](ProviderRequest::cache) plan
+    /// places: a request's history is then taken to be cached with no
+    /// breakpoint on it, for at least five minutes. An assumption, not a
+    /// fact a provider reports: haest's providers say true for OpenAI's own
+    /// API and for OpenRouter's models that take no breakpoint (but Qwen's),
+    /// whose caching OpenRouter does not promise. True is the side to err
+    /// on: a caller then asks for a member to be woken whose cache may be
+    /// cold, where false would let it read a cold history at full price.
     ///
     /// The default says false: the plan's breakpoints are what is cached.
     fn caches_by_itself(&self, _model: &str) -> bool {

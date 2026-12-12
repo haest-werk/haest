@@ -139,6 +139,15 @@ impl Agent {
         Some(state.last_refresh_ms?.saturating_add(every))
     }
 
+    /// When the prompt cache was last refreshed, in the agent's clock's
+    /// milliseconds ([`Clock::now_ms`](crate::deps::Clock::now_ms)): as the
+    /// last request that read or wrote it started (the loop's last answered
+    /// model call, or a later pre-warm). Its lifetime counts from there, not
+    /// from when the answer came back. None before the first answered call.
+    pub fn cache_refreshed_ms(&self) -> Option<u64> {
+        self.cache.last_refresh_ms
+    }
+
     /// One idle tick: asks the policy what to do
     /// ([`CachePolicy::on_idle`](super::CachePolicy::on_idle)) and does it
     /// if haest's own checks pass. A ping goes out only while the cache is

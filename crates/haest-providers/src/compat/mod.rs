@@ -112,8 +112,10 @@ pub enum CompatFlavor {
 /// [`prewarm`](haest_core::ProviderRequest::prewarm) request to an
 /// `anthropic/` model on OpenRouter goes out as the real request capped at
 /// `max_tokens: 1` (OpenRouter does not honour 0); every other is refused
-/// ([`check_prewarm`](Self::check_prewarm)). An OpenRouter model that takes
-/// no breakpoint caches by itself ([`Provider::caches_by_itself`](haest_core::Provider::caches_by_itself)).
+/// ([`check_prewarm`](Self::check_prewarm)). Every model on OpenAI's own
+/// API, and an OpenRouter model that takes no breakpoint (a Qwen one
+/// excepted), is taken to cache by itself
+/// ([`Provider::caches_by_itself`](haest_core::Provider::caches_by_itself)).
 ///
 /// # Examples
 ///
@@ -137,7 +139,7 @@ pub struct CompatProvider {
 
 sender_provider!(CompatProvider, CompatOptions;
     fn caches_by_itself(&self, model: &str) -> bool {
-        caches_by_itself(self.opts.flavor, model)
+        caches_by_itself(&self.opts, model)
     }
 );
 

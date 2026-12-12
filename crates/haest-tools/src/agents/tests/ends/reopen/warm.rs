@@ -1,9 +1,9 @@
 //! T154 (Q8): a kept member's prompt cache between main's turns, under the
-//! `[cache]` setting's own policy, as main's, on the hub's own timer:
+//! `[cache]` setting's own policy, as main's, on a task of its own:
 //! `keep_warm` pings it within `keep_warm_time` of its last model call, each
 //! ping on the conversation's spend, and a member kept warm is hot (Q7);
 //! `compact_before_expire` compacts it, on disk too. Its ticks end when it
-//! is let go, and the timer with the hub. On paused time, on a host wall
+//! is let go, and the task with the hub. On paused time, on a host wall
 //! clock that follows it: each test only sleeps.
 
 use std::{
@@ -34,7 +34,7 @@ use super::{
 use crate::agents::{AgentDirectory, AgentMessage, MAIN_AGENT, Sidechains, SubagentCaps};
 
 /// $3 in, $0.30 a read, $15 out, $3.75 a five-minute write: a ping pays.
-fn priced() -> ModelPricing {
+pub(super) fn priced() -> ModelPricing {
     ModelPricing::new(3.0, 0.3, 15.0).with_cache_write(3.75)
 }
 
@@ -276,15 +276,4 @@ async fn compact_before_expire_compacts_a_kept_member_and_its_copy_on_disk() {
     let resumed = model.requests().pop().unwrap();
     assert!(!holds_the_brief(&resumed.messages), "the brief was cut");
     assert!(resumed.messages.len() < 16, "{}", resumed.messages.len());
-}
-
-/// The hub's idle tick is run from a task of its own on any runtime thread:
-/// its future must be `Send` (compile-only).
-#[tokio::test]
-async fn cache_tick_is_send() {
-    fn is_send<T: Send>(_: &T) {}
-    let r = Rig::new(answers(), answers(), SubagentCaps::default());
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let future = r.hub.cache_tick(&cancel);
-    is_send(&future);
 }

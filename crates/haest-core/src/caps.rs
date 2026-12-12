@@ -178,15 +178,19 @@ pub struct SubagentCaps {
 /// assert_eq!(WakeAfter::default(), WakeAfter::FollowsCache);
 /// assert!(WakeAfter::After(Duration::from_secs(600)).checks());
 /// assert!(!WakeAfter::Never.checks());
+/// // Zero is the check turned off, as `subagent_wake_minutes = 0` reads.
+/// assert!(!WakeAfter::After(Duration::ZERO).checks());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum WakeAfter {
     /// Once it idled longer than its own cache lives, less 30 seconds: the
     /// lifetime its last model call cached its history for, so 4m30s on a
     /// five-minute cache and 59m30s on an hour's (T154). The default.
     #[default]
     FollowsCache,
-    /// Once it idled longer than this, whatever its cache.
+    /// Once it idled longer than this, whatever its cache. Zero is
+    /// [`Never`](Self::Never), as the setting spells both `0`.
     After(Duration),
     /// Never: the check is off (`subagent_wake_minutes = 0`).
     Never,
@@ -194,9 +198,9 @@ pub enum WakeAfter {
 
 impl WakeAfter {
     /// Whether a message is ever refused for not waking a subagent up: all
-    /// but [`Never`](Self::Never).
+    /// but [`Never`](Self::Never) and [`After`](Self::After) zero.
     pub fn checks(self) -> bool {
-        self != Self::Never
+        !matches!(self, Self::Never | Self::After(Duration::ZERO))
     }
 }
 

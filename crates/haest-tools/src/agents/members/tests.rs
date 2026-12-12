@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ClockRef, SharedDeps, ShutWorkspace, Tools,
+    Agent, AgentDeps, AgentOptions, ClockRef, SharedDeps, ShutWorkspace, Tools, caps::WakeAfter,
     testing::ScriptedProvider,
 };
 use tokio::sync::Mutex;
@@ -271,4 +271,20 @@ fn a_restored_member_is_cold_and_needs_the_flag() {
     );
     let taken = members.take_kept("scout", &caps, "r", true, None, || Ok(None));
     assert!(matches!(taken, Ok(Some(_))), "woken");
+}
+
+/// A wake-up threshold of zero is the check turned off, as
+/// `subagent_wake_minutes = 0` reads: a cold member is resumed unwoken
+/// (T154 re-review NC2).
+#[test]
+fn a_zero_threshold_never_asks_for_the_flag() {
+    let caps = SubagentCaps {
+        wake_after: WakeAfter::After(Duration::ZERO),
+        ..SubagentCaps::default()
+    };
+    let mut members = Members::default();
+    assert!(members.restore_kept(card("scout"), caps.resumes));
+    let now = Some(moment());
+    let taken = members.take_kept("scout", &caps, "r", true, now, || Ok(None));
+    assert!(matches!(taken, Ok(Some(_))), "not asked");
 }
