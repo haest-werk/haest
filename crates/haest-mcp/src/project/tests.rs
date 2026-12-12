@@ -46,6 +46,29 @@ async fn reads_stdio_and_http_servers_in_claude_code_format() {
     );
 }
 
+/// haest's own `interactiveTools` on a server names the tools that ask the
+/// human and return before the answer (T142); absent, none; not a list of
+/// strings, the server is refused, naming the key.
+#[tokio::test]
+async fn interactive_tools_are_read_from_a_server_entry() {
+    let fs = fs_with(json!({
+        "mcpServers": {
+            "rclaude": {"type": "http", "url": "https://x/mcp", "interactiveTools": ["dialog"]},
+            "plain": {"command": "node"},
+        }
+    }));
+    let cfg = load(&fs).await.unwrap().servers;
+    assert_eq!(cfg[0].interactive_tools, BTreeSet::from(["dialog".into()]));
+    assert!(cfg[1].interactive_tools.is_empty());
+
+    let bad = fs_with(json!({"mcpServers": {"s": {"command": "x", "interactiveTools": "dialog"}}}));
+    let err = load(&bad).await.unwrap_err().to_string();
+    assert!(
+        err.contains("\"interactiveTools\" must be an array of strings"),
+        "{err}"
+    );
+}
+
 /// Claude Code's expansion: `${VAR}` and `${VAR:-default}` in command, args,
 /// env, url and headers values. An unset variable with no default is passed
 /// as written, and the host is told which server names it.

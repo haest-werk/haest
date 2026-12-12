@@ -179,7 +179,13 @@ impl McpHub {
         let mut servers = self.lock_servers();
         for (cfg, started) in configs.iter().zip(started) {
             if let Some(started) = started {
-                admit(&mut servers, &cfg.name, started, self.call_timeout);
+                admit(
+                    &mut servers,
+                    &cfg.name,
+                    started,
+                    self.call_timeout,
+                    &cfg.interactive_tools,
+                );
             }
         }
     }
@@ -205,7 +211,14 @@ impl McpHub {
     {
         let res = start::start(transport, self.connect_timeout).await;
         if let Some(started) = self.settle(name, res) {
-            admit(&mut self.lock_servers(), name, started, self.call_timeout);
+            let none = std::collections::BTreeSet::new();
+            admit(
+                &mut self.lock_servers(),
+                name,
+                started,
+                self.call_timeout,
+                &none,
+            );
         }
     }
 

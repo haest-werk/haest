@@ -1,6 +1,10 @@
 //! Which MCP servers to connect: a server's name and how to reach it.
 
-use std::{collections::BTreeMap, fmt, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    path::PathBuf,
+};
 
 use haest_http::__private::{HeaderMapNames, REDACTED, UrlDebug};
 
@@ -56,16 +60,39 @@ pub struct McpServerConfig {
     pub name: String,
     /// How to reach it.
     pub transport: McpTransport,
+    /// Its tools that put a question or a dialog in front of the human and
+    /// return before the answer (rclaude's `dialog`), by the names the
+    /// server lists them under: each is
+    /// [`interactive`](haest_core::Tool::interactive), so a reply right
+    /// after a call of one gets no quiet nudge. MCP has no annotation that
+    /// says it, so the server's config does (`interactiveTools` in
+    /// `.mcp.json`). Default none.
+    pub interactive_tools: BTreeSet<String>,
 }
 
 impl McpServerConfig {
     /// The server `name`, reached through `transport`: a [`StdioTransport`],
-    /// an [`HttpTransport`] or an [`McpTransport`].
+    /// an [`HttpTransport`] or an [`McpTransport`]; none of its tools
+    /// interactive.
     pub fn new(name: impl Into<String>, transport: impl Into<McpTransport>) -> Self {
         Self {
             name: name.into(),
             transport: transport.into(),
+            interactive_tools: BTreeSet::new(),
         }
+    }
+
+    /// This server with `tools` among its interactive ones
+    /// ([`interactive_tools`](Self::interactive_tools)), by the names it
+    /// lists them under.
+    #[must_use]
+    pub fn with_interactive_tools(
+        mut self,
+        tools: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.interactive_tools
+            .extend(tools.into_iter().map(Into::into));
+        self
     }
 }
 

@@ -453,7 +453,7 @@ flag          --mcp
 ### `mcp_config`
 
 MCP config files whose servers start too, in .mcp.json's format (Claude Code's --mcp-config): yours, so read wherever haest runs.
-Each file lists servers under `mcpServers` exactly as a project's `.mcp.json` does: `${NAME}` and `${NAME:-default}` filled in from haest's environment, a stdio server run in the working dir. They start whether `mcp` is on or not (`mcp` is the project's file only) and in any dir, trusted or not, since only you name them. A file that is not there, or not valid, is skipped with a note. A server's name is taken by the first file that lists it, then the project's `.mcp.json`; a later server of the same name is skipped, with a note. `~/x` is under your home dir, `x` under the working dir.
+Each file lists servers under `mcpServers` exactly as a project's `.mcp.json` does: `${NAME}` and `${NAME:-default}` filled in from haest's environment, a stdio server run in the working dir. A server may also name `interactiveTools` (haest's own key, `["dialog"]`): its tools that put a question or a dialog in front of you and return before you answer, as rclaude's `dialog` does. A reply with no tool call right after a call of one asked you something and waits, so it gets no quiet nudge. They start whether `mcp` is on or not (`mcp` is the project's file only) and in any dir, trusted or not, since only you name them. A file that is not there, or not valid, is skipped with a note. A server's name is taken by the first file that lists it, then the project's `.mcp.json`; a later server of the same name is skipped, with a note. `~/x` is under your home dir, `x` under the working dir.
 
 - Takes: a list: comma-separated, or a TOML array; `none` is empty
 - Default: none

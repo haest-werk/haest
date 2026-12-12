@@ -18,8 +18,11 @@ fn the_builders_set_what_the_struct_would() {
             env: BTreeMap::from([("K".into(), "v".into())]),
             cwd: Some("/p".into()),
         }),
+        interactive_tools: BTreeSet::new(),
     };
     assert_eq!(built, written);
+    let asks = built.with_interactive_tools(["dialog"]);
+    assert_eq!(asks.interactive_tools, BTreeSet::from(["dialog".into()]));
     let http = McpTransport::http("https://h.test/mcp").with_header("A", "1");
     assert_eq!(http.headers, BTreeMap::from([("A".into(), "1".into())]));
 }

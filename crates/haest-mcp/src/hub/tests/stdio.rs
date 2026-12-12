@@ -106,6 +106,28 @@ async fn a_stdio_server_leads_a_process_group_of_its_own() {
     hub.close().await;
 }
 
+/// A tool its server's config names interactive is one (T142); the
+/// server's other tools, and every tool by default, are not.
+#[tokio::test]
+async fn a_tool_its_config_names_interactive_is_interactive() {
+    let dir = TempDir::new();
+    let hub = McpHub::new();
+    let asks = sh("asks", SH_SERVER, &dir, &[]).with_interactive_tools(["pid"]);
+    let plain = sh("plain", SH_SERVER, &dir, &[]).with_interactive_tools(["other"]);
+    hub.connect(&[asks, plain]).await;
+    let interactive: Vec<(String, bool)> = (hub.tools().iter())
+        .map(|t| (t.name().to_string(), t.interactive()))
+        .collect();
+    assert_eq!(
+        interactive,
+        [
+            ("mcp__asks__pid".into(), true),
+            ("mcp__plain__pid".into(), false)
+        ]
+    );
+    hub.close().await;
+}
+
 /// Closing is MCP's stdio shutdown, to the server's whole group: its stdin
 /// closes; one that runs on gets SIGTERM, and what it started goes with it.
 #[tokio::test]

@@ -220,6 +220,16 @@ pub trait Tool: Send + Sync {
     fn read_only(&self) -> bool {
         false
     }
+    /// Its call puts a question or a dialog in front of the human, whose
+    /// answer arrives later as the person's next input, not as this call's
+    /// result (a dialog that opens and returns at once). A reply with no
+    /// tool call right after such a call asked and waits: it gets no quiet
+    /// nudge (T142, PLAN D101). A tool that asks and waits inside its own
+    /// call (an approval) is not interactive: its answer is its result.
+    /// Default false.
+    fn interactive(&self) -> bool {
+        false
+    }
     /// A program's calls of this tool may run together with its other
     /// calls (a Code program's `Promise.all`), though it is not
     /// [`read_only`](Self::read_only): each call is work of its own that

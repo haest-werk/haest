@@ -114,6 +114,10 @@ pub trait ToolWrapper: Send + Sync {
     fn read_only(&self) -> bool {
         self.inner().read_only()
     }
+    /// [`Tool::interactive`]; default the wrapped tool's.
+    fn interactive(&self) -> bool {
+        self.inner().interactive()
+    }
     /// [`Tool::runs_together`]; default the wrapped tool's.
     fn runs_together(&self) -> bool {
         self.inner().runs_together()
@@ -175,6 +179,9 @@ impl<W: ToolWrapper> Tool for W {
     }
     fn read_only(&self) -> bool {
         ToolWrapper::read_only(self)
+    }
+    fn interactive(&self) -> bool {
+        ToolWrapper::interactive(self)
     }
     fn runs_together(&self) -> bool {
         ToolWrapper::runs_together(self)

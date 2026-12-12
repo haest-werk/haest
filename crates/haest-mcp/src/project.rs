@@ -1,8 +1,9 @@
 //! The project's `.mcp.json` (Claude Code format):
-//! `{ "mcpServers": { "<name>": {command, args, env} | {type: "http", url, headers} } }`.
+//! `{ "mcpServers": { "<name>": {command, args, env} | {type: "http", url, headers} } }`,
+//! and haest's own `interactiveTools` on a server.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -236,9 +237,14 @@ fn parse_mcp_config(
             unset: Vec::new(),
         };
         if let Some(transport) = parse_server(raw, cwd, &mut fill).map_err(invalid)? {
+            let interactive: BTreeSet<String> = string_list(raw, "interactiveTools")
+                .map_err(invalid)?
+                .into_iter()
+                .collect();
             out.servers.push(McpServerConfig {
                 name: name.clone(),
                 transport,
+                interactive_tools: interactive,
             });
         }
         if !fill.unset.is_empty() {

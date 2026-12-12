@@ -125,7 +125,8 @@ pub(crate) fn mcp_kind(server: &str, tool: &str) -> String {
 /// schema the server's (a tool the server did not describe says what it is
 /// and which server it is on), and it is
 /// [`read_only`](Tool::read_only) only when the server's `readOnlyHint` says
-/// so. A tool whose server declares an `outputSchema` has it as its
+/// so, and [`interactive`](Tool::interactive) only when its server's config
+/// names it. A tool whose server declares an `outputSchema` has it as its
 /// [`output_schema`](Tool::output_schema), and a result's
 /// `structuredContent` is its [`structured`](ToolOutput::structured), when
 /// the result's text shows it ([`mcp_result_to_output`]).
@@ -146,6 +147,9 @@ pub(crate) struct McpTool {
     name: String,
     kind: String,
     read_only: bool,
+    /// Its server's config names it interactive
+    /// ([`McpServerConfig::interactive_tools`](crate::McpServerConfig::interactive_tools)).
+    interactive: bool,
     description: String,
     parameters: Value,
     /// The server's `outputSchema`, when it declares one.
@@ -176,6 +180,7 @@ impl McpTool {
                 .as_ref()
                 .and_then(|a| a.read_only_hint)
                 .unwrap_or(false),
+            interactive: false,
             description,
             parameters: Value::Object((*t.input_schema).clone()),
             output_schema: t.output_schema.map(|s| Value::Object((*s).clone())),
@@ -188,6 +193,12 @@ impl McpTool {
     /// Each call fails after `timeout` in place of [`CALL_TIMEOUT`].
     pub(crate) fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Whether its server's config names it interactive.
+    pub(crate) fn with_interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
         self
     }
 }
@@ -219,6 +230,9 @@ impl Tool for McpTool {
     }
     fn read_only(&self) -> bool {
         self.read_only
+    }
+    fn interactive(&self) -> bool {
+        self.interactive
     }
 
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {

@@ -7,8 +7,11 @@
 //!
 //! A real end is a reply with no tool call that nothing else keeps going:
 //! no steering waits (the caller landed none), the person did not stop the
-//! turn and it is not out of time, it is not winding down, and nothing the
-//! agent started can wake it later
+//! turn and it is not out of time, it is not winding down, it does not
+//! come right after a call that asked the human
+//! ([`Tool::interactive`](crate::Tool::interactive): the model asked and
+//! waits for the answer as the person's next input), and nothing the agent
+//! started can wake it later
 //! ([`AgentHooks::can_wake`](crate::AgentHooks::can_wake), asked of the
 //! agent's own hooks). A subagent's end is one too (T142): its reply goes
 //! back to its parent as its answer, and nobody is there to tell it to go
@@ -200,7 +203,31 @@ impl Agent {
     /// Whether `answer`, with no tool call and no steering landed, ends the
     /// turn for real (the module doc's conditions).
     fn real_end(&self, answer: &AssistantMessage, t: &Turn<'_>) -> bool {
-        ends_on_its_own(answer, t) && !self.deps.shared().hooks().can_wake()
+        ends_on_its_own(answer, t)
+            && !self.asked_the_human()
+            && !self.deps.shared().hooks().can_wake()
+    }
+
+    /// Whether the reply that just landed came right after a batch with an
+    /// interactive call in it ([`Tool::interactive`](crate::Tool::interactive)):
+    /// the answer before it, with only its tool results (and the loop's own
+    /// notices) between them. The last batch only: a model that opened a
+    /// dialog, worked on, and then stopped on a progress note is nudged.
+    fn asked_the_human(&self) -> bool {
+        // The reply itself is the history's last message.
+        let mut before = self.history.iter().rev().skip(1);
+        let Some(batch) = before.find_map(|m| match m {
+            Message::Assistant(a) => Some(Some(a)),
+            Message::User(u) if u.nudge.is_none() => Some(None),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let callable = self.deps.tools().callable();
+        batch
+            .into_iter()
+            .flat_map(AssistantMessage::tool_calls)
+            .any(|c| callable.get(&c.name).is_some_and(|tool| tool.interactive()))
     }
 }
 
