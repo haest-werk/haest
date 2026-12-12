@@ -186,8 +186,7 @@ impl AgentToolOptions {
     }
 
     /// SendMessage reopens a subagent that ended, however it ended
-    /// (`true`): its
-    /// description says so, and, with
+    /// (`true`): its description says so, and, with
     /// [`with_budget_caps`](Self::with_budget_caps), it takes the Agent
     /// tool's `budget` for the new turn. Off by default, and SendMessage
     /// reads as it always did.

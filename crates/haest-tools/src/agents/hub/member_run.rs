@@ -248,8 +248,27 @@ impl SubagentHub {
         self.end_run(member, end, &run.id).await;
         // Kept only now: a reopen starts a new run of the host's, which must
         // come after this one's end. One kept says it can be reopened.
-        let left = self.keep(&run, &agent, &ending);
-        let text = text + &self.reopen_note(&run, left);
+        // A member whose durable run goes on later is not kept: that run
+        // is its one owner (a second, stale copy would be reopened beside it).
+        let left = if keeps_unread {
+            0
+        } else {
+            self.keep(&run, &agent, &ending)
+        };
+        // What reached it as it ended and was not kept with it is told as
+        // any message after its end is: unread.
+        let queued = self.lock_members().release(&run.me.name);
+        let after = if keeps_unread {
+            String::new()
+        } else {
+            unread_after(&run.me.name, &queued)
+        };
+        let late = if keeps_unread {
+            merged(late, queued)
+        } else {
+            late
+        };
+        let text = text + &after + &self.reopen_note(&run, left, &ending);
         let resumable = run.key.is_some();
         let out = SpawnOutcome {
             text,
@@ -302,4 +321,21 @@ impl SubagentHub {
             self.0.parent.deps().services().debug(&log);
         }
     }
+}
+
+/// What reached `name` as its turn ended, told after its answer.
+fn unread_after(name: &str, queued: &[String]) -> String {
+    if queued.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\n[messages that reached \"{name}\" as it finished, unread:]\n{}",
+        queued.join("\n")
+    )
+}
+
+/// `late` and `queued`, one text; None when neither says anything.
+fn merged(late: Option<String>, queued: Vec<String>) -> Option<String> {
+    let all: Vec<String> = late.into_iter().chain(queued).collect();
+    (!all.is_empty()).then(|| all.join("\n"))
 }

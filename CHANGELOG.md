@@ -1307,14 +1307,22 @@ terminal's question apart from an approval (Fixes, below).
   `budget`; its answer arrives at main as a message, as a background
   subagent's does. It is one path with the cap-stop resume: the same
   budget, `max_subagents` count and resume count (`AgentError::ResumesUsedUp`
-  now says "ended again"). Its result says it can be resumed, whatever
-  ended it; one that ran before a restart, whose answer is typed (`schema`)
-  or that was suspended to go on later is not kept, as before. The
+  now says "ended again"). The result of one that stopped early (a cap,
+  an error, a stop) says it can be resumed; a normal answer says nothing,
+  as in Claude Code, since the Agent tool's description tells it. One that
+  ran before a restart, whose answer is typed (`schema`) or whose durable
+  run goes on later (its caller's turn suspended, or the hub suspended it)
+  is not kept: that run is its one owner. A message that reaches a member
+  as its turn ends waits for it and is read by its next turn, or, when it
+  is not kept, told with its answer as unread; it is never refused as
+  finished. One pushed out by newer ones (`KEPT_MAX`) is refused as let go
+  (`AgentError::LetGo`, new), not as finished. The
   Agent tool's guide (with `tool_guidance`) and SendMessage's description
   say that a message to an ended subagent continues it, and the guide adds
   that a subagent whose final answer says it is still working, or what it
   will do next, stopped before it finished: main continues it rather than
-  reporting its work done or redoing it. `[profiles.claude]` and
+  reporting its work done or redoing it; it also says how many resumes
+  one subagent may have, with no cap on. `[profiles.claude]` and
   `[profiles.full]` set `subagent_resumes = 8`; the bare default stays 0,
   and so does `SubagentCaps::default()`, so a host that built its hub with
   the default sees no change (the 0.8.0 tool listing is byte for byte as

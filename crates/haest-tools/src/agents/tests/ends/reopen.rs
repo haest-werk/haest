@@ -4,11 +4,14 @@
 //! background answer does (`ended`: the same for any other ending, T144).
 //! On the matrix's harness, on paused time.
 
+mod durable;
 mod ended;
 mod kept;
+mod limits;
 mod order;
 mod raised;
 mod rules;
+mod told;
 
 use std::{
     sync::{Arc, Mutex},

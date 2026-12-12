@@ -66,11 +66,8 @@ async fn an_answered_member_is_resumed_with_its_history_and_its_answer_reaches_m
         "{}",
         results[0].0
     );
-    assert!(
-        results[0].0.contains("SendMessage"),
-        "its result says it can be continued: {}",
-        results[0].0
-    );
+    // A normal answer says nothing of resuming (the Agent description does).
+    assert_eq!(results[0].0, FIRST);
     assert!(!results[1].1, "the resume is refused: {}", results[1].0);
     let answers = answers_after(&r, 1).await;
     assert_eq!(answers.len(), 1, "{answers:?}");

@@ -42,7 +42,7 @@ impl SubagentHub {
             prompt: format!(
                 "{}\n\n[{}; this message starts a new turn, under a fresh round of your caps.]",
                 message.from.frame(&message.text),
-                last_turn(&kept.ending)
+                kept.last_turn
             ),
             name: Some(run.me.name.clone()),
             model_spec: Some(kept.model_spec.clone()),
@@ -129,12 +129,12 @@ impl SubagentHub {
     /// did (`ending`), while `subagent_resumes` is above 0, its history as
     /// `agent` ended it; how many reopens it has left (0: not kept). Never
     /// one that ran before a restart, nor one whose answer is typed (it
-    /// would have nowhere to go), nor one suspended to go on later (its
-    /// turn is not over). One reopened as often as one may be is used up,
-    /// its history never copied.
+    /// would have nowhere to go); its caller does not call this for one
+    /// whose durable run goes on later. One reopened as often as one may be
+    /// is used up, its history never copied.
     pub(super) fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
         let max = self.0.caps.resumes;
-        let on = max > 0 && run.schema.is_none() && !matches!(ending, Ending::Suspended);
+        let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
             return 0;
         };
@@ -148,7 +148,7 @@ impl SubagentHub {
             subagent_type: run.subagent_type.clone(),
             model_spec: agent.model_spec().to_string(),
             history: agent.history().to_vec(),
-            ending: ending.clone(),
+            last_turn: last_turn(ending),
             reopened,
             pending: Vec::new(),
         };
@@ -159,8 +159,11 @@ impl SubagentHub {
     /// reopens): main, how to continue it, and under
     /// `subagent_budgets = main` that SendMessage's budget may raise its
     /// caps; a subagent, that main can reopen it (only main may).
-    pub(super) fn reopen_note(&self, run: &Run, left: u32) -> String {
-        if left == 0 {
+    /// Only for a turn that stopped early (a cap, an error, a stop): a
+    /// normal answer says nothing, the Agent tool's description already
+    /// says that an ended subagent can be continued (T144 F10).
+    pub(super) fn reopen_note(&self, run: &Run, left: u32, ending: &Ending) -> String {
+        if left == 0 || matches!(ending, Ending::Answered) {
             return String::new();
         }
         let name = &run.me.name;
@@ -181,16 +184,15 @@ impl SubagentHub {
 }
 
 /// How a member's last turn ended, as its next turn is told.
-fn last_turn(ending: &Ending) -> String {
+pub(super) fn last_turn(ending: &Ending) -> String {
     match ending {
         Ending::Answered => "Your last turn ended with your answer".into(),
-        Ending::Stopped => "Your last turn was stopped".into(),
+        Ending::Stopped | Ending::Suspended => "Your last turn was stopped".into(),
         Ending::CallerCancelled => {
             "Your last turn was cancelled with the turn that started it".into()
         }
         Ending::Capped { why, .. } => format!("Your last turn stopped at a cap ({why})"),
         Ending::Failed { why, .. } => format!("Your last turn failed ({why})"),
         Ending::Crashed(why) => format!("Your last turn crashed ({why})"),
-        Ending::Suspended => "Your last turn was suspended".into(),
     }
 }

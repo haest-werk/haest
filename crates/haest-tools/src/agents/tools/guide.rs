@@ -34,16 +34,21 @@ const MAIN_WAITS: &str = " Meanwhile do other work, or end your turn if nothing 
 /// it has no way to wait but a foreground call (T81 review V4).
 const SUBAGENT_WAITS: &str = " A background subagent's answer reaches you only while your turn runs: your final message is your answer, and an answer that arrives after it goes to main instead. So start one in the background only to run beside work of your own, and if you finish first, say in your answer which are still running; when you would only wait for an answer, call that subagent in the foreground.";
 
-/// What every agent is told after how it waits.
-const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives.";
+/// What every agent is told after how it waits, up to how SendMessage
+/// reaches a subagent.
+const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives. SendMessage reaches a running one by name";
 
-/// How an agent reaches a subagent that runs.
-const REACH_RUNNING: &str = " SendMessage reaches a running one by name; TaskStop stops it.";
+/// What an agent that may resume is told SendMessage reaches too (T144;
+/// Jonas, 2026-12-12): a subagent that ended is continued, its context
+/// intact.
+const REACH_ENDED: &str = ", or continues one that has ended with its context intact";
 
-/// How an agent that may resume reaches one (T144; Jonas, 2026-12-12): a
-/// subagent that ended is continued, its context intact, and an answer
-/// that says its work goes on is not a finished one.
-const REACH_ENDED: &str = " SendMessage reaches a running one by name, or continues one that has ended with its context intact; TaskStop stops it. A subagent whose final answer says it is still working on something, or what it will do next, stopped before it finished: continue it with SendMessage rather than reporting its work as done or redoing it yourself.";
+/// What stops a subagent, last in what every agent is told of reaching one.
+const REACH_STOP: &str = "; TaskStop stops it.";
+
+/// What an agent that may resume is told of an answer that says its work
+/// goes on (T144; Jonas, 2026-12-12).
+const CONTINUE: &str = " A subagent whose final answer says it is still working on something, or what it will do next, stopped before it finished: continue it with SendMessage rather than reporting its work as done or redoing it yourself.";
 
 /// The Agent tool's description under `opts`, for main (`main`) or a
 /// subagent: [`PLAIN`] with guidance off; else [`ABOUT`], how this agent
@@ -54,17 +59,27 @@ pub(super) fn description(opts: &AgentToolOptions, main: bool) -> String {
         return PLAIN.into();
     }
     let waits = if main { MAIN_WAITS } else { SUBAGENT_WAITS };
-    let reach = if opts.reopen {
-        REACH_ENDED
-    } else {
-        REACH_RUNNING
+    format!("{ABOUT}{waits}{REACH}{}{}", reach(opts), stops(opts))
+}
+
+/// What follows [`REACH`]: with resuming on, that SendMessage continues an
+/// ended subagent (how often, when the caps say it) and the rule for an
+/// answer that says its work goes on; else TaskStop.
+fn reach(opts: &AgentToolOptions) -> String {
+    if !opts.reopen {
+        return REACH_STOP.into();
+    }
+    let often = match opts.caps.map(|c| c.resumes) {
+        Some(1) => " (once each)".into(),
+        Some(n) if n > 1 => format!(" ({n} times each)"),
+        _ => String::new(),
     };
-    format!("{ABOUT}{waits}{REACH}{reach}{}", stops(opts))
+    format!("{REACH_ENDED}{often}{REACH_STOP}{CONTINUE}")
 }
 
 /// What stops each subagent, from the hub's caps: each cap that is on, the
-/// budget that can raise them, and how often one that ended can be
-/// resumed. Nothing with no caps (a host's own directory, or every cap 0).
+/// budget that can raise them. Nothing with no caps (a host's own
+/// directory, or every cap 0).
 fn stops(opts: &AgentToolOptions) -> String {
     let Some(caps) = &opts.caps else {
         return String::new();
@@ -84,12 +99,7 @@ fn stops(opts: &AgentToolOptions) -> String {
     } else {
         ""
     };
-    let resume = match caps.resumes {
-        _ if !opts.reopen => String::new(),
-        1 => " One that has ended can be resumed once.".into(),
-        n => format!(" One that has ended can be resumed {n} times."),
-    };
     format!(
-        "\n\nEach subagent stops at {at}: split a task bigger than that into several, each with its own brief{budget}.{resume}"
+        "\n\nEach subagent stops at {at}: split a task bigger than that into several, each with its own brief{budget}."
     )
 }

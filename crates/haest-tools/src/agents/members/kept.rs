@@ -8,7 +8,6 @@ use std::mem;
 use haest_core::{Message, ledger::Hold};
 
 use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
-use crate::agents::Ending;
 
 /// How many members are kept at once at most (D95): each holds its whole
 /// history. One more pushes out the oldest, whose name stays taken. Every
@@ -26,8 +25,8 @@ pub(in crate::agents) struct Kept {
     pub model_spec: String,
     /// Its history as its last turn ended.
     pub history: Vec<Message>,
-    /// How its last turn ended.
-    pub ending: Ending,
+    /// How its last turn ended, as its next turn is told it.
+    pub last_turn: String,
     /// How many times it was reopened before it stopped.
     pub reopened: u32,
     /// Messages that reached it while a reopen's start ran, which the host
@@ -35,17 +34,30 @@ pub(in crate::agents) struct Kept {
     pub pending: Vec<String>,
 }
 
+/// A member whose turn ended and whose keeping is not decided yet: its
+/// card, and the messages that reached it meanwhile.
+pub(in crate::agents) struct Closing {
+    pub id: String,
+    pub queue: Vec<String>,
+}
+
 impl Members {
-    /// Keep `kept` (reopened fewer than `max` times): the oldest kept
-    /// leaves when [`KEPT_MAX`] are. How many reopens it has left (0: not
-    /// kept, it ran when the kept ones were let go).
-    pub(in crate::agents) fn keep(&mut self, kept: Kept, max: u32) -> u32 {
+    /// Keep `kept` (reopened fewer than `max` times), with what reached it
+    /// as its turn ended: the oldest kept leaves when [`KEPT_MAX`] are
+    /// (a message to it is then refused as let go). How many reopens it has
+    /// left (0: not kept, it ran when the kept ones were let go).
+    pub(in crate::agents) fn keep(&mut self, mut kept: Kept, max: u32) -> u32 {
         if self.let_go.contains(&kept.me.name) {
             return 0;
         }
         let left = max.saturating_sub(kept.reopened);
+        if let Some(c) = self.closing.remove(&kept.me.name) {
+            kept.pending.extend(c.queue);
+        }
+        self.kept.retain(|k| k.me.name != kept.me.name);
         if self.kept.len() >= KEPT_MAX {
-            self.kept.remove(0);
+            let gone = self.kept.remove(0);
+            self.evicted.insert(gone.me.name);
         }
         self.kept.push(kept);
         left
@@ -63,6 +75,7 @@ impl Members {
     /// fresh member, which is kept as any is ([`forget`](Members::forget)).
     pub(in crate::agents) fn clear_kept(&mut self) {
         self.kept.clear();
+        self.evicted.clear();
         let running = self.live.iter().map(|m| m.me.name.clone());
         self.let_go.extend(running);
     }
@@ -86,6 +99,13 @@ impl Members {
         if self.used_up.contains(name) {
             let (name, resumes) = (name.to_string(), caps.resumes);
             return Err(AgentError::ResumesUsedUp { name, resumes });
+        }
+        if self.evicted.contains(name) {
+            let name = name.to_string();
+            return Err(AgentError::LetGo {
+                name,
+                max: KEPT_MAX,
+            });
         }
         let Some(at) = self.kept.iter().position(|k| k.me.name == name) else {
             return Ok(None);

@@ -15,16 +15,16 @@ use super::{
         lifecycle::Lifecycle,
         support::{Rig, agent, now, say},
     },
-    MSG, NAME, always_capped, answers_after, capped_then_done, finished, glob,
+    MSG, NAME, always_capped, answers_after, finished, glob,
     kept::{AGAIN, shape},
     reopenable, starts_in_background, stopped_early, told,
 };
 use crate::agents::{AgentError, MAIN_AGENT};
 
 /// The host hears a member's end before a reopen starts it again: a
-/// message while the host's end of its capped turn still runs is refused
-/// as finished, and one after it reopens it. The host's steps never
-/// overlap: start, end, start, end.
+/// message while the host's end of its capped turn still runs is queued,
+/// never refused, and read by the reopen a later message starts. The host's
+/// steps never overlap: start, end, start, end.
 #[tokio::test(start_paused = true)]
 async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
     let ends = Arc::new(Notify::new());
@@ -33,16 +33,18 @@ async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
         ..Lifecycle::default()
     });
     let main = starts_in_background();
-    let mut r = Rig::with_lifecycle(main, capped_then_done(), reopenable(1), l.clone());
+    let member = now(|req, n| match (told(req, MSG), told(req, EARLY)) {
+        (true, true) => say("done with it"),
+        (true, false) => say("done without it"),
+        _ => glob(n),
+    });
+    let mut r = Rig::with_lifecycle(main, member, reopenable(1), l.clone());
     r.turn("go").await;
     // The member stops at its cap; the host's end of that turn waits.
     sleep(Duration::from_secs(60)).await;
     assert_eq!(shape(&l), "S");
-    let finished_now = AgentError::Finished {
-        name: NAME.into(),
-        running: vec![MAIN_AGENT.to_string()],
-    };
-    assert_eq!(r.deliver(agent(MAIN_AGENT), NAME, MSG), Err(finished_now));
+    let early = r.deliver(agent(MAIN_AGENT), NAME, EARLY);
+    assert!(early.is_ok(), "queued, not refused: {early:?}");
     ends.notify_one();
     let first = answers_after(&r, 1).await;
     assert!(first.len() == 1 && stopped_early(&first[0]), "{first:?}");
@@ -52,8 +54,12 @@ async fn a_reopen_starts_only_once_the_host_heard_the_capped_turns_end() {
     ends.notify_one();
     let all = answers_after(&r, 2).await;
     assert!(all.len() == 2 && finished(&all[1]), "{all:?}");
+    assert!(all[1].contains("done with it"), "{all:?}");
     assert_eq!(shape(&l), "SESE");
 }
+
+/// A message that reaches a member as its turn ends.
+const EARLY: &str = "one more thing";
 
 /// What reaches the member while a reopen's start runs.
 const LATE: &str = "and also this";

@@ -184,8 +184,8 @@ impl SubagentHub {
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
     /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
     /// for main under `main`); main's SendMessage resumes a subagent that
-    /// ended when [`SubagentCaps::resumes`] is above 0. A
-    /// program's Agent line says `max_concurrent`.
+    /// ended when [`SubagentCaps::resumes`] is above 0. A program's Agent
+    /// line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         let mut tools = agent_tools(self.clone(), me.clone(), self.tool_options(me));
         // TaskStop over this hub and the parent's jobs: always there for

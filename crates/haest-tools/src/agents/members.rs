@@ -4,7 +4,7 @@
 //! (kept.rs).
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     mem,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -16,7 +16,9 @@ use super::{AgentError, AgentRef, MAIN_AGENT, SpawnInput, SubagentCaps};
 
 mod kept;
 
-pub(super) use kept::{Kept, Reseated};
+#[cfg(test)]
+pub(super) use kept::KEPT_MAX;
+pub(super) use kept::{Closing, Kept, Reseated};
 
 /// Unique per hub, so the same agent name in a revived host is a different id.
 pub(super) fn run_id() -> String {
@@ -118,6 +120,13 @@ pub(super) struct Members {
     kept: Vec<Kept>,
     /// Members reopened as many times as one may be, ended again.
     used_up: HashSet<String>,
+    /// Members kept, then pushed out by newer ones ([`KEPT_MAX`]): their
+    /// histories are gone.
+    evicted: HashSet<String>,
+    /// Members whose turn ended and whose keeping is not decided yet
+    /// (between [`leave`](Members::leave) and `keep`): a message that
+    /// reaches one waits here, and is read by its next turn if it is kept.
+    closing: HashMap<String, Closing>,
     /// Members running when the kept ones were let go (`clear_kept`): never
     /// kept after. A name is one member while it stays taken; a spawn whose
     /// start was refused (it never ran) frees its name and leaves this set
@@ -340,15 +349,39 @@ impl Members {
         m.pending
     }
 
-    /// Its turn ended: it leaves the table, its name stays taken.
-    pub(super) fn leave(&mut self, name: &str) {
+    /// Its turn ended: it leaves the table, its name stays taken. With
+    /// `closing` it may be kept next: a message in between waits for that
+    /// ([`queue_closing`](Self::queue_closing)).
+    pub(super) fn leave(&mut self, name: &str, closing: bool) {
         if let Some(i) = self.live.iter().position(|m| m.me.name == name) {
             let mut m = self.live.remove(i);
             if m.status == Status::Running {
                 m.status = Status::Done;
             }
+            if closing {
+                let (id, queue) = (m.id, Vec::new());
+                self.closing
+                    .insert(m.me.name.clone(), Closing { id, queue });
+            }
             self.finished.insert(m.me.name);
         }
+    }
+
+    /// `text` for `name`, whose turn just ended and whose keeping is not
+    /// decided: it waits, never refused. The member's id, for the parent's
+    /// card; None when `name` is not closing.
+    pub(super) fn queue_closing(&mut self, name: &str, text: String) -> Option<String> {
+        let c = self.closing.get_mut(name)?;
+        c.queue.push(text);
+        Some(c.id.clone())
+    }
+
+    /// `name` was not kept: what waited for it, to be told to its starter.
+    pub(super) fn release(&mut self, name: &str) -> Vec<String> {
+        self.closing
+            .remove(name)
+            .map(|c| c.queue)
+            .unwrap_or_default()
     }
 }
 

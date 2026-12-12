@@ -59,6 +59,17 @@ pub enum AgentError {
         /// How many times one agent may be resumed.
         resumes: u32,
     },
+    /// The agent ended and was kept to be resumed, then let go for newer
+    /// ones: only so many ended subagents are kept at once.
+    #[error(
+        "agent \"{name}\" was let go: at most {max} ended subagents are kept at once, and newer ones pushed it out; start a new agent for what is left"
+    )]
+    LetGo {
+        /// Its name.
+        name: String,
+        /// How many ended subagents are kept at once at most.
+        max: usize,
+    },
     /// A host's own refusal, its text for the model.
     #[error("{0}")]
     Refused(String),

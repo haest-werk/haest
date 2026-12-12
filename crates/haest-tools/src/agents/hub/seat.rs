@@ -75,7 +75,9 @@ impl Seat {
     /// Its turn ended: it leaves now, its name taken.
     pub(super) fn leave(mut self) {
         if let Some(name) = self.name.take() {
-            self.hub.lock_members().leave(&name);
+            // With resumes on, it may be kept next: a message meanwhile waits.
+            let closing = self.hub.0.caps.resumes > 0;
+            self.hub.lock_members().leave(&name, closing);
         }
     }
 }
@@ -90,7 +92,7 @@ impl Drop for Seat {
         let members = &self.hub.0.members;
         let mut members = members.lock().unwrap_or_else(PoisonError::into_inner);
         match mem::replace(&mut self.state, State::Started) {
-            State::Started => members.leave(&name),
+            State::Started => members.leave(&name, false),
             State::Reserved => drop(members.forget(&name)),
             State::Reopened(mut kept) => {
                 kept.pending.extend(members.forget(&name));
