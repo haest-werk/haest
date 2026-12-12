@@ -70,6 +70,13 @@ const O_CLOFORK: libc::c_int = 0x0800_0000;
 #[cfg(not(target_os = "macos"))]
 const O_CLOFORK: libc::c_int = 0;
 
+/// Packet mode's status byte (`TIOCPKT`): plain data, and the "read queue
+/// flushed" bit. The libc crate has them for Apple targets only; xnu's
+/// `<sys/ttycom.h>` and Linux's `<asm-generic/ioctls.h>` give both the same
+/// values (T162).
+const TIOCPKT_DATA: libc::c_int = 0;
+const TIOCPKT_FLUSHREAD: libc::c_int = 1;
+
 /// `EREDRIVEOPEN`, from xnu's `bsd/sys/errno.h`: an open of a new
 /// pseudo-terminal raced another one's close, and the kernel's own ten
 /// tries at it ran out (`vn_open_auth`, "the tty allocation race"). It is
@@ -188,12 +195,12 @@ impl Pty {
                     break;
                 };
                 match libc::c_int::from(buf[0]) {
-                    libc::TIOCPKT_DATA => {
+                    TIOCPKT_DATA => {
                         let mut shown = sink.lock().unwrap();
                         shown.extend_from_slice(&buf[1..n]);
                         asked = answers::answer(&screen, &shown, asked, &answers);
                     }
-                    status if status & libc::TIOCPKT_FLUSHREAD != 0 => unread += 1,
+                    status if status & TIOCPKT_FLUSHREAD != 0 => unread += 1,
                     _ => {}
                 }
             }
