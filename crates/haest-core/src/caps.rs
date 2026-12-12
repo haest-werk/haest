@@ -51,7 +51,8 @@ pub struct TurnCaps {
     /// Stop the turn once it has run this long (wall clock, on the host's
     /// [`SharedDeps::clock`](crate::SharedDeps::clock)), mid-step too.
     pub max_turn_time: Duration,
-    /// Stop the turn once one tool call (same input, same result) has repeated this often.
+    /// Stop the turn once one tool call (same input, same result) has repeated
+    /// this often, anywhere in the turn: other calls between do not reset it.
     pub max_repeats: u32,
     /// The model's context window, in tokens: what a threshold on
     /// [`Meter::ContextTokens`](crate::threshold::Meter::ContextTokens) takes

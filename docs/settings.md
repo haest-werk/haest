@@ -735,7 +735,8 @@ flag          --max-turn-minutes 30
 
 ### `max_repeats`
 
-The same tool call in a row before the guard stops it (0 = no cap).
+How often one tool call may repeat in a turn, anywhere in it, before the guard stops the turn (0 = no cap).
+A repeat is the same tool with the same input that returned the same result; a call whose result changes is progress, not a repeat. Each distinct call is counted on its own across the whole turn, whatever other calls come between, so a cycle (A, B, A, B) is caught as well as a call sent again at once. At half the cap (two calls at least) the model is told once that it looks stuck; at the cap the turn stops. The counts start over with each turn.
 
 - Takes: a whole number, 0 or more
 - Default: `6`

@@ -1276,6 +1276,12 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-config, haest-settings, haest-core: the `max_repeats` setting's
+  docs (`haest settings`, docs/settings.md, `CapSettings::max_repeats`)
+  said it counts the same tool call "in a row" (T149). The guard has always
+  counted one call with the same input and the same result anywhere in the
+  turn, whatever other calls come between, so an A, B, A, B cycle stops it
+  too. The docs now say so; the guard is unchanged.
 - haest-core, haest-runtime: a subagent's requests carried no routing key,
   so on a provider whose providers.json entry names a `sessionHeader`
   (OpenCode Go's `x-opencode-session`) every subagent's first request was

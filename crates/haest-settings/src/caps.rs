@@ -32,7 +32,8 @@ pub struct CapSettings {
     /// One turn's wall clock (the `max_turn_minutes` setting); zero = no
     /// cap. Bare: 60 minutes.
     pub max_turn_time: Duration,
-    /// The same tool call in a row before the guard stops it. Bare: 6.
+    /// How often one tool call (same input, same result) may repeat in a
+    /// turn, anywhere in it, before the guard stops the turn. Bare: 6.
     pub max_repeats: u32,
     /// The whole conversation's spend in USD. Bare: 20.
     pub max_conversation_usd: f64,
