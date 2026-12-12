@@ -223,8 +223,7 @@ impl Stream {
     /// frames were lost.
     pub fn from_history(messages: &[Message], missed: Option<u64>) -> Self {
         let mut s = Self::new();
-        let shown = (messages.iter().enumerate()).filter(|&(at, _)| went_by(messages, at));
-        for (_, message) in shown {
+        for message in went_by(messages) {
             match message {
                 Message::User(u) if u.nudge.is_some() => s.push(ItemKind::Guard {
                     text: u.content.clone(),

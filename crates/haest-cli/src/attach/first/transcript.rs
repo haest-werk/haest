@@ -123,11 +123,7 @@ fn still_open(f: &Frame, over: &HashSet<u64>) -> bool {
 /// ends a turn.
 pub(super) fn events(messages: Vec<Message>) -> Vec<LoopEvent> {
     let mut calls: HashMap<String, ToolCall> = HashMap::new();
-    let shown: Vec<bool> = (0..messages.len())
-        .map(|at| went_by(&messages, at))
-        .collect();
-    (messages.into_iter().zip(shown))
-        .filter_map(|(message, shown)| shown.then_some(message))
+    (went_by(&messages).cloned())
         .filter_map(|message| match message {
             Message::User(message) if message.nudge.is_some() => Some(LoopEvent::Guard {
                 text: message.content,

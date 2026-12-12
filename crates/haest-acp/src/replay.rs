@@ -31,8 +31,7 @@ pub(crate) fn replay(
             .map(|t| t.kind().to_string())
             .unwrap_or_default()
     };
-    let shown = (history.iter().enumerate()).filter(|&(at, _)| went_by(history, at));
-    for (_, message) in shown {
+    for message in went_by(history) {
         match message {
             // The loop's own nudge, as the live turn told it.
             Message::User(m) if m.nudge.is_some() => tell.notice(Level::Warning, &m.content),
