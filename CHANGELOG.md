@@ -49,6 +49,21 @@ terminal's question apart from an approval (Fixes, below).
   OpenRouter and the other dialects. The OpenRouter rows name none, so
   what OpenRouter is sent does not change. `clamp_max_tokens` lowers the
   row's cap as it lowers yours.
+- haest-cli: the TUI's second row under the composer shows the
+  conversation's spend against its budget at the right, `$2.4345/$20`
+  (T147; Jonas 2026-12-12), before the key for a new line. It is dim
+  under 70% of the cap, in the warning's color from 70% and in the
+  error's from 90%, Claude Code's context-bar thresholds. It follows
+  `/budget <usd>` as soon as the cap is set. It shows in every profile
+  whenever `max_conversation_usd` is above 0, and is left out with no
+  cap. While it shows, the cost line drops its `session $X` figure. On
+  a narrow terminal the key goes first, then the spend's left side is
+  cut; the budget stays while the row holds it.
+- haest-wire and haest-session: the status snapshot carries the
+  conversation's USD cap, `Snapshot::max_usd` (JSON `maxUsd`, absent
+  with no cap or a cap of 0), filled from `DrivenStatus::max_usd`
+  (`Ledger::caps().max_usd`). A new cap goes out in a status frame as
+  it is set. An older peer ignores the key.
 - haest-providers: providers.json takes `"type": "openai-responses"`
   (T135): the entry's server speaks the Responses API through
   `ResponsesProvider`, as the built-in `openai` provider does, with the

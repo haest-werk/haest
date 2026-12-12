@@ -4,8 +4,9 @@
 //! it, as pi has them, two rows: where haest works and on which branch,
 //! with the model and its effort at the right, and `sandbox` after them
 //! while the edits stay in one; what the turn has spent (the cost line) and
-//! how full the context is, with the key for a new line at the right
-//! between turns. They follow the stream's frames (here) and are drawn
+//! how full the context is, with the conversation's spend against its
+//! budget at the right (`$2.4345/$20`, colored near the cap) and the key
+//! for a new line after it between turns. They follow the stream's frames (here) and are drawn
 //! from what they keep ([`draw`]); what does not fit a row is left out,
 //! the least needed first.
 
@@ -44,6 +45,8 @@ pub(crate) struct StatusRow {
     spent: Option<Usage>,
     /// The conversation's spend, as the last status said.
     usd: Option<SessionSpend>,
+    /// The conversation's USD cap, as the last status said; None = no cap.
+    max_usd: Option<f64>,
     /// The conversation's spend when the running turn started: a status
     /// says it only now and then, the turn's own spend comes with each of
     /// its model calls.
@@ -119,7 +122,8 @@ impl StatusRow {
                 let changed = was != next || s.waiting != self.waiting;
                 (self.queued, self.usd, self.model, self.effort, self.context) = next;
                 self.waiting.clone_from(&s.waiting);
-                changed
+                let new_cap = std::mem::replace(&mut self.max_usd, s.max_usd) != s.max_usd;
+                changed || new_cap
             }
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()

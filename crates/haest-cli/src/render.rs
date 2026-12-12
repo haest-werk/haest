@@ -58,7 +58,7 @@ pub(crate) use above::{AT_ENTER, Above};
 pub(crate) use banner::{Mascot, Welcome, effort};
 pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
-pub(crate) use cost::{SessionSpend, cost_line, share, spend};
+pub(crate) use cost::{SessionSpend, budget, cost_line, share, spend};
 pub(crate) use echo::PROMPT;
 pub(crate) use event::{EndText, Ending};
 pub(crate) use haest::wire::Level;

@@ -72,6 +72,61 @@ async fn the_status_says_when_the_conversations_spend_holds_an_estimate() {
     session.close().await;
 }
 
+/// The status says the conversation's USD cap, so a peer can show the
+/// spend against it (the TUI's `$2.4345/$20`, T147). A new cap (the
+/// human's `/budget`, a host's job) goes out on the stream as it is set,
+/// and a cap of 0 is no cap: the field goes.
+#[tokio::test]
+async fn the_status_carries_the_usd_cap_and_follows_a_new_one() {
+    use haest_core::caps::ConversationCap;
+    use haest_wire::Outbound;
+
+    use crate::Body;
+
+    let model = ScriptedProvider::new([]);
+    let caps = ConversationCaps {
+        max_usd: 20.0,
+        ..ConversationCaps::default()
+    };
+    let ledger = Ledger::new(caps, NoLedgerHooks);
+    let hub = hub();
+    let mut stream = hub.subscribe(0);
+    let session = start(charged_agent(&model, &ledger), hub);
+    let mut was = session.snapshot().await.unwrap().max_usd;
+    assert_eq!(was, Some(20.0));
+    for (cap, said) in [(40.0, Some(40.0)), (0.0, None)] {
+        let set = ledger.clone();
+        session
+            .with(move |_| Box::pin(async move { set.set_cap(ConversationCap::Usd(cap)) }))
+            .await
+            .unwrap();
+        // The first status that says another cap than the last one.
+        let published = loop {
+            let frame = stream.recv().await.unwrap();
+            if let Body::Wire(Outbound::Status(s)) = &frame.body
+                && s.max_usd != was
+            {
+                break s.max_usd;
+            }
+        };
+        assert_eq!(published, said, "after /budget {cap}");
+        was = published;
+    }
+    let without = serde_json::to_value(session.snapshot().await.unwrap()).unwrap();
+    assert_eq!(without.get("maxUsd"), None, "no cap, no field");
+    session.close().await;
+}
+
+/// A ledger with no USD cap from the start says none.
+#[tokio::test]
+async fn a_conversation_with_no_usd_cap_says_none() {
+    let model = ScriptedProvider::new([]);
+    let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
+    let session = start(charged_agent(&model, &ledger), hub());
+    assert_eq!(session.snapshot().await.unwrap().max_usd, None);
+    session.close().await;
+}
+
 /// The human's /compact runs as a host's job, and its UI says so on the
 /// hub: the stream carries a status of its own while it runs (the last one
 /// again, its state `compacting`), a peer that asks meanwhile reads the

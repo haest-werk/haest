@@ -40,13 +40,18 @@ pub(super) fn beside(left: &str, right: &[Span<'static>], width: usize) -> Optio
     Some(Line::from(spans))
 }
 
-/// `left` at a row's start, cut at its start to leave `kept` its room at
-/// the end, `width` wide: `kept` shows whenever the row holds it.
-pub(super) fn keeping(left: &str, kept: Span<'static>, width: usize) -> Line<'static> {
+/// `left` at a row's start, cut by `cut` to leave `kept` its room at the
+/// end, `width` wide: `kept` shows whenever the row holds it.
+pub(super) fn keeping(
+    left: &str,
+    kept: Span<'static>,
+    width: usize,
+    cut: fn(&str, usize) -> String,
+) -> Line<'static> {
     let room = width.saturating_sub(kept.width() + APART);
-    // A place cut to a column or two says nothing.
+    // A side cut to a column or two says nothing.
     let left = if room > 2 {
-        cut_start(left, room)
+        cut(left, room)
     } else {
         String::new()
     };

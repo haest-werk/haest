@@ -389,6 +389,7 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
         effort,
         usd,
         usd_estimated,
+        max_usd,
         messages,
         context,
         window,
@@ -404,6 +405,7 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
+    now.max_usd = *max_usd;
     now.queued = waits.inputs + waits.waiting;
     now.inputs = waits.inputs;
     now.held = waits.held;

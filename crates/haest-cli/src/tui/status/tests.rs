@@ -1,3 +1,4 @@
+mod budget;
 mod compact;
 mod estimated;
 mod queued;

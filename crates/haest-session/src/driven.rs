@@ -30,6 +30,9 @@ pub struct DrivenStatus {
     /// Some of `usd` is haest's estimate of a call cut before its provider
     /// counted it ([`LedgerSnapshot::usd_estimated`](haest_core::ledger::LedgerSnapshot::usd_estimated)).
     pub usd_estimated: bool,
+    /// Its ledger's USD cap in force ([`Ledger::caps`]); None with no
+    /// ledger or no USD cap (0).
+    pub max_usd: Option<f64>,
     /// Messages in its history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None before any.
@@ -424,13 +427,15 @@ impl Driven for Agent {
     }
 
     fn status(&self) -> DrivenStatus {
-        let spent = self.deps().shared().ledger().map(Ledger::snapshot);
+        let ledger = self.deps().shared().ledger();
+        let spent = ledger.map(Ledger::snapshot);
         DrivenStatus {
             session: String::new(),
             model_spec: self.model_spec().to_string(),
             effort: self.effort(),
             usd: spent.as_ref().map(|s| s.usd),
             usd_estimated: spent.is_some_and(|s| s.usd_estimated),
+            max_usd: ledger.map(|l| l.caps().max_usd).filter(|cap| *cap > 0.0),
             messages: Agent::history(self).len(),
             context: Some(self.context_tokens()).filter(|n| *n > 0),
             window: self.context_window(),

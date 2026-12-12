@@ -66,6 +66,11 @@ pub struct Snapshot {
     /// Absent while false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub usd_estimated: bool,
+    /// The conversation's spend cap in USD, what `usd` is held to: the
+    /// `max_conversation_usd` setting, or what `/budget <usd>` set since.
+    /// None (absent) when it has none: no ledger, or a cap of 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_usd: Option<f64>,
     /// Inputs waiting for a turn: what was sent and has not run, and what
     /// arrived for a turn nobody asked for (a background job's or
     /// subagent's end, steering a turn left unread, what a gate holds for

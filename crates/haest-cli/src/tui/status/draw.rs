@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     place::Place,
-    render::{Tone, cost_line, count, effort, phase_line, share, stop_key},
+    render::{Tone, budget, cost_line, count, effort, phase_line, share, stop_key},
     tui::transcript::ratatui_style,
 };
 
@@ -89,17 +89,21 @@ impl StatusRow {
 
     /// The two rows under the composer, `width` columns each: where, with
     /// which model, and whether in a sandbox; what the turn spent and the
-    /// context's use, and between turns the key for a new line.
+    /// context's use, the conversation's spend against its budget, and
+    /// between turns the key for a new line.
     pub(crate) fn footer(&self, width: u16) -> [Line<'static>; 2] {
         let width = usize::from(width);
+        let usd = if self.turn.phase().is_some() {
+            self.session()
+        } else {
+            self.usd
+        };
+        // With a cap, the conversation's spend shows against it, and the
+        // cost line leaves it to that.
+        let budget = self.max_usd.zip(usd).map(|(cap, spent)| budget(spent, cap));
         let mut spent: Vec<String> = Vec::new();
         if let Some(usage) = &self.spent {
-            let usd = if self.turn.phase().is_some() {
-                self.session()
-            } else {
-                self.usd
-            };
-            spent.push(cost_line(usage, usd));
+            spent.push(cost_line(usage, usd.filter(|_| budget.is_none())));
         }
         if let Some((used, window)) = self.context {
             spent.push(format!("context {}", share(used, window)));
@@ -109,10 +113,12 @@ impl StatusRow {
         } else {
             ""
         };
-        [
-            self.place_row(width),
-            sides(&spent.join(BETWEEN), key, width, cut_end),
-        ]
+        let spent = spent.join(BETWEEN);
+        let row = match budget {
+            Some(budget) => spend_row(&spent, budget, key, width),
+            None => sides(&spent, key, width, cut_end),
+        };
+        [self.place_row(width), row]
     }
 
     /// The first row under the composer, `width` wide: the place at the
@@ -136,6 +142,25 @@ impl StatusRow {
             model.push_str(BETWEEN);
         }
         let right = [Span::styled(model, dim()), marker.clone()];
-        beside(&place, &right, width).unwrap_or_else(|| keeping(&place, marker, width))
+        beside(&place, &right, width).unwrap_or_else(|| keeping(&place, marker, width, cut_start))
     }
+}
+
+/// The second row under the composer with a budget: what was spent at the
+/// left; the budget (`$2.4345/$20` in its tone, [`budget`]) at the right,
+/// then `key`. Narrow, the key goes first, then the left side is cut at its
+/// end; the budget stays while the row holds it at all.
+fn spend_row(spent: &str, (text, tone): (String, Tone), key: &str, width: usize) -> Line<'static> {
+    let budget = Span::styled(text, ratatui_style(tone.style()));
+    let with_key = [
+        budget.clone(),
+        Span::styled(format!("{BETWEEN}{key}"), dim()),
+    ];
+    let both = if key.is_empty() {
+        None
+    } else {
+        beside(spent, &with_key, width)
+    };
+    both.or_else(|| beside(spent, std::slice::from_ref(&budget), width))
+        .unwrap_or_else(|| keeping(spent, budget, width, cut_end))
 }

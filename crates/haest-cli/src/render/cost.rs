@@ -124,6 +124,31 @@ pub(crate) fn spend(usd: f64, estimated: bool) -> String {
     format!("{}${usd:.4}", about(estimated))
 }
 
+/// The share of a budget from which its figure shows in the warning's
+/// color, and the one from which it shows in the error's: Claude Code's
+/// context-bar thresholds (its status line docs, 70% and 90%).
+const WARN_AT: f64 = 0.7;
+const DANGER_AT: f64 = 0.9;
+
+/// `$2.4345/$20`: the conversation's spend against its USD cap `cap`
+/// (above 0), as [`spend`] writes a spend and the ledger a cap, in the
+/// tone that says how near the cap it is: dim under 70%, the warning's
+/// from 70%, the error's from 90%.
+pub(crate) fn budget(spent: SessionSpend, cap: f64) -> (String, Tone) {
+    let share = spent.usd / cap;
+    let tone = if share >= DANGER_AT {
+        Tone::Error
+    } else if share >= WARN_AT {
+        Tone::Warning
+    } else {
+        Tone::Dim
+    };
+    (
+        format!("{}/${cap}", spend(spent.usd, spent.estimated)),
+        tone,
+    )
+}
+
 /// `≈` before a figure that holds an estimate.
 fn about(estimated: bool) -> &'static str {
     if estimated { "≈" } else { "" }
@@ -237,6 +262,20 @@ mod tests {
         assert_eq!(dollars(&cost_line(&turn, counted(0.0018))), 2);
         assert_eq!(dollars(&cost_line(&turn, None)), 1);
         assert_eq!(dollars(&cost_line(&unpriced, counted(0.0009))), 1);
+    }
+
+    /// A spend against its budget is dim until 70% of it, in the
+    /// warning's tone from there and the error's from 90%, spent past it
+    /// too; an estimated spend is marked as any spend is.
+    #[test]
+    fn a_budget_is_dim_then_a_warning_then_an_error_as_it_nears_the_cap() {
+        let tone = |usd| budget(session(usd, false).unwrap(), 20.0).1;
+        let (dim, warn, error) = (Tone::Dim, Tone::Warning, Tone::Error);
+        let tones = [0.0, 13.9, 14.0, 17.9, 18.0, 25.0].map(tone);
+        assert_eq!(tones, [dim, dim, warn, warn, error, error]);
+        let (text, _) = budget(session(2.4345, true).unwrap(), 20.0);
+        assert_eq!(text.matches('≈').count(), 1, "{text}");
+        assert_eq!(counts(&text), counts("$2.4345/$20"), "{text}");
     }
 
     /// The turn's end says how long it worked, when it was done (where a

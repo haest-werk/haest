@@ -520,6 +520,21 @@ fn an_estimated_spend_is_the_line_it_is() {
     );
 }
 
+/// The conversation's USD cap rides beside its spend as `maxUsd` (T147);
+/// with no cap the key is absent, as in every frame above.
+#[test]
+fn a_usd_cap_is_the_line_it_is() {
+    let mut capped = Snapshot::default();
+    capped.usd = Some(2.4345);
+    capped.max_usd = Some(20.0);
+    capped.last_seq = 6;
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    pinned(
+        &framer.stamp(Path::main(), Outbound::Status(capped)),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","usd":2.4345,"maxUsd":20.0,"queued":0,"messages":0,"lastSeq":6}"#,
+    );
+}
+
 /// A compaction as it happens: a context size is left out when nothing
 /// measured or estimated it.
 #[test]
