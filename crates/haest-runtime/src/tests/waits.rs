@@ -4,8 +4,9 @@
 //! is sent (with its payload), or early when a message comes in. The
 //! review's edges: a compaction while it waits (compaction.rs), an alarm
 //! that rings before its time (alarm.rs), the events sent to it
-//! (events.rs), one sent while the disk is full (full_disk.rs), a rewind
-//! while it waits (rewind.rs), a record a newer haest wrote to it
+//! (events.rs), one sent while the disk is full (full_disk.rs), a wake the
+//! session file shows otherwise than its write reported (read_back.rs), a
+//! rewind while it waits (rewind.rs), a record a newer haest wrote to it
 //! (newer.rs).
 
 use std::{sync::Arc, time::Duration};
@@ -26,8 +27,10 @@ use crate::{
 mod alarm;
 mod compaction;
 mod events;
+mod fills;
 mod full_disk;
 mod newer;
+mod read_back;
 mod rewind;
 
 /// Where the wall clock starts in a test that moves it itself
