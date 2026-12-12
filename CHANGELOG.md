@@ -1261,6 +1261,24 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-core, haest-runtime: a subagent's requests carried no routing key,
+  so on a provider whose providers.json entry names a `sessionHeader`
+  (OpenCode Go's `x-opencode-session`) every subagent's first request was
+  refused with `400 Request is missing x-opencode-session` (T143), and on
+  OpenRouter no subagent request had a `session_id`, so its prompt cache
+  hits were down to chance. Only
+  main's agent had a key: the runtime set it on main's `AgentOptions`,
+  which the subagent hub never sees. The conversation's key now lives on
+  its deps (`SharedDeps::with_routing_key`, new, read back with
+  `SharedDeps::routing_key`), and every agent built on them routes by it:
+  the conversation's own agent by the key itself, a subagent
+  (`AgentDeps::with_subagent`) by the key with `/<its id>` after it, so
+  its prompt cache routes with itself, as OpenCode's own client gives a
+  child session its own id. A key set on `AgentOptions::with_routing_key`
+  still wins. haest-runtime sets the session id there instead of on
+  main's options. Two calls outside the loop route too: compaction's
+  standalone (cold) summary sends the agent's key, and WebFetch's prompt
+  run sends `<session id>/web-fetch`.
 - haest-gui: the stream drew a person's line, the model's answer and
   thinking, a tool's result, the guard's nudge and the lines the window
   says itself (a refusal's reason a haest gave) as they came, so a bidi

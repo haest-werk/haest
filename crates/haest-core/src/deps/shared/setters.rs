@@ -110,4 +110,10 @@ setters! {
 
     /// These deps checking `thresholds` as every turn runs.
     with_thresholds(thresholds: Thresholds<TurnSite>) { thresholds = thresholds }
+
+    /// These deps routing every model call of the conversation by `key`
+    /// ([`routing_key`](SharedDeps::routing_key)): something stable for it,
+    /// such as its session id. A gateway that routes by a session header
+    /// refuses a request without one.
+    with_routing_key(key: impl Into<String>) { routing_key = Some(key.into()) }
 }

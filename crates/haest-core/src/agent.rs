@@ -225,10 +225,15 @@ impl fmt::Debug for Agent {
 
 impl Agent {
     /// An idle agent with `deps` and `opts`. Nothing is sent until [`Agent::run`].
+    /// It routes by the options' key, else by its deps'
+    /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key), a
+    /// subagent's with its id after it).
     pub fn new(deps: AgentDeps, opts: AgentOptions) -> Self {
         let thresholds = Watch::new(deps.shared().thresholds().clone());
         let mut call_ids = CallIds::default();
         call_ids.saw(&opts.history);
+        let mut cache = opts.cache;
+        cache.routing_key = cache.routing_key.or_else(|| deps.routing_key());
         Self {
             history: opts.history,
             model_spec: opts.model_spec,
@@ -237,7 +242,7 @@ impl Agent {
             control: AgentControl::new(),
             side_spend: Usage::default(),
             thresholds: SharedWatch::new(thresholds),
-            cache: CacheState::new(opts.cache),
+            cache: CacheState::new(cache),
             holds_open: false,
             compactions: 0,
             prefix: None,

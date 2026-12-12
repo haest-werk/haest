@@ -48,14 +48,15 @@ pub struct SharedDeps {
     remedies: Remedies,
     run_store: Option<RunStoreRef>,
     thresholds: Thresholds<TurnSite>,
+    routing_key: Option<String>,
 }
 
 impl SharedDeps {
     /// The minimum: models, a working directory and a workspace. Everything
     /// else off: no spill directory, [`NoHooks`], [`NoServices`],
     /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no thinking
-    /// text asked for, no output cap, no web search, no remedies, no run store;
-    /// the guard's nudges are the only thresholds.
+    /// text asked for, no output cap, no web search, no remedies, no run
+    /// store, no routing key; the guard's nudges are the only thresholds.
     pub fn new(
         models: impl Into<ModelResolverRef>,
         cwd: impl Into<PathBuf>,
@@ -78,6 +79,7 @@ impl SharedDeps {
             remedies: Remedies::default(),
             run_store: None,
             thresholds: Thresholds::default(),
+            routing_key: None,
         }
     }
 
@@ -178,6 +180,17 @@ impl SharedDeps {
     /// which have fired.
     pub fn thresholds(&self) -> &Thresholds<TurnSite> {
         &self.thresholds
+    }
+
+    /// The conversation's routing key
+    /// ([`ProviderRequest::routing_key`](crate::ProviderRequest::routing_key)),
+    /// which every agent built on these deps routes by: the conversation's
+    /// own agent as it is, a subagent with its id after it
+    /// ([`AgentDeps::with_subagent`]), unless the agent's options name its
+    /// own ([`AgentOptions::with_routing_key`](crate::AgentOptions::with_routing_key)).
+    /// None unless set: then no agent sends one.
+    pub fn routing_key(&self) -> Option<&str> {
+        self.routing_key.as_deref()
     }
 
     /// These deps with `host` in every slot a host fills: the

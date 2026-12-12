@@ -225,3 +225,50 @@ async fn the_cache_policy_and_routing_key_ride_on_every_model_call() {
     );
     assert_eq!(agent.last_cache_plan(), Some(&p.requests()[1].cache));
 }
+
+/// T143: an agent on deps that name the conversation's routing key sends
+/// it; a subagent's is that key with its id after it, so its prompt cache
+/// routes with itself; an agent's own key, from its options, wins.
+#[tokio::test]
+async fn every_agent_of_a_conversation_routes_and_a_subagent_by_its_own_key() {
+    let mut sent = Vec::new();
+    for (subagent, own) in [
+        (None, None),
+        (Some("helper-1"), None),
+        (Some("helper-1"), Some("mine")),
+    ] {
+        let p = ScriptedProvider::new([text_answer("hi")]);
+        let shared =
+            SharedDeps::new(p.resolver(), "/", ShutWorkspace).with_routing_key("session-1");
+        assert_eq!(shared.routing_key(), Some("session-1"));
+        let mut deps = AgentDeps::new(shared, Tools::new(), "sys");
+        if let Some(id) = subagent {
+            deps = deps.with_subagent(id);
+        }
+        let mut opts = AgentOptions::new("scripted:m");
+        if let Some(key) = own {
+            opts = opts.with_routing_key(key);
+        }
+        let mut agent = Agent::new(deps, opts);
+        collect(&mut agent, "hello").await;
+        let key = agent.routing_key().map(str::to_string);
+        sent.push((key, p.requests()[0].routing_key.clone()));
+    }
+    let both = |key: &str| (Some(key.to_string()), Some(key.to_string()));
+    assert_eq!(
+        sent,
+        [both("session-1"), both("session-1/helper-1"), both("mine")]
+    );
+}
+
+/// Deps that name no routing key send none, a subagent's included.
+#[tokio::test]
+async fn no_routing_key_anywhere_sends_none() {
+    let p = ScriptedProvider::new([text_answer("hi")]);
+    let shared = SharedDeps::new(p.resolver(), "/", ShutWorkspace);
+    let deps = AgentDeps::new(shared, Tools::new(), "sys").with_subagent("helper-1");
+    let mut agent = Agent::new(deps, AgentOptions::new("scripted:m"));
+    collect(&mut agent, "hello").await;
+    assert_eq!(agent.routing_key(), None);
+    assert_eq!(p.requests()[0].routing_key, None);
+}

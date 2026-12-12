@@ -224,6 +224,29 @@ async fn a_warm_reply_without_text_falls_back_to_a_standalone_summary_of_the_hea
     assert_eq!(res.summary, "COLD");
 }
 
+/// T143: the cold summary goes where the agent's loop requests go: it
+/// carries the agent's routing key, which a gateway that routes by a
+/// session header refuses a request without.
+#[tokio::test]
+async fn both_summary_requests_carry_the_agents_routing_key() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("x", "Echo", json!({}))]),
+        text_answer("COLD"),
+    ]);
+    let mut agent = agent_with(&p);
+    agent.set_routing_key("session-1");
+    let res = compact(&mut agent, &CancellationToken::new(), &CFG)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(res.path, SummaryPath::Cold);
+    let keys: Vec<_> = (p.requests().into_iter()).map(|r| r.routing_key).collect();
+    assert_eq!(
+        keys,
+        [Some("session-1".to_string()), Some("session-1".to_string())]
+    );
+}
+
 #[tokio::test]
 async fn both_paths_empty_is_an_error_and_leaves_history_untouched() {
     let p = ScriptedProvider::new([empty_answer(), empty_answer()]);

@@ -109,8 +109,10 @@ impl AgentOptions {
     /// The same, with `key` as each model call's routing key
     /// ([`ProviderRequest::routing_key`](crate::ProviderRequest::routing_key)):
     /// OpenRouter keeps requests with the same key on the provider holding
-    /// their cache. A host passes something stable for the conversation, such
-    /// as its session id. Without it none is sent. It is never a cache key:
+    /// their cache. Without it the agent routes by its deps' key
+    /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key), which a
+    /// host sets for the conversation, a subagent's with its id after it),
+    /// and with neither none is sent. It is never a cache key:
     /// what keeps one cache apart from another on OpenAI's own API is the
     /// policy's [`CachePlan::partition_key`].
     ///
@@ -132,8 +134,8 @@ impl AgentOptions {
         self.cache.policy.as_ref()
     }
 
-    /// The routing key each model call sends; None sends none. Becomes
-    /// [`Agent::routing_key`].
+    /// The routing key set here; None = the deps' ([`Agent::new`]).
+    /// Becomes [`Agent::routing_key`].
     pub fn routing_key(&self) -> Option<&str> {
         self.cache.routing_key.as_deref()
     }

@@ -84,6 +84,11 @@ pub(super) async fn summarize(
     if let Some(max) = agent.deps().shared().max_output_tokens() {
         req = req.with_max_tokens(max);
     }
+    // It routes where the loop's requests go: a gateway that routes by a
+    // session header refuses a request without the key.
+    if let Some(key) = agent.routing_key() {
+        req = req.with_routing_key(key);
+    }
     let mut cold = ask(&resolved, req, agent.deps().shared().hooks().as_ref()).await;
     agent.spent_outside_the_loop(&cold.usage);
     if let (Err(cold_why), Err(warm_why)) = (&mut cold.text, &warm.text) {
