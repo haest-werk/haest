@@ -140,13 +140,15 @@ async fn the_terminal_switches_are_auto_or_off() {
     }
 }
 
-/// Subagent budgets and resumes are off unless asked for (D22; Jonas on
-/// T46: "not by default"): the registry's examples are not its defaults.
+/// Subagent budgets are off unless asked for (D22; Jonas on T46: "not by
+/// default"): the registry's examples are not its defaults. Resumes are on
+/// everywhere, bare included (T146; Jonas 2026-12-12: "On in bare"), as
+/// every other harness continues a subagent that ended.
 #[test]
-fn subagent_budgets_and_resumes_are_off_by_default() {
+fn subagent_budgets_are_off_and_resumes_on_by_default() {
     let bare = Config::bare("/w", "/h");
     assert_eq!(bare.get("subagent_budgets").as_deref(), Some("off"));
-    assert_eq!(bare.get("subagent_resumes").as_deref(), Some("0"));
+    assert_eq!(bare.get("subagent_resumes").as_deref(), Some("8"));
 }
 
 /// `subagent_budgets` takes three words since `main` (T46): a file's

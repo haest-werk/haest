@@ -853,6 +853,14 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-core: `SubagentCaps::default().resumes` is 8 (was 0), and so is
+  the `subagent_resumes` default in every profile, bare included (T146;
+  Jonas 2026-12-12). A subagent that ended keeps its history, and
+  SendMessage to it resumes it, as Claude Code, Codex and OpenCode do. The
+  Agent tool's result and SendMessage's description say so, so a bare
+  tool listing changes. A host that wants the old behavior sets `resumes:
+  0` (`subagent_resumes = 0`). `[profiles.claude]` no longer sets it,
+  because it only restated the default.
 - haest-mcp: `McpHub::connect_transport` takes a third argument,
   `interactive_tools: &BTreeSet<String>`: the server's tools that ask
   the human, as a config's `interactive_tools` names them (T142, PLAN
@@ -1332,11 +1340,10 @@ terminal's question apart from an approval (Fixes, below).
   that a subagent whose final answer says it is still working, or what it
   will do next, stopped before it finished: main continues it rather than
   reporting its work done or redoing it; it also says how many resumes
-  one subagent may have, with no cap on. `[profiles.claude]` and
-  `[profiles.full]` set `subagent_resumes = 8`; the bare default stays 0,
-  and so does `SubagentCaps::default()`, so a host that built its hub with
-  the default sees no change (the 0.8.0 tool listing is byte for byte as
-  before). At most 32 members are kept at once, not eight, since every
+  one subagent may have, with no cap on. `subagent_resumes` is 8 by
+  default in every profile, bare included (T146; Jonas 2026-12-12: "On in
+  bare"), and so is `SubagentCaps::default().resumes` (see Breaking
+  changes). At most 32 members are kept at once, not eight, since every
   ended subagent is kept now. `AgentError::Refused` for a peer's message to
   an ended subagent says it "has ended" (was "stopped at a cap"). A
   message from main that reaches a subagent in the moment between its

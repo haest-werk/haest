@@ -152,8 +152,9 @@ pub struct SubagentCaps {
     pub budgets: SubagentBudgets,
     /// How many times one subagent that ended may be resumed: a
     /// message to it starts a new turn on its history, under a fresh round
-    /// of `usd`, `steps` and `time`. The `subagent_resumes` setting; 0 (the
-    /// default) = never, and such a subagent leaves as any other does.
+    /// of `usd`, `steps` and `time`. The `subagent_resumes` setting; 8 by
+    /// default, as Claude Code continues a subagent that ended. 0 = never,
+    /// and such a subagent leaves when its turn ends.
     pub resumes: u32,
 }
 
@@ -166,7 +167,7 @@ impl Default for SubagentCaps {
             steps: 50,
             time: Duration::from_secs(15 * 60),
             budgets: SubagentBudgets::Off,
-            resumes: 0,
+            resumes: 8,
         }
     }
 }

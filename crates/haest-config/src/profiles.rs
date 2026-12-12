@@ -33,8 +33,6 @@ const CLAUDE: RawEntries = &[
     ("monitor", "true"),
     ("web_search", "native"),
     ("clamp_max_tokens", "true"),
-    // Claude Code continues a subagent that ended with SendMessage.
-    ("subagent_resumes", "8"),
     ("mcp", "true"),
     ("workspace", "real"),
     // Claude Code hands its whole environment to what it starts.
