@@ -82,7 +82,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     cache::PrewarmRefused,
-    messages::{AssistantMessage, AssistantPart, StopReason, ToolCall, Usage},
+    messages::{AssistantMessage, AssistantPart, Message, Nudge, StopReason, ToolCall, Usage},
     provider::{
         ModelError, Provider, ProviderEvent, ProviderRequest, ProviderStream, ResolvedModel,
     },
@@ -173,9 +173,19 @@ impl Provider for ScriptedProvider {
 
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let model = req.model.clone();
+        // A test that scripted no reply to the quiet nudge is told so: it
+        // is on for every model a host's facts do not turn off.
+        let on_nudge = matches!(req.messages.last(),
+            Some(Message::User(u)) if u.nudge == Some(Nudge::Quiet));
         self.0.requests().push(req);
         let msg = self.0.answers().pop_front().unwrap_or_else(|| {
-            let mut m = error_answer("scripted provider: out of script");
+            let mut m = error_answer(if on_nudge {
+                "scripted provider: out of script on the quiet nudge (script its \
+                 reply, or turn the nudge off for this model: `nudgeTextEnd`, \
+                 `ModelFacts::nudge_text_end`)"
+            } else {
+                "scripted provider: out of script"
+            });
             m.model = model;
             m
         });

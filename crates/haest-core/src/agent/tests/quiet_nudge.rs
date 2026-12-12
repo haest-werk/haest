@@ -262,5 +262,19 @@ async fn a_re_prompt_and_the_nudge_in_one_turn() {
     );
 }
 
+/// A test that scripts no reply to the nudge fails saying so: the
+/// scripted provider names the nudge when its script runs out on one
+/// (T142 review F31).
+#[tokio::test]
+async fn a_script_out_on_the_nudge_says_so() {
+    let p = ScriptedProvider::new([text_answer("Here it is.")]);
+    let mut agent = nudged(&p);
+    let end = agent.run("question", &mut Vec::new()).await;
+
+    let error = end.error.unwrap_or_default();
+    assert!(error.contains("out of script"), "{error}");
+    assert!(error.contains("quiet nudge"), "{error}");
+}
+
 mod interactive;
 mod reply;

@@ -19,7 +19,10 @@ pub(crate) fn settings() -> Settings {
 
 /// The models these tests run on a host's own resolver
 /// ([`RuntimeInputs::with_models`](crate::RuntimeInputs::with_models)):
-/// the default, the scripted ones, and those a test switches to.
+/// the default, the scripted ones, and those a test switches to. A test on
+/// a model not listed here is nudged at its turn's end; with no reply
+/// scripted for that, the scripted provider answers "out of script on the
+/// quiet nudge": add the model here.
 const RUN_ON: [&str; 10] = [
     haest_settings::DEFAULT_MODEL,
     "scripted:m",
