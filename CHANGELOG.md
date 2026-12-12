@@ -944,7 +944,7 @@ terminal's question apart from an approval (Fixes, below).
   The `budget` parameter's description says so now: with a cap of 0 a
   value reads as any amount, and the model is told to name a `usd`
   (and `minutes`, when its own turn has a time cap). To spawn without
-  naming one, set `subagent_usd` above 0 under `[profiles.claude]`.
+  naming one, set `subagent_usd` above 0 under `[profiles.claude]` (or `[profiles.full]`).
 - haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
   is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the
   `subagent_resumes` default in every profile, bare included (T146;
