@@ -43,7 +43,10 @@ impl<U> Runtime<U> {
     /// event, something woke it already, the payload is over
     /// [`MAX_PAYLOAD_BYTES`](haest_durable::MAX_PAYLOAD_BYTES) of JSON (the
     /// model reads it whole), the `durable` setting is off, or the session
-    /// file failed. Nothing changed then.
+    /// file failed. The event was not taken, and can be sent again, in
+    /// every case but [`WakeError::Unknown`](crate::WakeError::Unknown): a
+    /// write reported failure and the file cannot be read to tell whether
+    /// it landed.
     #[cfg(feature = "durable")]
     #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
     pub async fn wake(

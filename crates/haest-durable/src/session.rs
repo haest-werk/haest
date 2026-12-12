@@ -12,7 +12,7 @@ use crate::{SessionRunStore, Waiting};
 
 mod wake;
 
-pub use wake::Wake;
+pub use wake::WakeError;
 
 /// One conversation's durable turns: the [`SessionRunStore`] over its
 /// session file, the key each turn runs under (`<session id>/<n>`, one
@@ -152,11 +152,7 @@ impl DurableSession {
     async fn read(&mut self) -> io::Result<()> {
         let text = self.store.text().await?;
         self.turns = turns_in(&text);
-        // A run whose input never landed (the process died right after its
-        // `run` record) never began: no turn to go on with, and the next
-        // turn takes the next key.
-        let open = |run: &ReplayedRun| run.end.is_none() && !run.messages.is_empty();
-        let Some(last) = last_session_run(&text).filter(open) else {
+        let Some(last) = open_run(&text) else {
             return Ok(());
         };
         match Waiting::of(&last) {
@@ -165,6 +161,24 @@ impl DurableSession {
         }
         Ok(())
     }
+
+    /// [`waiting`](Self::waiting) from the file alone: the file's last
+    /// turn, when it never ended and waits. Nothing else is touched: a
+    /// turn that stopped part way in this process (an error, a
+    /// suspension) is not made [`unfinished`](Self::unfinished), which
+    /// would put it back in front of the human's next turn.
+    async fn reload_waiting(&mut self) -> io::Result<()> {
+        let text = self.store.text().await?;
+        self.waiting = open_run(&text).as_ref().and_then(Waiting::of);
+        Ok(())
+    }
+}
+
+/// The last run in `text` when it never ended. A run whose input never
+/// landed (the process died right after its `run` record) never began:
+/// no turn to go on with, and the next turn takes the next key.
+fn open_run(text: &str) -> Option<ReplayedRun> {
+    last_session_run(text).filter(|run| run.end.is_none() && !run.messages.is_empty())
 }
 
 /// The highest turn number the `run` records in `text` name (a key's last

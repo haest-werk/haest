@@ -25,7 +25,7 @@
 //! - [`WaitTool`]: the model waits until a time or for an event; its turn
 //!   ends [`Waiting`](haest_core::StopReason::Waiting) and goes on when the
 //!   host resumes it, after a restart too. [`Waiting`] reads what a run
-//!   waits for and records what woke it ([`Woken`]).
+//!   waits for; [`DurableSession::wake`] records what woke it ([`Woken`]).
 //! - [`TimerWaker`]: the default [`Waker`](haest_core::run::Waker), tokio
 //!   timers in the process; a host's scheduler can stand in for it.
 //!
@@ -187,7 +187,7 @@ mod timer;
 mod wait;
 mod waiting;
 
-pub use session::{DurableSession, Wake};
+pub use session::{DurableSession, WakeError};
 pub use store::SessionRunStore;
 pub use timer::{MAX_SLEEP, TimerWaker};
 pub use wait::{WAIT_TOOL_NAME, WaitTool};

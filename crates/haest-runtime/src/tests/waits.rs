@@ -5,9 +5,9 @@
 //! review's edges: a compaction while it waits (compaction.rs), an alarm
 //! that rings before its time (alarm.rs), the events sent to it
 //! (events.rs), one sent while the disk is full (full_disk.rs), a wake the
-//! session file shows otherwise than its write reported (read_back.rs), a
-//! rewind while it waits (rewind.rs), a record a newer haest wrote to it
-//! (newer.rs).
+//! session file shows otherwise than its write reported (read_back.rs),
+//! what a wake reads before it writes (sync.rs), a rewind while it waits
+//! (rewind.rs), a record a newer haest wrote to it (newer.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -32,6 +32,7 @@ mod full_disk;
 mod newer;
 mod read_back;
 mod rewind;
+mod sync;
 
 /// Where the wall clock starts in a test that moves it itself
 /// ([`FakeWallClock`]): one whose check is "not before its time" cannot

@@ -1,5 +1,6 @@
 //! What a waiting run waits for ([`Waiting`]), read from its Wait call's
-//! records, and how a host records what woke it ([`Waiting::wake`]).
+//! records, and what woke it ([`Woken`]), which a host records through
+//! [`DurableSession::wake`](crate::DurableSession::wake).
 
 use haest_core::{
     run::{RecordError, Recorder, ReplayedRun, RunKey, RunStoreRef},
@@ -52,7 +53,8 @@ pub(crate) enum WaitState {
     Newer,
 }
 
-/// What woke a waiting run, as a host hands it over ([`Waiting::wake`]).
+/// What woke a waiting run, as a host hands it over
+/// ([`DurableSession::wake`](crate::DurableSession::wake)).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Woken {

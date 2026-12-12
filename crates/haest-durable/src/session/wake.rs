@@ -1,5 +1,5 @@
 //! [`DurableSession::wake`]: a wake recorded on the waiting run and read
-//! back, with the file as the truth (T91).
+//! back, with the file as the truth.
 
 use std::io;
 
@@ -9,15 +9,18 @@ use super::DurableSession;
 use crate::Woken;
 
 /// Attempts at reading a wake back after recording it, before memory
-/// takes the write as the truth (T91).
+/// takes a write that reported success as the truth. The retry covers a
+/// read that fails once and then succeeds; a disk that keeps failing
+/// fails every attempt, so they are not spaced out.
 const READ_BACK_ATTEMPTS: usize = 3;
 
-/// Why recording a wake failed: the states own their variants,
-/// never disguised as a disk failure (T91).
+/// Why [`DurableSession::wake`] took nothing, or cannot tell whether it
+/// did. Each state has its own variant, and a disk failure says whether
+/// anything was written.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum Wake {
-    /// The wait is already woken in the file.
+pub enum WakeError {
+    /// The wait is already woken.
     #[error("the wait is already woken")]
     AlreadyWoken,
     /// Nothing waits.
@@ -31,15 +34,23 @@ pub enum Wake {
         /// The one it waits for; None when it waits only for a time.
         waits_for: Option<String>,
     },
-    /// The write reported failure and the file cannot be read to
-    /// tell whether it landed: whether the wake was taken is
-    /// unknown.
+    /// The session file could not be read before anything was written:
+    /// nothing was recorded, and the same wake can be sent again once
+    /// the file reads.
+    #[error("the session file cannot be read")]
+    Read(#[source] io::Error),
+    /// The record could not be written, and the file shows it did not
+    /// land.
+    #[error(transparent)]
+    Write(RecordError),
+    /// The write reported success, but the file read back does not show
+    /// the wait ended: the record was lost.
+    #[error("the wait's end is not in the session file after its write")]
+    NotShown,
+    /// The write reported failure and the file cannot be read to tell
+    /// whether it landed: whether the wake was taken is unknown.
     #[error("the wake may or may not be recorded: the session file cannot be read")]
     Unknown,
-    /// The record could not be written, or the file does not show
-    /// the wait ended after.
-    #[error(transparent)]
-    Write(#[from] RecordError),
 }
 
 /// A wake read back from the file: shown as woken or not, or
@@ -51,79 +62,58 @@ enum ReadBack {
 
 impl DurableSession {
     /// Record `woken` on the waiting run and read it back as woken.
-    /// The file is the truth: a record the file shows was taken
-    /// however its write reported (an append that landed whole but
-    /// reported failure, its newline lost), and one the file shows
-    /// absent was not. Memory holding nothing reloads from the file
-    /// first (a failed arming read can leave a waiting run only
-    /// there), and a failed sync refuses as unknown before anything
-    /// is written: an earlier wake may already be in the file, and
-    /// writing blind could add a second. A read back that keeps
-    /// failing after a landed write notes the write in memory
-    /// instead of leaving the turn waiting against the file; after
-    /// a failed write the same unreadable file means the outcome is
-    /// unknown ([`Wake::Unknown`], T91).
+    ///
+    /// The file is the truth. Before writing, memory is brought up to date
+    /// with it: a wake already in the file is answered
+    /// [`WakeError::AlreadyWoken`] and never joined by a second, and a
+    /// waiting run only the file holds (memory lost it to a failed read) is
+    /// found. After writing, the record counts once the file shows it,
+    /// whatever its write reported. When the file cannot be read back after
+    /// a write that reported success, memory takes the write as the truth,
+    /// so the turn does not keep waiting on a wake the file holds.
     ///
     /// # Errors
     ///
-    /// [`Wake`] in its variants: [`Wake::NotWaiting`],
-    /// [`Wake::AlreadyWoken`] and [`Wake::OtherEvent`] for the
-    /// states, [`Wake::Unknown`] when the file cannot be read to
-    /// tell (before writing, or after a failed write),
-    /// [`Wake::Write`] when the record could not be written or the
-    /// file does not show it after.
-    pub async fn wake(&mut self, woken: Woken) -> Result<(), Wake> {
-        // Nothing waits in memory: the file may still hold a
-        // waiting run (the arming read at the last turn's end
-        // failed, leaving memory empty). Reload before answering
-        // not-waiting; an unreadable file is unknown, not empty.
-        if self.waiting.is_none() && self.read().await.is_err() {
-            return Err(Wake::Unknown);
+    /// [`WakeError::NotWaiting`], [`WakeError::AlreadyWoken`] and
+    /// [`WakeError::OtherEvent`] for the states, and
+    /// [`WakeError::Read`] when the file cannot be read first: nothing is
+    /// written in any of these. After the write, [`WakeError::Write`] or
+    /// [`WakeError::NotShown`] when the file does not show the record, and
+    /// [`WakeError::Unknown`] when a write that reported failure cannot be
+    /// checked.
+    pub async fn wake(&mut self, woken: Woken) -> Result<(), WakeError> {
+        let run = self.waiting.as_ref().map(|w| (w.run.clone(), w.woken));
+        match run {
+            // Taken already, whether or not the file reads now.
+            Some((_, true)) => return Err(WakeError::AlreadyWoken),
+            Some((run, false)) => _ = self.waits(&run).await.map_err(WakeError::Read)?,
+            None => self.reload_waiting().await.map_err(WakeError::Read)?,
         }
-        let Some(waiting) = self.waiting.clone() else {
-            return Err(Wake::NotWaiting);
-        };
+        let waiting = self.waiting.clone().ok_or(WakeError::NotWaiting)?;
         if waiting.woken {
-            return Err(Wake::AlreadyWoken);
-        }
-        // Sync memory with the file: a wake already there is not
-        // this write's, and must not make a failed write look
-        // landed. A failed sync writes nothing: whether an earlier
-        // wake is in the file is then unknown.
-        if self.waits(&waiting.run).await.is_err() {
-            return Err(Wake::Unknown);
-        }
-        let Some(waiting) = self.waiting.clone() else {
-            return Err(Wake::NotWaiting);
-        };
-        if waiting.woken {
-            return Err(Wake::AlreadyWoken);
+            return Err(WakeError::AlreadyWoken);
         }
         if let Woken::Event { event, .. } = &woken
             && !waiting.waits_for(event)
         {
-            return Err(Wake::OtherEvent {
+            return Err(WakeError::OtherEvent {
                 event: event.clone(),
                 waits_for: waiting.event.clone(),
             });
         }
         let store = RunStoreRef::new(self.store.clone());
-        match waiting.wake(&store, woken).await {
-            Ok(()) => match self.read_back(&waiting.run).await {
-                ReadBack::Shown(true) => Ok(()),
-                ReadBack::Shown(false) => Err(Wake::Write(RecordError::Write(io::Error::other(
-                    "the wait's end is not in the session file",
-                )))),
-                ReadBack::Unreadable => {
-                    self.note_woken();
-                    Ok(())
+        let wrote = waiting.wake(&store, woken).await;
+        match (wrote, self.read_back(&waiting.run).await) {
+            (_, ReadBack::Shown(true)) => Ok(()),
+            (Ok(()), ReadBack::Shown(false)) => Err(WakeError::NotShown),
+            (Ok(()), ReadBack::Unreadable) => {
+                if let Some(waiting) = &mut self.waiting {
+                    waiting.woken = true;
                 }
-            },
-            Err(e) => match self.read_back(&waiting.run).await {
-                ReadBack::Shown(true) => Ok(()),
-                ReadBack::Unreadable => Err(Wake::Unknown),
-                ReadBack::Shown(false) => Err(Wake::Write(e)),
-            },
+                Ok(())
+            }
+            (Err(e), ReadBack::Shown(false)) => Err(WakeError::Write(e)),
+            (Err(_), ReadBack::Unreadable) => Err(WakeError::Unknown),
         }
     }
 
@@ -138,23 +128,30 @@ impl DurableSession {
         }
         ReadBack::Unreadable
     }
-
-    /// Memory notes the recorded write as the truth (see
-    /// [`wake`](Self::wake)).
-    fn note_woken(&mut self) {
-        if let Some(waiting) = &mut self.waiting {
-            waiting.woken = true;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{path::Path, sync::Arc};
 
-    use haest_core::{MemFs, fs::FsRef, session::JsonlSessionFile};
+    use haest_core::{
+        MemFs, Message,
+        fs::FsRef,
+        session::{JsonlSessionFile, SessionRecord, SessionSink},
+    };
 
     use super::*;
+
+    /// A session over a fresh file `s1`, and the file.
+    async fn session() -> (DurableSession, Arc<JsonlSessionFile>) {
+        let fs = FsRef::new(MemFs::new());
+        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
+        file.create("s1", Path::new("/p"), 0).await.unwrap();
+        let durable = DurableSession::open(fs, file.path(), file.clone(), "s1")
+            .await
+            .unwrap();
+        (durable, file)
+    }
 
     /// RS-PUB-6: the wake future runs across await points on spawned
     /// tasks, so it must stay `Send` (compile-only; the future is
@@ -162,15 +159,37 @@ mod tests {
     #[tokio::test]
     async fn the_wake_future_is_send() {
         fn assert_send<F: Send>(_: F) {}
-        async fn wake_once(session: &mut DurableSession, woken: Woken) -> Result<(), Wake> {
+        async fn wake_once(session: &mut DurableSession, woken: Woken) -> Result<(), WakeError> {
             session.wake(woken).await
         }
-        let fs = FsRef::new(MemFs::new());
-        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
-        file.create("s1", Path::new("/p"), 0).await.unwrap();
-        let mut durable = DurableSession::open(fs, file.path(), file.clone(), "s1")
-            .await
-            .unwrap();
+        let (mut durable, _file) = session().await;
         assert_send(wake_once(&mut durable, Woken::Message));
+    }
+
+    /// A turn that stopped part way in this process (an error) leaves an
+    /// open run that does not wait. A wake then finds nothing waiting, and
+    /// changes nothing: the stopped turn is not made unfinished, which would
+    /// put it in front of the human's next turn.
+    #[tokio::test]
+    async fn a_wake_with_nothing_waiting_leaves_a_stopped_turn_alone() {
+        let (mut durable, file) = session().await;
+        let key = durable.next_key();
+        file.append(&SessionRecord::Run {
+            t: 1,
+            key: key.clone(),
+            input_hash: "0f".into(),
+            base: 0,
+        });
+        file.append(&SessionRecord::Message {
+            t: 2,
+            n: None,
+            message: Message::user("a turn that errored"),
+        });
+        file.flush().await.unwrap();
+
+        let woke = durable.wake(Woken::Message).await;
+        assert!(matches!(woke, Err(WakeError::NotWaiting)), "{woke:?}");
+        assert!(durable.unfinished().is_none(), "nothing to go on with");
+        assert_eq!(durable.next_key().as_str(), "s1/2", "the numbering holds");
     }
 }

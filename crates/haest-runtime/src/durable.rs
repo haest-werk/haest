@@ -14,31 +14,14 @@ use haest_core::{
     run::{RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
     tool::ToolContext,
 };
-use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
+use haest_durable::{DurableSession, Waiting};
 use haest_tools::{DurableJobs, JobHub, SubagentHub};
-use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{RuntimeHooks, WakeError, hooks::begin_turn, main_input::MainInput};
+use crate::{RuntimeHooks, hooks::begin_turn, main_input::MainInput};
 
 mod alarm;
-
-/// A failed [`DurableSession::wake`] in this crate's words: the two
-/// states keep their variants, never disguised as a disk failure.
-fn wake_failed(error: haest_durable::Wake) -> WakeError {
-    match error {
-        haest_durable::Wake::AlreadyWoken => WakeError::Woken,
-        haest_durable::Wake::NotWaiting => WakeError::NotWaiting,
-        haest_durable::Wake::OtherEvent { event, waits_for } => {
-            WakeError::OtherEvent { event, waits_for }
-        }
-        haest_durable::Wake::Unknown => WakeError::Unknown,
-        haest_durable::Wake::Write(error) => WakeError::Record(error),
-        // Fail closed: an outcome this haest does not know is not
-        // taken as known, so its sender is not told to resend blind.
-        _ => WakeError::Unknown,
-    }
-}
+mod wake;
 
 /// The conversation's durable turns over its session file.
 #[derive(Debug)]
@@ -260,37 +243,6 @@ impl Durable {
         self.session.waiting()
     }
 
-    /// `event` was sent with `payload`: the turn that waits for it goes on
-    /// (recorded first, so a restart before it does keeps it). A payload
-    /// over [`MAX_PAYLOAD_BYTES`] of JSON is refused.
-    pub(crate) async fn wake(&mut self, event: &str, payload: Value) -> Result<(), WakeError> {
-        // Memory's wait is only a fast path: the session syncs with
-        // the file (reloading when memory holds nothing) and
-        // refuses a wrong event or an empty file there.
-        if let Some(waiting) = self.session.waiting() {
-            if waiting.woken {
-                return Err(WakeError::Woken);
-            }
-            if !waiting.waits_for(event) {
-                return Err(WakeError::OtherEvent {
-                    event: event.to_string(),
-                    waits_for: waiting.event.clone(),
-                });
-            }
-        }
-        let bytes = payload.to_string().len();
-        if bytes > MAX_PAYLOAD_BYTES {
-            let max = MAX_PAYLOAD_BYTES;
-            return Err(WakeError::TooBig { bytes, max });
-        }
-        let woken = Woken::Event {
-            event: event.to_string(),
-            payload,
-        };
-        self.session.wake(woken).await.map_err(wake_failed)?;
-        Ok(())
-    }
-
     /// A fresh session from now on (/clear): nothing waits.
     pub(crate) fn switch(&mut self, hooks: &RuntimeHooks) {
         self.session.take_waiting();
@@ -374,78 +326,25 @@ impl Durable {
                 return unread(resumed);
             }
         }
+        self.new_turn(agent, &text, jobs, sink).await
+    }
+
+    /// `text` as a turn of its own, under the next key.
+    async fn new_turn(
+        &mut self,
+        agent: &mut Agent,
+        text: &str,
+        jobs: Option<&JobHub>,
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
+        let control = agent.control();
         // Stopped in the busy period before anything ran, `run_durable`
         // ends at once, journaling nothing, its input unread; the key it
         // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
         begin_turn(jobs, Some(&key));
-        let run = agent.run_durable(&key, &text, sink).await;
+        let run = agent.run_durable(&key, text, sink).await;
         self.ended(&key, run, &control, true).await
-    }
-
-    /// `waiting`'s wait ended early by `input` (non-empty): its end
-    /// recorded, `input` steered in, and the turn goes on with it as the
-    /// next thing the model reads. A turn that ends before it reads it, for
-    /// any reason (the human's stop, a failure, a cap), leaves it queued:
-    /// it is taken off again and comes back unread.
-    ///
-    /// An end that cannot be recorded (the session file refuses the write,
-    /// or does not show it read back) ends nothing: gone on, the turn would read only the records that
-    /// landed, answer its Wait call "waiting" again and never read the
-    /// input. The turn still waits, armed, and ends `Error`, saying why
-    /// and what it waits for, with `input` unread. When the write
-    /// reported failure and the file cannot be read to tell whether it
-    /// landed, the end is unknown rather than unwritten; nothing ends
-    /// either way.
-    async fn ends_the_wait(
-        &mut self,
-        agent: &mut Agent,
-        input: &MainInput,
-        waiting: &Waiting,
-        jobs: Option<&JobHub>,
-        sink: &mut dyn EventSink,
-    ) -> TurnOutcome {
-        let control = agent.control();
-        // An earlier wake already in the file ends the wait the same
-        // way, and so does the file showing nothing waits any more:
-        // `input` steers in and the turn goes on.
-        match self.session.wake(Woken::Message).await {
-            Ok(())
-            | Err(haest_durable::Wake::AlreadyWoken)
-            | Err(haest_durable::Wake::NotWaiting) => {}
-            Err(error) => {
-                let error = wake_failed(error);
-                // One string for the human here and the turn's end, which is
-                // all a peer sees of it.
-                let why = match &error {
-                    WakeError::Unknown => format!(
-                        "The input did not run: the wait's end may or may not be recorded, and the session file cannot be read to tell, so the turn still waits: {}",
-                        report(&error)
-                    ),
-                    _ => format!(
-                        "The input did not run: the wait's end could not be written to the session file, so the turn still waits: {}",
-                        report(&error)
-                    ),
-                };
-                self.hooks.error(&why);
-                self.says_it_waits();
-                let mut end = TurnOutcome::error(StopReason::Error, why);
-                end.input_unread = true;
-                return end;
-            }
-        }
-        self.session.take_waiting();
-        self.disarm();
-        let steered = input.steer(&control);
-        begin_turn(jobs, Some(&waiting.run));
-        let run = agent.resume_durable(&waiting.run, sink).await;
-        let mut end = self.ended(&waiting.run, run, &control, true).await;
-        // A turn takes what is queued at its next step, all of it as one
-        // message: still queued, none of it was read.
-        if steered.withdraw(&control) {
-            end.input_unread = true;
-        }
-        end
     }
 
     /// The human told what the turn waits for, if it waits.

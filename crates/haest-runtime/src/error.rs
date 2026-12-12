@@ -150,6 +150,11 @@ pub enum WakeError {
     /// [`WakeError::Unknown`].
     #[error("the wait's end could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
+    /// The session file could not be read before anything was written:
+    /// nothing was recorded, the turn still waits, and the same event can
+    /// be sent again once the file reads.
+    #[error("the session file cannot be read")]
+    Read(#[source] io::Error),
     /// The write reported failure and the session file cannot be
     /// read to tell whether the wait's end landed: whether it was
     /// taken is unknown. Do not send it again until the file can be
