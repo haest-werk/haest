@@ -132,6 +132,21 @@ pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
     said
 }
 
+/// How long a subagent that ended idles before its prompt cache counts as
+/// cold, as the agent tools teach it (T148, T154): `subagent_wake_minutes`
+/// (`wake_after`) when it is set, else what each subagent's own cache says.
+/// None when the check is off (0).
+pub(super) fn idle_said(wake_after: Option<Duration>) -> Option<String> {
+    match wake_after {
+        Some(after) if after.is_zero() => None,
+        Some(after) => Some(format!("for more than {}", wall_clock(after))),
+        None => Some(
+            "for longer than its prompt cache lives, less half a minute (270 seconds on a five-minute cache, 3570 on an hour's)"
+                .into(),
+        ),
+    }
+}
+
 /// A wall clock as the model reads it: whole minutes, else seconds.
 pub(crate) fn wall_clock(time: Duration) -> String {
     match time.as_secs() {

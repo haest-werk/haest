@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use futures::future::BoxFuture;
 use haest_core::{
     AssistantMessage, AssistantPart, StopReason, ToolCall, Usage,
+    cache::PrewarmRefused,
     provider::{Provider, ProviderEvent, ProviderRef, ProviderRequest, ProviderStream},
 };
 use serde_json::Value;
@@ -56,14 +57,44 @@ pub(super) struct Roles {
     pub(super) calls: Mutex<(usize, usize)>,
     pub sub_tools: Mutex<Vec<Vec<String>>>,
     pub sub_systems: Mutex<Vec<String>>,
+    /// How many cache pre-warms of a subagent's came in (T154).
+    pub sub_pings: Mutex<usize>,
+}
+
+/// Whether `req` is a subagent's: its system prompt carries the note.
+fn of_subagent(req: &ProviderRequest) -> bool {
+    req.system.contains("# You are a subagent")
+}
+
+/// A pre-warm's answer: nothing said, 1000 tokens read from the cache.
+fn pinged() -> ProviderStream {
+    let mut m = AssistantMessage::start("fake", "m");
+    m.stop_reason = StopReason::MaxTokens;
+    m.usage = Usage::default().with_cost_usd(CALL_USD);
+    m.usage.cache_read = 1_000;
+    Box::pin(futures::stream::once(async move { ProviderEvent::Done(m) }))
 }
 
 impl Provider for Roles {
     fn id(&self) -> &str {
         "fake"
     }
+    /// A subagent's request may go out as a pre-warm (T154), main's not.
+    fn check_prewarm(&self, req: &ProviderRequest) -> Result<(), PrewarmRefused> {
+        if of_subagent(req) {
+            return Ok(());
+        }
+        let provider = self.id().to_string();
+        Err(PrewarmRefused::Unsupported { provider })
+    }
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
-        let is_sub = req.system.contains("# You are a subagent");
+        let is_sub = of_subagent(&req);
+        if is_sub && req.prewarm {
+            *self.sub_pings.lock().unwrap() += 1;
+            if self.sub_model.is_none() {
+                return pinged();
+            }
+        }
         let n = {
             let mut c = self.calls.lock().unwrap();
             let slot = if is_sub { &mut c.1 } else { &mut c.0 };

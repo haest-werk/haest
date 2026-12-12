@@ -7,7 +7,7 @@
 
 use super::super::{
     budget::Reach,
-    run::{caps_said, wall_clock},
+    run::{caps_said, idle_said},
 };
 use crate::AgentToolOptions;
 
@@ -77,10 +77,9 @@ fn reach(opts: &AgentToolOptions) -> String {
         Some(n) if n > 1 => format!(" ({n} times each)"),
         _ => String::new(),
     };
-    let wake = match opts.caps.map(|c| c.wake_after).filter(|w| !w.is_zero()) {
-        Some(after) => format!(
-            " (one idle for more than {} has a cold prompt cache: set `wake_up` to true to resume it, which reads its history again at full price)",
-            wall_clock(after)
+    let wake = match opts.caps.and_then(|c| idle_said(c.wake_after)) {
+        Some(idle) => format!(
+            " (one idle {idle} has a cold prompt cache: set `wake_up` to true to resume it, which reads its history again at full price)"
         ),
         None => String::new(),
     };

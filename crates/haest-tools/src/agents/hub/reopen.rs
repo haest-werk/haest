@@ -5,17 +5,23 @@
 //! handed back to main as a background answer is. A peer's message to it is
 //! refused (D95).
 
-use std::panic::AssertUnwindSafe;
+use std::{panic::AssertUnwindSafe, sync::Arc};
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message, Agent, caps::SubagentBudgets, catalog::ModelFactsRef, ledger::Hold,
+    __private::panic_message,
+    Agent,
+    cache::{CachePlan, CacheTtl},
+    caps::SubagentBudgets,
+    catalog::ModelFactsRef,
+    ledger::Hold,
 };
+use tokio::sync::Mutex;
 
 use super::{Open, Seat, SubagentHub};
 use crate::agents::{
     AgentMessage, Ending, MAIN_AGENT, MemberStart, SpawnInput, SubagentBudget, SubagentEvent,
-    members::{Kept, Moment},
+    members::{HistoryCache, Kept, Moment},
     run::Run,
 };
 
@@ -92,7 +98,7 @@ impl SubagentHub {
                 Ok(history) => history,
                 Err(why) => return self.not_reopened(seat, &run, &why),
             },
-            None => seat.history().to_vec(),
+            None => seat.history().await,
         };
         let started = self.0.parent.start_member(&start, &run.stop);
         let member = match AssertUnwindSafe(started).catch_unwind().await {
@@ -142,10 +148,10 @@ impl SubagentHub {
     /// typed (it would have nowhere to go); its caller does not call this
     /// for one whose durable run goes on later. One reopened as often as one
     /// may be is used up, its history never copied.
-    pub(super) async fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
+    pub(super) async fn keep(&self, run: &Run, agent: Agent, ending: &Ending) -> u32 {
         // Its idle time starts as its turn ends, not once its files are written.
         let deps = self.0.parent.deps();
-        let ended = Moment::now(deps.clock());
+        let ended = Some(Moment::now(deps.clock()));
         let max = self.0.caps.resumes;
         let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
@@ -155,30 +161,39 @@ impl SubagentHub {
         if !self.lock_members().keeps(&run.me.name) {
             return 0;
         }
+        let cache = match agent.last_cache_plan().and_then(history_ttl) {
+            Some(ttl) if caches(deps.facts(), agent.model_spec()) => {
+                HistoryCache::For(ttl.lifetime())
+            }
+            _ => HistoryCache::Nothing,
+        };
         let mut kept = Kept {
             me: run.me.clone(),
             description: run.description.clone(),
             subagent_type: run.subagent_type.clone(),
             model_spec: agent.model_spec().to_string(),
-            history: None,
+            agent: None,
             persisted: false,
             last_turn: last_turn(ending),
-            ended: Some(ended),
-            cached: caches(deps.facts(), agent.model_spec()),
+            ended,
+            cache_used: ended,
+            cache,
             history_tokens: agent.context_tokens(),
             reopened,
             pending: Vec::new(),
+            tick: None,
         };
+        let (name, meta) = (&run.me.name, kept.meta());
         if reopened >= max {
-            self.lock_members().use_up(&run.me.name);
+            self.lock_members().use_up(name);
             // Its meta alone is kept on disk, so a restart still says why
             // it cannot go on; its history is dropped.
-            self.persist(&kept).await;
+            self.persist(name, &meta, None).await;
             return 0;
         }
-        kept.history = Some(agent.history().to_vec());
         // Written before it can be reopened, so no older copy lands later.
-        kept.persisted = self.persist(&kept).await;
+        kept.persisted = self.persist(name, &meta, Some(agent.history())).await;
+        kept.agent = Some(Arc::new(Mutex::new(agent)));
         self.lock_members().keep(kept, max)
     }
 
@@ -217,6 +232,15 @@ impl SubagentHub {
 /// for one restored from disk (sidechain.rs).
 pub(super) fn caches(facts: &ModelFactsRef, spec: &str) -> bool {
     (facts.pricing(spec)).is_none_or(|price| price.cached_input < price.input)
+}
+
+/// How long `plan` cached the history for (T154): its rolling breakpoint's
+/// TTL, else the newest breakpoint its policy put on a message. None when it
+/// cached no message (the history is off): only the system prompt and the
+/// tools, which a resume reads again for little.
+fn history_ttl(plan: &CachePlan) -> Option<CacheTtl> {
+    let newest = plan.messages.iter().max_by_key(|(at, _)| *at);
+    plan.history.or(newest.map(|(_, ttl)| *ttl))
 }
 
 /// How a member's last turn ended, as its next turn is told.

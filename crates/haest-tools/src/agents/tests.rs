@@ -37,10 +37,10 @@ pub(super) fn caps() -> SubagentCaps {
 /// The default caps with the wake-up check off (`subagent_wake_minutes = 0`),
 /// for a test that waits however long it needs on paused time before it
 /// resumes a member and cares for something else (T148). The default asks
-/// a resume to say `wake_up` past 4m30s.
+/// a resume to say `wake_up` past 4m30s (the default 5m cache, T154).
 pub(super) fn no_wake() -> SubagentCaps {
     SubagentCaps {
-        wake_after: Duration::ZERO,
+        wake_after: Some(Duration::ZERO),
         ..SubagentCaps::default()
     }
 }

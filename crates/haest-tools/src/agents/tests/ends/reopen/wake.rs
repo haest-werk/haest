@@ -36,7 +36,7 @@ use crate::agents::{AgentDirectory, AgentError, AgentMessage, MAIN_AGENT, Sender
 
 /// Main starts the member in the foreground and ends its turn; in its next
 /// turn it sends the member MSG with `extra` beside it.
-fn main_sends_later(extra: &Value) -> Script {
+pub(super) fn main_sends_later(extra: &Value) -> Script {
     let brief = json!({"description": NAME, "name": NAME, "prompt": "p"});
     let spawn = call("m", "Agent", brief);
     let send = call(
@@ -52,9 +52,9 @@ fn main_sends_later(extra: &Value) -> Script {
 }
 
 /// The caps with `wake_after` as the setting gives it, resumes on.
-fn wake_after(wake_after: Duration) -> SubagentCaps {
+pub(super) fn wake_after(wake_after: Duration) -> SubagentCaps {
     SubagentCaps {
-        wake_after,
+        wake_after: Some(wake_after),
         ..SubagentCaps::default()
     }
 }
@@ -315,7 +315,10 @@ async fn a_refusal_uses_up_no_resume() {
 /// A host's wall clock: tokio's paused time since `start`, plus `slept`
 /// milliseconds the machine slept, which stop `Instant` (macOS, Linux) but
 /// not the wall clock (RS-INT-14).
-fn wall_clock(start: Instant, slept: &Arc<AtomicU64>) -> impl Fn() -> u64 + Send + Sync + 'static {
+pub(super) fn wall_clock(
+    start: Instant,
+    slept: &Arc<AtomicU64>,
+) -> impl Fn() -> u64 + Send + Sync + 'static {
     let slept = slept.clone();
     move || {
         let since = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

@@ -25,11 +25,16 @@ terminal's question apart from an approval (Fixes, below).
   field for, so a prompt that long books at the base price; and the 12 hour
   cache write ($20), which haest does not ask for.
 - haest-core, haest-config and haest-tools: main's SendMessage
-  to a subagent that ended and has idled past `subagent_wake_minutes`
-  (default 4.5 minutes, 4m30s) is refused unless it sets `wake_up: true`
+  to a subagent that ended and has idled past its cache's lifetime less
+  30 seconds is refused unless it sets `wake_up: true`
   (T148; Jonas 2026-12-12: "require wake_up: any agent that has been idle
   for more than cheap cache time", "to not overflow re-cache costs"). The
-  provider's prompt cache lives about five minutes, so a resume past that
+  lifetime is the one the subagent's last model call cached its history
+  for (T154), so the threshold is 4m30s on the default five-minute cache
+  and 59m30s with `[cache] history = "1h"`; a set
+  `subagent_wake_minutes` overrides it, and a subagent whose requests
+  cache no history (`history = "off"`) is never asked, since a resume
+  costs the same at any time. A resume past it
   reads the whole history again at full price. The refusal
   (`AgentError::NeedsWakeUp`, new) says the cache is cold, about how many
   tokens a resume reads again (what the subagent's last model call read),
@@ -41,11 +46,25 @@ terminal's question apart from an approval (Fixes, below).
   costs no less than uncached input) is never asked, one with no price is
   taken as cached, and one a restart brought back from disk is taken as
   cold. The person's own message is never refused. 0 turns it off. New:
-  `SubagentCaps::wake_after`, the `subagent_wake_minutes` setting (a
+  `SubagentCaps::wake_after` (None, the default, follows the cache), the
+  `subagent_wake_minutes` setting (unset by default; a
   number of minutes, a fraction too, as every time setting is),
   `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
   `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
   Agent tool's descriptions teach it, so the tool listing changes.
+- haest-tools and haest-runtime: a subagent that ended and is kept to be
+  resumed gets main's idle treatment of its prompt cache between turns
+  (T154; Jonas 2026-12-12, ANVIL t152-followups Q8): with `[cache]
+  keep_warm` on it is pinged before its cache expires, for at most
+  `keep_warm_minutes` after its own last model call, and with
+  `compact_before_expire` on it is compacted, on disk too. Each ping and
+  compaction is on the conversation's spend, as main's are, and a
+  subagent kept warm needs no `wake_up` to be resumed. Its ticks stop
+  when it is let go (`/clear`, resumed as often as it may be, or pushed
+  out of memory by newer ones). New: `SubagentHub::next_cache_tick` and
+  `SubagentHub::cache_tick`, which haest-runtime's session runs on the
+  same idle tick as main's. A subagent's own agent tools now hold its hub
+  weakly, so one kept with its agent does not keep the hub alive.
 - haest-core and haest-providers: a model's own output cap (T147). A
   catalog row takes `"maxOutputTokens"` (`ModelInfo::max_output_tokens`,
   set with `ModelInfo::with_max_output_tokens`; 0 clears it). A turn's
@@ -917,10 +936,11 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
-- haest-core: `SubagentCaps` gains `wake_after: Duration` (T148, Added,
-  above); a struct literal that lists every field adds it
+- haest-core: `SubagentCaps` gains `wake_after: Option<Duration>` (T148,
+  T154, Added, above); a struct literal that lists every field adds it
   (`..SubagentCaps::default()` needs nothing). A subagent that ended and
-  idled past 4m30s is now refused main's SendMessage without `wake_up`; set
+  idled past its cache's lifetime less 30 seconds (4m30s by default) is
+  now refused main's SendMessage without `wake_up`; set
   `subagent_wake_minutes = 0` to keep it as it was.
 - haest-core: with no `max_output_tokens` set, a call to Claude Opus,
   Sonnet or Haiku 5.5 or Fable 5.2 on `anthropic:` asks for up to

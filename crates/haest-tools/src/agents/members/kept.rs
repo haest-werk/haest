@@ -5,10 +5,11 @@
 //! (sidechain.rs): a restart then keeps them, and one pushed out of memory
 //! by newer ones is read back when it is resumed.
 
-use std::{mem, time::Duration};
+use std::{mem, sync::Arc, time::Duration};
 
-use haest_core::{ClockRef, Message, ledger::Hold};
-use tokio::time::Instant;
+use haest_core::{Agent, ClockRef, Message, ledger::Hold};
+use tokio::{sync::Mutex, time::Instant};
+use tokio_util::sync::CancellationToken;
 
 use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
 
@@ -19,6 +20,32 @@ use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
 /// bound, not a limit on what main may resume in an ordinary conversation.
 pub(in crate::agents) const KEPT_MAX: usize = 32;
 
+/// How much sooner than its cache's lifetime a member's cache counts as
+/// cold when `subagent_wake_minutes` is unset (T154): a resume sent just
+/// before the cache expires may reach the provider just after.
+const WAKE_MARGIN: Duration = Duration::from_secs(30);
+
+/// A kept member's agent, its history and its prompt cache's state with it
+/// (T154): what a resume goes on from, and what an idle tick refreshes
+/// ([`Agent::cache_tick`]). Shared (`Arc`) by the hub's table and a tick that
+/// runs outside the table's lock; a tokio `Mutex` held across the tick's
+/// model call, so one tick or one resume has it at a time: single-flight is
+/// the point (RS-INT-5).
+pub(in crate::agents) type KeptAgent = Arc<Mutex<Agent>>;
+
+/// What a member's prompt cache holds of its history (T148, T154): what
+/// decides whether a resume must say it wakes the member up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::agents) enum HistoryCache {
+    /// Nothing to lose: its model's price gives a cache read no discount, or
+    /// its last model call cached no history (or it made none).
+    Nothing,
+    /// Its history, from each request that used it, for this long.
+    For(Duration),
+    /// Not known: a restart brought it back, its plan with nothing of it.
+    Unknown,
+}
+
 /// A member whose turn ended: what its next turn goes on from.
 pub(in crate::agents) struct Kept {
     pub me: AgentRef,
@@ -27,10 +54,10 @@ pub(in crate::agents) struct Kept {
     pub subagent_type: Option<String>,
     /// The model it ran on.
     pub model_spec: String,
-    /// Its history as its last turn ended; None while only its card is in
+    /// Its agent as its last turn ended; None while only its card is in
     /// memory and the history is on disk, read when it is resumed (such a
     /// card does not count toward [`KEPT_MAX`]).
-    pub history: Option<Vec<Message>>,
+    pub agent: Option<KeptAgent>,
     /// Its history is on disk: it may leave memory, and a restart keeps it.
     /// Always true for a card with no history here.
     pub persisted: bool,
@@ -40,10 +67,11 @@ pub(in crate::agents) struct Kept {
     /// a restart brought back, whose idle time nobody knows: it counts as
     /// cold.
     pub ended: Option<Moment>,
-    /// Whether its model's prompt cache holds its history: false when the
-    /// model's price says a cache read costs no less than uncached input,
-    /// so a resume costs the same at any time.
-    pub cached: bool,
+    /// When its prompt cache was last refreshed: as its turn ended, then
+    /// at each keep-warm ping (T154). None as `ended` is.
+    pub cache_used: Option<Moment>,
+    /// What its prompt cache holds of its history.
+    pub cache: HistoryCache,
     /// How many tokens its last model call read: what a resume reads again.
     /// 0 = not known (a restart brought it back).
     pub history_tokens: u64,
@@ -52,6 +80,17 @@ pub(in crate::agents) struct Kept {
     /// Messages that reached it while a reopen's start ran, which the host
     /// then refused: steered into the next reopen.
     pub pending: Vec<String>,
+    /// Stops the idle tick running on its agent now, if one is: a resume
+    /// that takes the agent does not wait for a ping (T154).
+    pub tick: Option<CancellationToken>,
+}
+
+impl Kept {
+    /// Its history here, or None when it is on disk only.
+    pub(in crate::agents) async fn history(&self) -> Option<Vec<Message>> {
+        let agent = self.agent.as_ref()?;
+        Some(agent.lock().await.history().to_vec())
+    }
 }
 
 impl Members {
@@ -73,12 +112,13 @@ impl Members {
         let left = max.saturating_sub(kept.reopened);
         kept.pending.extend(self.take_queue(&kept.me.name));
         self.kept.retain(|k| k.me.name != kept.me.name);
-        let loaded = self.kept.iter().filter(|k| k.history.is_some()).count();
-        if kept.history.is_some() && loaded >= KEPT_MAX {
-            let at = self.kept.iter().position(|k| k.history.is_some());
+        let loaded = self.kept.iter().filter(|k| k.agent.is_some()).count();
+        if kept.agent.is_some() && loaded >= KEPT_MAX {
+            let at = self.kept.iter().position(|k| k.agent.is_some());
             if let Some(at) = at {
+                // Out of memory, out of its idle ticks too (T154).
                 if self.kept[at].persisted {
-                    self.kept[at].history = None;
+                    self.kept[at].agent = None;
                 } else {
                     let gone = self.kept.remove(at);
                     self.evicted.insert(gone.me.name);
@@ -183,6 +223,10 @@ impl Members {
         }
         let held = hold()?;
         let mut kept = self.kept.remove(at);
+        // Its resume takes its agent: a ping on it now stops (T154).
+        if let Some(tick) = kept.tick.take() {
+            tick.cancel();
+        }
         let seat = self.live.len();
         self.seat(name.to_string(), kept.me.depth, run_id);
         let m = &mut self.live[seat];
@@ -222,17 +266,28 @@ impl Moment {
 
 impl Kept {
     /// Refuses a resume at `now` that does not say it wakes this member up
-    /// (T148), when its prompt cache is cold: it idled more than `after`
-    /// (or for as long as nobody knows), its model has a cache that makes
-    /// the difference, and `after` is not 0.
-    fn must_be_woken(&self, now: Moment, after: Duration) -> Result<(), AgentError> {
-        if after.is_zero() || !self.cached {
+    /// (T148), when its prompt cache is cold: unused for longer than the
+    /// setting's `after` or, with it unset, than its cache's lifetime less
+    /// [`WAKE_MARGIN`] (T154), or for as long as nobody knows. Never when
+    /// its cache holds nothing of its history (whatever the setting: there
+    /// is nothing to lose), nor when `after` is 0.
+    fn must_be_woken(&self, now: Moment, after: Option<Duration>) -> Result<(), AgentError> {
+        let after = match (self.cache, after) {
+            (HistoryCache::Nothing, _) => return Ok(()),
+            (_, Some(after)) if after.is_zero() => return Ok(()),
+            (_, Some(after)) => Some(after),
+            (HistoryCache::For(life), None) => Some(life.saturating_sub(WAKE_MARGIN)),
+            (HistoryCache::Unknown, None) => None,
+        };
+        // A cache kept warm since its turn ended is as hot as its last ping.
+        let unused = self.cache_used.map(|at| now.since(at));
+        if unused
+            .zip(after)
+            .is_some_and(|(unused, after)| unused <= after)
+        {
             return Ok(());
         }
         let idle = self.ended.map(|at| now.since(at));
-        if idle.is_some_and(|idle| idle <= after) {
-            return Ok(());
-        }
         Err(AgentError::NeedsWakeUp {
             name: self.me.name.clone(),
             idle,

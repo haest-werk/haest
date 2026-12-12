@@ -29,7 +29,7 @@ impl SubagentHub {
     pub(super) async fn close_run(
         &self,
         run: &Run,
-        agent: &Agent,
+        agent: Agent,
         member: Member,
         end: MemberEnd,
         over: Over,

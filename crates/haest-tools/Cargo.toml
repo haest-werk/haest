@@ -50,6 +50,9 @@ haest-core = { workspace = true, features = ["testing"] }
 haest-http = { workspace = true, features = ["reqwest", "testing"] }
 # Background jobs are tested over the real workspace: real processes, a real process group.
 haest-workspace = { workspace = true }
+# A kept subagent's idle ticks under the `[cache]` setting's own policy
+# (keep_warm, keep_warm_minutes, compact_before_expire), T154.
+haest-settings = { workspace = true }
 tempfile = "3"
 libc = "0.2"
 

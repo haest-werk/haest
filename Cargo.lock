@@ -1526,6 +1526,7 @@ dependencies = [
  "haest-http",
  "haest-mods",
  "haest-providers",
+ "haest-settings",
  "haest-workspace",
  "htmd",
  "libc",

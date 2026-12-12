@@ -66,7 +66,7 @@ async fn a_reopen_whose_budget_does_not_fit_is_refused_with_what_is_left_and_a_s
 async fn the_conversations_cap_binds_across_reopens() {
     let caps = SubagentCaps {
         resumes: 3,
-        wake_after: Duration::ZERO,
+        wake_after: Some(Duration::ZERO),
         ..budgeted(SubagentBudgets::Capped)
     };
     let mut r = Rig::new(reopens_once(), always_capped(), caps);

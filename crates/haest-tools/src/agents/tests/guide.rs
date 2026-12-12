@@ -52,7 +52,8 @@ fn the_description_follows_the_caps_and_the_resumes() {
 
 /// The model is told of `wake_up` only while the check is on (T148): with
 /// `subagent_wake_minutes = 0` the Agent description and SendMessage's
-/// parameters read as without it.
+/// parameters read as without it. Unset (T154), the check is on and the
+/// threshold each subagent's own: taught, in other words than a set one.
 #[test]
 fn wake_up_is_taught_only_while_the_check_is_on() {
     let with = |wake_after| AgentToolOptions {
@@ -64,9 +65,15 @@ fn wake_up_is_taught_only_while_the_check_is_on() {
         ..AgentToolOptions::default()
     };
     let main = |opts| described(AgentRef::main(), opts);
-    let (on, off) = (with(Duration::from_secs(270)), with(Duration::ZERO));
+    let (on, off) = (
+        with(Some(Duration::from_secs(270))),
+        with(Some(Duration::ZERO)),
+    );
+    let derived = with(None);
     assert_ne!(main(on.clone()), main(off.clone()));
-    assert_ne!(main(on.clone()), main(with(Duration::from_secs(600))));
+    assert_ne!(main(on.clone()), main(with(Some(Duration::from_secs(600)))));
+    assert_ne!(main(derived.clone()), main(off.clone()));
+    assert_ne!(main(derived.clone()), main(on.clone()));
     let send = |opts: AgentToolOptions| {
         let tools = agent_tools(Arc::new(Recording::default()), AgentRef::main(), opts);
         let send = tools
@@ -76,6 +83,7 @@ fn wake_up_is_taught_only_while_the_check_is_on() {
         send.parameters()["properties"].get("wake_up").is_some()
     };
     assert!(send(on));
+    assert!(send(derived));
     assert!(!send(off));
 }
 

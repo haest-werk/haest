@@ -1,6 +1,10 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use haest_core::ClockRef;
+use haest_core::{
+    Agent, AgentDeps, AgentOptions, ClockRef, SharedDeps, ShutWorkspace, Tools,
+    testing::ScriptedProvider,
+};
+use tokio::sync::Mutex;
 
 use super::{super::SpawnInput, *};
 
@@ -92,7 +96,21 @@ fn a_stopped_member_still_winding_down_counts_toward_max_concurrent() {
     );
 }
 
-/// A member that answered, kept with no history.
+/// An agent that never ran: what a member kept in memory holds.
+fn idle_agent() -> KeptAgent {
+    let models = ScriptedProvider::new([]).resolver();
+    let deps = AgentDeps::new(
+        SharedDeps::new(models, "/", ShutWorkspace),
+        Tools::new(),
+        "",
+    );
+    Arc::new(Mutex::new(Agent::new(
+        deps,
+        AgentOptions::new("scripted:m"),
+    )))
+}
+
+/// A member that answered, kept with an empty history.
 fn kept(name: &str) -> Kept {
     Kept {
         persisted: false,
@@ -103,22 +121,26 @@ fn kept(name: &str) -> Kept {
         description: "work".into(),
         subagent_type: None,
         model_spec: "fake:m".into(),
-        history: Some(Vec::new()),
+        agent: Some(idle_agent()),
         last_turn: String::new(),
         ended: Some(moment()),
-        cached: true,
+        cache_used: Some(moment()),
+        cache: HistoryCache::For(Duration::from_secs(300)),
         history_tokens: 0,
         reopened: 0,
         pending: Vec::new(),
+        tick: None,
     }
 }
 
 /// A member a restart brought back: its card, its history on disk.
 fn card(name: &str) -> Kept {
     Kept {
-        history: None,
+        agent: None,
         persisted: true,
         ended: None,
+        cache_used: None,
+        cache: HistoryCache::Unknown,
         ..kept(name)
     }
 }
@@ -151,6 +173,30 @@ fn at_most_kept_max_members_are_kept_the_oldest_leaving_first() {
     assert_eq!(take(&names[0]), Err(let_go), "the oldest left");
     assert_eq!(take(&names[1]), Ok(true));
     assert!(members.known(&names[0]), "its name stays taken");
+}
+
+/// One pushed out of memory to disk by newer ones leaves its agent behind,
+/// so nothing keeps its cache warm any more (T154); the newer ones keep
+/// theirs.
+#[test]
+fn a_member_pushed_out_of_memory_has_no_agent_to_keep_warm() {
+    let mut members = Members::default();
+    let names: Vec<String> = (0..=kept::KEPT_MAX).map(|i| format!("m{i}")).collect();
+    for name in &names {
+        let name = reserve(&mut members, name);
+        members.leave(&name, false);
+        let on_disk = Kept {
+            persisted: true,
+            ..kept(&name)
+        };
+        assert_eq!(members.keep(on_disk, 1), 1);
+    }
+    let agent_of = |name: &str| {
+        let kept = members.kept.iter().find(|k| k.me.name == name);
+        kept.map(|k| k.agent.is_some())
+    };
+    assert_eq!(agent_of(&names[0]), Some(false), "still kept, on disk only");
+    assert_eq!(agent_of(&names[1]), Some(true));
 }
 
 /// A member's durable run is its one owner while it runs again: the copy

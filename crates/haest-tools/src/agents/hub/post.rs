@@ -2,6 +2,8 @@
 //! ended, kept and reopened by it, reopen.rs), whose card a message to main
 //! goes on, and a background answer on its way back.
 
+use std::time::Duration;
+
 use super::{Open, SubagentHub, reopen::Taken};
 use crate::agents::{
     AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
@@ -51,7 +53,7 @@ impl SubagentHub {
         // moment is read before the table is locked, as the host's clock is.
         let unwoken = (!message.wake_up
             && matches!(from, Sender::Agent(_))
-            && !self.0.caps.wake_after.is_zero())
+            && self.0.caps.wake_after != Some(Duration::ZERO))
         .then(|| Moment::now(self.0.parent.deps().clock()));
         let mut members = self.lock_members();
         if let Some(m) = members.get_mut(to).filter(|m| m.status == Status::Running) {

@@ -16,13 +16,14 @@ use super::{AgentError, AgentRef, MAIN_AGENT, SpawnInput, SubagentCaps};
 mod closing;
 mod durable;
 mod kept;
+mod warm;
 
 use closing::Closing;
 pub(super) use closing::Released;
 use durable::Owed;
 #[cfg(test)]
 pub(super) use kept::KEPT_MAX;
-pub(super) use kept::{Kept, Moment, Reseated};
+pub(super) use kept::{HistoryCache, Kept, KeptAgent, Moment, Reseated};
 
 /// Unique per hub, so the same agent name in a revived host is a different id.
 pub(super) fn run_id() -> String {

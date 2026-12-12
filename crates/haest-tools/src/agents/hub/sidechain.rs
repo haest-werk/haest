@@ -5,7 +5,11 @@
 use haest_core::Message;
 
 use super::{SubagentHub, reopen::caches};
-use crate::agents::{AgentRef, Sidechains, members::Kept, sidechain::Meta};
+use crate::agents::{
+    AgentRef, Sidechains,
+    members::{HistoryCache, Kept},
+    sidechain::Meta,
+};
 
 impl SubagentHub {
     /// Where ended members are kept on disk now, while `subagent_resumes` is
@@ -18,24 +22,20 @@ impl SubagentHub {
         self.0.parent.sidechains()
     }
 
-    /// Write `kept`'s history (when it has one here) and meta; whether the
-    /// history landed. A failure is logged, never raised: the member is
+    /// Write `name`'s `history` (None: its meta alone) and `meta`; whether
+    /// the history landed. A failure is logged, never raised: the member is
     /// kept in memory all the same.
-    pub(super) async fn persist(&self, kept: &Kept) -> bool {
+    pub(super) async fn persist(
+        &self,
+        name: &str,
+        meta: &Meta,
+        history: Option<&[Message]>,
+    ) -> bool {
         let Some(side) = self.sidechains() else {
             return false;
         };
-        let meta = Meta {
-            depth: kept.me.depth,
-            description: kept.description.clone(),
-            subagent_type: kept.subagent_type.clone(),
-            model_spec: kept.model_spec.clone(),
-            last_turn: kept.last_turn.clone(),
-            reopened: kept.reopened,
-        };
-        let name = &kept.me.name;
-        match side.save(name, &meta, kept.history.as_deref()).await {
-            Ok(()) => kept.history.is_some(),
+        match side.save(name, meta, history).await {
+            Ok(()) => history.is_some(),
             Err(e) => {
                 let log = format!("subagent {name}: its history was not kept on disk: {e}");
                 self.0.parent.deps().services().debug(&log);
@@ -85,7 +85,13 @@ impl SubagentHub {
         let mut members = self.lock_members();
         let mut back = 0;
         for (name, meta) in found {
-            let cached = caches(deps.facts(), &meta.model_spec);
+            // What its last plan cached is not on disk: cold, unless its
+            // model has no cache to lose.
+            let cache = if caches(deps.facts(), &meta.model_spec) {
+                HistoryCache::Unknown
+            } else {
+                HistoryCache::Nothing
+            };
             let kept = Kept {
                 me: AgentRef {
                     name,
@@ -94,14 +100,16 @@ impl SubagentHub {
                 description: meta.description,
                 subagent_type: meta.subagent_type,
                 model_spec: meta.model_spec,
-                history: None,
+                agent: None,
                 persisted: true,
                 last_turn: meta.last_turn,
                 ended: None,
-                cached,
+                cache_used: None,
+                cache,
                 history_tokens: 0,
                 reopened: meta.reopened,
                 pending: Vec::new(),
+                tick: None,
             };
             back += usize::from(members.restore_kept(kept, max));
         }

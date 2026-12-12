@@ -160,11 +160,14 @@ pub struct SubagentCaps {
     /// How long a subagent that ended may idle before a message to it must
     /// say it wakes it up (SendMessage's `wake_up`): past it the model
     /// provider's prompt cache has expired, and a resume re-reads the whole
-    /// history at full price (T148). The `subagent_wake_minutes` setting;
-    /// 4m30s by default, a little under the five minutes a prompt cache lives.
-    /// 0 = never asked. A subagent whose model has no prompt cache is never
-    /// asked, whatever this says.
-    pub wake_after: Duration,
+    /// history at full price (T148). The `subagent_wake_minutes` setting.
+    /// None (the default) follows each subagent's own cache (T154): 30
+    /// seconds short of the lifetime its last model call cached its history
+    /// for, so 4m30s on a five-minute cache and 59m30s on an hour's. Some(0)
+    /// = never asked. A subagent whose history no cache holds (its model's
+    /// price gives a cache read no discount, or its requests cache no
+    /// history) is never asked, whatever this says.
+    pub wake_after: Option<Duration>,
 }
 
 impl Default for SubagentCaps {
@@ -177,7 +180,7 @@ impl Default for SubagentCaps {
             time: Duration::from_secs(15 * 60),
             budgets: SubagentBudgets::Off,
             resumes: 8,
-            wake_after: Duration::from_secs(4 * 60 + 30),
+            wake_after: None,
         }
     }
 }

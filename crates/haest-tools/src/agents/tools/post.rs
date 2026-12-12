@@ -15,7 +15,7 @@ use super::{
     super::{
         AgentDirectoryRef, AgentMessage, AgentRef, AgentToolOptions, Sender, SubagentBudget,
         budget::{self, Param, TurnLeft},
-        run::wall_clock,
+        run::idle_said,
     },
     AGENT_TOOLS,
 };
@@ -54,15 +54,17 @@ impl SendMessageTool {
     /// `wake_up` (T148): resuming is on, and `subagent_wake_minutes` is not 0.
     /// A host's own directory (no caps) says nothing against it.
     fn takes_wake_up(&self) -> bool {
-        self.opts.reopen && self.opts.caps.is_none_or(|c| !c.wake_after.is_zero())
+        self.opts.reopen
+            && self
+                .opts
+                .caps
+                .is_none_or(|c| idle_said(c.wake_after).is_some())
     }
 
     /// What the description says of `wake_up`: after how long it is needed.
     fn wake_up_said(&self) -> String {
-        let idle = self.opts.caps.map_or_else(
-            || "for a while".to_string(),
-            |c| format!("for more than {}", wall_clock(c.wake_after)),
-        );
+        let idle = (self.opts.caps.and_then(|c| idle_said(c.wake_after)))
+            .unwrap_or_else(|| "for a while".to_string());
         format!(
             " A subagent that has been idle {idle} has a cold prompt cache, and resuming it reads its whole history again at full price: a message to it is refused unless you set `wake_up` to true."
         )

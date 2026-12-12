@@ -151,20 +151,23 @@ fn subagent_budgets_are_off_and_resumes_on_by_default() {
     assert_eq!(bare.get("subagent_resumes").as_deref(), Some("8"));
 }
 
-/// `subagent_wake_minutes` is 4m30s by default in every profile (T148), reads
-/// minutes with a fraction, and 0 turns the check off.
+/// `subagent_wake_minutes` is unset by default in every profile, so each
+/// subagent's threshold follows its own cache (T154; T148 made it 4m30s),
+/// reads minutes with a fraction, and 0 turns the check off.
 #[tokio::test]
-async fn the_wake_threshold_is_four_and_a_half_minutes_and_follows_its_variable() {
+async fn the_wake_threshold_is_unset_by_default_and_follows_its_variable() {
     use std::time::Duration;
     let bare = Config::bare("/w", "/h");
-    assert_eq!(bare.get("subagent_wake_minutes").as_deref(), Some("4.5"));
-    assert_eq!(bare.settings.subagents.wake_after, Duration::from_secs(270));
+    assert_eq!(bare.get("subagent_wake_minutes"), None);
+    assert_eq!(bare.settings.subagents.wake_after, None);
     let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "0")], &[]).await;
-    assert_eq!(s.subagents.wake_after, Duration::ZERO);
+    assert_eq!(s.subagents.wake_after, Some(Duration::ZERO));
     let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "12.5")], &[]).await;
-    assert_eq!(s.subagents.wake_after, Duration::from_secs(750));
-    let s = settings(&[], &[]).await;
-    assert_eq!(s.subagents.wake_after, Duration::from_secs(270));
+    assert_eq!(s.subagents.wake_after, Some(Duration::from_secs(750)));
+    for profile in ["claude", "full"] {
+        let s = settings(&[("HAEST_PROFILE", profile)], &[]).await;
+        assert_eq!(s.subagents.wake_after, None, "{profile}");
+    }
 }
 
 /// `subagent_budgets` takes three words since `main` (T46): a file's

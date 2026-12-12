@@ -96,7 +96,7 @@ impl SubagentHub {
             .into_iter()
             .filter(|t| crate::BuiltinTool::of(t.name()) != Some(crate::BuiltinTool::Tasks))
             .collect();
-        tools.extend(self.tools_for(&run.me));
+        tools.extend(self.member_tools(&run.me));
         let source = self.0.parent.tool_source(tools);
         let member = member.run();
         let model_spec = member
@@ -244,7 +244,7 @@ impl SubagentHub {
             late,
             keeps_unread,
         };
-        self.close_run(&run, &agent, member, end, over).await
+        self.close_run(&run, agent, member, end, over).await
     }
 
     /// [`build`](Self::build), a panic in the host's callbacks caught: the

@@ -11,8 +11,8 @@ use haest_core::{Tools, caps::SubagentBudgets, newest::Newest, tool::ToolContext
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, SpawnInput, SpawnOutcome,
-    SubagentCaps, SubagentParentRef,
+    AgentDirectory, AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions,
+    SpawnInput, SpawnOutcome, SubagentCaps, SubagentParentRef,
     members::{Members, run_id},
     tools::agent_tools,
 };
@@ -26,12 +26,15 @@ mod seat;
 mod settle;
 mod sidechain;
 mod start;
+mod warm;
+mod weak;
 
 pub use durable::Halted;
 use durable::Journal;
 pub(crate) use durable::on_resume;
 use seat::Seat;
 use settle::{Open, Work};
+pub(crate) use weak::WeakHub;
 
 /// Every subagent of one conversation, run in this process: the default
 /// [`AgentDirectory`].
@@ -68,7 +71,12 @@ use settle::{Open, Work};
 /// - A crash inside a subagent comes back as its answer, never as a panic.
 ///
 /// A hub is a cheap handle: clones share the subagents. The agent tools it
-/// hands out ([`tools_for`](Self::tools_for)) hold a clone.
+/// hands out ([`tools_for`](Self::tools_for)) hold a clone; its subagents'
+/// own hold none, since the hub keeps them.
+///
+/// Between main's turns a host that keeps main's prompt cache warm keeps the
+/// kept subagents' warm too: [`next_cache_tick`](Self::next_cache_tick) and
+/// [`cache_tick`](Self::cache_tick), as haest-runtime's session does.
 ///
 /// # Panics
 ///
@@ -189,11 +197,25 @@ impl SubagentHub {
     /// ended when [`SubagentCaps::resumes`] is above 0. A program's Agent
     /// line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
-        let mut tools = agent_tools(self.clone(), me.clone(), self.tool_options(me));
+        self.tools_over(self.clone(), me)
+    }
+
+    /// The agent tools of a subagent of this hub: as [`tools_for`](Self::tools_for)'s,
+    /// over a handle that does not keep the hub alive. The hub owns its
+    /// subagents (each run, each one kept with its agent, T154), never the
+    /// other way round, so a kept agent's tools make no cycle.
+    pub(super) fn member_tools(&self, me: &AgentRef) -> Tools {
+        self.tools_over(self.downgrade(), me)
+    }
+
+    /// `me`'s agent tools over `directory`.
+    fn tools_over(&self, directory: impl Into<AgentDirectoryRef>, me: &AgentRef) -> Tools {
+        let directory = directory.into();
+        let mut tools = agent_tools(directory.clone(), me.clone(), self.tool_options(me));
         // TaskStop over this hub and the parent's jobs: always there for
         // a hub's agents, so stopping never depends on the agent tools'
         // options carrying a service handle.
-        if let Some(stop) = super::task_stop_tool(Some(self.clone()), self.0.parent.jobs()) {
+        if let Some(stop) = super::task_stop_tool(Some(directory), self.0.parent.jobs()) {
             tools.push(stop);
         }
         tools
@@ -236,15 +258,6 @@ impl SubagentHub {
     /// looks at its own hub.
     pub(crate) fn downgrade(&self) -> WeakHub {
         WeakHub(Arc::downgrade(&self.0))
-    }
-}
-
-/// A [`SubagentHub`] that does not keep it alive ([`SubagentHub::downgrade`]).
-pub(crate) struct WeakHub(std::sync::Weak<Inner>);
-
-impl WeakHub {
-    pub(crate) fn upgrade(&self) -> Option<SubagentHub> {
-        self.0.upgrade().map(SubagentHub)
     }
 }
 

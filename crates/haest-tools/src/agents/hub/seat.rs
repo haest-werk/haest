@@ -59,10 +59,11 @@ impl Seat {
     }
 
     /// A reopen's kept history, its new turn's start; empty for a spawn's.
-    pub(super) fn history(&self) -> &[Message] {
+    /// Waits for an idle tick on it to stop (its resume stopped it).
+    pub(super) async fn history(&self) -> Vec<Message> {
         match &self.state {
-            State::Reopened(kept) => kept.history.as_deref().unwrap_or_default(),
-            State::Reserved | State::Started => &[],
+            State::Reopened(kept) => kept.history().await.unwrap_or_default(),
+            State::Reserved | State::Started => Vec::new(),
         }
     }
 
@@ -70,7 +71,7 @@ impl Seat {
     /// before the run starts.
     pub(super) fn on_disk(&self) -> Option<u32> {
         match &self.state {
-            State::Reopened(kept) if kept.history.is_none() => Some(kept.reopened),
+            State::Reopened(kept) if kept.agent.is_none() => Some(kept.reopened),
             _ => None,
         }
     }

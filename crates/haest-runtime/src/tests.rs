@@ -343,6 +343,8 @@ mod inventory;
 #[cfg(feature = "session")]
 mod jobs_wire;
 mod kept_subagents;
+#[cfg(feature = "session")]
+mod kept_warm;
 mod lifecycle;
 mod lock;
 mod mods;

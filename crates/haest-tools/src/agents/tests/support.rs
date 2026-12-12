@@ -77,6 +77,7 @@ impl Rig {
             calls: Mutex::default(),
             sub_tools: Mutex::default(),
             sub_systems: Mutex::default(),
+            sub_pings: Mutex::default(),
         });
         let (tx, inbox) = unbounded_channel();
         let parent = Arc::new(FakeParent {
