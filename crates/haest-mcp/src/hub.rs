@@ -5,7 +5,6 @@ mod failure;
 mod start;
 
 use std::{
-    collections::BTreeSet,
     fmt,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -212,7 +211,7 @@ impl McpHub {
         &self,
         name: &str,
         transport: T,
-        interactive_tools: &BTreeSet<String>,
+        interactive_tools: &std::collections::BTreeSet<String>,
     ) where
         T: rmcp::transport::IntoTransport<RoleClient, E, A>,
         E: std::error::Error + Send + Sync + 'static,
