@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { call, judgePromise, stripThinking, type Target, target } from "./providers.ts";
 import { classify, isBad, type Row, type Step, turnOf } from "./score.ts";
-import { historyBefore, lastUserText, readSession, recordedAt, recordedBlocks, type Session, writersBefore } from "./session.ts";
+import { type Block, historyBefore, lastUserText, readSession, recordedAt, recordedBlocks, type Session, writersBefore } from "./session.ts";
 import { type Context, mapSystem, priorBareEnds, type Request, VARIANTS, type Variant } from "./variants.ts";
 
 type Scenario = {
@@ -113,6 +113,8 @@ function finalize(req: Request, t: Target): Request {
 	mapSystem(r, (text) => text.replace(/^- Model: .*$/m, `- Model: ${spec(t)}`));
 	if (t.provider === "anthropic" && !opt["hide-thinking"]) r.thinking = { type: "adaptive", display: "summarized" };
 	if (t.provider.startsWith("opencode") && opt.effort) r.effort = opt.effort;
+	// Only the Responses route carries a message phase; the other APIs refuse an unknown block field.
+	if (t.provider !== "opencode-responses") for (const m of r.messages) for (const b of m.content) delete b.phase;
 	const last = r.messages.at(-1)?.content.filter((b) => !String(b.type).includes("thinking")).at(-1);
 	if (last) last.cache_control = { type: "ephemeral" };
 	return r;
@@ -162,6 +164,13 @@ async function finish(s: Scenario, t: Target, v: Variant, i: number, steps: Step
 
 class BudgetSpent extends Error {}
 
+/** One reply scored; under a quiet variant a later reply that calls nothing is the hidden reply to the nudge. */
+function stepOf(v: Variant, n: number, content: Block[], stop: string | undefined, usd: number): Step {
+	const s: Step = { ...classify(content, stop), usd };
+	if (v.quiet && n > 0 && (s.outcome === "text" || s.outcome === "empty")) s.hidden = true;
+	return s;
+}
+
 async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number): Promise<Row> {
 	let req = finalize(v.apply(base.req, base.ctx), t);
 	const steps: Step[] = [];
@@ -171,7 +180,7 @@ async function sample(s: Scenario, t: Target, v: Variant, base: Base, i: number)
 			const reply = await call(t, req, base.headers);
 			spent += reply.usd;
 			await Bun.write(join(outDir, s.name, slug(t), `${v.name}-${i}-s${step}.json`), JSON.stringify({ model: spec(t), ...reply }, null, 2));
-			steps.push({ ...classify(reply.content, reply.stop), usd: reply.usd });
+			steps.push(stepOf(v, step, reply.content, reply.stop, reply.usd));
 			const followUp = v.policy?.(reply.content, reply.stop);
 			if (!followUp) break;
 			req = structuredClone(req);
@@ -234,7 +243,7 @@ if (opt.rebuild) {
 				// A sample cut mid-chain ends on a reply the policy would have answered: skip it.
 				const last = replies.at(-1);
 				if (!last || (replies.length < (v.maxSteps ?? 1) && v.policy?.(last.content, last.stop))) continue;
-				const steps = replies.map((r): Step => ({ ...classify(r.content, r.stop), usd: Number(r.usd ?? 0) }));
+				const steps = replies.map((r, n: number): Step => stepOf(v, n, r.content, r.stop, Number(r.usd ?? 0)));
 				await finish(s, t, v, Number(i), steps, base.ask);
 			}
 		}

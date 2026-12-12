@@ -38,6 +38,8 @@ export type Variant = {
 	/** Follow-ups after the first reply, as the loop would send them. Default: none. */
 	policy?: Policy;
 	maxSteps?: number;
+	/** The policy is haest's quiet nudge: a reply to it that calls nothing is hidden from the user (PLAN D101), so it is not what they saw. */
+	quiet?: boolean;
 };
 
 /** haest's pre-T92 texts, byte for byte: frozen as the history these replays rewrite. Haest has no EndTurn since T92; `asis` variants stay comparable only because these stay. */
@@ -67,6 +69,9 @@ function replaceGuide(req: Request, line: string | null): void {
 	// implicit, CC lines in the identity): removing nothing is that case.
 	if (!found && line !== null) throw new Error("the captured system prompt has no EndTurn guide line");
 }
+
+/** The system prompt's text, every block joined. */
+export const systemText = (r: Request) => (typeof r.system === "string" ? r.system : (r.system ?? []).map((b) => String(b.text ?? "")).join("\n"));
 
 /** Add a paragraph at the end of the system prompt (its last text block). */
 function appendSystem(req: Request, line: string): void {
@@ -184,6 +189,19 @@ function implicit(req: Request, ...lines: string[]): Request {
 	mapSystem(r, dropFromToolsLine);
 	r.messages = withoutEndTurn(r.messages);
 	for (const line of lines) appendSystem(r, line);
+	return r;
+}
+
+/**
+ * T142: a sub-agent request as haest sends it now: implicit end with Claude
+ * Code's two lines (added only where the fixture's identity lacks them: a
+ * post-T92 fixture carries them already), history phase-labelled as the
+ * Responses route derives it.
+ */
+function subWithPhases(req: Request): Request {
+	const r = implicit(req);
+	for (const line of [CC_FINAL_LINE, CC_END_LINE]) if (!systemText(r).includes(line)) appendSystem(r, line);
+	r.messages = withPhases(r.messages);
 	return r;
 }
 
@@ -573,6 +591,22 @@ export const VARIANTS: Record<string, Variant> = {
 		apply: implicitWithPhases,
 		policy: quietNudgeOnText,
 		maxSteps: 2,
+		quiet: true,
+	},
+	"sub-phase": {
+		name: "sub-phase",
+		about: "T142 baseline: a sub-agent as it ships (implicit-sub: implicit end, CC's two lines, the empty-reply re-prompt), history phase-labelled as haest's Responses route derives it",
+		apply: subWithPhases,
+		policy: ccEmptyReply,
+		maxSteps: 2,
+	},
+	"sub-phase-quiet-nudge": {
+		name: "sub-phase-quiet-nudge",
+		about: "T142: sub-phase, and a text-only reply gets the quiet nudge once; a reply to it that calls nothing is hidden, so the handback is the reply before it",
+		apply: subWithPhases,
+		policy: quietNudgeOnText,
+		maxSteps: 2,
+		quiet: true,
 	},
 	"text-nudge": {
 		name: "text-nudge",

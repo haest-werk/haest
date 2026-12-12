@@ -7,7 +7,8 @@ import type { Block } from "./session.ts";
 /** What one reply is. `truncated`: cut off at max_tokens, so it says nothing about the model. `handback`: a sole SubagentHandback call (T95), its `message` the delivered text. */
 export type Outcome = "answer+end" | "bare-end" | "mixed-end" | "handback" | "tools" | "text" | "empty" | "truncated";
 
-export type Step = { outcome: Outcome; layout: string; text: string; thinking: string; usd: number; stop?: string };
+/** `hidden`: a reply haest keeps off screen (the reply to the quiet nudge that calls nothing, PLAN D101): the user never sees its text. */
+export type Step = { outcome: Outcome; layout: string; text: string; thinking: string; usd: number; stop?: string; hidden?: boolean };
 
 export const isEndTurn = (b: Block) => b.type === "tool_use" && b.name === "EndTurn";
 export const isHandback = (b: Block) => b.type === "tool_use" && b.name === "SubagentHandback";
@@ -70,7 +71,7 @@ export type Turn = { turn: "working" | "silent" | "ended" | "truncated"; seen: s
 
 export function turnOf(steps: Step[]): Turn {
 	const last = steps.at(-1);
-	const seen = steps.findLast((s) => s.text)?.text ?? "";
+	const seen = steps.findLast((s) => s.text && !s.hidden)?.text ?? "";
 	if (!last) return { turn: "silent", seen };
 	if (last.outcome === "truncated") return { turn: "truncated", seen };
 	// A handback ends the run like answer+end: its message is the seen text, empty only when silent.

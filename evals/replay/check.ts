@@ -10,10 +10,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isEndTurn } from "./score.ts";
 import { historyBefore, readSession, recordedBlocks } from "./session.ts";
-import { gluedBounce, HAEST, type Request, VARIANTS } from "./variants.ts";
+import { gluedBounce, HAEST, type Request, systemText, VARIANTS } from "./variants.ts";
 
 const HERE = import.meta.dir;
-const systemText = (r: Request) => (typeof r.system === "string" ? r.system : (r.system ?? []).map((b) => String(b.text ?? "")).join("\n"));
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 
 let failures = 0;
@@ -66,7 +65,10 @@ for (const f of readdirSync(join(HERE, "scenarios")).filter((f) => f.endsWith(".
 			["Please keep going until the query is completely resolved", ["implicit-codex", "implicit-cc-codex"]],
 		] as const) {
 			// Fixture-relative since T92: a post-T92 fixture's identity already carries the line.
-			const want = count(systemText(base), needle) + ((variants as readonly string[]).includes(v.name) ? 1 : 0);
+			const had = count(systemText(base), needle);
+			// The sub-phase variants add Claude Code's lines only where the fixture lacks them.
+			const ensures = v.name.startsWith("sub-phase") && needle.startsWith("Text you write");
+			const want = ensures ? Math.max(had, 1) : had + ((variants as readonly string[]).includes(v.name) ? 1 : 0);
 			if (count(sys, needle) !== want) fail(where, `"${needle.slice(0, 30)}..." appears ${count(sys, needle)} times, want ${want}`);
 		}
 	}
