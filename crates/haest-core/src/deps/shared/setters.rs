@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use super::SharedDeps;
 use crate::{
+    cache::CachePolicyRef,
     caps::TurnCapsSourceRef,
     catalog::ModelFactsRef,
     deps::{AgentDeps, AgentHooksRef, ClockRef},
@@ -117,4 +118,9 @@ setters! {
     /// such as its session id. A gateway that routes by a session header
     /// refuses a request without one.
     with_routing_key(key: impl Into<String>) { routing_key = Some(key.into()) }
+
+    /// These deps planning every agent's cache breakpoints with `policy`
+    /// ([`cache_policy`](SharedDeps::cache_policy)): the conversation's, so
+    /// a subagent caches as main does.
+    with_cache_policy(policy: impl Into<CachePolicyRef>) { cache_policy = Some(policy.into()) }
 }

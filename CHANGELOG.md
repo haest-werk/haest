@@ -1368,6 +1368,24 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-core, haest-runtime, haest-tools: a subagent's requests ignored the
+  `[cache]` setting and always went out on the default plan (every
+  breakpoint for five minutes), whatever `system`, `tools`, `history` and
+  the `[cache.models."<pattern>"]` overrides said (T152). Only main's agent
+  had the policy: the runtime set it on main's `AgentOptions`, which the
+  subagent hub never sees. The conversation's policy now lives on its
+  deps, as its routing key does: `SharedDeps::with_cache_policy` (new, read
+  back with `SharedDeps::cache_policy`), and the same setter on
+  `AgentDeps` (new, from the one list of shared setters). Every agent built
+  on them plans its requests with it, main and each subagent alike (a
+  subagent on its own model's overrides), unless its options name their
+  own (`AgentOptions::with_cache_policy`, which wins over the deps'). A
+  subagent resumed, or restored from disk after a restart and resumed,
+  gets it too, and a member that brings its own `SharedDeps` with no
+  policy caches by the conversation's. Deps with no policy leave an agent
+  on the default plan, as before. Idle actions (`keep_warm`,
+  `compact_before_expire`) still run for main alone: only the
+  conversation's idle ticks ask the policy what to do.
 - haest-config, haest-settings, haest-core: the `max_repeats` setting's
   docs (`haest settings`, docs/settings.md, `CapSettings::max_repeats`)
   said it counts the same tool call "in a row" (T149). The guard has always

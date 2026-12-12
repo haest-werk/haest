@@ -344,7 +344,13 @@ where
         // holding its prompt cache, main's and (with its name beside it)
         // each subagent's; a /clear keeps it, since the new conversation
         // starts on the same system prompt and tools.
-        .with_routing_key(hooks.store().session_id());
+        .with_routing_key(hooks.store().session_id())
+        // The `[cache]` setting plans every agent's breakpoints: main's and
+        // each subagent's, on its own model's overrides (T152).
+        .with_cache_policy(crate::hooks::OverriddenCache {
+            settings: s.cache.clone(),
+            overrides: hooks.compact_overrides().clone(),
+        });
     if let Some(max) = s.caps.max_output_tokens {
         shared = shared.with_max_output_tokens(max);
     }
@@ -410,11 +416,7 @@ where
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
     let deps = AgentDeps::new(shared, tools, system_prompt).with_hooks(main_hooks);
 
-    let mut agent_opts =
-        AgentOptions::new(model).with_cache_policy(crate::hooks::OverriddenCache {
-            settings: s.cache.clone(),
-            overrides: hooks.compact_overrides().clone(),
-        });
+    let mut agent_opts = AgentOptions::new(model);
     if let Some(effort) = effort {
         agent_opts = agent_opts.with_effort(effort);
     }

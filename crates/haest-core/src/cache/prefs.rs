@@ -11,8 +11,8 @@ use crate::{
 };
 
 /// The cache policy, the routing key and the agent a new agent starts with;
-/// None is the default policy, [`CachePlan::default`], and the deps' key
-/// and subagent ([`Agent::new`]).
+/// None is the deps' policy (else [`CachePlan::default`]), key and subagent
+/// ([`Agent::new`]).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CachePrefs {
     pub(crate) policy: Option<CachePolicyRef>,
@@ -93,9 +93,10 @@ impl CacheState {
 impl AgentOptions {
     /// The same, with `policy` deciding where each request's cache
     /// breakpoints go and what an idle conversation does
-    /// ([`CachePolicy`](super::CachePolicy)). Without it, the default:
-    /// [`CachePlan::default`], the tools, the system prompt and the newest
-    /// message, each for five minutes.
+    /// ([`CachePolicy`](super::CachePolicy)). Without it, the deps' policy,
+    /// the conversation's ([`SharedDeps::cache_policy`](crate::SharedDeps::cache_policy)),
+    /// and with none there the default: [`CachePlan::default`], the tools,
+    /// the system prompt and the newest message, each for five minutes.
     ///
     /// ```
     /// use haest_core::{AgentOptions, cache::{CachePlan, CacheTtl}};
@@ -146,8 +147,8 @@ impl AgentOptions {
         self
     }
 
-    /// The cache policy set; None is the default. Becomes
-    /// [`Agent::cache_policy`].
+    /// The cache policy set here; None = the deps', else the default
+    /// ([`Agent::new`]). Becomes [`Agent::cache_policy`].
     pub fn cache_policy(&self) -> Option<&CachePolicyRef> {
         self.cache.policy.as_ref()
     }

@@ -111,10 +111,16 @@ impl SubagentHub {
         };
         let note = self.0.parent.subagent_note(&runs);
         // Its own deps keep their hooks, and route by the conversation's key
-        // when they name none; the conversation's are lent, persisting nothing.
+        // and cache by its policy where they name none; the conversation's
+        // are lent, persisting nothing.
         let own = member.deps().map(|own| {
-            match (own.routing_key(), self.0.parent.deps().routing_key()) {
+            let conversation = self.0.parent.deps();
+            let own = match (own.routing_key(), conversation.routing_key()) {
                 (None, Some(key)) => own.with_routing_key(key),
+                _ => own,
+            };
+            match (own.cache_policy(), conversation.cache_policy()) {
+                (None, Some(policy)) => own.with_cache_policy(policy.clone()),
                 _ => own,
             }
         });

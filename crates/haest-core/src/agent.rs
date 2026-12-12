@@ -225,7 +225,9 @@ impl fmt::Debug for Agent {
 
 impl Agent {
     /// An idle agent with `deps` and `opts`. Nothing is sent until [`Agent::run`].
-    /// It routes by the options' key, else by its deps', the conversation's
+    /// It caches by the options' policy, else by its deps', the
+    /// conversation's ([`SharedDeps::cache_policy`](crate::SharedDeps::cache_policy)),
+    /// else the default. It routes by the options' key, else by its deps'
     /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key)), as the
     /// options' agent, else its deps' subagent
     /// ([`ProviderRequest::agent`](crate::ProviderRequest::agent)).
@@ -234,6 +236,7 @@ impl Agent {
         let mut call_ids = CallIds::default();
         call_ids.saw(&opts.history);
         let mut cache = opts.cache;
+        cache.policy = (cache.policy).or_else(|| deps.shared().cache_policy().cloned());
         let conversation = deps.shared().routing_key();
         cache.routing_key = cache
             .routing_key

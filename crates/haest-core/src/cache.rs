@@ -52,6 +52,8 @@ mod tests;
 mod tests_idle;
 #[cfg(test)]
 mod tests_plan;
+#[cfg(test)]
+mod tests_prefs;
 
 pub use fix::{Breakpoint, MAX_BREAKPOINTS, PlanFix, TOOL_PROMPT_ALLOWANCE};
 pub use idle::{CacheTick, SUMMARY_TOKENS, compact_pays};

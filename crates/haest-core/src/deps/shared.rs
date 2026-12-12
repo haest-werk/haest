@@ -10,6 +10,7 @@ use std::{
 
 use super::{AgentDeps, AgentHooks, AgentHooksRef, Clock, ClockRef, NoHooks, WallClock};
 use crate::{
+    cache::CachePolicyRef,
     caps::{TurnCaps, TurnCapsSource, TurnCapsSourceRef},
     catalog::{ModelFacts, ModelFactsRef, NoFacts},
     ledger::Ledger,
@@ -49,6 +50,7 @@ pub struct SharedDeps {
     run_store: Option<RunStoreRef>,
     thresholds: Thresholds<TurnSite>,
     routing_key: Option<String>,
+    cache_policy: Option<CachePolicyRef>,
 }
 
 impl SharedDeps {
@@ -56,7 +58,8 @@ impl SharedDeps {
     /// else off: no spill directory, [`NoHooks`], [`NoServices`],
     /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no thinking
     /// text asked for, no output cap, no web search, no remedies, no run
-    /// store, no routing key; the guard's nudges are the only thresholds.
+    /// store, no routing key, no cache policy (each agent's own, else the
+    /// default); the guard's nudges are the only thresholds.
     pub fn new(
         models: impl Into<ModelResolverRef>,
         cwd: impl Into<PathBuf>,
@@ -80,6 +83,7 @@ impl SharedDeps {
             run_store: None,
             thresholds: Thresholds::default(),
             routing_key: None,
+            cache_policy: None,
         }
     }
 
@@ -204,6 +208,16 @@ impl SharedDeps {
     /// None unless set: then no agent sends one.
     pub fn routing_key(&self) -> Option<&str> {
         self.routing_key.as_deref()
+    }
+
+    /// The conversation's cache policy ([`CachePolicy`](crate::cache::CachePolicy)),
+    /// which every agent built on these deps plans its requests' cache
+    /// breakpoints with, main and each subagent alike, unless its options
+    /// name their own ([`AgentOptions::with_cache_policy`](crate::AgentOptions::with_cache_policy)).
+    /// None unless set: then such an agent takes the default,
+    /// [`CachePlan::default`](crate::cache::CachePlan::default).
+    pub fn cache_policy(&self) -> Option<&CachePolicyRef> {
+        self.cache_policy.as_ref()
     }
 
     /// These deps with `host` in every slot a host fills: the
