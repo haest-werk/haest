@@ -197,6 +197,36 @@ async fn a_pattern_that_would_match_nothing_is_refused_naming_the_setting() {
     );
 }
 
+/// `quiet_nudge_off` holds model specs (T142): a prefix ending in `.*` is a
+/// spec's prefix (specs hold dots), read as written; a regular expression
+/// or a `*` inside is refused, naming the setting.
+#[tokio::test]
+async fn quiet_nudge_off_takes_model_spec_patterns() {
+    let good = [(
+        USER_FILE,
+        "quiet_nudge_off = [\"openrouter:openai/gpt-6.*\", \"local:*\"]",
+    )];
+    let s = run("/w", &good, &[], &[]).await.unwrap().config.settings;
+    assert_eq!(s.quiet_nudge_off, ["openrouter:openai/gpt-6.*", "local:*"]);
+
+    let at = file(USER_FILE);
+    for (text, says) in [
+        (
+            "quiet_nudge_off = [\"openrouter:(google|openai)/*\"]",
+            "(google|openai)",
+        ),
+        ("quiet_nudge_off = [\"a*b\"]", "a*b"),
+    ] {
+        let err = run("/w", &[(USER_FILE, text)], &[], &[]).await.unwrap_err();
+        assert_eq!(refused(&err), Some((&at, "quiet_nudge_off")), "{err}");
+        let shown = err.to_string();
+        assert!(
+            shown.contains(says) && shown.contains("prefix ending in `*`"),
+            "{shown}"
+        );
+    }
+}
+
 /// A count (steps, tokens) given a fraction must not quietly become a
 /// smaller one: `max_turn_steps = 0.5` read as 0 would turn the cap off. A
 /// time (`subagent_minutes`) takes the fraction as it is.
