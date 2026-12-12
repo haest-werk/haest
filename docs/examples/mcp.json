@@ -8,7 +8,8 @@
     "docs": {
       "type": "http",
       "url": "${DOCS_MCP_URL:-https://mcp.example.com}/mcp",
-      "headers": { "Authorization": "Bearer ${DOCS_MCP_TOKEN}" }
+      "headers": { "Authorization": "Bearer ${DOCS_MCP_TOKEN}" },
+      "interactiveTools": ["ask_reader"]
     }
   }
 }

@@ -112,6 +112,12 @@ async fn the_example_files_load_together_and_do_what_they_say() {
         let mut servers: Vec<&str> = r.mcp_servers.iter().map(|s| s.name.as_str()).collect();
         servers.sort();
         assert_eq!(servers, ["docs", "github"]);
+        let docs = r
+            .mcp_servers
+            .iter()
+            .find(|s| s.name == "docs")
+            .expect("listed");
+        assert!(docs.interactive_tools.contains("ask_reader"));
     }
     let names: Vec<&str> = r.providers.names().collect();
     assert_eq!(names, ["gateway", "local"]);
@@ -119,4 +125,6 @@ async fn the_example_files_load_together_and_do_what_they_say() {
         let entry = r.providers.get(name).expect("listed");
         entry.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
+    let local = r.providers.get("local").expect("listed").expect("read");
+    assert_eq!(local.nudge_text_end.get("qwen3-coder"), Some(&false));
 }

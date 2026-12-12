@@ -77,7 +77,7 @@ terminal's question apart from an approval (Fixes, below).
   leaves the loop as it is; haest's `CatalogFacts` answers true for one),
   `AgentHooks::can_wake` (default false; the runtime's main hooks answer
   it, and a subagent's own hooks answer for its run),
-  `messages::went_by` (whether a history drawn again draws a message),
+  `messages::went_by` (the messages a history drawn again draws),
   `Tool::interactive` (default false; no built-in tool is: ExitPlanMode's
   approval is its own call's answer), haest-mcp's
   `McpServerConfig::interactive_tools` and `with_interactive_tools` (an
@@ -95,7 +95,15 @@ terminal's question apart from an approval (Fixes, below).
   for the entry's models (`false` turns one off; a model it does not
   name keeps the row's say, and one with no row is on)
   (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
-  `EntryProblem::NudgeTextEnd`).
+  `EntryProblem::NudgeTextEnd`), and the setting `quiet_nudge_off`
+  (`HAEST_QUIET_NUDGE_OFF`, `--quiet-nudge-off`; `Settings::quiet_nudge_off`):
+  the models that get no quiet nudge, each an exact spec or a prefix
+  ending in `*` (`*` for every model), the user's off switch for any
+  model, a built-in provider's included (T142, PLAN D102). Empty by
+  default, and in every profile. haest-config's `Kind::ModelPatterns`
+  is its kind: model-spec patterns, checked as `[cache.models]` keys are.
+  haest-core's scripted provider says "out of script on the quiet nudge"
+  when its script runs out on one.
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
   gets no hello within two seconds fails with it, where
   `connect_session` waited forever (`running_sessions` already
@@ -844,6 +852,12 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-mcp: `McpHub::connect_transport` takes a third argument,
+  `interactive_tools: &BTreeSet<String>`: the server's tools that ask
+  the human, as a config's `interactive_tools` names them (T142, PLAN
+  D102). A host with none passes `&BTreeSet::new()`.
+- haest-settings' `Settings` gains the field `quiet_nudge_off` (empty in
+  `Settings::bare`, T142): a struct literal without `..` names it.
 - haest-runtime: `BuildOptions` gains `settles_when_idle` (T135) and is
   `#[non_exhaustive]` now, so a field it gains later breaks no host
   (its all-public fields broke hosts in 0.2.0, 0.3.0 and here): outside

@@ -4,7 +4,8 @@
     "baseURL": "http://localhost:1234/v1",
     "apiKeyEnv": "LOCAL_LLM_KEY",
     "reasoningEffort": { "efforts": ["low", "medium", "high"], "mandatory": false },
-    "pricing": { "qwen3-coder": { "input": 0, "cachedInput": 0, "output": 0 } }
+    "pricing": { "qwen3-coder": { "input": 0, "cachedInput": 0, "output": 0 } },
+    "nudgeTextEnd": { "qwen3-coder": false }
   },
   "gateway": {
     "type": "anthropic",

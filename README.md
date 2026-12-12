@@ -403,6 +403,19 @@ More providers go in `<config dir>/providers.json`
 `~/.local/share/haest/sessions` (`data_dir`). In a conversation, `/help` lists the
 commands ([Slash commands](#slash-commands)).
 
+When a reply with text and no tool call would end a turn, haest asks the
+model once to take the step it only described, or to reply with nothing
+(the quiet nudge). Every model gets it, subagents too. A reply that acts is
+shown after a notice that says why work started again; a reply that does
+not is kept from you, so a finished answer shows nothing more. It costs one
+more model call at such an end. Turn it off for some models with
+`quiet_nudge_off = ["anthropic:claude-haiku-*"]` (`*` for every model), or
+for a providers.json entry's model with `"nudgeTextEnd": {"<model>": false}`.
+An MCP tool that asks you something and returns before you answer (a
+dialog) belongs in its server's `interactiveTools` in `.mcp.json`
+([an example](https://github.com/haest-werk/haest/blob/main/docs/examples/mcp.json)):
+a turn that ends right after it waits on you, and is not nudged.
+
 ## Crates
 
 | Crate | What |
