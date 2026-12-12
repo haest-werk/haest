@@ -104,6 +104,8 @@
 //!     tool::{JsonMap, Tool as _, ToolContext},
 //!     workspace::ShutWorkspace,
 //! };
+//! use std::collections::BTreeSet;
+//!
 //! use haest_mcp::McpHub;
 //! use rmcp::{
 //!     ErrorData, RoleServer, ServerHandler, ServiceExt,
@@ -156,7 +158,7 @@
 //!     }
 //! });
 //! let hub = McpHub::new().with_log(|line| println!("{line}"));
-//! hub.connect_transport("loud", client_end).await;
+//! hub.connect_transport("loud", client_end, &BTreeSet::new()).await;
 //! assert!(hub.failures().is_empty());
 //!
 //! let tools = hub.tools();

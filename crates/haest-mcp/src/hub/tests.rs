@@ -21,9 +21,21 @@ const SETTLE: Duration = Duration::from_secs(5);
 async fn connected(server: TestServer) -> (McpHub, JoinHandle<()>) {
     let (io, handle) = spawn(server);
     let hub = McpHub::new();
-    hub.connect_transport("srv", io).await;
+    hub.connect_transport("srv", io, &BTreeSet::new()).await;
     assert!(hub.failures().is_empty(), "{:?}", hub.failures());
     (hub, handle)
+}
+
+/// A host's in-process server names its interactive tools as a config
+/// does (T142): those are interactive, the rest not.
+#[tokio::test]
+async fn a_transport_server_marks_the_tools_it_names_interactive() {
+    let (io, _server) = spawn(TestServer::default());
+    let hub = McpHub::new();
+    hub.connect_transport("srv", io, &BTreeSet::from(["echo".to_string()]))
+        .await;
+    assert!(tool(&hub, "echo").interactive());
+    assert!(!tool(&hub, "shot").interactive());
 }
 
 /// A log that keeps its lines, and the lines it kept.
@@ -76,7 +88,7 @@ async fn a_connected_server_offers_its_tools_with_canonical_names_kinds_and_hint
     let (logs, log) = kept_log();
     let (io, _server) = spawn(TestServer::default());
     let hub = McpHub::new().with_log(log);
-    hub.connect_transport("srv", io).await;
+    hub.connect_transport("srv", io, &BTreeSet::new()).await;
     let tools = hub.tools();
     let names: Vec<_> = tools.iter().map(|t| t.name()).collect();
     let all = ["echo", "shot", "fail", "reject", "hang"];
@@ -184,7 +196,7 @@ async fn a_hubs_call_timeout_replaces_the_default() {
     let (io, _server) = spawn(server.clone());
     let short = Duration::from_secs(30);
     let hub = McpHub::new().with_call_timeout(short);
-    hub.connect_transport("srv", io).await;
+    hub.connect_transport("srv", io, &BTreeSet::new()).await;
     let started = tokio::time::Instant::now();
     let res = tool(&hub, "hang").execute(JsonMap::new(), &ctx()).await;
     let elapsed = started.elapsed();
@@ -203,7 +215,7 @@ async fn a_server_that_never_answers_is_a_failure_after_the_connect_timeout() {
     let (io, _silent) = tokio::io::duplex(64 * 1024);
     let hub = McpHub::new();
     let started = tokio::time::Instant::now();
-    hub.connect_transport("mute", io).await;
+    hub.connect_transport("mute", io, &BTreeSet::new()).await;
     assert!(started.elapsed() >= CONNECT_TIMEOUT);
     assert_eq!(hub.failures()[0].name(), "mute");
     assert!(hub.tools().is_empty());
@@ -216,7 +228,7 @@ async fn a_hubs_connect_timeout_replaces_the_default() {
         let (io, _silent) = tokio::io::duplex(64 * 1024);
         let hub = McpHub::new().with_connect_timeout(wait);
         let started = tokio::time::Instant::now();
-        hub.connect_transport("mute", io).await;
+        hub.connect_transport("mute", io, &BTreeSet::new()).await;
         assert_eq!(started.elapsed(), wait);
         let failed = hub.failures();
         assert!(

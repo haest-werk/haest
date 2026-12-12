@@ -5,6 +5,7 @@ mod failure;
 mod start;
 
 use std::{
+    collections::BTreeSet,
     fmt,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -193,7 +194,10 @@ impl McpHub {
     /// PLUG POINT: connect a server over any rmcp transport (an in-process
     /// server, a socket the host opened), with the same naming and failure rules.
     ///
-    /// `name` is the server's name, as [`McpServerConfig::name`] would be. The
+    /// `name` is the server's name, as [`McpServerConfig::name`] would be,
+    /// and `interactive_tools` the tools of it that ask the human, as
+    /// [`McpServerConfig::interactive_tools`] would be (by the server's own
+    /// tool name; empty for none). The
     /// transport is anything rmcp can serve a client over: an
     /// `AsyncRead + AsyncWrite` pair such as one end of `tokio::io::duplex`, a
     /// child process, an HTTP client transport. Its tools are added as soon as
@@ -204,20 +208,23 @@ impl McpHub {
     /// Behind the `rmcp` feature: the transport is an rmcp type, so this puts
     /// rmcp in the host's API.
     #[cfg(any(test, feature = "rmcp"))]
-    pub async fn connect_transport<T, E, A>(&self, name: &str, transport: T)
-    where
+    pub async fn connect_transport<T, E, A>(
+        &self,
+        name: &str,
+        transport: T,
+        interactive_tools: &BTreeSet<String>,
+    ) where
         T: rmcp::transport::IntoTransport<RoleClient, E, A>,
         E: std::error::Error + Send + Sync + 'static,
     {
         let res = start::start(transport, self.connect_timeout).await;
         if let Some(started) = self.settle(name, res) {
-            let none = std::collections::BTreeSet::new();
             admit(
                 &mut self.lock_servers(),
                 name,
                 started,
                 self.call_timeout,
-                &none,
+                interactive_tools,
             );
         }
     }

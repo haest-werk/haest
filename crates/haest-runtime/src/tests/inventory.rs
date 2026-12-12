@@ -36,7 +36,9 @@ async fn the_inventory_lists_what_the_conversation_offers() {
             let _ = running.waiting().await;
         }
     });
-    rt.mcp().connect_transport("echo", client).await;
+    rt.mcp()
+        .connect_transport("echo", client, &Default::default())
+        .await;
     let broken = McpServerConfig::new("broken", McpTransport::stdio("/no/such/program"));
     rt.mcp().connect(&[broken]).await;
     let session = start(rt, hub);

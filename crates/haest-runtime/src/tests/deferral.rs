@@ -116,7 +116,9 @@ pub(super) async fn connect_stock(rt: &Runtime<Recorded>) -> Arc<AtomicUsize> {
             let _ = running.waiting().await;
         }
     });
-    rt.mcp().connect_transport("stock", client).await;
+    rt.mcp()
+        .connect_transport("stock", client, &Default::default())
+        .await;
     served
 }
 
