@@ -231,3 +231,45 @@ fn a_wrapped_tool_keeps_what_it_does_on_resume() {
     assert_eq!(find(&tools, "Write").on_resume(), OnResume::Report);
     assert_eq!(find(&tools, "Read").on_resume(), OnResume::Rerun);
 }
+
+/// A tool whose call puts a dialog in front of the human.
+struct Dialog;
+
+#[async_trait::async_trait]
+impl Tool for Dialog {
+    fn name(&self) -> &str {
+        "Dialog"
+    }
+    fn description(&self) -> String {
+        "ask the human".into()
+    }
+    fn parameters(&self) -> serde_json::Value {
+        json!({"type": "object"})
+    }
+    fn kind(&self) -> &str {
+        "agent.unknown"
+    }
+    fn interactive(&self) -> bool {
+        true
+    }
+    async fn execute(
+        &self,
+        _: haest_core::tool::JsonMap,
+        _: &haest_core::ToolContext,
+    ) -> Result<haest_core::ToolOutput, haest_core::ToolError> {
+        Ok(haest_core::ToolOutput::text("asked"))
+    }
+}
+
+/// Inside the mods' hooks a tool still says whether it asks the human: the
+/// loop reads it there (T142), since every tool is wrapped once mods are on.
+#[test]
+fn a_wrapped_tool_keeps_whether_it_asks_the_human() {
+    let mods = Mods::new(
+        env(TestUi::new(), WorkspaceMode::Real),
+        Vec::<ModRef>::new(),
+    );
+    let tools = wrapped(mods, Tools::new().with(Dialog).with(Probe::new("Write")));
+    assert!(find(&tools, "Dialog").interactive());
+    assert!(!find(&tools, "Write").interactive());
+}

@@ -48,6 +48,18 @@ use crate::{
 /// #         Ok(ToolOutput::text("1 hello"))
 /// #     }
 /// # }
+/// # struct Ask;
+/// # #[async_trait]
+/// # impl Tool for Ask {
+/// #     fn name(&self) -> &str { "Ask" }
+/// #     fn description(&self) -> String { "Ask the human.".into() }
+/// #     fn parameters(&self) -> Value { json!({"type": "object"}) }
+/// #     fn kind(&self) -> &str { "agent.unknown" }
+/// #     fn interactive(&self) -> bool { true }
+/// #     async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
+/// #         Ok(ToolOutput::text("asked"))
+/// #     }
+/// # }
 ///
 /// struct Noted(ToolRef);
 ///
@@ -65,9 +77,10 @@ use crate::{
 ///
 /// # #[tokio::main(flavor = "current_thread")]
 /// # async fn main() -> Result<(), haest_core::BoxError> {
-/// let tools = Tools::new().with(Noted(ToolRef::new(Read)));
+/// let tools = Tools::new().with(Noted(ToolRef::new(Read))).with(Noted(ToolRef::new(Ask)));
 /// let read = tools.get("Read").ok_or("no Read")?;
 /// assert!(read.read_only(), "forwarded");
+/// assert!(tools.get("Ask").ok_or("no Ask")?.interactive(), "forwarded");
 /// let ctx = ToolContext::new("/", ShutWorkspace);
 /// let out = read.execute(tool::input(json!({}))?, &ctx).await?;
 /// assert!(out.content.ends_with("(the file may have changed since)"));

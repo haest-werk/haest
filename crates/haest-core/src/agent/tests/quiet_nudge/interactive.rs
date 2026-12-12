@@ -115,6 +115,78 @@ async fn an_interactive_call_of_an_earlier_turn_does_not_count() {
     assert_eq!(nudges(agent.history()), 1);
 }
 
+/// Reminds the model once a turn, at the boundary after its first call.
+struct RemindAfterFirstCall;
+
+impl crate::threshold::Threshold for RemindAfterFirstCall {
+    fn meter(&self) -> crate::threshold::Meter {
+        crate::threshold::Meter::Steps
+    }
+    fn mark(&self) -> crate::threshold::Mark {
+        crate::threshold::Mark::at(1.0)
+    }
+    fn action(&self) -> crate::threshold::Action {
+        crate::threshold::Action::Remind
+    }
+    fn rearm(&self) -> crate::threshold::Rearm {
+        crate::threshold::Rearm::NextTurn
+    }
+    fn text(&self, _: &crate::threshold::Reading) -> String {
+        "a reminder".into()
+    }
+}
+
+/// The loop's own reminder between the dialog and the reply is no input
+/// from the person: the dialog is still the last batch, and still asked.
+#[tokio::test]
+async fn a_reminder_between_the_dialog_and_the_reply_does_not_hide_it() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("d1", "Dialog", json!({}))]),
+        text_answer("Pick one in the dialog."),
+        text_answer("unused"),
+    ]);
+    let mut agent = with_dialog(&p);
+    let thresholds = crate::threshold::Thresholds::default()
+        .try_with(RemindAfterFirstCall)
+        .unwrap();
+    agent.map_deps(|d| d.with_thresholds(thresholds));
+    let _ = agent.run("fix it", &mut Vec::new()).await;
+
+    let requests = p.requests();
+    assert!(
+        matches!(requests[1].messages.last(),
+            Some(Message::User(u)) if u.nudge == Some(Nudge::Guard)),
+        "the reminder stands between the dialog and the reply"
+    );
+    assert_eq!(requests.len(), 2);
+    assert_eq!(nudges(agent.history()), 0);
+}
+
+/// The person's own input between the dialog and the reply answers it: the
+/// reply comes after no batch, so it is nudged.
+#[tokio::test]
+async fn steering_between_the_dialog_and_the_reply_ends_its_batch() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("d1", "Dialog", json!({}))]),
+        text_answer("Now I'll run the tests."),
+        text_answer(""),
+    ]);
+    let mut agent = with_dialog(&p);
+    let control = agent.control();
+    let mut sink = |ev: LoopEvent| {
+        if matches!(ev, LoopEvent::ToolResult { .. }) {
+            control.steer("main, then run the tests");
+        }
+    };
+    let _ = agent.run("fix it", &mut sink).await;
+
+    let requests = p.requests();
+    assert!(matches!(requests[1].messages.last(),
+        Some(Message::User(u)) if u.content == "main, then run the tests"));
+    assert_eq!(requests.len(), 3);
+    assert_eq!(nudges(agent.history()), 1);
+}
+
 /// A tool is not interactive unless it says so.
 #[test]
 fn a_tool_is_not_interactive_by_default() {
