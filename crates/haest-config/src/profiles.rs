@@ -13,7 +13,9 @@ type RawEntries = &'static [(&'static str, &'static str)];
 
 /// `claude`: everything Claude Code has that haest reads, and Claude Code's
 /// way of drawing a turn at a terminal: the pane at the bottom (PLAN.md D11,
-/// D22). `-p`, `--json` and `--stdio` draw lines whatever `ui` says, so a
+/// D22). Its caps are Claude Code's: none on a turn, none on one subagent,
+/// its subagent tree's depth and width; the conversation's budget stays.
+/// `-p`, `--json` and `--stdio` draw lines whatever `ui` says, so a
 /// host that drives haest with this profile sees no change. The spinner,
 /// markdown and the terminal status are on by default, so they are not
 /// here: a profile wins over the user's own file, and would turn one back
@@ -39,6 +41,26 @@ const CLAUDE: RawEntries = &[
     ("env_passthrough", "all"),
     // How Claude Code draws a turn at a terminal.
     ("ui", "tui"),
+    // Claude Code caps no turn: no model calls, USD, wall clock or tokens
+    // per turn, no size check before a request is sent, and no count of
+    // turns nobody asked for (T147, caps-parity.md). 0 is no cap for each.
+    // The conversation's budget (`max_conversation_usd`,
+    // `max_conversation_tokens`) and the repeat guard stay at their
+    // defaults, as Jonas chose.
+    ("max_turn_steps", "0"),
+    ("max_turn_usd", "0"),
+    ("max_turn_minutes", "0"),
+    ("max_turn_tokens", "0"),
+    ("max_request_tokens", "0"),
+    ("max_agent_turns", "0"),
+    // Claude Code's subagent tree: 3 layers below main, 20 at once, and
+    // no spend or wall clock of a subagent's own (its spend still counts
+    // on the conversation's budget). `subagent_steps` keeps its default:
+    // Claude Code's `maxTurns` default is undocumented.
+    ("max_agent_depth", "3"),
+    ("max_subagents", "20"),
+    ("subagent_usd", "0"),
+    ("subagent_minutes", "0"),
 ];
 
 /// What `full` adds to `claude`: almost everything haest offers a human at

@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone on the real disk, a short prompt that sets no workflow, its history as a file it may edit and a meter after each step (after the Freehand paper, arXiv 2612.02442); your approvals, hooks and mcp_config servers still apply. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
+A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone on the real disk, a short prompt that sets no workflow, its history as a file it may edit and a meter after each step (after the Freehand paper, arXiv 2612.02442); your approvals, hooks and mcp_config servers still apply. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. Its caps are Claude Code's too: none on a turn (max_turn_steps, max_turn_usd, max_turn_minutes, max_turn_tokens, max_request_tokens and max_agent_turns are 0) and none on one subagent's spend or time, subagents 3 deep and 20 at once; the conversation's budget (max_conversation_usd, max_conversation_tokens) and max_repeats keep their defaults. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
 
 - Takes: text
 - Default: unset
@@ -915,7 +915,7 @@ flag          --max-subagents 8
 
 ### `subagent_usd`
 
-One subagent's spend.
+One subagent's spend (0 = no cap; it still counts on max_conversation_usd).
 
 - Takes: a number, 0 or more
 - Default: `1`
@@ -929,7 +929,7 @@ flag          --subagent-usd 0.5
 
 ### `subagent_steps`
 
-One subagent's model calls.
+One subagent's model calls (0 = no cap).
 
 - Takes: a whole number, 0 or more
 - Default: `50`
@@ -943,7 +943,7 @@ flag          --subagent-steps 25
 
 ### `subagent_minutes`
 
-One subagent's wall clock.
+One subagent's wall clock (0 = no cap).
 
 - Takes: a number, 0 or more
 - Default: `15`
@@ -1302,6 +1302,16 @@ tools = ["read", "grep", "glob"]
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
 | [`ui`](#ui) | `tui` |
+| [`max_turn_steps`](#max_turn_steps) | `0` |
+| [`max_turn_usd`](#max_turn_usd) | `0` |
+| [`max_turn_minutes`](#max_turn_minutes) | `0` |
+| [`max_turn_tokens`](#max_turn_tokens) | `0` |
+| [`max_request_tokens`](#max_request_tokens) | `0` |
+| [`max_agent_turns`](#max_agent_turns) | `0` |
+| [`max_agent_depth`](#max_agent_depth) | `3` |
+| [`max_subagents`](#max_subagents) | `20` |
+| [`subagent_usd`](#subagent_usd) | `0` |
+| [`subagent_minutes`](#subagent_minutes) | `0` |
 
 ### `full` (built in)
 
@@ -1320,6 +1330,16 @@ tools = ["read", "grep", "glob"]
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
 | [`ui`](#ui) | `tui` |
+| [`max_turn_steps`](#max_turn_steps) | `0` |
+| [`max_turn_usd`](#max_turn_usd) | `0` |
+| [`max_turn_minutes`](#max_turn_minutes) | `0` |
+| [`max_turn_tokens`](#max_turn_tokens) | `0` |
+| [`max_request_tokens`](#max_request_tokens) | `0` |
+| [`max_agent_turns`](#max_agent_turns) | `0` |
+| [`max_agent_depth`](#max_agent_depth) | `3` |
+| [`max_subagents`](#max_subagents) | `20` |
+| [`subagent_usd`](#subagent_usd) | `0` |
+| [`subagent_minutes`](#subagent_minutes) | `0` |
 | [`anvil`](#anvil) | `choice,gallery,input,scale` |
 | [`thinking_display`](#thinking_display) | `summarized` |
 

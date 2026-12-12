@@ -25,6 +25,18 @@ fn agent_turns_run_carry_a_nudge_from_half_the_cap_and_are_held_at_the_cap() {
     assert_eq!(notices.lock().unwrap().len(), 1);
 }
 
+/// A cap of 0 is no cap (the `claude` profile's `max_agent_turns`, T147):
+/// every turn runs as it came, with no nudge, and nothing is held.
+#[test]
+fn a_cap_of_zero_holds_nothing_and_nudges_never() {
+    let (mut g, notices) = gate(0);
+    for n in 0..100 {
+        let text = format!("m{n}");
+        assert_eq!(g.agent_turn(&text), Some(text.clone()));
+    }
+    assert!(notices.lock().unwrap().is_empty());
+}
+
 #[test]
 fn the_hold_notice_ends_with_the_hosts_remedy_for_the_cap() {
     let (g, notices) = gate(1);

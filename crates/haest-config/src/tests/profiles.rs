@@ -1,7 +1,7 @@
 //! The built-in profiles: what each sets, and what a config file's table of
 //! the same name does to one.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use haest_core::{ThinkingDisplay, WorkspaceMode};
 use haest_settings::{AnvilKinds, BuiltinTools};
@@ -101,6 +101,40 @@ async fn the_full_profile_is_claude_with_anvil_and_the_thinking_text() {
     ] {
         assert_eq!(full.resolved.source(key), Source::Default, "{key}");
     }
+}
+
+/// `claude` and `full` cap as Claude Code does (T147, caps-parity.md): no
+/// cap on a turn or on one subagent's spend and time (0 is no cap for
+/// each), subagents 3 deep and 20 at once. The conversation's budget, the
+/// repeat guard and a subagent's model calls keep the bare defaults, and
+/// so does every cap in bare.
+#[tokio::test]
+async fn claude_and_full_cap_as_claude_code_and_keep_the_conversations_budget() {
+    let bare = Settings::bare("/w", HOME);
+    for name in ["claude", "full"] {
+        let r = run("/w", &[], &[], &[("profile", name)]).await.unwrap();
+        let s = &r.config.settings;
+        let turn = s.turn_caps_for(1_000_000);
+        let uncapped = (
+            turn.max_turn_steps,
+            turn.max_turn_usd,
+            turn.max_turn_time,
+            turn.max_turn_tokens,
+            turn.max_request_tokens,
+            s.max_agent_turns,
+        );
+        assert_eq!(uncapped, (0, 0.0, Duration::ZERO, 0, 0, 0), "{name}");
+        let tree = &s.subagents;
+        let shape = (tree.max_depth, tree.max_concurrent, tree.usd, tree.time);
+        assert_eq!(shape, (3, 20, 0.0, Duration::ZERO), "{name}");
+        assert_eq!(tree.steps, bare.subagents.steps, "{name}");
+        assert_eq!(s.conversation_caps(), bare.conversation_caps(), "{name}");
+        assert_eq!(s.caps.max_repeats, bare.caps.max_repeats, "{name}");
+    }
+    let r = run("/w", &[], &[], &[]).await.unwrap();
+    assert_eq!(r.config.settings.caps, bare.caps);
+    assert_eq!(r.config.settings.subagents, bare.subagents);
+    assert_eq!(r.config.settings.max_agent_turns, bare.max_agent_turns);
 }
 
 /// A config file's `[profiles.full]` adds to the built-in one, as any

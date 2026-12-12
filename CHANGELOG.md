@@ -899,6 +899,22 @@ terminal's question apart from an approval (Fixes, below).
   `maxOutputTokens`, Added above). An answer may now run longer before
   it ends on `max_tokens`. A host that wants the old cap sets
   `max_output_tokens = 32000`.
+- haest-config: the `claude` and `full` profiles cap as Claude Code does
+  (T147, caps-parity.md; Jonas 2026-12-12). They set `max_turn_steps`,
+  `max_turn_usd`, `max_turn_minutes`, `max_turn_tokens`,
+  `max_request_tokens` and `max_agent_turns` to 0, which is no cap for
+  each. They also set `max_agent_depth = 3` and `max_subagents = 20`,
+  plus `subagent_usd` and `subagent_minutes` to 0 (no cap on one
+  subagent's spend or time; its spend still counts on the
+  conversation's budget). `max_conversation_usd`,
+  `max_conversation_tokens`, `max_repeats` and `subagent_steps` keep
+  their defaults, and bare is unchanged. A program that drives haest
+  with `--profile claude` gets these too. A turn then runs until the
+  model ends it, the conversation's budget is spent or the human stops
+  it. Turns that peers or background jobs start run unheld. A value in
+  your own config file loses to the profile's, as every profile key
+  does. To keep a cap, set it under `[profiles.claude]` (or
+  `[profiles.full]`), as a variable or as a flag.
 - haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
   is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the
   `subagent_resumes` default in every profile, bare included (T146;

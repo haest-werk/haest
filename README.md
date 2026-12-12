@@ -350,6 +350,15 @@ with this profile draws no pane. A profile's values win over your config
 file's own, so to keep `ui = "line"` with it, put that under
 `[profiles.claude]` in the file, or pass it as a variable or a flag.
 
+Its caps are Claude Code's. No turn is capped: no limit on model calls, USD,
+minutes or tokens per turn, no size check on a request before it is sent,
+and no limit on turns that run with no message from you. One subagent has no
+spend or time cap of its own, and subagents nest 3 deep, 20 at once. The
+conversation's budget stays: `max_conversation_usd` ($20 unless you set it,
+`/budget 40` during a session) and `max_conversation_tokens`, with
+`max_repeats`. Each one stays yours to set, under `[profiles.claude]`, as a
+variable or as a flag.
+
 The `claude` and `full` profiles turn on every new setting that is off by
 default, so a program that drives haest with one gets each new behavior as
 it lands, the CHANGELOG naming it. Among them is `tool_guidance`: the Agent
