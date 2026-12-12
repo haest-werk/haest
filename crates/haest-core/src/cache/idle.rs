@@ -230,11 +230,11 @@ impl Agent {
     async fn ping(&mut self, spec: &str, left: Duration, cancel: &CancellationToken) -> CacheTick {
         let cut = cancel.child_token();
         let warmed = {
-            let warming = self.warm_cache(&cut);
-            tokio::pin!(warming);
-            tokio::select! {
-                warmed = &mut warming => warmed,
-                () = tokio::time::sleep(left) => {
+            let mut warming = std::pin::pin!(self.warm_cache(&cut));
+            // Not `tokio::select!`: haest-core takes tokio without `macros` (T160).
+            match tokio::time::timeout(left, &mut warming).await {
+                Ok(warmed) => warmed,
+                Err(_) => {
                     cut.cancel();
                     warming.await
                 }
