@@ -979,9 +979,9 @@ While it is above 0, a subagent keeps its history when its turn ends, however it
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   subagent_resumes = 8
-variable      HAEST_SUBAGENT_RESUMES=8
-flag          --subagent-resumes 8
+config.toml   subagent_resumes = 3
+variable      HAEST_SUBAGENT_RESUMES=3
+flag          --subagent-resumes 3
 ```
 
 ## Watching and driving

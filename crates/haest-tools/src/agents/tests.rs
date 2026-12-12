@@ -30,8 +30,14 @@ use crate::jobs::tests::until;
 use fake::ActivityGate;
 use support::{ForMain, Rig, call, now, say, spawns};
 
+/// The default caps with resumes off: these tests pin what a member that
+/// ended leaves behind (a refusal, a result that invites no message). The
+/// reopen tests (`ends::reopen`) turn resumes on, as the default does (T146).
 pub(super) fn caps() -> SubagentCaps {
-    SubagentCaps::default()
+    SubagentCaps {
+        resumes: 0,
+        ..SubagentCaps::default()
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

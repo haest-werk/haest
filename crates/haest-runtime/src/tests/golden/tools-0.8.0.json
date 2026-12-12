@@ -405,7 +405,7 @@
     }
   },
   {
-    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.",
+    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step. A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message.",
     "name": "SendMessage",
     "parameters": {
       "properties": {

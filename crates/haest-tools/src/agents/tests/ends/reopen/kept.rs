@@ -1,5 +1,5 @@
 //! Which members are kept to be reopened, and what a reopen that cannot
-//! start leaves: off with the default settings; a durable member is kept
+//! start leaves: off with resumes off; a durable member is kept
 //! and goes on outside any durable run; a start the host refuses or panics
 //! in leaves it kept, its reopen unused.
 
@@ -21,15 +21,16 @@ use super::{
 };
 use crate::agents::{AgentError, AgentRef, Ending, MAIN_AGENT};
 
-/// With the default settings a capped member is not kept: its result
-/// invites no message at all (no resume, no SendMessage, and not the
-/// person's "post a message" either), SendMessage reads as it always did,
-/// and a message to the member is refused as finished.
+/// With resumes off (`subagent_resumes = 0`; 8 is the default since T146) a
+/// capped member is not kept: its result invites no message at all (no
+/// resume, no SendMessage, and not the person's "post a message" either),
+/// SendMessage reads as it always did, and a message to the member is
+/// refused as finished.
 #[tokio::test(start_paused = true)]
-async fn with_the_default_settings_a_capped_member_is_not_resumable_and_its_result_invites_no_message()
- {
+async fn with_resumes_off_a_capped_member_is_not_resumable_and_its_result_invites_no_message() {
     let caps = SubagentCaps {
         steps: 3,
+        resumes: 0,
         ..SubagentCaps::default()
     };
     let mut r = Rig::new(reopens_once(), capped_then_done(), caps);
