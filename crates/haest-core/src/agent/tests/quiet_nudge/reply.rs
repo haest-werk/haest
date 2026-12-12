@@ -216,3 +216,27 @@ async fn steering_after_a_hidden_reply_is_answered_and_shown() {
     assert!(shown.iter().any(|s| s == "steered answer"), "{shown:?}");
     assert!(!shown.iter().any(|s| s.contains("empty")), "{shown:?}");
 }
+
+/// A reply to the nudge stopped after its call started streaming was
+/// shown, the nudge's notice with it: it is not marked hidden, so a history
+/// drawn again shows what went by (T142 review F29).
+#[tokio::test]
+async fn a_reply_to_the_nudge_stopped_after_its_call_started_is_not_hidden() {
+    let mut cut = thought("Running them.");
+    cut.content
+        .extend(echo("c1", serde_json::json!({"v": 1})).content);
+    cut.stop_reason = StopReason::Aborted;
+    let p = ScriptedProvider::new([text_answer("Now I'll run the tests."), cut]);
+    let mut agent = nudged(&p);
+    let mut events = Vec::new();
+    let end = agent.run("fix it", &mut events).await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(guards(&events), [NUDGE], "the notice went by");
+    assert!(shown(&events).iter().any(|s| s == "Running them."));
+    let reply = agent.history().iter().rev().find_map(|m| match m {
+        Message::Assistant(a) => Some(a),
+        _ => None,
+    });
+    assert!(reply.is_some_and(|a| !a.hidden), "{:?}", agent.history());
+}

@@ -304,12 +304,9 @@ impl Agent {
         // it does not (ending.rs).
         let quiet = t.quiet_nudge.call();
         let held = quiet.then(|| ending::quiet_notice(&self.history));
-        let mut msg = t
+        let msg = t
             .stream(&resolved, req, &mut self.call_ids, hooks.as_ref(), held)
             .await;
-        // Marked in history (and the session file) as kept from the human,
-        // so a reader of the turn's answer goes past it.
-        msg.hidden = quiet && ending::stays_quiet(&msg);
         if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
             // answered call's pair.

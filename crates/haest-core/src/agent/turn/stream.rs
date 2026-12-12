@@ -20,7 +20,9 @@ impl Turn<'_> {
     /// `held`, the events already waiting on it (the nudge's notice), and
     /// holds its text and thinking after them until its first tool call
     /// streams, then tells them all and goes on as any other; an answer
-    /// that ends with no call and did not fail never tells them.
+    /// that ends with no call and did not fail never tells them, and is
+    /// marked [`hidden`](AssistantMessage::hidden) when it still held them
+    /// (one stopped after its call started streaming was shown).
     pub(in crate::agent) async fn stream(
         &mut self,
         resolved: &ResolvedModel,
@@ -59,7 +61,11 @@ impl Turn<'_> {
         } else {
             ids.finish(&mut msg);
         }
-        if !stays_quiet(&msg) {
+        if stays_quiet(&msg) {
+            // Marked in history (and the session file) as kept from the
+            // human, so a reader of the turn's answer goes past it.
+            msg.hidden = held.is_some();
+        } else {
             release(&mut *self.sink, held);
         }
         msg

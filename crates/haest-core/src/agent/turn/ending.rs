@@ -38,7 +38,7 @@
 //! human sees why work started again, and never told for a reply kept off
 //! screen. (The empty-reply re-prompt's notice is told as it is sent.) The
 //! nudge is marked as the loop's own
-//! ([`UserMessage::nudge`](crate::messages::UserMessage::nudge)), so a
+//! ([`UserMessage::nudge`]), so a
 //! reader of the answer that ended the turn goes past both
 //! ([`last_answer`](crate::messages::last_answer)), and a history drawn
 //! again draws it as the turn went by ([`went_by`](crate::messages::went_by)).
@@ -47,7 +47,7 @@ use super::Turn;
 use crate::{
     agent::Agent,
     events::{LoopEvent, TurnOutcome},
-    messages::{AssistantMessage, AssistantPart, Message, Nudge, StopReason},
+    messages::{AssistantMessage, AssistantPart, Message, Nudge, StopReason, UserMessage},
     run::finished,
 };
 
@@ -131,23 +131,28 @@ pub(in crate::agent) fn reprompted(run: &[Message]) -> bool {
 }
 
 /// Whether `m` is the loop's own `kind` of nudge, by its mark
-/// ([`UserMessage::nudge`](crate::messages::UserMessage::nudge)).
+/// ([`UserMessage::nudge`]).
 fn is_nudge(m: &Message, kind: Nudge) -> bool {
-    matches!(m, Message::User(u) if u.nudge == Some(kind))
+    nudge_of(m, kind).is_some()
+}
+
+/// `m` when it is the loop's own `kind` of nudge ([`is_nudge`]).
+fn nudge_of(m: &Message, kind: Nudge) -> Option<&UserMessage> {
+    match m {
+        Message::User(u) if u.nudge == Some(kind) => Some(u),
+        _ => None,
+    }
 }
 
 /// The quiet nudge's notice, as its reply's call holds it
 /// ([`LoopEvent::Guard`]): the last quiet nudge in
 /// `history`, as it was written (a durable resume's included).
 pub(super) fn quiet_notice(history: &[Message]) -> Vec<LoopEvent> {
-    let nudge = history.iter().rev().find_map(|m| match m {
-        Message::User(u) if u.nudge == Some(Nudge::Quiet) => Some(u.content.clone()),
-        _ => None,
+    let nudge = history.iter().rev().find_map(|m| nudge_of(m, Nudge::Quiet));
+    let notice = nudge.map(|u| LoopEvent::Guard {
+        text: u.content.clone(),
     });
-    nudge
-        .map(|text| LoopEvent::Guard { text })
-        .into_iter()
-        .collect()
+    notice.into_iter().collect()
 }
 
 /// Whether the reply to the nudge stays off screen: it called no tool and
