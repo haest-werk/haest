@@ -405,7 +405,7 @@
     }
   },
   {
-    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step. A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message.",
+    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step. A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message. A subagent that has been idle for more than 270 seconds has a cold prompt cache, and resuming it reads its whole history again at full price: a message to it is refused unless you set `wake_up` to true.",
     "name": "SendMessage",
     "parameters": {
       "properties": {
@@ -415,6 +415,10 @@
         "to": {
           "description": "\"main\" or an agent name",
           "type": "string"
+        },
+        "wake_up": {
+          "description": "Set true to resume a subagent whose prompt cache has gone cold (it has been idle for long): the resume reads its whole history again at full price. Without it, a message to such a subagent is refused. Not needed for a running or a recently ended one.",
+          "type": "boolean"
         }
       },
       "required": [

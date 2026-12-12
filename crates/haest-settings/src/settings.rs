@@ -206,7 +206,8 @@ pub struct Settings {
     /// The caps on the subagent tree, for haest-tools' hub: depth, how many
     /// at once, and each one's budget (the `max_agent_depth`,
     /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
-    /// `subagent_budgets` and `subagent_resumes` settings).
+    /// `subagent_budgets`, `subagent_resumes` and `subagent_wake_minutes`
+    /// settings).
     pub subagents: SubagentCaps,
     /// The `subagent_model` setting: the model spec a subagent runs on when
     /// its Agent call names none (`openrouter:anthropic/claude-haiku-5.5`), so

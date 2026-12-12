@@ -31,7 +31,7 @@ whole config files.
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`queued_input`](#queued_input), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
@@ -983,6 +983,21 @@ While it is above 0, a subagent keeps its history when its turn ends, however it
 config.toml   subagent_resumes = 3
 variable      HAEST_SUBAGENT_RESUMES=3
 flag          --subagent-resumes 3
+```
+
+### `subagent_wake_minutes`
+
+How long a subagent that ended may idle before main's SendMessage to it must say `wake_up: true`, in minutes, a fraction too: past it the provider's prompt cache has expired and a resume reads its whole history again at full price (0 = never asked).
+A message to a subagent that ended resumes it on its whole history, and the model provider's prompt cache holds that history for about five minutes. A resume past that pays full price for every token of it, so main's SendMessage is refused after `subagent_wake_minutes` (default 4.5, 4 minutes 30 seconds, a little under the cache's five) unless it sets `wake_up` to true. The refusal says the cache is cold, about how many tokens a resume reads again (what the subagent's last model call read), and the flag. The idle time starts when the subagent's turn ends. Under it a resume needs no flag, whatever the ending (an answer, a cap, an error, a stop). A subagent whose model has no cache to lose (its price says a cache read costs no less than uncached input) is never asked; one with no price is taken as cached. One a restart brought back from disk is taken as cold, since nobody knows how long it idled. Your own message to a subagent is never refused: it is your say. 0 turns the check off, and so does `subagent_resumes = 0`, which keeps no subagent to resume.
+
+- Takes: a number, 0 or more
+- Default: `4.5`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_wake_minutes = 10
+variable      HAEST_SUBAGENT_WAKE_MINUTES=10
+flag          --subagent-wake-minutes 10
 ```
 
 ## Watching and driving

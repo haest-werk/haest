@@ -151,6 +151,22 @@ fn subagent_budgets_are_off_and_resumes_on_by_default() {
     assert_eq!(bare.get("subagent_resumes").as_deref(), Some("8"));
 }
 
+/// `subagent_wake_minutes` is 4m30s by default in every profile (T148), reads
+/// minutes with a fraction, and 0 turns the check off.
+#[tokio::test]
+async fn the_wake_threshold_is_four_and_a_half_minutes_and_follows_its_variable() {
+    use std::time::Duration;
+    let bare = Config::bare("/w", "/h");
+    assert_eq!(bare.get("subagent_wake_minutes").as_deref(), Some("4.5"));
+    assert_eq!(bare.settings.subagents.wake_after, Duration::from_secs(270));
+    let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "0")], &[]).await;
+    assert_eq!(s.subagents.wake_after, Duration::ZERO);
+    let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "12.5")], &[]).await;
+    assert_eq!(s.subagents.wake_after, Duration::from_secs(750));
+    let s = settings(&[], &[]).await;
+    assert_eq!(s.subagents.wake_after, Duration::from_secs(270));
+}
+
 /// `subagent_budgets` takes three words since `main` (T46): a file's
 /// `"main"` reads as such, and the `true` or `false` it took before is
 /// refused, naming the setting, never read as a word it did not say.

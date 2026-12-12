@@ -9,6 +9,7 @@ use std::panic::AssertUnwindSafe;
 
 use futures::FutureExt;
 use haest_core::{__private::panic_message, Agent, caps::SubagentBudgets, ledger::Hold};
+use tokio::time::Instant;
 
 use super::{Open, Seat, SubagentHub};
 use crate::agents::{
@@ -140,6 +141,8 @@ impl SubagentHub {
     /// for one whose durable run goes on later. One reopened as often as one
     /// may be is used up, its history never copied.
     pub(super) async fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
+        // Its idle time starts as its turn ends, not once its files are written.
+        let ended = Instant::now();
         let max = self.0.caps.resumes;
         let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
@@ -157,6 +160,9 @@ impl SubagentHub {
             history: None,
             persisted: false,
             last_turn: last_turn(ending),
+            ended: Some(ended),
+            cached: caches(agent),
+            history_tokens: agent.context_tokens(),
             reopened,
             pending: Vec::new(),
         };
@@ -199,6 +205,17 @@ impl SubagentHub {
             "\n\n[\"{name}\" can be resumed: a SendMessage to it starts a new turn on its history, under a fresh round of its caps (resumes left: {left}); its answer arrives as a message.{raise}]"
         )
     }
+}
+
+/// Whether `agent`'s model has a prompt cache that makes a cold resume cost
+/// more (T148): not when its price says a cache read is no cheaper than
+/// uncached input. A model with no price (or no row) is taken as cached: that
+/// is what haest knows of it.
+fn caches(agent: &Agent) -> bool {
+    let facts = agent.deps().shared().facts();
+    facts
+        .pricing(agent.model_spec())
+        .is_none_or(|price| price.cached_input < price.input)
 }
 
 /// How a member's last turn ended, as its next turn is told.

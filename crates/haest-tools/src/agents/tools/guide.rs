@@ -5,7 +5,10 @@
 //! agent harnesses teach about their own subagent tools: when to delegate,
 //! how to brief, and never to poll or redo delegated work.
 
-use super::super::{budget::Reach, run::caps_said};
+use super::super::{
+    budget::Reach,
+    run::{caps_said, wall_clock},
+};
 use crate::AgentToolOptions;
 
 /// The Agent tool's description with guidance off: haest 0.8.0's, byte for
@@ -74,7 +77,14 @@ fn reach(opts: &AgentToolOptions) -> String {
         Some(n) if n > 1 => format!(" ({n} times each)"),
         _ => String::new(),
     };
-    format!("{REACH_ENDED}{often}{REACH_STOP}{CONTINUE}")
+    let wake = match opts.caps.map(|c| c.wake_after).filter(|w| !w.is_zero()) {
+        Some(after) => format!(
+            " (one idle for more than {} has a cold prompt cache: set `wake_up` to true to resume it, which reads its history again at full price)",
+            wall_clock(after)
+        ),
+        None => String::new(),
+    };
+    format!("{REACH_ENDED}{often}{wake}{REACH_STOP}{CONTINUE}")
 }
 
 /// What stops each subagent, from the hub's caps: each cap that is on, the

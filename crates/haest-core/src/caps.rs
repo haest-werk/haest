@@ -157,6 +157,14 @@ pub struct SubagentCaps {
     /// default, as Claude Code continues a subagent that ended. 0 = never,
     /// and such a subagent leaves when its turn ends.
     pub resumes: u32,
+    /// How long a subagent that ended may idle before a message to it must
+    /// say it wakes it up (SendMessage's `wake_up`): past it the model
+    /// provider's prompt cache has expired, and a resume re-reads the whole
+    /// history at full price (T148). The `subagent_wake_minutes` setting;
+    /// 4m30s by default, a little under the five minutes a prompt cache lives.
+    /// 0 = never asked. A subagent whose model has no prompt cache is never
+    /// asked, whatever this says.
+    pub wake_after: Duration,
 }
 
 impl Default for SubagentCaps {
@@ -169,6 +177,7 @@ impl Default for SubagentCaps {
             time: Duration::from_secs(15 * 60),
             budgets: SubagentBudgets::Off,
             resumes: 8,
+            wake_after: Duration::from_secs(4 * 60 + 30),
         }
     }
 }

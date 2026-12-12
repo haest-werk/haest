@@ -5,7 +5,9 @@ use async_trait::async_trait;
 use haest_core::{
     ToolCall,
     run::{RecordError, ToolRecord},
-    tool::{JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
+    tool::{
+        JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_str, req_str,
+    },
 };
 use serde_json::{Value, json};
 
@@ -13,6 +15,7 @@ use super::{
     super::{
         AgentDirectoryRef, AgentMessage, AgentRef, AgentToolOptions, Sender, SubagentBudget,
         budget::{self, Param, TurnLeft},
+        run::wall_clock,
     },
     AGENT_TOOLS,
 };
@@ -46,6 +49,26 @@ impl SendMessageTool {
     }
 }
 
+impl SendMessageTool {
+    /// Whether the hub asks a message to a subagent idle for long to say
+    /// `wake_up` (T148): resuming is on, and `subagent_wake_minutes` is not 0.
+    /// A host's own directory (no caps) says nothing against it.
+    fn takes_wake_up(&self) -> bool {
+        self.opts.reopen && self.opts.caps.is_none_or(|c| !c.wake_after.is_zero())
+    }
+
+    /// What the description says of `wake_up`: after how long it is needed.
+    fn wake_up_said(&self) -> String {
+        let idle = self.opts.caps.map_or_else(
+            || "for a while".to_string(),
+            |c| format!("for more than {}", wall_clock(c.wake_after)),
+        );
+        format!(
+            " A subagent that has been idle {idle} has a cold prompt cache, and resuming it reads its whole history again at full price: a message to it is refused unless you set `wake_up` to true."
+        )
+    }
+}
+
 #[async_trait]
 impl Tool for SendMessageTool {
     fn name(&self) -> &str {
@@ -64,12 +87,19 @@ impl Tool for SendMessageTool {
         if !self.opts.reopen {
             return running.into();
         }
+        let wake = if self.takes_wake_up() {
+            self.wake_up_said()
+        } else {
+            String::new()
+        };
         format!(
-            "{running} A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message."
+            "{running} A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message.{wake}"
         )
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some(if self.opts.reopen {
+        Some(if self.takes_wake_up() {
+            "Use SendMessage to steer a running subagent, to continue one that has ended with its context intact (set `wake_up` to true when it has been idle for long), or to tell main something, by name."
+        } else if self.opts.reopen {
             "Use SendMessage to steer a running subagent, to continue one that has ended with its context intact, or to tell main something, by name."
         } else {
             "Use SendMessage to steer a running subagent, or to tell main something, by name."
@@ -85,6 +115,12 @@ impl Tool for SendMessageTool {
             },
             "required": ["to", "message"]
         });
+        if self.takes_wake_up() {
+            params["properties"]["wake_up"] = json!({
+                "type": "boolean",
+                "description": "Set true to resume a subagent whose prompt cache has gone cold (it has been idle for long): the resume reads its whole history again at full price. Without it, a message to such a subagent is refused. Not needed for a running or a recently ended one."
+            });
+        }
         if let Some(caps) = self.opts.reopen_budget_caps() {
             params["properties"]["budget"] =
                 budget::schema(caps, self.opts.budget_reach, Param::Reopen);
@@ -104,7 +140,8 @@ impl Tool for SendMessageTool {
         let message = match self.budget(&input, ctx)? {
             Some(budget) => message.with_budget(budget),
             None => message,
-        };
+        }
+        .with_wake_up(opt_bool(&input, "wake_up")?);
         let said = self
             .hub
             .deliver(message)

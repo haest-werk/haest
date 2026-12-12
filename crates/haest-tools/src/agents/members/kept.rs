@@ -5,9 +5,10 @@
 //! (sidechain.rs): a restart then keeps them, and one pushed out of memory
 //! by newer ones is read back when it is resumed.
 
-use std::mem;
+use std::{mem, time::Duration};
 
 use haest_core::{Message, ledger::Hold};
+use tokio::time::Instant;
 
 use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
 
@@ -35,6 +36,17 @@ pub(in crate::agents) struct Kept {
     pub persisted: bool,
     /// How its last turn ended, as its next turn is told it.
     pub last_turn: String,
+    /// When its turn ended, on the hub's clock: where its idle time starts
+    /// (T148). None for one a restart brought back, whose idle time nobody
+    /// knows: it counts as cold.
+    pub ended: Option<Instant>,
+    /// Whether its model's prompt cache holds its history: false when the
+    /// model's price says a cache read costs no less than uncached input,
+    /// so a resume costs the same at any time.
+    pub cached: bool,
+    /// How many tokens its last model call read: what a resume reads again.
+    /// 0 = not known (a restart brought it back).
+    pub history_tokens: u64,
     /// How many times it was reopened before it stopped.
     pub reopened: u32,
     /// Messages that reached it while a reopen's start ran, which the host
@@ -128,9 +140,12 @@ impl Members {
     /// its depth, for a reopen sent by main (`from_main`; the person counts
     /// as main), with what `hold` holds of its budget; None when it is not
     /// kept. Decided under the table's one lock, so two reopens never race.
-    /// Refused, and still kept, when it was reopened as often as one may be,
-    /// when the sender is a peer (told to ask main), when `max_concurrent`
-    /// run, or when `hold` refuses. What reached it while kept waits for its
+    /// `unwoken` is the time now when the message does not say it wakes the
+    /// member up (SendMessage's `wake_up`), else None. Refused, and still
+    /// kept, when it was reopened as often as one may be, when the sender is
+    /// a peer (told to ask main), when the member idled past
+    /// [`SubagentCaps::wake_after`] and `unwoken` is set (T148),
+    /// when `max_concurrent` run, or when `hold` refuses. What reached it while kept waits for its
     /// agent.
     pub(in crate::agents) fn take_kept(
         &mut self,
@@ -138,6 +153,7 @@ impl Members {
         caps: &SubagentCaps,
         run_id: &str,
         from_main: bool,
+        unwoken: Option<Instant>,
         hold: impl FnOnce() -> Result<Option<Hold>, AgentError>,
     ) -> Result<Option<Reseated<'_>>, AgentError> {
         if self.used_up.contains(name) {
@@ -157,6 +173,9 @@ impl Members {
         if !from_main {
             return Err(only_main(name));
         }
+        if let Some(now) = unwoken {
+            self.kept[at].must_be_woken(now, caps.wake_after)?;
+        }
         let running = self.live.len();
         if running >= caps.max_concurrent {
             let max = caps.max_concurrent;
@@ -171,6 +190,27 @@ impl Members {
         m.pending = mem::take(&mut kept.pending);
         let member = &self.live[seat];
         Ok(Some(Reseated { member, kept, held }))
+    }
+}
+
+impl Kept {
+    /// Refuses a resume at `now` that does not say it wakes this member up
+    /// (T148), when its prompt cache is cold: it idled more than `after`
+    /// (or for as long as nobody knows), its model has a cache that makes
+    /// the difference, and `after` is not 0.
+    fn must_be_woken(&self, now: Instant, after: Duration) -> Result<(), AgentError> {
+        if after.is_zero() || !self.cached {
+            return Ok(());
+        }
+        let idle = self.ended.map(|at| now.saturating_duration_since(at));
+        if idle.is_some_and(|idle| idle <= after) {
+            return Ok(());
+        }
+        Err(AgentError::NeedsWakeUp {
+            name: self.me.name.clone(),
+            idle,
+            tokens: Some(self.history_tokens).filter(|t| *t > 0),
+        })
     }
 }
 

@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use tokio::time::Instant;
+
 use super::{super::SpawnInput, *};
 
 fn named(name: &str) -> SpawnInput {
@@ -98,6 +100,9 @@ fn kept(name: &str) -> Kept {
         model_spec: "fake:m".into(),
         history: Some(Vec::new()),
         last_turn: String::new(),
+        ended: Some(Instant::now()),
+        cached: true,
+        history_tokens: 0,
         reopened: 0,
         pending: Vec::new(),
     }
@@ -108,6 +113,7 @@ fn card(name: &str) -> Kept {
     Kept {
         history: None,
         persisted: true,
+        ended: None,
         ..kept(name)
     }
 }
@@ -130,7 +136,7 @@ fn at_most_kept_max_members_are_kept_the_oldest_leaving_first() {
         assert_eq!(members.keep(kept(&name), 1), 1);
     }
     let mut take = |name: &str| {
-        let taken = members.take_kept(name, &caps, "r", true, || Ok(None));
+        let taken = members.take_kept(name, &caps, "r", true, None, || Ok(None));
         taken.map(|t| t.is_some())
     };
     let let_go = AgentError::LetGo {
@@ -168,6 +174,24 @@ fn a_restored_member_reopened_as_often_as_allowed_is_used_up() {
         ..card("scout")
     };
     assert!(!members.restore_kept(used, 2));
-    let taken = members.take_kept("scout", &caps, "r", true, || Ok(None));
+    let taken = members.take_kept("scout", &caps, "r", true, None, || Ok(None));
     assert!(matches!(taken, Err(AgentError::ResumesUsedUp { .. })));
+}
+
+/// A member a restart brought back has no idle time anyone knows: it counts
+/// as cold, so a message that does not wake it is refused, and one that does
+/// resumes it (T148).
+#[test]
+fn a_restored_member_is_cold_and_needs_the_flag() {
+    let caps = SubagentCaps::default();
+    let mut members = Members::default();
+    assert!(members.restore_kept(card("scout"), caps.resumes));
+    let now = Some(Instant::now());
+    let taken = members.take_kept("scout", &caps, "r", true, now, || Ok(None));
+    assert!(
+        matches!(taken, Err(AgentError::NeedsWakeUp { idle: None, .. })),
+        "refused unwoken"
+    );
+    let taken = members.take_kept("scout", &caps, "r", true, None, || Ok(None));
+    assert!(matches!(taken, Ok(Some(_))), "woken");
 }

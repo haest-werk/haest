@@ -2,6 +2,8 @@
 //! ended, kept and reopened by it, reopen.rs), whose card a message to main
 //! goes on, and a background answer on its way back.
 
+use tokio::time::Instant;
+
 use super::{Open, SubagentHub, reopen::Taken};
 use crate::agents::{
     AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
@@ -61,6 +63,9 @@ impl SubagentHub {
         }
         // The person writes for main; any other agent is a peer.
         let from_main = !matches!(from, Sender::Agent(name) if name != MAIN_AGENT);
+        // An agent's message that does not wake the member up finds it hot or
+        // is refused (T148); the person's own message is its own say.
+        let unwoken = (!message.wake_up && matches!(from, Sender::Agent(_))).then(Instant::now);
         let given = self.reopen_budget(message.budget);
         let hold = || match &given {
             Some(b) => budget::hold(ledger.as_ref(), b),
@@ -69,7 +74,7 @@ impl SubagentHub {
         let open = Open::begin(&self.0.work);
         let (caps, run_id) = (&self.0.caps, &self.0.run_id);
         let Some(Reseated { member, kept, held }) =
-            members.take_kept(to, caps, run_id, from_main, hold)?
+            members.take_kept(to, caps, run_id, from_main, unwoken, hold)?
         else {
             // Its turn has just ended and the hub is deciding whether to keep
             // it: the message waits for that, never refused (a peer's is, as

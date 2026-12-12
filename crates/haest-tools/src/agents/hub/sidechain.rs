@@ -95,6 +95,9 @@ impl SubagentHub {
                 history: None,
                 persisted: true,
                 last_turn: meta.last_turn,
+                ended: None,
+                cached: true,
+                history_tokens: 0,
                 reopened: meta.reopened,
                 pending: Vec::new(),
             };

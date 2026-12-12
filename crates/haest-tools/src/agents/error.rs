@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use haest_core::wind_down::WindingDown;
 
-use super::budget;
+use super::{budget, run::wall_clock};
 
 /// An agent tool's refusal, for the model to correct: it goes back as an
 /// input error.
@@ -59,6 +59,21 @@ pub enum AgentError {
         /// How many times one agent may be resumed.
         resumes: u32,
     },
+    /// The agent ended and has idled past
+    /// [`SubagentCaps::wake_after`](haest_core::caps::SubagentCaps::wake_after):
+    /// its model's prompt cache has expired, so a resume reads its whole
+    /// history again at full price, and SendMessage must say it means to
+    /// (`wake_up`).
+    #[error("{}", needs_wake_up(name, *idle, *tokens))]
+    NeedsWakeUp {
+        /// Its name.
+        name: String,
+        /// How long it has idled; None when nobody knows (it was kept on
+        /// disk by an earlier process).
+        idle: Option<Duration>,
+        /// About how many tokens a resume reads again; None when not known.
+        tokens: Option<u64>,
+    },
     /// The agent ended and was kept to be resumed, then let go for newer
     /// ones: only so many ended subagents are kept at once.
     #[error(
@@ -98,4 +113,20 @@ pub enum AgentError {
     /// what was spent of which cap, then the host's remedy.
     #[error("{}", .0.refusal("no new subagents"))]
     WindingDown(WindingDown),
+}
+
+/// [`AgentError::NeedsWakeUp`]'s text: why (the cache is cold), what it
+/// costs (the history read again), and the flag.
+fn needs_wake_up(name: &str, idle: Option<Duration>, tokens: Option<u64>) -> String {
+    let idle = idle.map_or_else(
+        || "has been idle since an earlier session".to_string(),
+        |idle| format!("has been idle for {}", wall_clock(idle)),
+    );
+    let reads = tokens.map_or_else(
+        || "its whole history".to_string(),
+        |tokens| format!("its whole history (about {tokens} tokens)"),
+    );
+    format!(
+        "agent \"{name}\" {idle}, so its prompt cache is cold: resuming it reads {reads} again at full price. If you want to wake this agent up, send the message again with \"wake_up\": true"
+    )
 }

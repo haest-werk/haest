@@ -14,6 +14,27 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-core, haest-config and haest-tools: main's SendMessage
+  to a subagent that ended and has idled past `subagent_wake_minutes`
+  (default 4.5 minutes, 4m30s) is refused unless it sets `wake_up: true`
+  (T148; Jonas 2026-12-12: "require wake_up: any agent that has been idle
+  for more than cheap cache time", "to not overflow re-cache costs"). The
+  provider's prompt cache lives about five minutes, so a resume past that
+  reads the whole history again at full price. The refusal
+  (`AgentError::NeedsWakeUp`, new) says the cache is cold, about how many
+  tokens a resume reads again (what the subagent's last model call read),
+  and names the flag. Under the threshold a resume needs no flag, whatever
+  the ending; the idle time starts when the subagent's turn ends. A
+  subagent whose model has no cache to lose (its price says a cache read
+  costs no less than uncached input) is never asked, one with no price is
+  taken as cached, and one a restart brought back from disk is taken as
+  cold. The person's own message is never refused. 0 turns it off. New:
+  `SubagentCaps::wake_after`, the `subagent_wake_minutes` setting (a
+  number of minutes, a fraction too, as every time setting is),
+  `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
+  `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
+  Agent tool's descriptions teach it, so the tool listing changes.
+
 - haest-providers: providers.json takes `"type": "openai-responses"`
   (T135): the entry's server speaks the Responses API through
   `ResponsesProvider`, as the built-in `openai` provider does, with the
@@ -852,6 +873,12 @@ terminal's question apart from an approval (Fixes, below).
   built-in profile sets it: a model is the user's to pick (PLAN D89).
 
 ### Breaking changes
+
+- haest-core: `SubagentCaps` gains `wake_after: Duration` (T148, Added,
+  above); a struct literal that lists every field adds it
+  (`..SubagentCaps::default()` needs nothing). A subagent that ended and
+  idled past 4m30s is now refused main's SendMessage without `wake_up`; set
+  `subagent_wake_minutes = 0` to keep it as it was.
 
 - haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
   is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the

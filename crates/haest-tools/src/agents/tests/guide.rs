@@ -50,6 +50,35 @@ fn the_description_follows_the_caps_and_the_resumes() {
     assert_ne!(main(capped(5.0, 50, 15, 1)), main(capped(5.0, 50, 15, 2)));
 }
 
+/// The model is told of `wake_up` only while the check is on (T148): with
+/// `subagent_wake_minutes = 0` the Agent description and SendMessage's
+/// parameters read as without it.
+#[test]
+fn wake_up_is_taught_only_while_the_check_is_on() {
+    let with = |wake_after| AgentToolOptions {
+        caps: Some(SubagentCaps {
+            wake_after,
+            ..SubagentCaps::default()
+        }),
+        reopen: true,
+        ..AgentToolOptions::default()
+    };
+    let main = |opts| described(AgentRef::main(), opts);
+    let (on, off) = (with(Duration::from_secs(270)), with(Duration::ZERO));
+    assert_ne!(main(on.clone()), main(off.clone()));
+    assert_ne!(main(on.clone()), main(with(Duration::from_secs(600))));
+    let send = |opts: AgentToolOptions| {
+        let tools = agent_tools(Arc::new(Recording::default()), AgentRef::main(), opts);
+        let send = tools
+            .into_iter()
+            .find(|t| t.name() == "SendMessage")
+            .unwrap();
+        send.parameters()["properties"].get("wake_up").is_some()
+    };
+    assert!(send(on));
+    assert!(!send(off));
+}
+
 /// A cap of 0 is no cap: caps all 0 say what no caps say, and one cap on
 /// says only that one.
 #[test]

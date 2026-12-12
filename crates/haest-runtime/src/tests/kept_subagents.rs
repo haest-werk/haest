@@ -114,7 +114,14 @@ async fn a_resumed_session_can_resume_the_subagents_that_ended_before() {
     };
     let back = built_over(fs, opts).await;
     let message = AgentMessage::new(Sender::Agent(MAIN_AGENT.into()), "scout", "go on");
-    let said = back.subagents().deliver(message);
+    // Nobody knows how long it idled before the restart: its cache is
+    // taken as cold, so main must say it wakes it (T148).
+    let cold = back.subagents().deliver(message.clone());
+    assert!(
+        matches!(cold, Err(AgentError::NeedsWakeUp { idle: None, .. })),
+        "{cold:?}"
+    );
+    let said = back.subagents().deliver(message.with_wake_up(true));
     assert!(said.is_ok(), "{said:?}");
     back.shut_down().await;
 }

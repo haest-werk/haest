@@ -115,6 +115,10 @@ pub enum SubagentEvent {
 /// let budget = SubagentBudget { usd: 0.5, time: Duration::from_secs(600) };
 /// let more = AgentMessage::new(Sender::Agent("main".into()), "scout-1", "Go on.").with_budget(budget);
 /// assert_eq!(more.budget, Some(budget));
+///
+/// // A subagent that idled for long has a cold cache: say you mean it.
+/// let wake = AgentMessage::new(Sender::Agent("main".into()), "scout-1", "Go on.").with_wake_up(true);
+/// assert!(wake.wake_up);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -130,6 +134,13 @@ pub struct AgentMessage {
     /// on): the budget of its new turn, as SendMessage's `budget` gave it.
     /// None = the per-agent caps. Unread by an agent that is running.
     pub budget: Option<SubagentBudget>,
+    /// The sender means to resume a subagent that has idled past
+    /// [`SubagentCaps::wake_after`](haest_core::caps::SubagentCaps::wake_after),
+    /// its prompt cache cold: SendMessage's `wake_up`. Without it such a
+    /// message from an agent is refused
+    /// ([`AgentError::NeedsWakeUp`](super::AgentError::NeedsWakeUp)); the
+    /// person's never is. Unread by an agent that is running or still hot.
+    pub wake_up: bool,
 }
 
 impl AgentMessage {
@@ -142,6 +153,7 @@ impl AgentMessage {
             to: to.into(),
             text: text.into(),
             budget: None,
+            wake_up: false,
         }
     }
 
@@ -150,6 +162,14 @@ impl AgentMessage {
     #[must_use]
     pub fn with_budget(mut self, budget: SubagentBudget) -> Self {
         self.budget = Some(budget);
+        self
+    }
+
+    /// The same, saying it means to wake the subagent up when its prompt
+    /// cache is cold ([`wake_up`](Self::wake_up)).
+    #[must_use]
+    pub fn with_wake_up(mut self, wake_up: bool) -> Self {
+        self.wake_up = wake_up;
         self
     }
 }

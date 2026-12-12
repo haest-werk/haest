@@ -15,6 +15,7 @@ mod order;
 mod raised;
 mod rules;
 mod told;
+mod wake;
 
 use std::{
     sync::{Arc, Mutex},
