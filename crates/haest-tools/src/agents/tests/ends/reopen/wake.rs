@@ -28,7 +28,7 @@ use tokio::time::{Instant, sleep};
 use super::{
     super::super::{
         fake::Host,
-        support::{Rig, Script, agent, call, now, say},
+        support::{Rig, Script, agent, call, now, say, wall_clock},
     },
     MSG, NAME, answers, answers_after, with,
 };
@@ -315,20 +315,6 @@ async fn a_refusal_uses_up_no_resume() {
         matches!(again, Err(AgentError::ResumesUsedUp { .. })),
         "{again:?}"
     );
-}
-
-/// A host's wall clock: tokio's paused time since `start`, plus `slept`
-/// milliseconds the machine slept, which stop `Instant` (macOS, Linux) but
-/// not the wall clock (RS-INT-14).
-pub(super) fn wall_clock(
-    start: Instant,
-    slept: &Arc<AtomicU64>,
-) -> impl Fn() -> u64 + Send + Sync + 'static {
-    let slept = slept.clone();
-    move || {
-        let since = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        1_000_000_000 + since + slept.load(Ordering::SeqCst)
-    }
 }
 
 /// The machine sleeps for an hour: `Instant` stops, the wall clock does not.

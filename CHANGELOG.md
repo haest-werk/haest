@@ -57,7 +57,8 @@ terminal's question apart from an approval (Fixes, below).
   `After(Duration)`; `Never`; `WakeAfter::checks`), the
   `subagent_wake_minutes` setting (unset by default; a
   number of minutes, a fraction too, as every time setting is; 0 is
-  `Never`, and so is `After(Duration::ZERO)`), `CachePlan::history_ttl`,
+  `Never`, and `After(Duration::ZERO)` is equal to it),
+  `CachePlan::history_ttl`,
   `Agent::cache_refreshed_ms`,
   `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
   `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
@@ -69,13 +70,13 @@ terminal's question apart from an approval (Fixes, below).
   its own last model call, and with `compact_before_expire` on it is
   compacted, on disk too. The hub runs each subagent's on a task of its
   own, whatever main is doing: during main's turns too, and while a host
-  holds its session (a line prompt waiting). A ping that hangs is cut when
-  the cache it pings expires, and one that hangs or panics (logged, naming
-  the subagent) holds up no other subagent's. Each ping and compaction is
+  holds its session (a line prompt waiting). A tick that hangs or panics
+  (logged, naming the subagent) holds up no other subagent's. Each ping and compaction is
   on the conversation's spend, as main's are; a ping keeps the cache warm
   from when it was sent, so a subagent kept warm needs no `wake_up` to be
-  resumed. A provider that takes no pre-warm is told once per
-  conversation, and its subagents are not pinged again. Its ticks stop
+  resumed. A provider that refuses a pre-warm is told once for each
+  subagent kept before the first refusal; once one was refused, later
+  subagents on the same model and effort are not pinged. Its ticks stop
   when it is let go (`/clear`, resumed as often as it may be, or pushed
   out of memory by newer ones), a tick running then included, and all of
   them end with the hub, which a tick in flight does not keep alive. A
@@ -1419,6 +1420,12 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-core: an idle tick's pre-warm that never came back (a half-open
+  connection) held the conversation's agent with no end, and so held its
+  next idle tick. `Agent::cache_tick` now stops a ping still out when the
+  cache it warms expires; its ticks end, and you are told. A compaction
+  before the cache expires is not cut: its summary may take as long as it
+  takes (T154 re-review NS3, review 3 RM1).
 - haest-core: a conversation that had spent `max_conversation_usd` kept
   its idle prompt cache warm: `Agent::cache_tick` pinged it, or compacted
   it, past the budget, and so would every kept subagent. A spent ledger

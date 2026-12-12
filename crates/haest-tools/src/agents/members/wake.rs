@@ -50,7 +50,8 @@ impl Moment {
     /// now on the monotonic clock as on `clock`. For a moment the host's
     /// code knows only on its clock (a model call's start, T154 re-review
     /// NS2), a short span ago: a sleep inside it ages the moment on both
-    /// clocks, which only makes it older.
+    /// clocks, which only makes it older. A wall clock stepped back inside
+    /// it errs warm, by at most that span (the moment is then now).
     pub(in crate::agents) fn at(clock: &ClockRef, wall_ms: u64) -> Self {
         let now = Self::now(clock);
         let ago = Duration::from_millis(now.wall_ms.saturating_sub(wall_ms));

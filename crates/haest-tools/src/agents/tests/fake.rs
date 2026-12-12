@@ -2,17 +2,20 @@
 //! running set, every event, every message, what reaches main and how) and
 //! may implement the hooks a host can (kinds, member runs, its own note).
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicU64, Ordering},
+};
 
 use async_trait::async_trait;
 use haest_core::{
-    LoopEvent, SharedDeps, ToolRef, Tools,
+    ClockRef, LoopEvent, SharedDeps, ToolRef, Tools,
     ledger::Ledger,
     provider::{Effort, ProviderRef},
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
 };
 use serde_json::Value;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::{sync::mpsc::UnboundedSender, time::Instant};
 
 use super::{lifecycle::Lifecycle, script::Roles};
 use crate::{
@@ -111,6 +114,24 @@ pub(super) struct FakeParent {
     /// What a test changes in the conversation's deps
     /// ([`super::support::Rig::adjust`]).
     pub adjust: Mutex<Option<Box<Adjust>>>,
+    /// The host's wall clock: one that follows tokio's paused time
+    /// ([`wall_clock`]), so a test on paused time reads no real millisecond
+    /// on it (T154 review 3 RS1).
+    pub clock: ClockRef,
+}
+
+/// A host's wall clock: tokio's paused time since `start`, plus `slept`
+/// milliseconds the machine slept, which stop `Instant` (macOS, Linux) but
+/// not the wall clock (RS-INT-14).
+pub(super) fn wall_clock(
+    start: Instant,
+    slept: &Arc<AtomicU64>,
+) -> impl Fn() -> u64 + Send + Sync + 'static {
+    let slept = slept.clone();
+    move || {
+        let since = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        1_000_000_000 + since + slept.load(Ordering::SeqCst)
+    }
 }
 
 type Adjust = dyn Fn(SharedDeps) -> SharedDeps + Send + Sync;
@@ -154,7 +175,9 @@ impl Inbox for FakeParent {
 impl SubagentParent for FakeParent {
     fn deps(&self) -> SharedDeps {
         let models = ProviderRef::from(self.provider.clone());
-        let d = SharedDeps::new(models, "/p", self.ws.clone()).with_ledger(self.ledger.clone());
+        let d = SharedDeps::new(models, "/p", self.ws.clone())
+            .with_ledger(self.ledger.clone())
+            .with_clock(self.clock.clone());
         match &*self.adjust.lock().unwrap() {
             Some(adjust) => adjust(d),
             None => d,

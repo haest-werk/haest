@@ -180,8 +180,9 @@ pub struct SubagentCaps {
 /// assert!(!WakeAfter::Never.checks());
 /// // Zero is the check turned off, as `subagent_wake_minutes = 0` reads.
 /// assert!(!WakeAfter::After(Duration::ZERO).checks());
+/// assert_eq!(WakeAfter::After(Duration::ZERO), WakeAfter::Never);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 #[non_exhaustive]
 pub enum WakeAfter {
     /// Once it idled longer than its own cache lives, less 30 seconds: the
@@ -200,9 +201,32 @@ impl WakeAfter {
     /// Whether a message is ever refused for not waking a subagent up: all
     /// but [`Never`](Self::Never) and [`After`](Self::After) zero.
     pub fn checks(self) -> bool {
-        !matches!(self, Self::Never | Self::After(Duration::ZERO))
+        !matches!(self.normal(), Self::Never)
+    }
+
+    /// The one way to say each setting: [`After`](Self::After) zero is
+    /// [`Never`](Self::Never).
+    fn normal(self) -> Self {
+        match self {
+            Self::After(Duration::ZERO) => Self::Never,
+            other => other,
+        }
     }
 }
+
+/// Equal when they ask the same: [`After`](WakeAfter::After) zero is
+/// [`Never`](WakeAfter::Never) (RS-PUB-9).
+impl PartialEq for WakeAfter {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.normal(), other.normal()) {
+            (Self::FollowsCache, Self::FollowsCache) | (Self::Never, Self::Never) => true,
+            (Self::After(a), Self::After(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for WakeAfter {}
 
 impl Default for SubagentCaps {
     fn default() -> Self {

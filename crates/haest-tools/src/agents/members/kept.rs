@@ -111,7 +111,14 @@ impl Members {
         }
         let left = max.saturating_sub(kept.reopened);
         kept.pending.extend(self.take_queue(&kept.me.name));
-        self.kept.retain(|k| k.me.name != kept.me.name);
+        // One kept before under the name leaves, and its warm task with it.
+        self.kept.retain_mut(|k| {
+            let same = k.me.name == kept.me.name;
+            if same {
+                k.stop_tick();
+            }
+            !same
+        });
         let loaded = self.kept.iter().filter(|k| k.agent.is_some()).count();
         if kept.agent.is_some() && loaded >= KEPT_MAX {
             let at = self.kept.iter().position(|k| k.agent.is_some());

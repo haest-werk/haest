@@ -151,8 +151,11 @@ impl Agent {
     /// One idle tick: asks the policy what to do
     /// ([`CachePolicy::on_idle`](super::CachePolicy::on_idle)) and does it
     /// if haest's own checks pass. A ping goes out only while the cache is
-    /// still warm; a compaction only while it is warm and when it pays
-    /// ([`compact_pays`], with a summary of [`SUMMARY_TOKENS`]). A ping that
+    /// still warm, and one still out when the cache expires is stopped (its
+    /// ticks end, and the human is told); a compaction only while it is warm
+    /// and when it pays ([`compact_pays`], with a summary of
+    /// [`SUMMARY_TOKENS`]), and it may take as long as its summary does. A
+    /// ping that
     /// wrote, a failed ping or compaction, and a refused pre-warm (once per
     /// agent) are told to the human through
     /// [`AgentHooks::on_warning`](crate::AgentHooks::on_warning).
@@ -189,9 +192,13 @@ impl Agent {
         ) else {
             return CacheTick::Nothing;
         };
-        if since(now, refresh) >= ttl.lifetime() {
+        let Some(left) = ttl
+            .lifetime()
+            .checked_sub(since(now, refresh))
+            .filter(|l| !l.is_zero())
+        else {
             return CacheTick::Nothing;
-        }
+        };
         let pricing = shared.facts().pricing(&spec);
         let facts = shared.facts().cache_facts(&spec);
         let prefix = self.context_tokens();
@@ -201,7 +208,7 @@ impl Agent {
         idle.pricing = pricing.as_ref();
         idle.facts = facts.as_ref();
         match self.cache.policy.on_idle(&idle) {
-            IdleAction::Ping => self.ping(&spec, cancel).await,
+            IdleAction::Ping => self.ping(&spec, left, cancel).await,
             IdleAction::Compact(options) if idle.compaction_pays(&options) => {
                 self.compact_idle(&options, cancel).await
             }
@@ -216,8 +223,24 @@ impl Agent {
         }
     }
 
-    async fn ping(&mut self, spec: &str, cancel: &CancellationToken) -> CacheTick {
-        match self.warm_cache(cancel).await {
+    /// A pre-warm, cut when the cache it warms expires, `left` from now: a
+    /// ping that hangs (a half-open connection) holds the agent no longer
+    /// than the cache it would keep (RS-INT-12). A compaction is not cut so:
+    /// its summary is worth having whenever it comes back.
+    async fn ping(&mut self, spec: &str, left: Duration, cancel: &CancellationToken) -> CacheTick {
+        let cut = cancel.child_token();
+        let warmed = {
+            let warming = self.warm_cache(&cut);
+            tokio::pin!(warming);
+            tokio::select! {
+                warmed = &mut warming => warmed,
+                () = tokio::time::sleep(left) => {
+                    cut.cancel();
+                    warming.await
+                }
+            }
+        };
+        match warmed {
             Ok(outcome) => {
                 if outcome.cache == WarmCache::Wrote {
                     let text = format!(
@@ -236,6 +259,12 @@ impl Agent {
                     }
                     // A host that stopped it knows; nothing to tell.
                     _ if cancel.is_cancelled() => {}
+                    _ if cut.is_cancelled() => {
+                        let text = format!(
+                            "Keep-warm stopped: a ping of {spec}'s prompt cache did not come back before the cache expired."
+                        );
+                        self.say(&text, true);
+                    }
                     other => {
                         let report = crate::error::report(other);
                         self.say(&format!("Keep-warm stopped: {report}."), true);

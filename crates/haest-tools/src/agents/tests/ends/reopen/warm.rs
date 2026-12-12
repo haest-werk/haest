@@ -26,10 +26,10 @@ use tokio::time::{Instant, sleep};
 use super::{
     super::super::{
         fake::Host,
-        support::{CALL_USD, Rig, Script, agent, call, now, say},
+        support::{CALL_USD, Rig, Script, agent, call, now, say, wall_clock},
     },
     MSG, NAME, answers, answers_after, reopens_once,
-    wake::{Priced, main_sends_later, wall_clock},
+    wake::{Priced, main_sends_later},
 };
 use crate::agents::{AgentDirectory, AgentMessage, MAIN_AGENT, Sidechains, SubagentCaps};
 
@@ -121,12 +121,11 @@ async fn keep_warm_stops_at_keep_warm_minutes_after_the_members_last_call() {
     r.turn("go").await;
     sleep(Duration::from_secs(14 * 60)).await;
     assert_eq!(pings(&r), 2, "pinged at 4m30s and 9m, not at 13m30s");
-    assert_eq!(r.hub.next_cache_tick(), None, "its ticks ended");
     let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
     assert!(said.is_err(), "5 minutes after its last ping: {said:?}");
 }
 
-/// Let go by a fresh conversation (/clear): no tick is due and none pings.
+/// Let go by a fresh conversation (/clear): none pings.
 #[tokio::test(start_paused = true)]
 async fn a_member_let_go_by_clear_is_not_kept_warm() {
     let caps = SubagentCaps::default();
@@ -138,15 +137,13 @@ async fn a_member_let_go_by_clear_is_not_kept_warm() {
         keep_warm(HOUR),
     );
     r.turn("go").await;
-    assert!(r.hub.next_cache_tick().is_some(), "kept: a tick is due");
     r.hub.clear_kept();
-    assert_eq!(r.hub.next_cache_tick(), None);
     sleep(Duration::from_secs(30 * 60)).await;
     assert_eq!(pings(&r), 0);
 }
 
 /// Resumed as often as it may be (once here), it is not kept after its
-/// last turn: no tick is due and none pings.
+/// last turn: none pings.
 #[tokio::test(start_paused = true)]
 async fn a_member_resumed_as_often_as_it_may_be_is_not_kept_warm() {
     let caps = SubagentCaps {
@@ -162,12 +159,12 @@ async fn a_member_resumed_as_often_as_it_may_be_is_not_kept_warm() {
     );
     r.turn("go").await;
     assert_eq!(answers_after(&r, 1).await.len(), 1, "its one resume ran");
-    assert_eq!(r.hub.next_cache_tick(), None);
+    sleep(Duration::from_secs(30 * 60)).await;
     assert_eq!(pings(&r), 0);
 }
 
 /// A member kept with its agent does not keep its hub alive: its own agent
-/// tools and the hub's timer reach the hub weakly, so a conversation that is
+/// tools and its warm task reach the hub weakly, so a conversation that is
 /// dropped frees it, and nothing pings after.
 #[tokio::test(start_paused = true)]
 async fn a_member_kept_with_its_agent_does_not_keep_its_hub_alive() {
@@ -180,13 +177,15 @@ async fn a_member_kept_with_its_agent_does_not_keep_its_hub_alive() {
         keep_warm(HOUR),
     );
     r.turn("go").await;
-    assert!(r.hub.next_cache_tick().is_some(), "kept with its agent");
+    sleep(Duration::from_secs(4 * 60 + 31)).await;
+    assert_eq!(pings(&r), 1, "kept warm with its agent");
     let hub = r.hub.downgrade();
     let provider = r.parent.provider.clone();
     drop(r);
     assert!(hub.upgrade().is_none(), "the kept agent holds its hub");
     sleep(Duration::from_secs(30 * 60)).await;
-    assert_eq!(*provider.sub_pings.lock().unwrap(), 0, "the timer ended");
+    let pinged = *provider.sub_pings.lock().unwrap();
+    assert_eq!(pinged, 1, "its ticks ended with the hub");
 }
 
 /// What the member's brief says: 480,000 characters, about 120,000 tokens,

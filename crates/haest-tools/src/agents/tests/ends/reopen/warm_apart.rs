@@ -23,10 +23,10 @@ use tokio_util::sync::CancellationToken;
 use super::{
     super::super::{
         fake::Host,
-        support::{Rig, Script, agent, call, now, say},
+        support::{Rig, Script, agent, call, now, say, wall_clock},
     },
     MSG, answers,
-    wake::{Priced, wall_clock},
+    wake::Priced,
     warm::{HOUR, keep_warm, priced},
 };
 use crate::agents::{AgentDirectory, AgentMessage, MAIN_AGENT, SubagentCaps};
@@ -180,6 +180,8 @@ async fn a_hung_ping_holds_up_no_other_member_and_is_cut_at_its_caches_expiry() 
     assert!(!model.first_ping_cancelled("a"), "a's cache still lives");
     sleep(Duration::from_secs(30)).await;
     assert!(model.first_ping_cancelled("a"), "cut at a's cache's expiry");
+    sleep(Duration::from_secs(5 * 60)).await;
+    assert_eq!(model.pings_of("a"), 1, "the cut is not tried again");
 }
 
 /// `a`'s ping panics: that is logged, naming `a`, and `b` goes on being

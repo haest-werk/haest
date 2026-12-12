@@ -215,8 +215,8 @@ impl Raw for Duration {
 
 /// `subagent_wake_minutes`: unset follows each subagent's own cache, 0
 /// never asks, any other number is minutes as every time setting's.
-/// [`WakeAfter::After`] zero is the check turned off too
-/// ([`WakeAfter::checks`]), so it is written `0` as `Never` is.
+/// [`WakeAfter::After`] zero is `Never` ([`WakeAfter`]'s equality), and is
+/// written `0` as it is.
 impl Raw for WakeAfter {
     fn to_raw(&self) -> Option<String> {
         match self {

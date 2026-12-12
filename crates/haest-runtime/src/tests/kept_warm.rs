@@ -1,7 +1,7 @@
 //! T154 (Q8): a kept subagent's prompt cache is kept warm as the `[cache]`
-//! setting says, by its hub's own timer, whatever the session is doing:
+//! setting says, on a task of its hub's own, whatever the session is doing:
 //! idle, inside one of main's turns, or held (a line prompt waiting). The
-//! pings' spend is the conversation's, and the timer ends with the
+//! pings' spend is the conversation's, and the task ends with the
 //! conversation (T154 review S1, S2, C9). On paused time.
 
 use std::{
@@ -183,8 +183,8 @@ async fn a_subagent_kept_while_the_session_is_held_is_kept_warm() {
     session.close().await;
 }
 
-/// A conversation that is closed and dropped takes its subagents' timer with
-/// it: the kept scout's cache is never pinged after (T154 review C9).
+/// A conversation that is closed and dropped takes its subagents' warm
+/// tasks with it: the kept scout's cache is never pinged after (T154 review C9).
 #[tokio::test(start_paused = true)]
 async fn a_closed_conversation_keeps_no_subagent_warm() {
     let model = Model::default();

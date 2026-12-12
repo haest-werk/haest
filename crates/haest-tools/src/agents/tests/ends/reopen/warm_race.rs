@@ -48,6 +48,9 @@ enum Hold {
     Call(usize),
     /// Every pre-warm, for this long.
     PingsTake(Duration),
+    /// Its request number `n` (from 0), for this long; it then answers
+    /// from the script.
+    CallTakes(usize, Duration),
 }
 
 /// The member's model: answers from a script, a pre-warm by reading the
@@ -125,6 +128,14 @@ impl Provider for Gated {
                 ProviderEvent::Done(read())
             })),
             _ if req.prewarm => Box::pin(stream::once(async { ProviderEvent::Done(read()) })),
+            Hold::CallTakes(n, takes) if calls == n + 1 => {
+                let script = self.script.clone();
+                let answer = async move {
+                    sleep(takes).await;
+                    script.stream(req)
+                };
+                Box::pin(stream::once(answer).flatten())
+            }
             Hold::Call(n) if calls == n + 1 => {
                 let (release, script) = (self.release.clone(), self.script.clone());
                 let answer = async move {
@@ -254,7 +265,8 @@ async fn a_member_whose_resume_did_not_start_keeps_ticking() {
     assert!(r.hub.deliver(woken()).is_ok());
     sleep(Duration::from_secs(1)).await;
     assert_eq!(pings(&r), 2, "the stopped ping, then one at once");
-    assert!(r.hub.next_cache_tick().is_some(), "still ticking");
+    sleep(Duration::from_secs(4 * 60 + 31)).await;
+    assert_eq!(pings(&r), 3, "still ticking");
 }
 
 /// A member let go (/clear) while its ping is out: the ping is stopped, not
@@ -290,4 +302,24 @@ async fn a_ping_keeps_the_cache_warm_from_when_it_was_sent() {
     assert_eq!(pings(&r), 1);
     let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
     assert!(said.is_err(), "4m45s after the ping went out: {said:?}");
+}
+
+/// A compaction whose summary takes a minute, on a five-minute cache: its
+/// tick starts at 4m30s, so the summary comes back after the cache expired,
+/// and still lands, on disk too. Only a ping is cut when its cache expires
+/// (T154 review 3 RM1).
+#[tokio::test(start_paused = true)]
+async fn a_slow_summary_is_not_cut_when_the_cache_expires() {
+    let mut script = long_turn();
+    let summary_call = script.len();
+    script.extend([summary(), text_answer("again")]);
+    let slow = Hold::CallTakes(summary_call, Duration::from_secs(60));
+    let model = Gated::new(slow, script);
+    let fs = Arc::new(MemFs::new());
+    let mut r = rig_on(&model, &fs, starts_on_the_brief(), compacts());
+    r.turn("go").await;
+    sleep(Duration::from_secs(4 * 60 + 30 + 61)).await;
+    let path = Path::new(DIR).join(format!("{NAME}.0.json"));
+    let file = String::from_utf8(fs.read(&path).await.unwrap()).unwrap();
+    assert!(file.contains("Earlier: it globbed"), "on disk: the summary");
 }

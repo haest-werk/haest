@@ -8,7 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use haest_core::{AgentControl, now_ms};
+use haest_core::{AgentControl, now_ms, provider::Effort};
 use tokio_util::sync::CancellationToken;
 
 use super::{AgentError, AgentRef, MAIN_AGENT, SpawnInput, SubagentCaps};
@@ -130,10 +130,10 @@ pub(super) struct Members {
     /// start was refused (it never ran) frees its name and leaves this set
     /// (`forget`).
     let_go: HashSet<String>,
-    /// Model specs whose provider refused a pre-warm (T154 re-review NS6):
-    /// the human was told once, and no member on one is pinged again in
-    /// this conversation.
-    no_prewarm: HashSet<String>,
+    /// The model specs, each at an effort, whose provider refused a
+    /// pre-warm (T154 re-review NS6, review 3 RC3): no member on one is
+    /// pinged again in this conversation, so the human is not told again.
+    no_prewarm: HashSet<(String, Option<Effort>)>,
 }
 
 impl Members {

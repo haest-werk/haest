@@ -79,8 +79,9 @@ pub(crate) use weak::WeakHub;
 /// as the conversation's cache policy says
 /// ([`SharedDeps::cache_policy`](haest_core::SharedDeps::cache_policy)): pings
 /// that keep its prompt cache warm, or a compaction before it expires, on a
-/// timer of the hub's own, whatever main is doing, each on the conversation's
-/// spend. They end when it is let go, and the timer ends with the hub.
+/// task of its own, whatever main is doing, each on the conversation's
+/// spend. They end when it is let go or resumed, and all of them with the
+/// hub.
 ///
 /// # Panics
 ///

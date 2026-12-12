@@ -21,10 +21,10 @@ use tokio::time::{Instant, sleep};
 use super::{
     super::super::{
         fake::Host,
-        support::{Rig, Script, agent, say},
+        support::{Rig, Script, agent, say, wall_clock},
     },
     MSG, NAME, answers,
-    wake::{main_sends_later, wake_after, wall_clock},
+    wake::{main_sends_later, wake_after},
 };
 use crate::agents::{AgentError, MAIN_AGENT, SubagentCaps, SubagentParent};
 

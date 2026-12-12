@@ -8,14 +8,14 @@ use std::{
 };
 
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, LoopEvent, Message, SharedDeps,
+    Agent, AgentDeps, AgentOptions, ClockRef, LoopEvent, Message, SharedDeps,
     caps::ConversationCaps,
     ledger::{Ledger, NoLedgerHooks},
     threshold::{Action, Mark, Meter, Reading, Rearm, Threshold},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-pub(super) use super::fake::{FakeParent, ForMain, Heard, Host, explore_or_general};
+pub(super) use super::fake::{FakeParent, ForMain, Heard, Host, explore_or_general, wall_clock};
 pub(super) use super::script::{CALL_USD, Script, call, now, say, spawns};
 use super::{
     super::{
@@ -94,6 +94,7 @@ impl Rig {
             idle_at_answer: Mutex::default(),
             host,
             adjust: Mutex::default(),
+            clock: ClockRef::new(wall_clock(tokio::time::Instant::now(), &Arc::default())),
         });
         let hub = SubagentHub::new(parent.clone(), caps);
         let _ = parent.hub.set(hub.downgrade());

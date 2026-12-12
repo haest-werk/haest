@@ -9,9 +9,11 @@
 //! still has its members' caches kept, and one member's tick that hangs or
 //! panics holds up no other's (T154 re-review NS3, NC5). A task ends when
 //! its member is resumed or let go, when its ticks end (until its next
-//! turn), and with the hub.
+//! turn), and with the hub. A ping still out when its cache expires is cut
+//! by the tick itself ([`Agent::cache_tick`]); a compaction runs to its end,
+//! as main's does.
 
-use std::{any::Any, panic::AssertUnwindSafe, time::Duration};
+use std::{panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt;
 use haest_core::{
@@ -26,7 +28,7 @@ use tokio::{runtime::Handle, time::sleep};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::{SubagentHub, WeakHub};
-use crate::agents::members::{Moment, Warming};
+use crate::agents::members::{KeptAgent, Moment, Warming};
 
 /// What every kept member's warm task stops on: the hub's end. The tasks
 /// hold the hub weakly, and only for the table and a compaction's write, so
@@ -67,34 +69,15 @@ impl SubagentHub {
         };
         drop(runtime.spawn(warm(self.downgrade(), name.to_string(), warming)));
     }
-
-    /// When the next idle tick of a kept member is due, in the
-    /// conversation's clock's milliseconds: the earliest of them. None when
-    /// none is due.
-    #[cfg(test)]
-    pub(crate) fn next_cache_tick(&self) -> Option<u64> {
-        self.lock_members().next_cache_tick()
-    }
 }
 
 /// `name`'s idle ticks: sleeps until the next is due and runs it, until
-/// `stop` or its ticks end. A panic in a tick is logged, naming the member,
-/// and ends its ticks.
+/// `stop` or its ticks end.
 async fn warm(hub: WeakHub, name: String, warming: Warming) {
-    let Warming {
-        agent,
-        stop,
-        no_ping,
-    } = warming;
-    let Some(mut held) = stop.run_until_cancelled(agent.lock()).await else {
+    let Warming { agent, stop } = warming;
+    let Some(clock) = set_up(&hub, &agent, &stop).await else {
         return;
     };
-    if no_ping {
-        let policy = held.cache_policy().clone();
-        held.set_cache_policy(NoPing(policy));
-    }
-    let clock = held.deps().shared().clock().clone();
-    drop(held);
     loop {
         let Some(held) = stop.run_until_cancelled(agent.lock()).await else {
             return;
@@ -110,66 +93,68 @@ async fn warm(hub: WeakHub, name: String, warming: Warming) {
         let Some(mut held) = stop.run_until_cancelled(agent.lock()).await else {
             return;
         };
-        let sent = Moment::now(&clock);
-        let tick = match until_expiry(&mut held, &stop, &clock).await {
-            Ok(tick) => tick,
-            Err(panic) => {
-                let why = panic_message(panic.as_ref()).unwrap_or("a panic");
-                let text = format!(
-                    "Keep-warm of agent \"{name}\" panicked: {why}; its prompt cache is kept warm no more."
-                );
-                held.deps().shared().services().debug(&text);
-                return;
-            }
-        };
-        let warmed = matches!(&tick, CacheTick::Pinged(o) if o.cache != WarmCache::Uncached);
-        let tokens = held.context_tokens();
-        let Some(hub) = hub.upgrade() else {
+        if !tick(&hub, &name, &agent, &mut held, &stop).await {
             return;
-        };
-        let meta = {
-            let mut members = hub.lock_members();
-            if matches!(tick, CacheTick::PingFailed(WarmError::Refused { .. })) {
-                members.takes_no_prewarm(held.model_spec());
-            }
-            members.ticked(&name, &agent, warmed.then_some(sent), tokens)
-        };
-        // Written while the agent is held: a resume that took the member
-        // meanwhile writes its own newer generation after this one.
-        if let (Some(meta), CacheTick::Compacted(Some(_))) = (meta, &tick) {
-            hub.persist(&name, &meta, Some(held.history())).await;
         }
     }
 }
 
-/// `held`'s idle tick, stopped by `stop` and cut when its prompt cache
-/// expires: a ping that hangs (a half-open connection) holds the member no
-/// longer than its cache would have lived (RS-INT-12). A panic in it comes
-/// back as its payload.
-async fn until_expiry(
+/// Before the first tick: a member whose provider refused a pre-warm on
+/// its model and effort is pinged no more (NS6). Its agent's clock; None
+/// when `stop` fired or the hub is gone.
+async fn set_up(hub: &WeakHub, agent: &KeptAgent, stop: &CancellationToken) -> Option<ClockRef> {
+    let mut held = stop.run_until_cancelled(agent.lock()).await?;
+    let refused = hub
+        .upgrade()?
+        .lock_members()
+        .refused_prewarm(held.model_spec(), held.effort());
+    if refused {
+        let policy = held.cache_policy().clone();
+        held.set_cache_policy(NoPing(policy));
+    }
+    Some(held.deps().shared().clock().clone())
+}
+
+/// One idle tick of `name` on `held` (its `agent`), and what it changed,
+/// in the table and on disk. Whether its ticks go on: not after a panic in
+/// it, which is logged naming the member, nor once the hub is gone.
+async fn tick(
+    hub: &WeakHub,
+    name: &str,
+    agent: &KeptAgent,
     held: &mut Agent,
     stop: &CancellationToken,
-    clock: &ClockRef,
-) -> Result<CacheTick, Box<dyn Any + Send>> {
-    let left = expires_ms(held).map(|at| Duration::from_millis(at.saturating_sub(clock.now_ms())));
-    let cut = stop.child_token();
-    let tick = AssertUnwindSafe(held.cache_tick(&cut)).catch_unwind();
-    tokio::pin!(tick);
-    tokio::select! {
-        tick = &mut tick => tick,
-        () = sleep(left.unwrap_or_default()), if left.is_some() => {
-            cut.cancel();
-            tick.await
+) -> bool {
+    let sent = Moment::now(held.deps().shared().clock());
+    let tick = match AssertUnwindSafe(held.cache_tick(stop)).catch_unwind().await {
+        Ok(tick) => tick,
+        Err(panic) => {
+            let why = panic_message(panic.as_ref()).unwrap_or("a panic");
+            let text = format!(
+                "Keep-warm of agent \"{name}\" panicked: {why}; its prompt cache is kept warm no more."
+            );
+            held.deps().shared().services().debug(&text);
+            return false;
         }
+    };
+    let warmed = matches!(&tick, CacheTick::Pinged(o) if o.cache != WarmCache::Uncached);
+    let tokens = held.context_tokens();
+    let Some(hub) = hub.upgrade() else {
+        return false;
+    };
+    let meta = {
+        let mut members = hub.lock_members();
+        if matches!(tick, CacheTick::PingFailed(WarmError::Refused { .. })) {
+            members.takes_no_prewarm(held.model_spec(), held.effort());
+        }
+        members.ticked(name, agent, warmed.then_some(sent), tokens)
+    };
+    // Written while the agent is held: a resume that took the member
+    // meanwhile writes its own newer generation after this one.
+    if let (Some(meta), CacheTick::Compacted(Some(_))) = (meta, &tick) {
+        hub.persist(name, &meta, Some(held.history())).await;
     }
-}
-
-/// When `agent`'s prompt cache expires, in its clock's milliseconds: its
-/// last refresh, plus the lifetime its last request cached for.
-fn expires_ms(agent: &Agent) -> Option<u64> {
-    let life = agent.last_cache_plan()?.last_ttl()?.lifetime();
-    let life = u64::try_from(life.as_millis()).unwrap_or(u64::MAX);
-    Some(agent.cache_refreshed_ms()?.saturating_add(life))
+    true
 }
 
 /// A member's cache policy with its pings left out (T154 re-review NS6):

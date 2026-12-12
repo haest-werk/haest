@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use haest_core::provider::Effort;
 use tokio_util::sync::CancellationToken;
 
 use super::{Kept, KeptAgent, Members, Moment};
@@ -17,20 +18,9 @@ pub(in crate::agents) struct Warming {
     /// Stops the task, and the tick it runs: a resume, its letting go, or
     /// the hub's end fires it.
     pub stop: CancellationToken,
-    /// Its provider took no pre-warm before: no ping is sent.
-    pub no_ping: bool,
 }
 
 impl Kept {
-    /// When its agent's next idle tick is due, in its clock's milliseconds
-    /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)); None
-    /// when none is: its history is on disk only, its ticks ended, or a tick
-    /// or a resume has its agent now.
-    #[cfg(test)]
-    fn next_tick(&self) -> Option<u64> {
-        self.agent.as_ref()?.try_lock().ok()?.next_cache_tick()
-    }
-
     /// What its files on disk say of it, besides its history.
     pub(in crate::agents) fn meta(&self) -> Meta {
         Meta {
@@ -45,12 +35,6 @@ impl Kept {
 }
 
 impl Members {
-    /// The earliest of the kept members' next idle ticks.
-    #[cfg(test)]
-    pub(in crate::agents) fn next_cache_tick(&self) -> Option<u64> {
-        self.kept.iter().filter_map(Kept::next_tick).min()
-    }
-
     /// The task that keeps `name` warm starts, under `hub_stop`: the one
     /// before it, if any, stops. None when it is not kept with its agent.
     pub(in crate::agents) fn start_warm(
@@ -63,12 +47,7 @@ impl Members {
         kept.stop_tick();
         let stop = hub_stop.child_token();
         kept.tick = Some(stop.clone());
-        let no_ping = self.no_prewarm.contains(&kept.model_spec);
-        Some(Warming {
-            agent,
-            stop,
-            no_ping,
-        })
+        Some(Warming { agent, stop })
     }
 
     /// `name`'s idle tick on `agent` ended, its cache refreshed at `warmed`
@@ -96,9 +75,17 @@ impl Members {
         Some(kept.meta())
     }
 
-    /// `spec`'s provider refused a pre-warm: no member on it is pinged
-    /// again in this conversation.
-    pub(in crate::agents) fn takes_no_prewarm(&mut self, spec: &str) {
-        self.no_prewarm.insert(spec.to_string());
+    /// The provider of `spec` refused a pre-warm at `effort`: what a
+    /// refusal depends on (the model, and whether the effort puts it on a
+    /// thinking budget). No member on both is pinged again in this
+    /// conversation.
+    pub(in crate::agents) fn takes_no_prewarm(&mut self, spec: &str, effort: Option<Effort>) {
+        self.no_prewarm.insert((spec.to_string(), effort));
+    }
+
+    /// Whether the provider of `spec` refused a pre-warm at `effort`
+    /// ([`takes_no_prewarm`](Self::takes_no_prewarm)).
+    pub(in crate::agents) fn refused_prewarm(&self, spec: &str, effort: Option<Effort>) -> bool {
+        self.no_prewarm.contains(&(spec.to_string(), effort))
     }
 }
