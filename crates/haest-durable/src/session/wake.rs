@@ -89,11 +89,10 @@ impl DurableSession {
     /// [`WakeError::NotWaiting`], [`WakeError::Woken`] and
     /// [`WakeError::OtherEvent`] for the states, [`WakeError::TooBig`] for
     /// an event's payload, and [`WakeError::Read`] when the file cannot be
-    /// read first: nothing is
-    /// written in any of these. After the write, [`WakeError::Write`] or
-    /// [`WakeError::NotShown`] when the file does not show the record, and
-    /// [`WakeError::Unknown`] when a write that reported failure cannot be
-    /// checked.
+    /// read first: nothing is written in any of these. After the write,
+    /// [`WakeError::Write`] or [`WakeError::NotShown`] when the file does
+    /// not show the record, and [`WakeError::Unknown`] when a write that
+    /// reported failure cannot be checked.
     pub async fn wake(&mut self, woken: Woken) -> Result<(), WakeError> {
         let run = self.waiting.as_ref().map(|w| (w.run.clone(), w.woken));
         match run {
@@ -209,5 +208,60 @@ mod tests {
         assert!(matches!(woke, Err(WakeError::NotWaiting)), "{woke:?}");
         assert!(durable.unfinished().is_none(), "nothing to go on with");
         assert_eq!(durable.next_key().as_str(), "s1/2", "the numbering holds");
+    }
+
+    /// A session whose file holds a turn that waits for the event "go".
+    async fn waiting_on_go() -> (DurableSession, FsRef, std::path::PathBuf) {
+        let fs = FsRef::new(MemFs::new());
+        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
+        file.create("s1", Path::new("/p"), 0).await.unwrap();
+        let key = RunKey::new("s1/1").effect_key("c1");
+        let log = [
+            r#"{"type":"run","t":1,"key":"s1/1","inputHash":"0f","base":0}"#.to_string(),
+            r#"{"type":"message","t":2,"message":{"role":"assistant","content":[{"type":"tool_call","id":"c1","name":"Wait","input":{"event":"go"}}],"provider":"p","model":"m","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"reasoning":0},"stopReason":"tool_use"}}"#.to_string(),
+            format!(r#"{{"type":"tool_state","t":3,"key":"{key}","callId":"c1","state":{{"wait":"waiting","event":"go","reason":"the go"}}}}"#),
+        ];
+        let path = file.path().to_path_buf();
+        fs.append(&path, format!("{}\n", log.join("\n")).as_bytes())
+            .await
+            .unwrap();
+        let durable = DurableSession::open(fs.clone(), &path, file.clone(), "s1")
+            .await
+            .unwrap();
+        assert!(durable.waiting().is_some_and(|w| !w.woken), "it waits");
+        (durable, fs, path)
+    }
+
+    /// An event's payload over [`MAX_PAYLOAD_BYTES`] is refused before
+    /// anything is written, after the state checks (a wrong event says so
+    /// first). A message wake carries no payload and is never measured.
+    #[tokio::test]
+    async fn an_event_payload_over_the_cap_is_refused_and_writes_nothing() {
+        let (mut durable, fs, path) = waiting_on_go().await;
+        let big = serde_json::Value::String("x".repeat(MAX_PAYLOAD_BYTES));
+        let event = |event: &str| Woken::Event {
+            event: event.into(),
+            payload: big.clone(),
+        };
+
+        let wrong = durable.wake(event("stop")).await;
+        assert!(
+            matches!(wrong, Err(WakeError::OtherEvent { .. })),
+            "{wrong:?}"
+        );
+        let woke = durable.wake(event("go")).await;
+        assert!(matches!(woke, Err(WakeError::TooBig { .. })), "{woke:?}");
+        let file = String::from_utf8(fs.read(&path).await.unwrap()).unwrap();
+        assert!(!file.contains(r#""wait":"event""#), "{file}");
+        assert!(
+            durable.waiting().is_some_and(|w| !w.woken),
+            "it still waits"
+        );
+
+        durable.wake(Woken::Message).await.unwrap();
+        assert!(
+            durable.waiting().is_some_and(|w| w.woken),
+            "a message woke it"
+        );
     }
 }

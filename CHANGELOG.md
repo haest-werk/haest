@@ -17,8 +17,9 @@ terminal's question apart from an approval (Fixes, below).
 - haest-durable: `DurableSession::wake(Woken)`, new: records a wake on
   the waiting run and reads it back in one call, the file as the truth.
   It fails with `haest_durable::WakeError` (`#[non_exhaustive]`): the
-  states (`AlreadyWoken`, `NotWaiting`, `OtherEvent`), `Read` (the
-  file could not be read first, nothing written), `Write` and
+  states (`Woken`, `NotWaiting`, `OtherEvent`), `TooBig` (an event's
+  payload over `MAX_PAYLOAD_BYTES`), `Read` (the file could not be read
+  first, nothing written), `Write` and
   `NotShown` (the record is not in the file), and `Unknown`.
   haest-runtime: `WakeError::Unknown`, the wake may or may not be
   recorded because a write reported failure and the session file
@@ -1479,8 +1480,9 @@ terminal's question apart from an approval (Fixes, below).
   nothing and says `WakeError::Read` (an earlier wake in the file is
   never joined by a blind second one), and a waiting run held only in
   the file (its arming read failed) is reloaded before a wake is
-  answered. `WakeError::Record` now reads "the wait's end could not be
-  recorded".
+  answered. Typed input over a turn whose run the file shows ended runs
+  as a turn of its own, where it came back unread. `WakeError::Record`
+  now reads "the wait's end could not be recorded".
 - haest-core: an idle tick's pre-warm that never came back (a half-open
   connection) held the conversation's agent with no end, and so held its
   next idle tick. `Agent::cache_tick` now stops a ping still out when the

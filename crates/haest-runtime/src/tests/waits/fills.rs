@@ -11,6 +11,8 @@ use std::{
 use async_trait::async_trait;
 use haest_core::fs::{DirEntry, Fs, FsStat};
 
+use crate::tests::rewind::faulty::fails_one;
+
 use super::*;
 
 /// A disk that fills up: while `full`, nothing more is written.
@@ -59,12 +61,7 @@ impl Fills {
 #[async_trait]
 impl Fs for Fills {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let take = |n: usize| n.checked_sub(1);
-        if self
-            .fail_reads
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, take)
-            .is_ok()
-        {
+        if fails_one(&self.fail_reads) {
             return Err(io::Error::other("read failed (injected)"));
         }
         self.fs.read(path).await

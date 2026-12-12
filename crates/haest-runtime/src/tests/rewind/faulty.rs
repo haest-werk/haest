@@ -98,15 +98,19 @@ impl Faulty {
     }
 }
 
+/// Takes one of the `failures` left, if any are: whether this read fails.
+/// One atomic step, so two reads at once cannot take the same one.
+pub(in crate::tests) fn fails_one(failures: &AtomicUsize) -> bool {
+    let take = |n: usize| n.checked_sub(1);
+    failures
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, take)
+        .is_ok()
+}
+
 #[async_trait]
 impl Fs for Faulty {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let take = |n: usize| n.checked_sub(1);
-        if self
-            .fail_reads
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, take)
-            .is_ok()
-        {
+        if fails_one(&self.fail_reads) {
             return Err(io::Error::other("Input/output error"));
         }
         let then = self.on_read.lock().unwrap().take();
