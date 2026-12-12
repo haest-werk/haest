@@ -6,7 +6,9 @@ use async_trait::async_trait;
 use haest_core::{SharedDeps, ToolRef, ToolSourceRef, Tools, provider::Effort};
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentError, AgentToolOptions, Member, MemberStart, SubagentEvent, subagent_note};
+use super::{
+    AgentError, AgentToolOptions, Member, MemberStart, Sidechains, SubagentEvent, subagent_note,
+};
 use crate::inbox::Inbox;
 
 haest_core::plug_ref! {
@@ -51,6 +53,16 @@ pub trait SubagentParent: Inbox {
     /// always offers TaskStop over itself, and over these jobs when the
     /// parent has them. Default: none (subagents only).
     fn jobs(&self) -> Option<crate::jobs::JobHub> {
+        None
+    }
+    /// Where the histories of subagents that ended are kept on disk
+    /// ([`Sidechains`]), asked at each turn's end: a message from main then
+    /// resumes one after a restart too ([`SubagentHub::restore_ended`](super::SubagentHub::restore_ended)),
+    /// and one pushed out of memory by newer ones is not lost. Used only
+    /// while [`subagent_resumes`](haest_core::caps::SubagentCaps::resumes)
+    /// is above 0. Default: none (ended subagents are kept in memory, in this
+    /// process only).
+    fn sidechains(&self) -> Option<Sidechains> {
         None
     }
     /// The tools a subagent of `subagent_type` starts from: one of the kinds in

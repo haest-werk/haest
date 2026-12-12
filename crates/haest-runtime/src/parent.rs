@@ -11,11 +11,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use haest_core::{
     Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, deferred_tools::ToolDeferral,
-    tool::ToolSource,
+    fs::FsRef, tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, Inbox, JobHub, SubagentEvent, SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentToolOptions, Inbox, JobHub, Sidechains, SubagentEvent, SubagentHub,
+    SubagentParent,
 };
 
 use crate::{
@@ -52,6 +53,9 @@ pub(crate) struct RuntimeParent {
     /// The conversation's background jobs: TaskStop stops them beside
     /// subagents (T94 S4).
     pub(crate) jobs: Option<JobHub>,
+    /// Where the session's files are: the ended subagents' histories go
+    /// beside the session's own ([`sidechains`](SubagentParent::sidechains)).
+    pub(crate) fs: FsRef,
 }
 
 impl RuntimeParent {
@@ -107,6 +111,13 @@ impl SubagentParent for RuntimeParent {
     /// is set (haest's own text says a subagent gets the caller's).
     fn jobs(&self) -> Option<JobHub> {
         self.jobs.clone()
+    }
+
+    /// `<session id>.d/agents/` beside the session file, the session as it is
+    /// now (a fresh conversation is another one).
+    fn sidechains(&self) -> Option<Sidechains> {
+        let dir = self.hooks.store().path().with_extension("d").join("agents");
+        Some(Sidechains::new(self.fs.clone(), dir))
     }
 
     fn agent_tool_options(&self) -> AgentToolOptions {

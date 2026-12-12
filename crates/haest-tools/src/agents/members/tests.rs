@@ -88,6 +88,8 @@ fn a_stopped_member_still_winding_down_counts_toward_max_concurrent() {
 /// A member that answered, kept with no history.
 fn kept(name: &str) -> Kept {
     Kept {
+        persisted: false,
+        on_disk: false,
         me: AgentRef {
             name: name.into(),
             depth: 1,
@@ -130,4 +132,34 @@ fn at_most_kept_max_members_are_kept_the_oldest_leaving_first() {
     assert_eq!(take(&names[0]), Err(let_go), "the oldest left");
     assert_eq!(take(&names[1]), Ok(true));
     assert!(members.known(&names[0]), "its name stays taken");
+}
+
+/// A member's durable run is its one owner while it runs again: the copy
+/// kept from before a restart (on disk only) is dropped, so a message never
+/// reopens it beside the running one.
+#[test]
+fn a_member_seated_again_by_its_durable_run_is_no_longer_kept() {
+    let mut members = Members::default();
+    assert!(members.restore_kept(kept("scout"), 2));
+    assert_eq!(members.reopened_of("scout"), Some(0));
+    members.restore("scout", 1, "r", None).unwrap();
+    assert_eq!(members.reopened_of("scout"), None);
+}
+
+/// A member a restart brings back that was reopened as often as one may be
+/// is not kept: a message to it says so.
+#[test]
+fn a_restored_member_reopened_as_often_as_allowed_is_used_up() {
+    let caps = SubagentCaps {
+        resumes: 2,
+        ..SubagentCaps::default()
+    };
+    let mut members = Members::default();
+    let used = Kept {
+        reopened: 2,
+        ..kept("scout")
+    };
+    assert!(!members.restore_kept(used, 2));
+    let taken = members.take_kept("scout", &caps, "r", true, || Ok(None));
+    assert!(matches!(taken, Err(AgentError::ResumesUsedUp { .. })));
 }

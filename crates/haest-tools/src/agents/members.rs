@@ -217,6 +217,8 @@ impl Members {
             )));
         }
         self.finished.remove(name);
+        // Its durable run is its one owner while it runs (kept again at its end).
+        self.kept.retain(|k| k.me.name != name);
         self.awaited.remove(name);
         let (held, others) = mem::take(&mut self.held)
             .into_iter()

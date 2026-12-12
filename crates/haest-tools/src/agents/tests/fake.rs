@@ -18,8 +18,8 @@ use super::{lifecycle::Lifecycle, script::Roles};
 use crate::{
     GlobTool,
     agents::{
-        AgentError, AgentMessage, AgentToolOptions, Member, MemberStart, Sender, SubagentEvent,
-        SubagentParent, SubagentTypes, hub::WeakHub, subagent_note,
+        AgentError, AgentMessage, AgentToolOptions, Member, MemberStart, Sender, Sidechains,
+        SubagentEvent, SubagentParent, SubagentTypes, hub::WeakHub, subagent_note,
     },
     inbox::Inbox,
     testkit::TestWorkspace,
@@ -84,6 +84,8 @@ pub(super) struct Host {
     pub sub_tools: Option<Tools>,
     /// The model its subagents run on; None = the subagents' script.
     pub sub_model: Option<ProviderRef>,
+    /// Where its ended subagents are kept on disk; None = nowhere.
+    pub sidechains: Option<Sidechains>,
 }
 
 pub(super) struct FakeParent {
@@ -180,6 +182,9 @@ impl SubagentParent for FakeParent {
             Some(n) => opts.with_schema_retries(n),
             None => opts,
         }
+    }
+    fn sidechains(&self) -> Option<Sidechains> {
+        self.host.sidechains.clone()
     }
     fn subagent_tools(&self, subagent_type: Option<&str>) -> Tools {
         match (subagent_type, &self.host.sub_tools) {

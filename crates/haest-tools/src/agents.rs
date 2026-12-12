@@ -12,6 +12,7 @@ mod options;
 mod parent;
 mod run;
 mod schema;
+mod sidechain;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -31,6 +32,7 @@ pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
 pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;
+pub use sidechain::Sidechains;
 pub use tools::{AGENT_TOOLS, agent_tools, task_stop_tool};
 
 /// The conversation's own agent.

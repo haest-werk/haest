@@ -25,6 +25,7 @@ use crate::{
     jobs::tests::until,
 };
 
+mod kept;
 mod newer;
 mod stored;
 

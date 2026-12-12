@@ -56,6 +56,9 @@ impl SubagentHub {
         };
         let mut run = {
             let mut members = self.lock_members();
+            let had = (resumed.as_ref())
+                .and_then(|r| members.reopened_of(&r.name))
+                .unwrap_or(0);
             let m = match &resumed {
                 // It ran before a restart: its own name, its seat again,
                 // and first what it had not read when it stopped.
@@ -66,8 +69,13 @@ impl SubagentHub {
                 None => members.reserve(from, &input, &self.0.caps, &self.0.run_id)?,
             };
             let (description, kind) = (input.description.clone(), input.subagent_type.clone());
-            // One that ran before a restart is never kept to be reopened.
-            let reopened = resumed.is_none().then_some(0);
+            // One that ran before a restart is kept to be reopened only where
+            // its ended turns are on disk: it goes on from its durable run
+            // (its history whole), and counts the reopens it had.
+            let reopened = match &resumed {
+                None => Some(0),
+                Some(_) => self.sidechains().is_some().then_some(had),
+            };
             Run {
                 for_good: journal.as_ref().and_then(|j| j.for_good.clone()),
                 schema: input.schema.clone(),

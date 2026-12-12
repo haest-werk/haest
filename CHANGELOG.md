@@ -659,9 +659,8 @@ terminal's question apart from an approval (Fixes, below).
   `MemberRun::end` returned. At most 32 are kept at once (eight before
   T144), the oldest
   let go first, and `/clear` lets them all go, a subagent still running
-  then too (`SubagentHub::clear_kept`, new). In this process only: after a restart
-  a capped subagent is refused like any finished one
-  (docs/limitations.md). haest-tools: `AgentMessage::budget` and
+  then too (`SubagentHub::clear_kept`, new). T144 below keeps it on disk too, so
+  a restart does not lose it (docs/limitations.md). haest-tools: `AgentMessage::budget` and
   `with_budget`, and `AgentToolOptions::with_reopen`, for a host's own
   tools.
 - haest-core and haest-config: `subagent_budgets = "main"`
@@ -1315,8 +1314,18 @@ terminal's question apart from an approval (Fixes, below).
   is not kept: that run is its one owner. A message that reaches a member
   as its turn ends waits for it and is read by its next turn, or, when it
   is not kept, told with its answer as unread; it is never refused as
-  finished. One pushed out by newer ones (`KEPT_MAX`) is refused as let go
-  (`AgentError::LetGo`, new), not as finished. The
+  finished. A member whose history is on disk (below) is never lost to
+  `KEPT_MAX`; with no sidechains one pushed out by newer ones is refused as
+  let go (`AgentError::LetGo`, new), not as finished. A subagent that ended
+  is kept on disk too: with `subagent_resumes` above 0 its history goes to
+  `<session id>.d/agents/<name>.json` and what its next turn is told to
+  `<name>.meta.json` (new files, private, written at the end of each of its
+  turns), and `haest --resume` brings it back, so a message resumes it after a
+  restart, with the resumes it had used still counted. One that went on from
+  its durable run is kept again when it ends. haest-tools: `Sidechains`,
+  `SubagentParent::sidechains` (default none: memory only, as before) and
+  `SubagentHub::restore_ended` (call it when a conversation resumes) are
+  new; haest-runtime does both. The
   Agent tool's guide (with `tool_guidance`) and SendMessage's description
   say that a message to an ended subagent continues it, and the guide adds
   that a subagent whose final answer says it is still working, or what it

@@ -23,6 +23,7 @@ mod post;
 mod reopen;
 mod seat;
 mod settle;
+mod sidechain;
 mod start;
 
 pub use durable::Halted;
@@ -310,8 +311,11 @@ impl AgentDirectory for SubagentHub {
     /// under a fresh round of the per-agent caps, or the message's
     /// [`budget`](AgentMessage::budget) fitted as main's spawn's is; its
     /// answer reaches main as a background answer does. One that ran before
-    /// a restart is never resumed, and at most 32 are kept at once (the
-    /// oldest leaves first).
+    /// a restart is resumed only when the parent keeps
+    /// [`sidechains`](super::SubagentParent::sidechains) and
+    /// [`restore_ended`](Self::restore_ended) brought it back; at most 32 hold
+    /// their history in memory at once (the oldest leaves it for disk, or,
+    /// with none, is let go).
     ///
     /// Every delivery tells the parent
     /// ([`SubagentEvent::Message`](super::SubagentEvent::Message)); a

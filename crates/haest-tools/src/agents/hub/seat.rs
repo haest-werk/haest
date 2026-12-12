@@ -66,6 +66,11 @@ impl Seat {
         }
     }
 
+    /// A reopen's history is on disk, not here: read it before the run starts.
+    pub(super) fn on_disk(&self) -> bool {
+        matches!(&self.state, State::Reopened(kept) if kept.on_disk)
+    }
+
     /// Its run starts: from here on it leaves, never forgotten.
     pub(super) fn started(mut self) -> Self {
         self.state = State::Started;

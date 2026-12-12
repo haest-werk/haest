@@ -83,6 +83,15 @@ impl SubagentHub {
     /// host started hears its end first.
     async fn reopened(&self, seat: Seat, run: Run, start: MemberStart) {
         let (_, effort) = self.0.parent.default_model();
+        // One kept on disk only: its history is read before anything starts.
+        let history = if seat.on_disk() {
+            match self.load(&run.me.name).await {
+                Ok(history) => history,
+                Err(why) => return self.not_reopened(seat, &run, &why),
+            }
+        } else {
+            seat.history().to_vec()
+        };
         let started = self.0.parent.start_member(&start, &run.stop);
         let member = match AssertUnwindSafe(started).catch_unwind().await {
             Ok(Ok(member)) => member,
@@ -92,7 +101,6 @@ impl SubagentHub {
                 return self.not_reopened(seat, &run, why);
             }
         };
-        let history = seat.history().to_vec();
         let built = self.build_or_end(&run, &start, effort, member, history);
         let (agent, member) = match built.await {
             Ok(built) => built,
@@ -127,12 +135,12 @@ impl SubagentHub {
 
     /// Keep `run`'s member to be reopened when its turn ended, however it
     /// did (`ending`), while `subagent_resumes` is above 0, its history as
-    /// `agent` ended it; how many reopens it has left (0: not kept). Never
-    /// one that ran before a restart, nor one whose answer is typed (it
-    /// would have nowhere to go); its caller does not call this for one
-    /// whose durable run goes on later. One reopened as often as one may be
-    /// is used up, its history never copied.
-    pub(super) fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
+    /// `agent` ended it, on disk too where the host keeps sidechains; how
+    /// many reopens it has left (0: not kept). Never one whose answer is
+    /// typed (it would have nowhere to go); its caller does not call this
+    /// for one whose durable run goes on later. One reopened as often as one
+    /// may be is used up, its history never copied.
+    pub(super) async fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
         let max = self.0.caps.resumes;
         let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
@@ -140,18 +148,28 @@ impl SubagentHub {
         };
         if reopened >= max {
             self.lock_members().use_up(&run.me.name);
+            // Not kept on disk as one more resume (a restart would offer it).
+            self.unpersist(&run.me.name).await;
             return 0;
         }
-        let kept = Kept {
+        // One let go (a fresh conversation began) is never kept, nor written.
+        if !self.lock_members().keeps(&run.me.name) {
+            return 0;
+        }
+        let mut kept = Kept {
             me: run.me.clone(),
             description: run.description.clone(),
             subagent_type: run.subagent_type.clone(),
             model_spec: agent.model_spec().to_string(),
             history: agent.history().to_vec(),
+            persisted: false,
+            on_disk: false,
             last_turn: last_turn(ending),
             reopened,
             pending: Vec::new(),
         };
+        // Written before it can be reopened, so no older copy lands later.
+        kept.persisted = self.persist(&kept).await;
         self.lock_members().keep(kept, max)
     }
 

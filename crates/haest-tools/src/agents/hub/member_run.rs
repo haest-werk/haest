@@ -251,9 +251,11 @@ impl SubagentHub {
         // A member whose durable run goes on later is not kept: that run
         // is its one owner (a second, stale copy would be reopened beside it).
         let left = if keeps_unread {
+            // Its durable run is its one owner: no copy of it on disk either.
+            self.unpersist(&run.me.name).await;
             0
         } else {
-            self.keep(&run, &agent, &ending)
+            self.keep(&run, &agent, &ending).await
         };
         // What reached it as it ended and was not kept with it is told as
         // any message after its end is: unread.

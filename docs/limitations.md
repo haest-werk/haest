@@ -225,17 +225,27 @@ Sessions:
   subagents run on and keep their runs in the old session's dir; a resume
   of the old session in another haest while they run has two writers on
   those files. A run file is never removed, as the session file is not.
-- Resuming a subagent that ended (`subagent_resumes`) works in
-  the process that ran it only. Its history is kept in memory, not in the
-  session file: after a restart, a resume of the session, or `/clear` (one
-  still running then included, resumed or not), a
-  message to it is refused like one to any finished subagent, and one that
-  went on after a stop (durable) is never kept. A resumed turn is not a
-  durable run, whatever `durable` says: a stop loses it, its answer
-  included, and a resume of the session does not go on with it. At most
-  32 subagents are kept at once, each holding its whole history until
-  it is resumed or `/clear`: a 33rd lets the oldest go, and a message to
-  that one is refused as finished. Only main resumes one (the person's
+- Resuming a subagent that ended (`subagent_resumes`): its history is kept
+  in memory and, in a session haest runs (the runtime), on disk too, in
+  `<session id>.d/agents/` beside the session file (`<name>.json` its
+  history, `<name>.meta.json` what its next turn is told; 0600 files in a
+  0700 dir, written whole at the end of each of its turns, and never
+  removed, as the session file is not). A resume of the session
+  (`haest --resume`) brings them back: a message from main resumes one on
+  its whole history. After `/clear` (one still running then included,
+  resumed or not) a message to one is refused like one to any finished
+  subagent: the fresh conversation keeps none. A subagent that went on after
+  a stop (durable) is kept again when it ends, but one suspended to go on
+  later has no copy on disk: its durable run is its one owner. A resumed turn is
+  not a durable run, whatever `durable` says: a stop loses it, its answer
+  included, and a resume of the session does not go on with it. A history
+  that cannot be written is logged and the subagent is kept in memory only;
+  one that cannot be read back when it is resumed is told to main, and stays
+  resumable. At most 32 subagents hold their whole history in memory at
+  once: one more pushes the oldest out to its file on disk and it is read
+  back when it is resumed (a host with no sidechains lets it go instead, and a
+  message to it is refused as let go). A subagent resumed as often as it may
+  be is not restored after a restart. Only main resumes one (the person's
   message counts as main's); another subagent's message to it is refused,
   telling it to ask main. A resume whose host start refuses it
   (`start_member`) stays kept and main is told why, as a background

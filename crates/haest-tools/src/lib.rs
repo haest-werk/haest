@@ -186,9 +186,9 @@ pub use haest_http as http;
 pub use agents::{
     AGENT_TOOLS, AgentDirectory, AgentDirectoryRef, AgentError, AgentMessage, AgentRef,
     AgentToolOptions, Ending, Halted, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun,
-    MemberStart, SCHEMA_RETRIES, Sender, SpawnInput, SpawnOutcome, Spend, SubagentBudget,
-    SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools,
-    subagent_note, task_stop_tool,
+    MemberStart, SCHEMA_RETRIES, Sender, Sidechains, SpawnInput, SpawnOutcome, Spend,
+    SubagentBudget, SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes,
+    agent_tools, subagent_note, task_stop_tool,
 };
 pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BASH_YIELD, BashOptions, BashTool};
 pub use builtins::{

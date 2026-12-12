@@ -363,6 +363,7 @@ where
         mods: mods.clone(),
         inbox: sender,
         jobs: jobs.clone(),
+        fs: fs.clone(),
     }
     .hub();
     // A subagent's background job tells that subagent of its end while it runs.
@@ -447,6 +448,11 @@ where
         record_given(&hooks, &agent, &opts);
     } else {
         record_start(&hooks, &agent);
+    }
+    // The subagents the earlier process left ended, with their histories on
+    // disk, can be resumed again.
+    if resumed {
+        subagents.restore_ended().await;
     }
     // What an earlier process of a resumed session left, from its records,
     // read once for all three.
