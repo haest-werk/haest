@@ -971,17 +971,17 @@ flag          --subagent-budgets capped
 
 ### `subagent_resumes`
 
-How many times one subagent that stopped at a cap may be resumed: main's SendMessage to it starts a new turn on its history, under a fresh subagent_usd, subagent_steps and subagent_minutes (0 = never).
-While it is above 0, a subagent that stopped at a cap or wound down keeps its history, and its result says main can resume it and how many resumes are left; one that answered, failed, crashed or was stopped leaves as before, and a message to it is refused. Main's SendMessage to a capped subagent (or your message to it) starts its new turn on that message, in the background, and its answer arrives at main as a background subagent's does; a resume capped again comes back stopped early, as any capped subagent does. Only main resumes one: another subagent's message to it is refused, telling it to ask main. It counts against `max_subagents` while it runs. With `subagent_budgets` on, main's SendMessage takes a `budget` as the Agent tool does, held on `max_conversation_usd` the same way. A resume that cannot start (no resumes left, too many subagents running, no budget left) is refused with why. At most eight are kept at once (the oldest goes first), and /clear lets them go. Only in the process that ran it: after a restart a capped subagent is refused like any finished one, and a resumed turn is not durable (docs/limitations.md).
+How many times one subagent that ended may be resumed: main's SendMessage to it starts a new turn on its whole history, under a fresh subagent_usd, subagent_steps and subagent_minutes (0 = never).
+While it is above 0, a subagent keeps its history when its turn ends, however it ended (an answer, a cap or a wind-down, an error, a stop), and its result says main can resume it and how many resumes are left. Main's SendMessage to it (or your message to it) starts its new turn on that message, in the background, with its context intact, and its answer arrives at main as a background subagent's does; a resume that ends early comes back stopped early, as any subagent does. Only main resumes one: another subagent's message to it is refused, telling it to ask main. It counts against `max_subagents` while it runs. With `subagent_budgets` on, main's SendMessage takes a `budget` as the Agent tool does, held on `max_conversation_usd` the same way. A resume that cannot start (no resumes left, too many subagents running, no budget left) is refused with why. At most 32 are kept at once (the oldest goes first), and /clear lets them go. Only in the process that ran it: after a restart an ended subagent is refused like any finished one, and a resumed turn is not durable (docs/limitations.md). Off (0) by default; the claude and full profiles set 8, as Claude Code continues a subagent that ended.
 
 - Takes: a whole number, 0 or more
 - Default: `0`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   subagent_resumes = 2
-variable      HAEST_SUBAGENT_RESUMES=2
-flag          --subagent-resumes 2
+config.toml   subagent_resumes = 8
+variable      HAEST_SUBAGENT_RESUMES=8
+flag          --subagent-resumes 8
 ```
 
 ## Watching and driving
@@ -1282,6 +1282,7 @@ tools = ["read", "grep", "glob"]
 | [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
+| [`subagent_resumes`](#subagent_resumes) | `8` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
@@ -1300,6 +1301,7 @@ tools = ["read", "grep", "glob"]
 | [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
+| [`subagent_resumes`](#subagent_resumes) | `8` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |

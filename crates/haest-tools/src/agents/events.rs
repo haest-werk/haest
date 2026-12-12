@@ -125,7 +125,7 @@ pub struct AgentMessage {
     pub to: String,
     /// What it says.
     pub text: String,
-    /// For a subagent the message resumes (one that stopped at a cap, with
+    /// For a subagent the message resumes (one that ended, with
     /// [`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)
     /// on): the budget of its new turn, as SendMessage's `budget` gave it.
     /// None = the per-agent caps. Unread by an agent that is running.
@@ -146,7 +146,7 @@ impl AgentMessage {
     }
 
     /// The same, `budget` the new turn's when it resumes a subagent that
-    /// stopped at a cap.
+    /// ended.
     #[must_use]
     pub fn with_budget(mut self, budget: SubagentBudget) -> Self {
         self.budget = Some(budget);

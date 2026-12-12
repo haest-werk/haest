@@ -101,7 +101,7 @@ pub struct AgentToolOptions {
     pub(super) budget_caps: Option<SubagentBudget>,
     /// How far a `budget` may go: within `budget_caps`, or above them.
     pub(super) budget_reach: Reach,
-    /// SendMessage reopens a subagent that stopped at a cap.
+    /// SendMessage reopens a subagent that ended.
     pub(super) reopen: bool,
     /// None = a program's Agent line names no number.
     pub(super) max_concurrent: Option<usize>,
@@ -185,7 +185,8 @@ impl AgentToolOptions {
         self
     }
 
-    /// SendMessage reopens a subagent that stopped at a cap (`true`): its
+    /// SendMessage reopens a subagent that ended, however it ended
+    /// (`true`): its
     /// description says so, and, with
     /// [`with_budget_caps`](Self::with_budget_caps), it takes the Agent
     /// tool's `budget` for the new turn. Off by default, and SendMessage

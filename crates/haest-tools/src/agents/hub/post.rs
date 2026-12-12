@@ -1,5 +1,5 @@
-//! The hub's post office: a message to main or to a subagent (one kept
-//! after a cap reopened by it, reopen.rs), whose card a message to main
+//! The hub's post office: a message to main or to a subagent (one that
+//! ended, kept and reopened by it, reopen.rs), whose card a message to main
 //! goes on, and a background answer on its way back.
 
 use super::{Open, SubagentHub, reopen::Taken};

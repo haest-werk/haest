@@ -1,4 +1,4 @@
-//! T46 in the runtime: a subagent kept after a cap to be resumed
+//! T46 in the runtime: a subagent kept after it ended to be resumed
 //! (`subagent_resumes`) belongs to the conversation that started it, so the
 //! human's /clear lets it go.
 

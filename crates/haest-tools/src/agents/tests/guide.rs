@@ -57,8 +57,8 @@ fn a_cap_of_zero_is_said_as_no_cap() {
     let main = |opts| described(AgentRef::main(), opts);
     let none = main(AgentToolOptions::default());
     assert_eq!(main(capped(0.0, 0, 0, 0)), none);
-    // A run with no cap never stops at one: nothing to resume either.
-    assert_eq!(main(capped(0.0, 0, 0, 3)), none);
+    // A subagent that ended is resumed whatever its caps were (T144).
+    assert_ne!(main(capped(0.0, 0, 0, 3)), none);
     assert_ne!(main(capped(0.0, 0, 15, 0)), none);
     assert_ne!(main(capped(0.0, 0, 15, 0)), main(capped(5.0, 0, 15, 0)));
 }

@@ -1,5 +1,5 @@
 //! The agent tools that reach an agent already started: SendMessage (which
-//! reopens one that stopped at a cap, with reopening on) and TaskStop.
+//! resumes one that ended, with resuming on) and TaskStop.
 
 use async_trait::async_trait;
 use haest_core::{
@@ -26,7 +26,7 @@ pub(super) struct SendMessageTool {
 }
 
 impl SendMessageTool {
-    /// The budget for a reopen: only one the call names, with reopening and
+    /// The budget for a resume: only one the call names, with resuming and
     /// budgets on, refused when its time does not fit what is left of this
     /// agent's turn. None leaves the new turn the caps: a message to a
     /// running agent is never refused for a budget it does not need.
@@ -65,14 +65,16 @@ impl Tool for SendMessageTool {
             return running.into();
         }
         format!(
-            "{running} A subagent that stopped at a cap, whose result says it can be resumed, goes on with the message as a new turn instead; its answer arrives as a message."
+            "{running} A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message."
         )
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some(
+        Some(if self.opts.reopen {
+            "Use SendMessage to steer a running subagent, to continue one that has ended with its context intact, or to tell main something, by name."
+        } else {
             "Use SendMessage to steer a running subagent, or to tell main something, by name."
-                .into(),
-        )
+        }
+        .into())
     }
     fn parameters(&self) -> Value {
         let mut params = json!({

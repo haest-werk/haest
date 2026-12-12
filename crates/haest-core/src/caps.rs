@@ -150,7 +150,7 @@ pub struct SubagentCaps {
     /// tool's `budget`, and SendMessage's when it resumes one), and how far:
     /// the `subagent_budgets` setting; off by default.
     pub budgets: SubagentBudgets,
-    /// How many times one subagent that stopped at a cap may be resumed: a
+    /// How many times one subagent that ended may be resumed: a
     /// message to it starts a new turn on its history, under a fresh round
     /// of `usd`, `steps` and `time`. The `subagent_resumes` setting; 0 (the
     /// default) = never, and such a subagent leaves as any other does.

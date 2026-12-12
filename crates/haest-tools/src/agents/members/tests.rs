@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use super::{super::SpawnInput, *};
+use super::{
+    super::{Ending, SpawnInput},
+    *,
+};
 
 fn named(name: &str) -> SpawnInput {
     SpawnInput {
@@ -85,7 +88,7 @@ fn a_stopped_member_still_winding_down_counts_toward_max_concurrent() {
     );
 }
 
-/// A member that stopped at a cap, kept with no history.
+/// A member that answered, kept with no history.
 fn kept(name: &str) -> Kept {
     Kept {
         me: AgentRef {
@@ -96,7 +99,7 @@ fn kept(name: &str) -> Kept {
         subagent_type: None,
         model_spec: "fake:m".into(),
         history: Vec::new(),
-        why: "capped".into(),
+        ending: Ending::Answered,
         reopened: 0,
         pending: Vec::new(),
     }

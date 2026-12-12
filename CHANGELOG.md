@@ -638,7 +638,8 @@ terminal's question apart from an approval (Fixes, below).
   as `running` on the wire, as it did before.
 - haest-core, haest-config, haest-settings and haest-tools: a subagent that
   stopped at a cap can be resumed (`subagent_resumes`,
-  `SubagentCaps::resumes`, 0 by default: off). While it is above 0, a
+  `SubagentCaps::resumes`, 0 by default: off; T144 below makes it any
+  subagent that ended). While it is above 0, a
   subagent that stopped at a cap or wound down keeps its history, and its
   result says main can resume it and how many resumes are left. Main's
   SendMessage to it (or the person's message, which is for main) starts a
@@ -653,10 +654,10 @@ terminal's question apart from an approval (Fixes, below).
   minutes}` for the resume under the Agent tool's rules: it only tightens
   the caps, and one that does not fit is refused with what is left, its
   spend held on `max_conversation_usd` while it runs. A resume with none
-  left is refused with why (`AgentError::ResumesUsedUp`, new); one that
-  answered, failed, crashed or was stopped leaves as before. A host's
+  left is refused with why (`AgentError::ResumesUsedUp`, new). A host's
   `start_member` for a resume comes only after the last run's
-  `MemberRun::end` returned. At most eight are kept at once, the oldest
+  `MemberRun::end` returned. At most 32 are kept at once (eight before
+  T144), the oldest
   let go first, and `/clear` lets them all go, a subagent still running
   then too (`SubagentHub::clear_kept`, new). In this process only: after a restart
   a capped subagent is refused like any finished one
@@ -1295,6 +1296,31 @@ terminal's question apart from an approval (Fixes, below).
   - Two calls outside the loop route too: compaction's standalone (cold)
     summary goes as the agent's loop requests go, and WebFetch's prompt run
     routes by the session id, as a side call of no agent.
+- haest-tools, haest-config and haest-core: SendMessage to a subagent that
+  ended now resumes it, as in Claude Code, Codex and OpenCode (T144; Jonas,
+  2026-12-12). It answered that the subagent had finished unless it had
+  stopped at a cap. With `subagent_resumes` above 0 a subagent keeps its
+  whole history however its turn ended (an answer, a cap or a wind-down, an
+  error, a crash, a stop), and main's SendMessage to it (or the person's
+  message) starts its next turn on that message with its context intact, in
+  the background, under a fresh round of its caps or the message's
+  `budget`; its answer arrives at main as a message, as a background
+  subagent's does. It is one path with the cap-stop resume: the same
+  budget, `max_subagents` count and resume count (`AgentError::ResumesUsedUp`
+  now says "ended again"). Its result says it can be resumed, whatever
+  ended it; one that ran before a restart, whose answer is typed (`schema`)
+  or that was suspended to go on later is not kept, as before. The
+  Agent tool's guide (with `tool_guidance`) and SendMessage's description
+  say that a message to an ended subagent continues it, and the guide adds
+  that a subagent whose final answer says it is still working, or what it
+  will do next, stopped before it finished: main continues it rather than
+  reporting its work done or redoing it. `[profiles.claude]` and
+  `[profiles.full]` set `subagent_resumes = 8`; the bare default stays 0,
+  and so does `SubagentCaps::default()`, so a host that built its hub with
+  the default sees no change (the 0.8.0 tool listing is byte for byte as
+  before). At most 32 members are kept at once, not eight, since every
+  ended subagent is kept now. `AgentError::Refused` for a peer's message to
+  an ended subagent says it "has ended" (was "stopped at a cap").
 - haest-gui: the stream drew a person's line, the model's answer and
   thinking, a tool's result, the guard's nudge and the lines the window
   says itself (a refusal's reason a haest gave) as they came, so a bidi

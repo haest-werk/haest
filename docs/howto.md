@@ -43,8 +43,8 @@ use their own step, time and USD caps, but inherit the turn-token and request-to
 --profile claude` to check that profile separately. See the [settings reference](settings.md)
 for every flag, environment variable, and default.
 
-To let the main agent reserve a slice of the conversation's budget and reopen a capped
-subagent once, opt in for a run:
+To let the main agent reserve a slice of the conversation's budget and resume a subagent
+that ended once (the claude and full profiles allow eight resumes already), opt in for a run:
 
 ```sh
 haest --profile full --subagent-budgets capped --subagent-resumes 1
@@ -55,8 +55,9 @@ haest --profile full --subagent-budgets capped --subagent-resumes 1
   nested agents still use `capped`. The ledger holds the USD allocation against the remaining
   conversation budget while the subagent runs. The time must fit the caller's remaining turn.
 - `SendMessage` takes `to` and `message`. A running subagent reads the message at its next
-  step. With resumes enabled, main can send to a subagent whose result says it can resume.
-  That starts a new background turn with fresh caps; its spend still counts against the
+  step. With resumes enabled, main can send to a subagent that ended, however it ended
+  (its result says it can be resumed). That starts a new background turn on its whole
+  history, with fresh caps; its spend still counts against the
   same conversation. `SendMessage` can take `budget` for that new turn when budgets are on.
   `StopAgent` stops a running subagent by name. See [resume limits](limitations.md) for which
   subagents are retained and what survives a restart.

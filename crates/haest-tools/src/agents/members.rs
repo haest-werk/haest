@@ -1,7 +1,7 @@
 //! The hub's table: every agent whose turn has not ended, and every name ever
-//! used. A finished agent leaves (its history with it); only its name stays,
-//! but for one that stopped at a cap while `subagent_resumes` is above 0,
-//! which keeps its history to be reopened from (kept.rs).
+//! used. A finished agent leaves; only its name stays, and while
+//! `subagent_resumes` is above 0 its history too, to be reopened from
+//! (kept.rs).
 
 use std::{
     collections::HashSet,
@@ -114,9 +114,9 @@ pub(super) struct Members {
     awaited: HashSet<String>,
     /// Answers held for a starter that is not back yet: (starter, answer).
     held: Vec<(String, String)>,
-    /// Members that stopped at a cap, kept to be reopened, oldest first.
+    /// Members whose turn ended, kept to be reopened, oldest first.
     kept: Vec<Kept>,
-    /// Members reopened as many times as one may be, capped again.
+    /// Members reopened as many times as one may be, ended again.
     used_up: HashSet<String>,
     /// Members running when the kept ones were let go (`clear_kept`): never
     /// kept after. A name is one member while it stays taken; a spawn whose

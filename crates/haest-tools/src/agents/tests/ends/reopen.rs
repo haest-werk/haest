@@ -1,8 +1,10 @@
 //! T46: a subagent that stopped at a cap goes on when main sends it a
 //! message, with `subagent_resumes` above 0: a new turn on its history,
 //! under a fresh round of its caps, its answer arriving once as a
-//! background answer does. On the matrix's harness, on paused time.
+//! background answer does (`ended`: the same for any other ending, T144).
+//! On the matrix's harness, on paused time.
 
+mod ended;
 mod kept;
 mod order;
 mod raised;
@@ -206,25 +208,6 @@ async fn off_by_default_a_capped_member_is_refused_as_finished_and_on_it_goes_on
             assert_eq!(results[1].0, finished.to_string());
         }
         assert_eq!(answers_after(&r, 1).await.len(), usize::from(on));
-    }
-}
-
-/// With reopening on, only a member that stopped at a cap goes on: one
-/// that answered left with its history, and a message to it is refused.
-#[tokio::test(start_paused = true)]
-async fn with_reopening_on_an_answered_member_is_refused_and_a_capped_one_goes_on() {
-    for (member, refused) in [(answers(), true), (capped_then_done(), false)] {
-        let mut r = Rig::new(reopens_once(), member, reopenable(1));
-        r.turn("go").await;
-        let results = r.tool_results();
-        assert_eq!(results[1].1, refused, "{}", results[1].0);
-        if refused {
-            let finished = AgentError::Finished {
-                name: NAME.into(),
-                running: vec![MAIN_AGENT.to_string()],
-            };
-            assert_eq!(results[1].0, finished.to_string());
-        }
     }
 }
 

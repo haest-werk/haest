@@ -122,7 +122,7 @@ fn a_peer_s_message_reads_as_its_origin_s() {
 }
 
 /// A peer that is no person and names itself main reads as a peer agent:
-/// only main (and the person) may reopen a subagent kept after a cap, so
+/// only main (and the person) may reopen a subagent that ended, so
 /// no peer speaks as main.
 #[test]
 fn a_peer_that_names_itself_main_reads_as_a_peer() {

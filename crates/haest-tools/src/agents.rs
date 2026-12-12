@@ -250,7 +250,7 @@ impl SpawnOutcome {
 /// | Tool | Kind | What it does |
 /// |---|---|---|
 /// | Agent | `task.spawn` | runs a subagent on a brief and returns its final answer (or, with `run_in_background`, returns at once; the answer arrives as a message) |
-/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step; with resumes on, main's to a subagent that stopped at a cap, a new turn of it |
+/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step; with resumes on, main's to a subagent that ended, a new turn of it on its history |
 /// | StopAgent | `agent.unknown` | stops a running subagent |
 ///
 /// # Examples

@@ -225,7 +225,7 @@ Sessions:
   subagents run on and keep their runs in the old session's dir; a resume
   of the old session in another haest while they run has two writers on
   those files. A run file is never removed, as the session file is not.
-- Resuming a subagent that stopped at a cap (`subagent_resumes`) works in
+- Resuming a subagent that ended (`subagent_resumes`) works in
   the process that ran it only. Its history is kept in memory, not in the
   session file: after a restart, a resume of the session, or `/clear` (one
   still running then included, resumed or not), a
@@ -233,8 +233,8 @@ Sessions:
   went on after a stop (durable) is never kept. A resumed turn is not a
   durable run, whatever `durable` says: a stop loses it, its answer
   included, and a resume of the session does not go on with it. At most
-  eight subagents are kept at once, each holding its whole history until
-  it is resumed or `/clear`: a ninth lets the oldest go, and a message to
+  32 subagents are kept at once, each holding its whole history until
+  it is resumed or `/clear`: a 33rd lets the oldest go, and a message to
   that one is refused as finished. Only main resumes one (the person's
   message counts as main's); another subagent's message to it is refused,
   telling it to ask main. A resume whose host start refuses it

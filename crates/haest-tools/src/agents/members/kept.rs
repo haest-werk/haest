@@ -1,18 +1,22 @@
-//! T46: a member that stopped at a cap, kept with its history while
-//! `subagent_resumes` is above 0, so a message from main reopens it: a new
-//! turn where it stopped. In this process only: a restart keeps none.
+//! T46, T144: a member whose turn ended however it ended (an answer, a
+//! cap, an error, a stop), kept with its history while `subagent_resumes`
+//! is above 0, so a message from main reopens it: a new turn on that
+//! history. In this process only: a restart keeps none.
 
 use std::mem;
 
 use haest_core::{Message, ledger::Hold};
 
 use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
+use crate::agents::Ending;
 
 /// How many members are kept at once at most (D95): each holds its whole
-/// history. One more pushes out the oldest, whose name stays taken.
-pub(in crate::agents) const KEPT_MAX: usize = 8;
+/// history. One more pushes out the oldest, whose name stays taken. Every
+/// member that ended is kept (T144), so this is a memory bound, not a
+/// limit on what main may resume in an ordinary conversation.
+pub(in crate::agents) const KEPT_MAX: usize = 32;
 
-/// A member that stopped at a cap: what its next turn goes on from.
+/// A member whose turn ended: what its next turn goes on from.
 pub(in crate::agents) struct Kept {
     pub me: AgentRef,
     /// The Agent call's description.
@@ -22,8 +26,8 @@ pub(in crate::agents) struct Kept {
     pub model_spec: String,
     /// Its history as its last turn ended.
     pub history: Vec<Message>,
-    /// The cap that stopped it, as its ending said it.
-    pub why: String,
+    /// How its last turn ended.
+    pub ending: Ending,
     /// How many times it was reopened before it stopped.
     pub reopened: u32,
     /// Messages that reached it while a reopen's start ran, which the host
@@ -47,14 +51,14 @@ impl Members {
         left
     }
 
-    /// `name` stopped at a cap again, reopened as often as one may be: a
-    /// message to it says so.
+    /// `name` ended again, reopened as often as one may be: a message to it
+    /// says so.
     pub(in crate::agents) fn use_up(&mut self, name: &str) {
         self.used_up.insert(name.to_string());
     }
 
     /// Every kept member leaves (a fresh conversation), and none running
-    /// now (a reopen too) is kept when it stops at a cap later; a spawn
+    /// now (a reopen too) is kept when its turn ends later; a spawn
     /// whose start is refused (it never ran) instead frees its name for a
     /// fresh member, which is kept as any is ([`forget`](Members::forget)).
     pub(in crate::agents) fn clear_kept(&mut self) {
@@ -88,7 +92,7 @@ impl Members {
         };
         if !from_main {
             return Err(AgentError::Refused(format!(
-                "agent \"{name}\" stopped at a cap; only main can resume it: ask main (SendMessage to \"main\")"
+                "agent \"{name}\" has ended; only main can resume it: ask main (SendMessage to \"main\")"
             )));
         }
         let running = self.live.len();

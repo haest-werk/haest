@@ -1,8 +1,9 @@
-//! T46: a message from main (or the person, who counts as main) to a member
-//! that stopped at a cap, while `subagent_resumes` is above 0, reopens it: a
-//! new turn on its kept history, in the background, under a fresh round of
-//! its caps (or the message's budget), its answer handed back to main as a
-//! background answer is. A peer's message to it is refused (D95).
+//! T46, T144: a message from main (or the person, who counts as main) to a
+//! member whose turn ended, however it ended, while `subagent_resumes` is
+//! above 0, reopens it: a new turn on its kept history, in the background,
+//! under a fresh round of its caps (or the message's budget), its answer
+//! handed back to main as a background answer is. A peer's message to it is
+//! refused (D95).
 
 use std::panic::AssertUnwindSafe;
 
@@ -39,9 +40,9 @@ impl SubagentHub {
         let input = SpawnInput {
             description: run.description.clone(),
             prompt: format!(
-                "{}\n\n[Your last turn stopped at a cap; this message starts a new one, under a fresh round of your caps. What stopped it: {}]",
+                "{}\n\n[{}; this message starts a new turn, under a fresh round of your caps.]",
                 message.from.frame(&message.text),
-                kept.why
+                last_turn(&kept.ending)
             ),
             name: Some(run.me.name.clone()),
             model_spec: Some(kept.model_spec.clone()),
@@ -124,18 +125,16 @@ impl SubagentHub {
         }
     }
 
-    /// Keep `run`'s member to be reopened when its turn stopped at a cap
-    /// (`ending`) while `subagent_resumes` is above 0, its history as
+    /// Keep `run`'s member to be reopened when its turn ended, however it
+    /// did (`ending`), while `subagent_resumes` is above 0, its history as
     /// `agent` ended it; how many reopens it has left (0: not kept). Never
     /// one that ran before a restart, nor one whose answer is typed (it
-    /// would have nowhere to go). One reopened as often as one may be is
-    /// used up, its history never copied.
+    /// would have nowhere to go), nor one suspended to go on later (its
+    /// turn is not over). One reopened as often as one may be is used up,
+    /// its history never copied.
     pub(super) fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
-        let Ending::Capped { why, .. } = ending else {
-            return 0;
-        };
         let max = self.0.caps.resumes;
-        let on = max > 0 && run.schema.is_none();
+        let on = max > 0 && run.schema.is_none() && !matches!(ending, Ending::Suspended);
         let Some(reopened) = run.reopened.filter(|_| on) else {
             return 0;
         };
@@ -149,7 +148,7 @@ impl SubagentHub {
             subagent_type: run.subagent_type.clone(),
             model_spec: agent.model_spec().to_string(),
             history: agent.history().to_vec(),
-            why: why.clone(),
+            ending: ending.clone(),
             reopened,
             pending: Vec::new(),
         };
@@ -157,7 +156,7 @@ impl SubagentHub {
     }
 
     /// What its starter reads below a kept member's answer (`left`
-    /// reopens): main, how to go on with it, and under
+    /// reopens): main, how to continue it, and under
     /// `subagent_budgets = main` that SendMessage's budget may raise its
     /// caps; a subagent, that main can reopen it (only main may).
     pub(super) fn reopen_note(&self, run: &Run, left: u32) -> String {
@@ -167,7 +166,7 @@ impl SubagentHub {
         let name = &run.me.name;
         if run.parent != MAIN_AGENT {
             return format!(
-                "\n\n[\"{name}\" stopped at a cap; main can resume it as a new turn on its history (resumes left: {left}).]"
+                "\n\n[\"{name}\" ended; main can resume it as a new turn on its history (resumes left: {left}).]"
             );
         }
         let raise = if self.0.caps.budgets == SubagentBudgets::Main {
@@ -176,7 +175,22 @@ impl SubagentHub {
             ""
         };
         format!(
-            "\n\n[\"{name}\" stopped at a cap and can be resumed: a SendMessage to it starts a new turn on its history, under a fresh round of its caps (resumes left: {left}); its answer arrives as a message.{raise}]"
+            "\n\n[\"{name}\" can be resumed: a SendMessage to it starts a new turn on its history, under a fresh round of its caps (resumes left: {left}); its answer arrives as a message.{raise}]"
         )
+    }
+}
+
+/// How a member's last turn ended, as its next turn is told.
+fn last_turn(ending: &Ending) -> String {
+    match ending {
+        Ending::Answered => "Your last turn ended with your answer".into(),
+        Ending::Stopped => "Your last turn was stopped".into(),
+        Ending::CallerCancelled => {
+            "Your last turn was cancelled with the turn that started it".into()
+        }
+        Ending::Capped { why, .. } => format!("Your last turn stopped at a cap ({why})"),
+        Ending::Failed { why, .. } => format!("Your last turn failed ({why})"),
+        Ending::Crashed(why) => format!("Your last turn crashed ({why})"),
+        Ending::Suspended => "Your last turn was suspended".into(),
     }
 }

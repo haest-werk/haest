@@ -61,8 +61,8 @@ use settle::{Open, Work};
 ///   it finished are appended to its answer, unread.
 /// - A finished agent's name stays taken, so a message for it is refused, never
 ///   delivered to a newcomer. With [`SubagentCaps::resumes`] above 0, one
-///   that stopped at a cap keeps its history (in this process only), and a
-///   message from main to it resumes it as a new turn.
+///   that ended, however it ended, keeps its history (in this process
+///   only), and a message from main to it resumes it as a new turn.
 /// - A crash inside a subagent comes back as its answer, never as a panic.
 ///
 /// A hub is a cheap handle: clones share the subagents. The agent tools it
@@ -184,7 +184,7 @@ impl SubagentHub {
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
     /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
     /// for main under `main`); main's SendMessage resumes a subagent that
-    /// stopped at a cap when [`SubagentCaps::resumes`] is above 0. A
+    /// ended when [`SubagentCaps::resumes`] is above 0. A
     /// program's Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         let mut tools = agent_tools(self.clone(), me.clone(), self.tool_options(me));
@@ -212,10 +212,10 @@ impl SubagentHub {
     }
 
     /// A fresh conversation (the human's /clear): the subagents kept after
-    /// a cap to be resumed ([`SubagentCaps::resumes`]) are let go with the
-    /// history that started them, and one running now (resumed or not) is
-    /// not kept when it stops at a cap later; a message to any of them is
-    /// refused as finished.
+    /// their end to be resumed ([`SubagentCaps::resumes`]) are let go with
+    /// the history that started them, and one running now (resumed or not)
+    /// is not kept when it ends later; a message to any of them is refused
+    /// as finished.
     pub fn clear_kept(&self) {
         self.lock_members().clear_kept();
     }
@@ -305,12 +305,12 @@ impl AgentDirectory for SubagentHub {
     /// write with [`Sender::Person`](super::Sender::Person).
     ///
     /// With [`SubagentCaps::resumes`] above 0, a message from main (or the
-    /// person, who writes for main) to a subagent that stopped at a cap
-    /// resumes it instead: a new turn on its history, in the background,
+    /// person, who writes for main) to a subagent that ended, however it
+    /// ended, resumes it instead: a new turn on its history, in the background,
     /// under a fresh round of the per-agent caps, or the message's
     /// [`budget`](AgentMessage::budget) fitted as main's spawn's is; its
     /// answer reaches main as a background answer does. One that ran before
-    /// a restart is never resumed, and at most eight are kept at once (the
+    /// a restart is never resumed, and at most 32 are kept at once (the
     /// oldest leaves first).
     ///
     /// Every delivery tells the parent

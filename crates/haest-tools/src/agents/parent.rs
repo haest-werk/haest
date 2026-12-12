@@ -90,7 +90,7 @@ pub trait SubagentParent: Inbox {
     /// never drops a start half done.
     ///
     /// With [`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)
-    /// above 0, a member that stopped at a cap is started again here when
+    /// above 0, a member whose turn ended is started again here when
     /// main resumes it: the same `name` and `id`, `parent` main, a
     /// background start whose brief is main's message, `model_spec` the
     /// model it ran on, and fresh caps (or the message's budget). It comes

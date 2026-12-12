@@ -34,6 +34,8 @@ async fn the_claude_profile_draws_the_pane_and_shows_nothing_more() {
     assert_eq!(c.ui, UiMode::Tui);
     // An opt-in switch, so on here (D22's exception for this profile).
     assert!(c.settings.clamp_max_tokens);
+    assert_eq!(c.settings.subagents.resumes, 8);
+    assert_eq!(bare.subagents.resumes, 0);
     assert_eq!(c.settings.thinking_display, bare.thinking_display);
     assert_eq!(c.settings.anvil, bare.anvil);
     for key in ["thinking_display", "anvil"] {

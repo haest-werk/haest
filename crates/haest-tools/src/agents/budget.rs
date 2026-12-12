@@ -125,7 +125,7 @@ pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value
     let time = cap(!caps.time.is_zero(), wall_clock(caps.time));
     let (what, noun) = match param {
         Param::Reopen => (
-            "its new turn, when this message resumes a subagent that stopped at a cap",
+            "its new turn, when this message resumes a subagent that ended",
             "a resume",
         ),
         Param::Spawn => ("this subagent", "a spawn"),

@@ -47,11 +47,11 @@ pub enum AgentError {
         /// Who a message can reach now: main, then the running subagents.
         running: Vec<String>,
     },
-    /// The agent stopped at a cap, and was resumed as many times as one may
+    /// The agent ended, and was resumed as many times as one may
     /// be ([`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)):
     /// nothing reaches it any more.
     #[error(
-        "agent \"{name}\" stopped at a cap again and was resumed as many times as one may be ({resumes}, subagent_resumes); start a new agent for what is left"
+        "agent \"{name}\" ended again and was resumed as many times as one may be ({resumes}, subagent_resumes); start a new agent for what is left"
     )]
     ResumesUsedUp {
         /// Its name.
