@@ -90,7 +90,8 @@ setters! {
 
     /// These deps capping each model response to at most `max_tokens` output
     /// tokens ([`ProviderRequest::max_tokens`](crate::ProviderRequest::max_tokens)).
-    /// `0` clears the cap (the adapter's or model's default).
+    /// `0` clears the cap: the model's catalog row's, else the adapter's
+    /// default.
     with_max_output_tokens(max_tokens: u32) { max_output_tokens = (max_tokens > 0).then_some(max_tokens) }
 
     /// These deps asking for provider-side web search on every model call.

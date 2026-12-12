@@ -150,9 +150,20 @@ impl SharedDeps {
 
     /// Output token cap sent on every normal model call
     /// ([`ProviderRequest::max_tokens`](crate::ProviderRequest::max_tokens));
-    /// None = the adapter's or model's default.
+    /// None = the model's default: its catalog row's
+    /// ([`ModelInfo::max_output_tokens`](crate::catalog::ModelInfo::max_output_tokens)),
+    /// else the adapter's.
     pub fn max_output_tokens(&self) -> Option<u32> {
         self.max_output_tokens
+    }
+
+    /// The output cap a call of `spec` sends: [`Self::max_output_tokens`]
+    /// when set, else the catalog row's for `spec`; None = the adapter's.
+    pub(crate) fn output_cap(&self, spec: &str) -> Option<u32> {
+        self.max_output_tokens.or_else(|| {
+            let row = self.facts.model_info(spec)?;
+            row.max_output_tokens.filter(|max| *max > 0)
+        })
     }
 
     /// Provider-side web search for every model call; None = off.

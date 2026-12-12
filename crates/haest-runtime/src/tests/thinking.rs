@@ -169,13 +169,25 @@ async fn effort_off_still_turns_thinking_off_where_the_model_can() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The setting's cap goes out; with none (or 0) a model the catalog gives a
+/// cap gets its own (Claude Code's 128K for Claude 5.5, T147), and one it
+/// gives none the Messages API's default, 32K.
 #[tokio::test]
-async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_default() {
-    for (setting, expected) in [(Some(2048), 2048), (None, 32_000), (Some(0), 32_000)] {
+async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_models_default() {
+    let (known, unknown) = ("anthropic:claude-haiku-5-5", "anthropic:claude-opus-5");
+    for (spec, setting, expected) in [
+        (known, Some(2048), 2048),
+        (known, Some(200_000), 200_000),
+        (known, None, 128_000),
+        (known, Some(0), 128_000),
+        (unknown, Some(2048), 2048),
+        (unknown, None, 32_000),
+        (unknown, Some(0), 32_000),
+    ] {
         // The turn's answer, then the reply to its quiet nudge.
         let http = FakeHttp::new([answered(), answered()]);
         let mut settings = Settings {
-            model_spec: "anthropic:claude-haiku-5-5".into(),
+            model_spec: spec.into(),
             ..hardcoded()
         };
         settings.caps.max_output_tokens = setting;
@@ -187,11 +199,11 @@ async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_default()
             .await
             .unwrap();
         let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
-        assert_eq!(outcome.error, None, "{setting:?}: {outcome:?}");
+        assert_eq!(outcome.error, None, "{spec} {setting:?}: {outcome:?}");
         assert_eq!(
             http.last_body()["max_tokens"],
             expected,
-            "setting={setting:?}"
+            "{spec} setting={setting:?}"
         );
     }
 }

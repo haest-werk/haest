@@ -10,7 +10,7 @@ use crate::Settings;
 /// The caps on one turn (one human message) and on the whole conversation.
 ///
 /// 0 means no cap, except `max_output_tokens` (where `None` or `0` keeps the
-/// provider's default) and `context_window` (1000 or less follows the catalog).
+/// model's own or the provider's default) and `context_window` (1000 or less follows the catalog).
 /// `max_turn_tokens` and `max_request_tokens` left `None` follow the model's
 /// context window; [`Settings::turn_caps_for`] turns the per-turn fields into
 /// the loop's [`TurnCaps`] and [`Settings::conversation_caps`] turns the
@@ -24,8 +24,8 @@ pub struct CapSettings {
     pub max_turn_tokens: Option<u64>,
     /// One model call's estimated input tokens; None = 90% of the window.
     pub max_request_tokens: Option<u64>,
-    /// One model response's output cap in tokens; None (or 0) = the adapter's
-    /// or model's default.
+    /// One model response's output cap in tokens; None (or 0) = the model's
+    /// own (its catalog row's), else the adapter's default.
     pub max_output_tokens: Option<u32>,
     /// Model calls in one turn. Bare: 100.
     pub max_turn_steps: u32,

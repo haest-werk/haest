@@ -36,7 +36,19 @@ terminal's question apart from an approval (Fixes, below).
   `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
   `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
   Agent tool's descriptions teach it, so the tool listing changes.
-
+- haest-core and haest-providers: a model's own output cap (T147). A
+  catalog row takes `"maxOutputTokens"` (`ModelInfo::max_output_tokens`,
+  set with `ModelInfo::with_max_output_tokens`). Each model call sends
+  it, the side question, compaction's summaries and subagents too,
+  whenever the host sets no cap of its own (`SharedDeps::max_output_tokens`,
+  the `max_output_tokens` setting). The cap the host sets still wins.
+  The bundled catalog gives the direct Claude rows Claude Code 2.1.327's
+  numbers: 128,000 for `anthropic:claude-opus-5-5`, `-sonnet-5-5`,
+  `-haiku-5-5` and `-fable-5-2`. A model with no cap in its row keeps
+  its provider's default: 32,000 on `anthropic:`, no field on
+  OpenRouter and the other dialects. The OpenRouter rows name none, so
+  what OpenRouter is sent does not change. `clamp_max_tokens` lowers the
+  row's cap as it lowers yours.
 - haest-providers: providers.json takes `"type": "openai-responses"`
   (T135): the entry's server speaks the Responses API through
   `ResponsesProvider`, as the built-in `openai` provider does, with the
@@ -881,7 +893,12 @@ terminal's question apart from an approval (Fixes, below).
   (`..SubagentCaps::default()` needs nothing). A subagent that ended and
   idled past 4m30s is now refused main's SendMessage without `wake_up`; set
   `subagent_wake_minutes = 0` to keep it as it was.
-
+- haest-core: with no `max_output_tokens` set, a call to Claude Opus,
+  Sonnet or Haiku 5.5 or Fable 5.2 on `anthropic:` asks for up to
+  128,000 output tokens. It asked for 32,000 before (T147, the catalog's
+  `maxOutputTokens`, Added above). An answer may now run longer before
+  it ends on `max_tokens`. A host that wants the old cap sets
+  `max_output_tokens = 32000`.
 - haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
   is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the
   `subagent_resumes` default in every profile, bare included (T146;

@@ -1112,6 +1112,7 @@
             "file"
           ],
           "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
           "pricing": {
             "input": 8,
             "cachedInput": 0.2,
@@ -1138,6 +1139,7 @@
             "file"
           ],
           "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
           "pricing": {
             "input": 4,
             "cachedInput": 0.2,
@@ -1164,6 +1166,7 @@
             "file"
           ],
           "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
           "pricing": {
             "input": 2,
             "cachedInput": 0.1,
@@ -1190,6 +1193,7 @@
             "file"
           ],
           "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
           "pricing": {
             "input": 0.1,
             "cachedInput": 0.01,

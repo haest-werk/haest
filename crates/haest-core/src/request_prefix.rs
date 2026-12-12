@@ -31,7 +31,8 @@ pub(crate) struct RequestPrefix {
     pub(crate) effort: Option<Effort>,
     /// Whether the call asks for the model's thinking text.
     pub(crate) thinking_display: ThinkingDisplay,
-    /// Per-response output cap; None = the adapter's or model's default.
+    /// Per-response output cap: the host's, else the model's catalog row's;
+    /// None = the adapter's default.
     pub(crate) max_tokens: Option<u32>,
     /// Provider-side web search; None = off.
     pub(crate) web_search: Option<WebSearchOptions>,
@@ -104,7 +105,7 @@ pub(crate) async fn build_request_prefix(
             deps.shared().hooks().as_ref(),
         ),
         thinking_display: deps.shared().thinking_display(),
-        max_tokens: deps.shared().max_output_tokens(),
+        max_tokens: deps.shared().output_cap(spec),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
         agent: None,

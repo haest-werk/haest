@@ -5,6 +5,7 @@ mod call_ids;
 mod call_shown;
 mod clamped;
 mod loop_hooks;
+mod output_cap;
 mod plug_points;
 mod prefix;
 mod quiet_nudge;

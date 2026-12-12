@@ -320,6 +320,30 @@ mod tests {
         assert_eq!(missing, Vec::<String>::new());
     }
 
+    /// A direct Claude row's output cap is the one Claude Code 2.1.327
+    /// sends that model (128K for Claude 5.5 and Fable 5.2, T147). The
+    /// same models over OpenRouter name none, so OpenRouter's default
+    /// holds there as before: a bigger cap reserves more of the key's
+    /// credit, and what OpenRouter does without one is unmeasured.
+    #[test]
+    fn the_direct_claude_rows_carry_claude_codes_output_cap_and_openrouters_do_not() {
+        let c = Catalog::builtin();
+        for spec in [
+            "anthropic:claude-fable-5-2",
+            "anthropic:claude-opus-5-5",
+            "anthropic:claude-sonnet-5-5",
+            "anthropic:claude-haiku-5-5",
+        ] {
+            assert_eq!(c.model(spec).unwrap().max_output_tokens, Some(128_000));
+        }
+        let routed = c
+            .models()
+            .filter(|m| m.spec.starts_with("openrouter:anthropic/"));
+        for m in routed {
+            assert_eq!(m.max_output_tokens, None, "{}", m.spec);
+        }
+    }
+
     #[test]
     fn an_unknown_spec_is_unknown_not_text_only() {
         let c = Catalog::builtin();

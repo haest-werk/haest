@@ -67,6 +67,8 @@ pub(super) async fn summarize(
         .map_err(CompactionError::Model)?;
     let model = resolved.model().to_string();
     let prefix = agent.request_prefix(&resolved).await;
+    // The cold request sends the warm one's output cap.
+    let max_tokens = prefix.max_tokens;
     let mut messages = agent.sendable(&agent.history_to_send(), &model);
     messages.push(Message::user(warm_instruction(kept, asked)));
     let mut req = prefix.request(model.clone(), messages, cancel.clone());
@@ -81,7 +83,7 @@ pub(super) async fn summarize(
     let mut req = ProviderRequest::new(model, messages)
         .with_system(COLD_SYSTEM)
         .with_cancel(cancel.clone());
-    if let Some(max) = agent.deps().shared().max_output_tokens() {
+    if let Some(max) = max_tokens {
         req = req.with_max_tokens(max);
     }
     // It routes where the loop's requests go: a gateway that routes by a

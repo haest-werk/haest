@@ -178,6 +178,11 @@ pub struct ModelInfo {
     pub input: Vec<InputModality>,
     /// Tokens the model actually serves (the best endpoint's cap, not the advertised one).
     pub context_window: u64,
+    /// The output cap one response of it gets when the host sets none
+    /// ([`SharedDeps::max_output_tokens`](crate::SharedDeps::max_output_tokens)):
+    /// what its vendor's own harness sends. Absent = the provider's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
     /// Absent = unknown: haest sends the effort as asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<Reasoning>,
@@ -211,8 +216,8 @@ const fn is_on(nudges: &bool) -> bool {
 
 impl ModelInfo {
     /// The model `spec` serving `context_window` tokens: labelled with its
-    /// spec, taking text only, its family, tier, generation, reasoning and
-    /// cache unknown, unpriced, and nudged at a text-only end.
+    /// spec, taking text only, its family, tier, generation, output cap,
+    /// reasoning and cache unknown, unpriced, and nudged at a text-only end.
     pub fn new(spec: impl Into<String>, context_window: u64) -> Self {
         let spec = spec.into();
         Self {
@@ -223,6 +228,7 @@ impl ModelInfo {
             generation: None,
             input: vec![InputModality::Text],
             context_window,
+            max_output_tokens: None,
             reasoning: None,
             pricing: None,
             cache: None,
@@ -262,6 +268,14 @@ impl ModelInfo {
     #[must_use]
     pub fn with_input(mut self, input: impl IntoIterator<Item = InputModality>) -> Self {
         self.input = input.into_iter().collect();
+        self
+    }
+
+    /// The output cap one response gets by default
+    /// ([`max_output_tokens`](Self::max_output_tokens)).
+    #[must_use]
+    pub fn with_max_output_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_output_tokens = Some(max_tokens);
         self
     }
 
