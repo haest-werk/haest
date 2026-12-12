@@ -3,7 +3,8 @@
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentHooks, AgentHooksRef, AssistantMessage, BoxError, SystemPrompt, TurnOutcome,
+    Agent, AgentHooks, AgentHooksRef, AssistantMessage, BoxError, SharedDeps, SystemPrompt,
+    TurnOutcome,
     caps::{TurnCaps, TurnCapsSource, TurnCapsSourceRef},
     compaction::CompactionResult,
     messages::{MediaPart, Message},
@@ -13,6 +14,25 @@ use haest_core::{
 use tokio_util::sync::CancellationToken;
 
 use super::super::{MemberCaps, SubagentEvent, SubagentParentRef};
+
+/// A member's own deps (a host's run's), routing by the conversation's key
+/// and caching by its policy where they name none (T143, T152).
+pub(in crate::agents) fn or_conversations(
+    mut own: SharedDeps,
+    conversation: &SharedDeps,
+) -> SharedDeps {
+    if own.routing_key().is_none()
+        && let Some(key) = conversation.routing_key()
+    {
+        own = own.with_routing_key(key);
+    }
+    if own.cache_policy().is_none()
+        && let Some(policy) = conversation.cache_policy()
+    {
+        own = own.with_cache_policy(policy.clone());
+    }
+    own
+}
 
 /// The parent's system prompt for this agent's model and tools, then its note.
 pub(in crate::agents) struct ChildPrompt {

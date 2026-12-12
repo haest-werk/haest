@@ -18,7 +18,7 @@ use crate::agents::{
     Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend, SubagentBudget,
     SubagentEvent,
     budget::{self, Reach},
-    run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive},
+    run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive, or_conversations},
     schema::{SchemaHooks, answer_value},
 };
 
@@ -110,20 +110,9 @@ impl SubagentHub {
             ..start.clone()
         };
         let note = self.0.parent.subagent_note(&runs);
-        // Its own deps keep their hooks, and route by the conversation's key
-        // and cache by its policy where they name none; the conversation's
-        // are lent, persisting nothing.
-        let own = member.deps().map(|own| {
-            let conversation = self.0.parent.deps();
-            let own = match (own.routing_key(), conversation.routing_key()) {
-                (None, Some(key)) => own.with_routing_key(key),
-                _ => own,
-            };
-            match (own.cache_policy(), conversation.cache_policy()) {
-                (None, Some(policy)) => own.with_cache_policy(policy.clone()),
-                _ => own,
-            }
-        });
+        // Its own deps keep their hooks; the conversation's are lent,
+        // persisting nothing.
+        let own = (member.deps()).map(|own| or_conversations(own, &self.0.parent.deps()));
         let base = own.unwrap_or_else(|| {
             let base = self.0.parent.deps();
             let hooks = ChildHooks {

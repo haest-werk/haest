@@ -16,7 +16,7 @@ use super::{AgentRef, Ending, MemberStart, SpawnInput, Spend, SubagentEvent, Sub
 mod child;
 mod ending;
 
-pub(super) use child::{ChildCaps, ChildHooks, ChildPrompt, ChildServices};
+pub(super) use child::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, or_conversations};
 use ending::{aborted, answer, cancelled, ending, stopped_for_good};
 
 /// One agent's run, as its driver needs it.
