@@ -93,6 +93,11 @@ pub struct Settings {
     /// once more with its output cap lowered to N, and the human is told.
     /// Off by default: such a 402 ends the call.
     pub clamp_max_tokens: bool,
+    /// The models that get no quiet nudge (PLAN D101, D102): each an exact
+    /// spec or a prefix ending in `*` (`*` for every model). Bare: none, so
+    /// every model the catalog or providers.json does not turn off is
+    /// nudged.
+    pub quiet_nudge_off: Vec<String>,
     /// Where skills are found (`~/.agents/skills`, `.claude/skills`, plugins).
     pub skills: SkillSources,
     /// List the skills in the system prompt, so the model picks them on its own.
@@ -260,6 +265,7 @@ impl Settings {
             context: ContextSources::NONE,
             skills: SkillSources::default(),
             clamp_max_tokens: false,
+            quiet_nudge_off: Vec::new(),
             skill_catalog: false,
             history_file: false,
             meter: false,

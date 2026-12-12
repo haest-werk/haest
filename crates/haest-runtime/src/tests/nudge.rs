@@ -67,3 +67,36 @@ async fn a_plain_turns_job_still_running_keeps_the_nudge_away() {
     rt.jobs().unwrap().kill_all();
     rt.shut_down().await;
 }
+
+/// The user's own off switch (`quiet_nudge_off`, T142): a model it names
+/// gets no quiet nudge, whatever the catalog says; the same model unnamed
+/// is nudged (every model is, PLAN D102).
+#[tokio::test]
+async fn quiet_nudge_off_turns_the_nudge_off_for_the_models_it_names() {
+    for (off, requests) in [
+        (vec!["anthropic:claude-haiku-*".into()], 1),
+        (Vec::new(), 2),
+    ] {
+        let settings = Settings {
+            model_spec: "anthropic:claude-haiku-5-5".into(),
+            quiet_nudge_off: off.clone(),
+            ..Settings::bare("/w", "/h")
+        };
+        let model =
+            ScriptedProvider::new([text_answer("Now I'll run the tests."), text_answer("")]);
+        let inputs = RuntimeInputs::new(settings, World::files(haest_core::fs::MemFs::new()))
+            .with_models(model.resolver());
+        let ui = Arc::new(Recorded::default());
+        let mut rt = build(inputs, ui, Deny, BuildOptions::default())
+            .await
+            .unwrap();
+        let end = rt.human_turn("fix it", &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+        assert_eq!(
+            model.requests().len(),
+            requests,
+            "quiet_nudge_off = {off:?}"
+        );
+        rt.shut_down().await;
+    }
+}

@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`clamp_max_tokens`](#clamp_max_tokens) |
+| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge_off`](#quiet_nudge_off) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -170,6 +170,21 @@ Off by default: such a 402 ends the call with its error. On, the call is sent on
 config.toml   clamp_max_tokens = true
 variable      HAEST_CLAMP_MAX_TOKENS=true
 flag          --clamp-max-tokens
+```
+
+### `quiet_nudge_off`
+
+Models that get no quiet nudge (exact spec, or prefix*; `*` for every model): when a reply with text and no tool call would end a turn, haest otherwise asks the model once to take a step it only described or to reply with nothing.
+The quiet nudge is on for every model: a model that ends its turn on a progress note ("Now I'll run the tests.") is asked once, as a user message, to take the step it described with a tool call, or to reply with nothing when it asked you something, waits on you, or is done. A reply that calls a tool is shown, after a notice that says why work started again; a reply with no call is kept from you, so a finished answer shows nothing more. It costs one more model call at the end of such a turn. It is not sent while something the agent started can still wake it, while the turn winds down, right after a tool that asked you (an MCP server's `interactiveTools`), or more than once a turn. A model matched here gets none; so does one whose catalog row or providers.json entry says `"nudgeTextEnd": false`. Subagents are nudged too, on the same models.
+
+- Takes: a list of model specs, each exact (`anthropic:claude-haiku-5-5`) or a prefix ending in `*` (`openrouter:meta/*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused, and so is a `*` anywhere but the end
+- Default: none
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   quiet_nudge_off = ["anthropic:claude-haiku-*", "openrouter:meta/*"]
+variable      HAEST_QUIET_NUDGE_OFF='anthropic:claude-haiku-*,openrouter:meta/*'
+flag          --quiet-nudge-off 'anthropic:claude-haiku-*,openrouter:meta/*'
 ```
 
 ## Context

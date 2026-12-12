@@ -17,7 +17,8 @@ type RawEntries = &'static [(&'static str, &'static str)];
 /// host that drives haest with this profile sees no change. The spinner,
 /// markdown and the terminal status are on by default, so they are not
 /// here: a profile wins over the user's own file, and would turn one back
-/// on. Nor is a model, an effort or the theme (`model`, `subagent_model`,
+/// on; so is the quiet nudge, for every model `quiet_nudge_off` does not
+/// name. Nor is a model, an effort or the theme (`model`, `subagent_model`,
 /// `effort`, `theme`): cost and taste stay the user's (PLAN.md D89). NOT
 /// parity: haest does not read Claude Code's agents, commands, hooks,
 /// permissions, user or plugin MCP servers, `@` imports, rules, memory or

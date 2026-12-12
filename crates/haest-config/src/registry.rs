@@ -69,6 +69,11 @@ pub enum Kind {
     /// expression such as `Edit|Write`, a `*` inside) would match nothing,
     /// and is refused.
     Patterns,
+    /// A list of model-spec patterns, written as [`Patterns`](Self::Patterns)
+    /// are: each an exact spec (`anthropic:claude-haiku-5-5`) or a prefix
+    /// ending in `*` (`openrouter:meta/*`). A spec holds dots, so `gpt-6.*`
+    /// is a prefix here.
+    ModelPatterns,
     /// Variables, one `NAME=VALUE` each: a repeated flag, a TOML table. A
     /// value adds to the ones before it; a name set twice keeps the later value.
     Vars,
@@ -201,7 +206,7 @@ const SESSION: &str = "Watching and driving";
 const TERMINAL: &str = "Terminal";
 const PATHS: &str = "Paths";
 
-use Kind::{Bool, Choice, List, Number, Path, Patterns, Table, Text, Url, Vars};
+use Kind::{Bool, Choice, List, ModelPatterns, Number, Path, Patterns, Table, Text, Url, Vars};
 
 /// A row's field, put to one use: `get_set`, how [`Config`] reads and writes
 /// it by its [`Raw`]; or, with a function's name, what that function says of
@@ -286,6 +291,8 @@ settings! {
     "provider_routing" => provider_routing: def(MODEL, Text, r#"{"global": {"banned": ["novita"]}}"#, "OpenRouter's provider routing, as JSON: {\"global\": {\"banned\": [...], \"favorites\": [...]}, \"overrides\": ..., \"project\": ...}").scope(Scope::User),
     "clamp_max_tokens" => settings.clamp_max_tokens: def(MODEL, Bool, "true", "When the provider refuses a call because the key's credit cannot pay for its output cap (OpenRouter's 402 \"can only afford N\"), send it once more with its output cap lowered to N, and say so")
         .detail("Off by default: such a 402 ends the call with its error. On, the call is sent once more with its output cap lowered to the number the message names (rounded down), and haest warns that it was lowered and from what; the answer may then be cut off sooner. Only the words \"can only afford\" followed by a plain number are read: anything else, an amount of 0, one not below the cap asked for, or a second such refusal, ends the call as before. So does an amount not above the request's thinking budget (the older Claude models think on a token budget, which must stay below the cap); the error then says so. The clamp lowers only an output cap you set (max_output_tokens), in every dialect: without one, such a 402 ends the call as before, also on Anthropic's Messages API, which sends its own default of 32,000. Nothing remembers N: every model call of a turn is refused with the 402 first and then sent again, each with a warning of its own. The warning comes once the second call's response headers have arrived (or it has failed), not before it is sent."),
+    "quiet_nudge_off" => settings.quiet_nudge_off: def(MODEL, ModelPatterns, "anthropic:claude-haiku-*,openrouter:meta/*", "Models that get no quiet nudge (exact spec, or prefix*; `*` for every model): when a reply with text and no tool call would end a turn, haest otherwise asks the model once to take a step it only described or to reply with nothing")
+        .detail("The quiet nudge is on for every model: a model that ends its turn on a progress note (\"Now I'll run the tests.\") is asked once, as a user message, to take the step it described with a tool call, or to reply with nothing when it asked you something, waits on you, or is done. A reply that calls a tool is shown, after a notice that says why work started again; a reply with no call is kept from you, so a finished answer shows nothing more. It costs one more model call at the end of such a turn. It is not sent while something the agent started can still wake it, while the turn winds down, right after a tool that asked you (an MCP server's `interactiveTools`), or more than once a turn. A model matched here gets none; so does one whose catalog row or providers.json entry says `\"nudgeTextEnd\": false`. Subagents are nudged too, on the same models."),
     "context" => settings.context: def(CONTEXT, List(Some(ContextSources::WORDS)), "agents", "Instruction files: agents (AGENTS.md: ~/.agents/AGENTS.md, then every dir down to here), claude (CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md, ~/.claude/CLAUDE.md)"),
     "skills" => settings.skills: def(CONTEXT, List(Some(SkillSources::WORDS)), "agents,claude", "Where skills come from: agents (~/.agents/skills, .agents/skills), claude (~/.claude/skills, .claude/skills), plugins (Claude Code's installed plugins); /<name> runs one"),
     "skill_catalog" => settings.skill_catalog: def(CONTEXT, Bool, "true", "List the skills in the system prompt, so the model picks them on its own"),
