@@ -301,6 +301,17 @@ pub trait Provider: Send + Sync {
     fn reasoning_mandatory(&self, _model: &str) -> bool {
         false
     }
+
+    /// Whether `model` caches the prompt by itself here, for the provider's
+    /// own time, whatever breakpoints a request's
+    /// [`cache`](ProviderRequest::cache) plan places (OpenAI's own API, and
+    /// OpenRouter's models that take no breakpoint): a request's history is
+    /// then cached with no breakpoint on it, for about five minutes.
+    ///
+    /// The default says false: the plan's breakpoints are what is cached.
+    fn caches_by_itself(&self, _model: &str) -> bool {
+        false
+    }
 }
 
 crate::plug_ref! {

@@ -34,6 +34,7 @@ use durable::Journal;
 pub(crate) use durable::on_resume;
 use seat::Seat;
 use settle::{Open, Work};
+use warm::Warmer;
 pub(crate) use weak::WeakHub;
 
 /// Every subagent of one conversation, run in this process: the default
@@ -74,9 +75,12 @@ pub(crate) use weak::WeakHub;
 /// hands out ([`tools_for`](Self::tools_for)) hold a clone; its subagents'
 /// own hold none, since the hub keeps them.
 ///
-/// Between main's turns a host that keeps main's prompt cache warm keeps the
-/// kept subagents' warm too: [`next_cache_tick`](Self::next_cache_tick) and
-/// [`cache_tick`](Self::cache_tick), as haest-runtime's session does.
+/// A subagent kept with its history in memory gets main's idle treatment
+/// as the conversation's cache policy says
+/// ([`SharedDeps::cache_policy`](haest_core::SharedDeps::cache_policy)): pings
+/// that keep its prompt cache warm, or a compaction before it expires, on a
+/// timer of the hub's own, whatever main is doing, each on the conversation's
+/// spend. They end when it is let go, and the timer ends with the hub.
 ///
 /// # Panics
 ///
@@ -157,6 +161,8 @@ struct Inner {
     activity: Newest<Vec<String>>,
     /// Spawns in flight, for [`SubagentHub::idle`] and [`SubagentHub::settled`].
     work: Arc<Work>,
+    /// The kept members' idle ticks (T154).
+    warmer: Warmer,
 }
 
 impl SubagentHub {
@@ -170,6 +176,7 @@ impl SubagentHub {
             members: Mutex::default(),
             activity: Newest::new(),
             work: Arc::default(),
+            warmer: Warmer::default(),
         }))
     }
 

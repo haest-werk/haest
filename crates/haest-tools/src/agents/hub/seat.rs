@@ -106,7 +106,13 @@ impl Drop for Seat {
             State::Reserved => drop(members.forget(&name)),
             State::Reopened(mut kept) => {
                 kept.pending.extend(members.forget(&name));
+                let with_agent = kept.agent.is_some();
                 members.keep(kept, self.hub.0.caps.resumes);
+                drop(members);
+                // Kept again on its agent: its idle ticks go on (T154).
+                if with_agent {
+                    self.hub.kept_with_agent();
+                }
             }
         }
     }

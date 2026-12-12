@@ -18,6 +18,7 @@ mod told;
 mod wake;
 mod wake_ttl;
 mod warm;
+mod warm_race;
 
 use std::{
     sync::{Arc, Mutex},

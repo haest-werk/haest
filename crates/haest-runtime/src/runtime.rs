@@ -33,8 +33,6 @@ use crate::{
 };
 
 mod durable;
-#[cfg(feature = "session")]
-mod idle;
 mod main_turn;
 mod rewind;
 mod taken_in;

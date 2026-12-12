@@ -7,11 +7,15 @@ use std::{panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message, Agent, LoopEvent, StopReason, TurnOutcome, run::RunKey,
+    __private::panic_message, Agent, LoopEvent, StopReason, TurnOutcome, cache::CacheTtl,
+    caps::WakeAfter, run::RunKey,
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentRef, Ending, MemberStart, SpawnInput, Spend, SubagentEvent, SubagentParent};
+use super::{
+    AgentRef, Ending, MemberStart, SpawnInput, Spend, SubagentEvent, SubagentParent,
+    members::WAKE_MARGIN,
+};
 
 mod child;
 mod ending;
@@ -134,16 +138,19 @@ pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
 
 /// How long a subagent that ended idles before its prompt cache counts as
 /// cold, as the agent tools teach it (T148, T154): `subagent_wake_minutes`
-/// (`wake_after`) when it is set, else what each subagent's own cache says.
-/// None when the check is off (0).
-pub(super) fn idle_said(wake_after: Option<Duration>) -> Option<String> {
+/// when it is set, else what each subagent's own cache says, its lifetime
+/// less [`WAKE_MARGIN`]. None when the check is off.
+pub(super) fn idle_said(wake_after: WakeAfter) -> Option<String> {
+    let left = |ttl: CacheTtl| wall_clock(ttl.lifetime().saturating_sub(WAKE_MARGIN));
     match wake_after {
-        Some(after) if after.is_zero() => None,
-        Some(after) => Some(format!("for more than {}", wall_clock(after))),
-        None => Some(
-            "for longer than its prompt cache lives, less half a minute (270 seconds on a five-minute cache, 3570 on an hour's)"
-                .into(),
-        ),
+        WakeAfter::Never => None,
+        WakeAfter::After(after) => Some(format!("for more than {}", wall_clock(after))),
+        WakeAfter::FollowsCache => Some(format!(
+            "for longer than its prompt cache lives, less {} ({} on a five-minute cache, {} on an hour's)",
+            wall_clock(WAKE_MARGIN),
+            left(CacheTtl::FiveMinutes),
+            left(CacheTtl::OneHour),
+        )),
     }
 }
 

@@ -138,8 +138,26 @@ impl CachePlan {
     /// prompt's, else the tools'): how long the whole prefix it caches
     /// lives after a read. None without a breakpoint.
     pub fn last_ttl(&self) -> Option<CacheTtl> {
+        self.history_ttl().or(self.system).or(self.tools)
+    }
+
+    /// How long it caches the conversation's history: the TTL of the newest
+    /// message's breakpoint, else of the latest chosen message's. None when
+    /// it caches no message, only the system prompt or the tools (or
+    /// nothing): a provider that needs breakpoints then holds none of the
+    /// history.
+    ///
+    /// ```
+    /// use haest_core::cache::{CachePlan, CacheTtl};
+    ///
+    /// let hour = CacheTtl::OneHour;
+    /// assert_eq!(CachePlan::standard(hour).history_ttl(), Some(hour));
+    /// assert_eq!(CachePlan::none().with_system(hour).history_ttl(), None);
+    /// assert_eq!(CachePlan::none().with_message(3, hour).history_ttl(), Some(hour));
+    /// ```
+    pub fn history_ttl(&self) -> Option<CacheTtl> {
         let chosen = self.messages.iter().max_by_key(|(i, _)| *i).map(|m| m.1);
-        self.history.or(chosen).or(self.system).or(self.tools)
+        self.history.or(chosen)
     }
 }
 

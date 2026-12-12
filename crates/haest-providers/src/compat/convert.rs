@@ -58,6 +58,13 @@ fn cache_marker(flavor: CompatFlavor, model: &str, ttl: CacheTtl) -> Option<Valu
     }
 }
 
+/// Whether OpenRouter's `model` caches by itself: one that takes no
+/// breakpoint ([`cache_marker`]). Another server's caching is not known.
+pub(super) fn caches_by_itself(flavor: CompatFlavor, model: &str) -> bool {
+    flavor == CompatFlavor::OpenRouter
+        && cache_marker(flavor, model, CacheTtl::FiveMinutes).is_none()
+}
+
 /// The last of `tools` (the function tools, before any server tool) with a
 /// breakpoint that lives `ttl`, for an Anthropic model on OpenRouter: the
 /// tool list then reads from the cache when the system prompt changes but

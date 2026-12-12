@@ -9,12 +9,8 @@ use std::{panic::AssertUnwindSafe, sync::Arc};
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message,
-    Agent,
-    cache::{CachePlan, CacheTtl},
-    caps::SubagentBudgets,
-    catalog::ModelFactsRef,
-    ledger::Hold,
+    __private::panic_message, Agent, cache::CacheTtl, caps::SubagentBudgets,
+    catalog::ModelFactsRef, ledger::Hold,
 };
 use tokio::sync::Mutex;
 
@@ -161,12 +157,7 @@ impl SubagentHub {
         if !self.lock_members().keeps(&run.me.name) {
             return 0;
         }
-        let cache = match agent.last_cache_plan().and_then(history_ttl) {
-            Some(ttl) if caches(deps.facts(), agent.model_spec()) => {
-                HistoryCache::For(ttl.lifetime())
-            }
-            _ => HistoryCache::Nothing,
-        };
+        let cache = history_cache(&agent, deps.facts());
         let mut kept = Kept {
             me: run.me.clone(),
             description: run.description.clone(),
@@ -194,7 +185,11 @@ impl SubagentHub {
         // Written before it can be reopened, so no older copy lands later.
         kept.persisted = self.persist(name, &meta, Some(agent.history())).await;
         kept.agent = Some(Arc::new(Mutex::new(agent)));
-        self.lock_members().keep(kept, max)
+        let left = self.lock_members().keep(kept, max);
+        if left > 0 {
+            self.kept_with_agent();
+        }
+        left
     }
 
     /// What its starter reads below a kept member's answer (`left`
@@ -234,13 +229,28 @@ pub(super) fn caches(facts: &ModelFactsRef, spec: &str) -> bool {
     (facts.pricing(spec)).is_none_or(|price| price.cached_input < price.input)
 }
 
-/// How long `plan` cached the history for (T154): its rolling breakpoint's
-/// TTL, else the newest breakpoint its policy put on a message. None when it
-/// cached no message (the history is off): only the system prompt and the
-/// tools, which a resume reads again for little.
-fn history_ttl(plan: &CachePlan) -> Option<CacheTtl> {
-    let newest = plan.messages.iter().max_by_key(|(at, _)| *at);
-    plan.history.or(newest.map(|(_, ttl)| *ttl))
+/// What `agent`'s prompt cache holds of its history as its turn ended
+/// (T154): nothing when its model has no cache to lose ([`caches`]) or it
+/// made no model call; else its history, for as long as its last call's plan
+/// cached it ([`CachePlan::history_ttl`](haest_core::cache::CachePlan::history_ttl)), none when the plan cached no
+/// message. A provider that caches by itself
+/// ([`Provider::caches_by_itself`](haest_core::Provider::caches_by_itself))
+/// holds it for its own five minutes, whatever the plan placed.
+fn history_cache(agent: &Agent, facts: &ModelFactsRef) -> HistoryCache {
+    let spec = agent.model_spec();
+    let Some(plan) = agent.last_cache_plan().filter(|_| caches(facts, spec)) else {
+        return HistoryCache::Nothing;
+    };
+    let models = agent.deps().shared().models();
+    let by_itself = (models.resolve(spec)).is_ok_and(|m| m.provider().caches_by_itself(m.model()));
+    let ttl = if by_itself {
+        Some(CacheTtl::FiveMinutes)
+    } else {
+        plan.history_ttl()
+    };
+    ttl.map_or(HistoryCache::Nothing, |ttl| {
+        HistoryCache::For(ttl.lifetime())
+    })
 }
 
 /// How a member's last turn ended, as its next turn is told.

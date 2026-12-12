@@ -223,7 +223,9 @@ async fn a_warning_fired_in_a_subagents_turn_reaches_the_conversations_hooks() {
     });
     r.turn("go").await;
     assert_eq!(r.ids("started").len(), 1);
-    assert_eq!(*warned.0.lock().unwrap(), ["2 model calls"]);
+    // Said as the subagent's (T154 review C6).
+    let said = ["Subagent \"looker-1\": 2 model calls"];
+    assert_eq!(*warned.0.lock().unwrap(), said);
 }
 
 /// Regression: the hub's children ran on caps that did not say they were a

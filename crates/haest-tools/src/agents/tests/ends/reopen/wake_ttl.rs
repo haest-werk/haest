@@ -6,21 +6,34 @@
 
 use std::time::Duration;
 
-use haest_core::cache::{CachePlan, CacheTtl};
+use haest_core::{
+    Provider, ProviderRequest, ProviderStream,
+    cache::{CachePlan, CacheTtl},
+    provider::ProviderRef,
+    testing::{ScriptedProvider, text_answer},
+};
 use serde_json::json;
 use tokio::time::sleep;
 
 use super::{
-    super::super::support::{Rig, agent},
+    super::super::{
+        fake::Host,
+        support::{Rig, agent},
+    },
     MSG, NAME, answers,
     wake::{main_sends_later, wake_after},
 };
-use crate::agents::{AgentError, MAIN_AGENT, SubagentCaps};
+use crate::agents::{AgentError, MAIN_AGENT, SubagentCaps, SubagentParent};
 
 /// Whether main's message, sent `idle` after the member ended, was refused
 /// for a cold cache, under `caps` and every agent's requests planned `plan`.
 async fn refused_after(idle: Duration, caps: SubagentCaps, plan: CachePlan) -> bool {
-    let mut r = Rig::new(main_sends_later(&json!({})), answers(), caps);
+    refused_on(idle, caps, plan, Host::default()).await
+}
+
+/// [`refused_after`], its member on `host`'s model.
+async fn refused_on(idle: Duration, caps: SubagentCaps, plan: CachePlan, host: Host) -> bool {
+    let mut r = Rig::with_host(main_sends_later(&json!({})), answers(), caps, host);
     r.adjust(move |deps| deps.with_cache_policy(plan.clone()));
     r.turn("go").await;
     sleep(idle).await;
@@ -69,4 +82,55 @@ async fn a_set_threshold_overrides_the_caches_lifetime() {
     let hour = || CachePlan::standard(CacheTtl::OneHour);
     assert!(refused_after(Duration::from_secs(660), ten(), hour()).await);
     assert!(!refused_after(Duration::from_secs(540), ten(), hour()).await);
+}
+
+/// A model with no price row is taken as cached (T148): its history ages as
+/// its plan says, so the threshold that follows the plan refuses it past
+/// 4m30s, as a priced one.
+#[tokio::test(start_paused = true)]
+async fn a_model_with_no_price_is_cold_at_the_threshold_its_plan_gives() {
+    let r = Rig::new(answers(), answers(), SubagentCaps::default());
+    let facts = r.parent.deps().facts().clone();
+    assert!(facts.pricing("fake:main-model").is_none(), "no price row");
+    let at = Duration::from_secs(270);
+    let caps = SubagentCaps::default;
+    assert!(!refused_after(at, caps(), CachePlan::default()).await);
+    assert!(refused_after(at + MS, caps(), CachePlan::default()).await);
+}
+
+/// A model whose provider caches by itself (OpenAI's own API): every turn
+/// answers "done".
+struct CachesByItself(ScriptedProvider);
+
+impl Provider for CachesByItself {
+    fn id(&self) -> &str {
+        "fake"
+    }
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        self.0.push(text_answer("done"));
+        self.0.stream(req)
+    }
+    fn caches_by_itself(&self, _model: &str) -> bool {
+        true
+    }
+}
+
+/// On a provider that caches by itself, a plan with no history breakpoint
+/// still leaves the history cached, for the provider's own five minutes, and
+/// an hour's plan does not make it longer (T154 review C4): cold past 4m30s
+/// either way.
+#[tokio::test(start_paused = true)]
+async fn a_provider_that_caches_by_itself_is_cold_past_its_own_five_minutes() {
+    let host = || Host {
+        sub_model: Some(ProviderRef::new(CachesByItself(ScriptedProvider::new([])))),
+        ..Host::default()
+    };
+    let at = Duration::from_secs(270);
+    let off = || CachePlan::none().with_system(CacheTtl::FiveMinutes);
+    let hour = || CachePlan::standard(CacheTtl::OneHour);
+    for plan in [off, hour] {
+        let caps = SubagentCaps::default;
+        assert!(!refused_on(at, caps(), plan(), host()).await);
+        assert!(refused_on(at + MS, caps(), plan(), host()).await);
+    }
 }

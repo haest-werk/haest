@@ -6,7 +6,7 @@ use std::{path::PathBuf, time::Duration};
 use haest_core::{
     __private::{TimeUnit, duration_in},
     Effort, ThinkingDisplay, WorkspaceMode,
-    caps::SubagentBudgets,
+    caps::{SubagentBudgets, WakeAfter},
     deferred_tools::DeferMode,
     provider::WebSearchEngine,
     wind_down::WindDown,
@@ -210,6 +210,26 @@ impl Raw for Duration {
     fn from_raw(raw: &str) -> Result<Self, String> {
         let minutes = number(raw, None)?;
         duration_in(minutes, TimeUnit::Minutes).map_err(|why| why.to_string())
+    }
+}
+
+/// `subagent_wake_minutes`: unset follows each subagent's own cache, 0
+/// never asks, any other number is minutes as every time setting's.
+impl Raw for WakeAfter {
+    fn to_raw(&self) -> Option<String> {
+        match self {
+            WakeAfter::FollowsCache => None,
+            WakeAfter::After(after) => after.to_raw(),
+            WakeAfter::Never => Some("0".into()),
+        }
+    }
+    fn from_raw(raw: &str) -> Result<Self, String> {
+        let after = Duration::from_raw(raw)?;
+        Ok(if after.is_zero() {
+            WakeAfter::Never
+        } else {
+            WakeAfter::After(after)
+        })
     }
 }
 

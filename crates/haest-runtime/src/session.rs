@@ -146,18 +146,18 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code)
     }
 
-    /// The next tick of main's prompt cache or a kept subagent's, whichever
-    /// is first ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick),
-    /// [`SubagentHub::next_cache_tick`](haest_tools::SubagentHub::next_cache_tick)).
+    /// Main's prompt cache's next tick
+    /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)).
     fn next_idle_tick(&self) -> Option<Duration> {
-        self.next_cache_tick()
+        Driven::next_idle_tick(self.agent())
     }
 
-    /// The due tick of main's prompt cache and the kept subagents', as the
+    /// Main's [`Agent::cache_tick`](haest_core::Agent::cache_tick), as the
     /// `cache` setting says (keep it warm, or compact before it expires); a
-    /// compaction of main is in the session file once it returns (T154).
+    /// compaction is in the session file once it returns.
     async fn idle_tick(&mut self, cancel: &CancellationToken) {
-        self.cache_tick(cancel).await;
+        self.agent.cache_tick(cancel).await;
+        self.hooks.flush().await;
     }
 
     fn history(&self) -> Vec<Message> {

@@ -54,10 +54,12 @@ impl SystemPrompt for ChildPrompt {
 }
 
 /// The conversation's hooks for a subagent: what the human must hear still
-/// reaches them, but its messages are not the conversation's (nothing
-/// persisted, no compaction).
+/// reaches them, naming the subagent, but its messages are not the
+/// conversation's (nothing persisted, no compaction).
 pub(in crate::agents) struct ChildHooks {
     pub hooks: AgentHooksRef,
+    /// The subagent's name.
+    pub name: String,
 }
 
 /// The conversation's services for a subagent's tools: the calls they make
@@ -163,7 +165,11 @@ impl AgentHooks for ChildHooks {
     fn on_effort_fitted(&self, model: &str, used: Effort) {
         self.hooks.on_effort_fitted(model, used);
     }
+    /// Said as the subagent's: a keep-warm ping of its cache that stopped
+    /// reads as main's otherwise (T154 review C6).
     fn on_warning(&self, text: &str) {
-        self.hooks.on_warning(text);
+        let name = &self.name;
+        self.hooks
+            .on_warning(&format!("Subagent \"{name}\": {text}"));
     }
 }

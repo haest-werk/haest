@@ -122,7 +122,7 @@ impl Agent {
                 usage: answer.usage,
             }),
             _ => {
-                let outcome = WarmOutcome::from_usage(answer.usage);
+                let outcome = WarmOutcome::from_usage(answer.usage, sent_at);
                 if outcome.cache != WarmCache::Uncached {
                     // Read or written, the entry lives from this request on.
                     self.cache.last_refresh_ms = Some(sent_at);

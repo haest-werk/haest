@@ -32,7 +32,7 @@ use haest_http::Request;
 use crate::{
     driver::{drive, not_sent},
     send::{
-        OPENAI_URL, Sender, endpoint, endpoint_options, json_post, sender_provider,
+        OPENAI_URL, Sender, endpoint, endpoint_options, is_openai_api, json_post, sender_provider,
         with_session_header,
     },
 };
@@ -119,7 +119,13 @@ pub struct ResponsesProvider {
     remedies: Remedies,
 }
 
-sender_provider!(ResponsesProvider, ResponsesOptions, remedies: Remedies::default());
+sender_provider!(ResponsesProvider, ResponsesOptions, remedies: Remedies::default();
+    /// OpenAI's own API caches the prompt by itself, every model; another
+    /// server's caching is not known.
+    fn caches_by_itself(&self, _model: &str) -> bool {
+        is_openai_api(self.opts.base_url())
+    }
+);
 
 impl ResponsesProvider {
     /// The request body's output cap field ([`Sender`]).

@@ -117,6 +117,7 @@ impl SubagentHub {
             let base = self.0.parent.deps();
             let hooks = ChildHooks {
                 hooks: base.hooks().clone(),
+                name: run.me.name.clone(),
             };
             let services = ChildServices {
                 services: base.services().clone(),

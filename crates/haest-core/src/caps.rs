@@ -160,14 +160,44 @@ pub struct SubagentCaps {
     /// How long a subagent that ended may idle before a message to it must
     /// say it wakes it up (SendMessage's `wake_up`): past it the model
     /// provider's prompt cache has expired, and a resume re-reads the whole
-    /// history at full price (T148). The `subagent_wake_minutes` setting.
-    /// None (the default) follows each subagent's own cache (T154): 30
-    /// seconds short of the lifetime its last model call cached its history
-    /// for, so 4m30s on a five-minute cache and 59m30s on an hour's. Some(0)
-    /// = never asked. A subagent whose history no cache holds (its model's
-    /// price gives a cache read no discount, or its requests cache no
-    /// history) is never asked, whatever this says.
-    pub wake_after: Option<Duration>,
+    /// history at full price (T148). The `subagent_wake_minutes` setting;
+    /// by default each subagent's own cache decides (T154).
+    pub wake_after: WakeAfter,
+}
+
+/// When a message to a subagent that ended must say it wakes it up
+/// ([`SubagentCaps::wake_after`], the `subagent_wake_minutes` setting): once
+/// its prompt cache has gone cold. A subagent whose history no cache holds
+/// (its model's price gives a cache read no discount, or its requests cache
+/// no history) is never asked, whatever this says.
+///
+/// ```
+/// use std::time::Duration;
+/// use haest_core::caps::WakeAfter;
+///
+/// assert_eq!(WakeAfter::default(), WakeAfter::FollowsCache);
+/// assert!(WakeAfter::After(Duration::from_secs(600)).checks());
+/// assert!(!WakeAfter::Never.checks());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WakeAfter {
+    /// Once it idled longer than its own cache lives, less 30 seconds: the
+    /// lifetime its last model call cached its history for, so 4m30s on a
+    /// five-minute cache and 59m30s on an hour's (T154). The default.
+    #[default]
+    FollowsCache,
+    /// Once it idled longer than this, whatever its cache.
+    After(Duration),
+    /// Never: the check is off (`subagent_wake_minutes = 0`).
+    Never,
+}
+
+impl WakeAfter {
+    /// Whether a message is ever refused for not waking a subagent up: all
+    /// but [`Never`](Self::Never).
+    pub fn checks(self) -> bool {
+        self != Self::Never
+    }
 }
 
 impl Default for SubagentCaps {
@@ -180,7 +210,7 @@ impl Default for SubagentCaps {
             time: Duration::from_secs(15 * 60),
             budgets: SubagentBudgets::Off,
             resumes: 8,
-            wake_after: None,
+            wake_after: WakeAfter::FollowsCache,
         }
     }
 }

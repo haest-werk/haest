@@ -34,7 +34,10 @@ terminal's question apart from an approval (Fixes, below).
   and 59m30s with `[cache] history = "1h"`; a set
   `subagent_wake_minutes` overrides it, and a subagent whose requests
   cache no history (`history = "off"`) is never asked, since a resume
-  costs the same at any time. A resume past it
+  costs the same at any time, unless its provider caches by itself
+  (OpenAI's own API, OpenRouter's models that take no breakpoint): that
+  holds the history for its own five minutes, whatever the plan says
+  (`Provider::caches_by_itself`, new, false by default). A resume past it
   reads the whole history again at full price. The refusal
   (`AgentError::NeedsWakeUp`, new) says the cache is cold, about how many
   tokens a resume reads again (what the subagent's last model call read),
@@ -46,25 +49,31 @@ terminal's question apart from an approval (Fixes, below).
   costs no less than uncached input) is never asked, one with no price is
   taken as cached, and one a restart brought back from disk is taken as
   cold. The person's own message is never refused. 0 turns it off. New:
-  `SubagentCaps::wake_after` (None, the default, follows the cache), the
+  `SubagentCaps::wake_after`, a `WakeAfter` (`FollowsCache`, the default;
+  `After(Duration)`; `Never`; `WakeAfter::checks`), the
   `subagent_wake_minutes` setting (unset by default; a
-  number of minutes, a fraction too, as every time setting is),
+  number of minutes, a fraction too, as every time setting is; 0 is
+  `Never`), `CachePlan::history_ttl`,
   `AgentMessage::wake_up` and `with_wake_up`, and SendMessage's optional
   `wake_up` boolean (Claude Code's parameters stay). SendMessage's and the
   Agent tool's descriptions teach it, so the tool listing changes.
-- haest-tools and haest-runtime: a subagent that ended and is kept to be
-  resumed gets main's idle treatment of its prompt cache between turns
-  (T154; Jonas 2026-12-12, ANVIL t152-followups Q8): with `[cache]
-  keep_warm` on it is pinged before its cache expires, for at most
-  `keep_warm_minutes` after its own last model call, and with
-  `compact_before_expire` on it is compacted, on disk too. Each ping and
-  compaction is on the conversation's spend, as main's are, and a
-  subagent kept warm needs no `wake_up` to be resumed. Its ticks stop
-  when it is let go (`/clear`, resumed as often as it may be, or pushed
-  out of memory by newer ones). New: `SubagentHub::next_cache_tick` and
-  `SubagentHub::cache_tick`, which haest-runtime's session runs on the
-  same idle tick as main's. A subagent's own agent tools now hold its hub
-  weakly, so one kept with its agent does not keep the hub alive.
+- haest-core and haest-tools: a subagent that ended and is kept to be
+  resumed gets main's idle treatment of its prompt cache (T154; Jonas
+  2026-12-12, ANVIL t152-followups Q8): with `[cache] keep_warm` on it is
+  pinged before its cache expires, for at most `keep_warm_minutes` after
+  its own last model call, and with `compact_before_expire` on it is
+  compacted, on disk too. The hub runs these on a timer of its own,
+  whatever main is doing: during main's turns too, and while a host holds
+  its session (a line prompt waiting). Each ping and compaction is on the
+  conversation's spend, as main's are; a ping keeps the cache warm from
+  when it was sent (`WarmOutcome::sent_at_ms`, new), so a subagent kept
+  warm needs no `wake_up` to be resumed. Its ticks stop when it is let go
+  (`/clear`, resumed as often as it may be, or pushed out of memory by
+  newer ones), a tick running then included, and the timer ends with the
+  hub. A resume while a ping or a compaction is out stops it and waits
+  for it. A subagent's own agent tools now hold its hub weakly, so one
+  kept with its agent does not keep the hub alive. A warning from a
+  subagent's turn names it: `Subagent "scout-1": ...`.
 - haest-core and haest-providers: a model's own output cap (T147). A
   catalog row takes `"maxOutputTokens"` (`ModelInfo::max_output_tokens`,
   set with `ModelInfo::with_max_output_tokens`; 0 clears it). A turn's
@@ -936,7 +945,7 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
-- haest-core: `SubagentCaps` gains `wake_after: Option<Duration>` (T148,
+- haest-core: `SubagentCaps` gains `wake_after: WakeAfter` (T148,
   T154, Added, above); a struct literal that lists every field adds it
   (`..SubagentCaps::default()` needs nothing). A subagent that ended and
   idled past its cache's lifetime less 30 seconds (4m30s by default) is
@@ -1398,6 +1407,15 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-core: a conversation that had spent `max_conversation_usd` kept
+  its idle prompt cache warm: `Agent::cache_tick` pinged it, or compacted
+  it, past the budget, and so would every kept subagent. A spent ledger
+  (`Ledger::exhausted`) now ends the ticks, nothing sent (T154 review S3).
+- haest-core: an idle tick (`Agent::cache_tick`) that its host stopped
+  before its ping or compaction ended (a human typed, a resume took the
+  agent) leaves the ticks going: the next one is due at once. It ended
+  them until the next turn before, so a kept subagent whose ping a resume
+  stopped was never pinged again (T154 review M1).
 - haest-providers: `effort = off` on a direct OpenAI model that cannot stop
   thinking was sent as `reasoning.effort: "none"`, a 400 on every turn.
   Their catalog rows had no `reasoning` block, so haest took them for models

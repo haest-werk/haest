@@ -301,3 +301,53 @@ async fn compaction_before_expiry_leaves_a_call_held_open_open() {
         .collect();
     assert_eq!(read, [false], "read as open, not as failed");
 }
+
+/// A tick its host stopped (a human typed, a resume took the agent) leaves
+/// the ticks as they were: the next one is still due, and it pings
+/// (T154 review M1).
+#[tokio::test]
+async fn a_tick_cancelled_mid_ping_leaves_the_ticks_going() {
+    let policy = Asks::new(IdleAction::Ping);
+    let mut stopped = ping(0, 0);
+    stopped.stop_reason = StopReason::Aborted;
+    let replies = [answer("hi", 9_000), stopped, ping(9_000, 0)];
+    let (mut agent, p, hooks) = after_a_turn(replies, policy, Opts::default()).await;
+    hooks.set_now(T0 + TICK);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let tick = agent.cache_tick(&cancel).await;
+    assert!(matches!(tick, CacheTick::PingFailed(_)), "{tick:?}");
+    assert_eq!(agent.next_cache_tick(), Some(T0 + TICK), "still due");
+    let tick = agent.cache_tick(&CancellationToken::new()).await;
+    assert!(tick.keeps_going(), "{tick:?}");
+    assert_eq!(p.requests().len(), 3);
+    assert!(
+        hooks.warnings.lock().unwrap().is_empty(),
+        "a stop is not news"
+    );
+}
+
+/// A conversation that has spent its budget (`max_conversation_usd`) sends
+/// no ping and compacts nothing, and its ticks end (T154 review S3).
+#[tokio::test]
+async fn a_conversation_that_spent_its_budget_ticks_no_more() {
+    let caps = crate::caps::ConversationCaps {
+        max_usd: 1.0,
+        ..crate::caps::ConversationCaps::default()
+    };
+    let ledger = crate::ledger::Ledger::new(caps, crate::ledger::NoLedgerHooks);
+    let policy = Asks::new(IdleAction::Ping);
+    let mut hi = answer("hi", 9_000);
+    hi.usage.cost_usd = Some(2.0);
+    let opts = Opts {
+        ledger: Some(ledger),
+        ..Opts::default()
+    };
+    let (mut agent, p, hooks) = after_a_turn([hi, ping(9_000, 0)], policy.clone(), opts).await;
+    hooks.set_now(T0 + TICK);
+    let tick = agent.cache_tick(&CancellationToken::new()).await;
+    assert!(matches!(tick, CacheTick::Nothing), "{tick:?}");
+    assert_eq!(p.requests().len(), 1, "no ping");
+    assert!(policy.1.lock().unwrap().is_empty(), "not even asked");
+    assert_eq!(agent.next_cache_tick(), None);
+}

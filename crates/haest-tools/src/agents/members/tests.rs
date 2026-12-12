@@ -5,6 +5,7 @@ use haest_core::{
     testing::ScriptedProvider,
 };
 use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 use super::{super::SpawnInput, *};
 
@@ -187,16 +188,41 @@ fn a_member_pushed_out_of_memory_has_no_agent_to_keep_warm() {
         members.leave(&name, false);
         let on_disk = Kept {
             persisted: true,
+            tick: Some(CancellationToken::new()),
             ..kept(&name)
         };
         assert_eq!(members.keep(on_disk, 1), 1);
     }
-    let agent_of = |name: &str| {
+    let of = |name: &str| {
         let kept = members.kept.iter().find(|k| k.me.name == name);
-        kept.map(|k| k.agent.is_some())
+        kept.map(|k| (k.agent.is_some(), k.tick.is_some()))
     };
-    assert_eq!(agent_of(&names[0]), Some(false), "still kept, on disk only");
-    assert_eq!(agent_of(&names[1]), Some(true));
+    assert_eq!(of(&names[0]), Some((false, false)), "on disk only, no tick");
+    assert_eq!(of(&names[1]), Some((true, true)));
+}
+
+/// The tick running on a member's agent stops when the agent is let go:
+/// pushed out of memory, or by a fresh conversation (T154 review C5).
+#[test]
+fn a_member_let_go_stops_the_tick_on_its_agent() {
+    let mut members = Members::default();
+    let ticks: Vec<CancellationToken> = (0..=kept::KEPT_MAX)
+        .map(|i| {
+            let name = reserve(&mut members, &format!("m{i}"));
+            members.leave(&name, false);
+            let tick = CancellationToken::new();
+            let ticking = Kept {
+                tick: Some(tick.clone()),
+                ..kept(&name)
+            };
+            members.keep(ticking, 1);
+            tick
+        })
+        .collect();
+    assert!(ticks[0].is_cancelled(), "pushed out of memory");
+    assert!(!ticks[1].is_cancelled());
+    members.clear_kept();
+    assert!(ticks.iter().all(CancellationToken::is_cancelled), "cleared");
 }
 
 /// A member's durable run is its one owner while it runs again: the copy

@@ -39,11 +39,11 @@ use haest_http::Request;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use convert::{flavor_extras, to_chat_messages, to_chat_tools};
 use convert::{
-    key_extras, mark_last_tool, openrouter_anthropic, openrouter_budget_thinking,
+    caches_by_itself, key_extras, mark_last_tool, openrouter_anthropic, openrouter_budget_thinking,
     reasoning_effort_extras,
 };
+pub(crate) use convert::{flavor_extras, to_chat_messages, to_chat_tools};
 pub use options::CompatOptions;
 pub(crate) use stream::{StreamState, apply_chunk, finish_message};
 
@@ -112,7 +112,8 @@ pub enum CompatFlavor {
 /// [`prewarm`](haest_core::ProviderRequest::prewarm) request to an
 /// `anthropic/` model on OpenRouter goes out as the real request capped at
 /// `max_tokens: 1` (OpenRouter does not honour 0); every other is refused
-/// ([`check_prewarm`](Self::check_prewarm)).
+/// ([`check_prewarm`](Self::check_prewarm)). An OpenRouter model that takes
+/// no breakpoint caches by itself ([`Provider::caches_by_itself`](haest_core::Provider::caches_by_itself)).
 ///
 /// # Examples
 ///
@@ -134,7 +135,11 @@ pub struct CompatProvider {
     sender: Sender,
 }
 
-sender_provider!(CompatProvider, CompatOptions);
+sender_provider!(CompatProvider, CompatOptions;
+    fn caches_by_itself(&self, model: &str) -> bool {
+        caches_by_itself(self.opts.flavor, model)
+    }
+);
 
 impl CompatProvider {
     /// The request body's output cap field ([`Sender`]).

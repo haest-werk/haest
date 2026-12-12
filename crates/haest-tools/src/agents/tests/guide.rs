@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use haest_core::caps::SubagentCaps;
+use haest_core::caps::{SubagentCaps, WakeAfter};
 
 use super::options::Recording;
 use crate::agents::{
@@ -66,12 +66,15 @@ fn wake_up_is_taught_only_while_the_check_is_on() {
     };
     let main = |opts| described(AgentRef::main(), opts);
     let (on, off) = (
-        with(Some(Duration::from_secs(270))),
-        with(Some(Duration::ZERO)),
+        with(WakeAfter::After(Duration::from_secs(270))),
+        with(WakeAfter::Never),
     );
-    let derived = with(None);
+    let derived = with(WakeAfter::FollowsCache);
     assert_ne!(main(on.clone()), main(off.clone()));
-    assert_ne!(main(on.clone()), main(with(Some(Duration::from_secs(600)))));
+    assert_ne!(
+        main(on.clone()),
+        main(with(WakeAfter::After(Duration::from_secs(600))))
+    );
     assert_ne!(main(derived.clone()), main(off.clone()));
     assert_ne!(main(derived.clone()), main(on.clone()));
     let send = |opts: AgentToolOptions| {

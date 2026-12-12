@@ -36,30 +36,36 @@ impl Members {
         self.kept.iter().filter_map(Kept::next_tick).min()
     }
 
-    /// The kept members whose idle tick is due at `now`: each one's that
-    /// has come, or else the earliest (the one a caller woke for, on a clock
-    /// that has not quite reached it).
-    pub(in crate::agents) fn due_ticks(&self, now: u64) -> Vec<String> {
+    /// The kept members whose idle tick is due at `now`, and the time due
+    /// is up to: each one's that has come, or else the earliest (the one a
+    /// caller woke for, on a clock that has not quite reached it).
+    pub(in crate::agents) fn due_ticks(&self, now: u64) -> (Vec<String>, u64) {
         let Some(earliest) = self.next_cache_tick() else {
-            return Vec::new();
+            return (Vec::new(), now);
         };
         let due = now.max(earliest);
-        let due = self
+        let names = self
             .kept
             .iter()
             .filter(|k| k.next_tick().is_some_and(|at| at <= due));
-        due.map(|k| k.me.name.clone()).collect()
+        (names.map(|k| k.me.name.clone()).collect(), due)
     }
 
-    /// `name`'s idle tick starts: its agent, and the token that stops it,
-    /// which a resume fires ([`take_kept`](Members::take_kept)) and so does
-    /// `cancel`. None when it is no longer kept here.
+    /// `name`'s idle tick starts, while it is still due by `due`: its agent,
+    /// and the token that stops it, which a resume fires
+    /// ([`take_kept`](Members::take_kept)) and so does `cancel`. None when it
+    /// is no longer kept here, its tick is no longer due (a turn ran it
+    /// meanwhile), or one is running on it already.
     pub(in crate::agents) fn start_tick(
         &mut self,
         name: &str,
+        due: u64,
         cancel: &CancellationToken,
     ) -> Option<(KeptAgent, CancellationToken)> {
         let kept = self.kept.iter_mut().find(|k| k.me.name == name)?;
+        if kept.tick.is_some() || !kept.next_tick().is_some_and(|at| at <= due) {
+            return None;
+        }
         let agent = kept.agent.clone()?;
         let token = cancel.child_token();
         kept.tick = Some(token.clone());

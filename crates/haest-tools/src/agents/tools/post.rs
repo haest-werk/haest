@@ -51,14 +51,11 @@ impl SendMessageTool {
 
 impl SendMessageTool {
     /// Whether the hub asks a message to a subagent idle for long to say
-    /// `wake_up` (T148): resuming is on, and `subagent_wake_minutes` is not 0.
+    /// `wake_up` (T148): resuming is on, and the check is
+    /// ([`WakeAfter::checks`](haest_core::caps::WakeAfter::checks)).
     /// A host's own directory (no caps) says nothing against it.
     fn takes_wake_up(&self) -> bool {
-        self.opts.reopen
-            && self
-                .opts
-                .caps
-                .is_none_or(|c| idle_said(c.wake_after).is_some())
+        self.opts.reopen && self.opts.caps.is_none_or(|c| c.wake_after.checks())
     }
 
     /// What the description says of `wake_up`: after how long it is needed.

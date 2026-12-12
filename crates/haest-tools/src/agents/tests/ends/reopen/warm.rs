@@ -1,9 +1,10 @@
 //! T154 (Q8): a kept member's prompt cache between main's turns, under the
-//! `[cache]` setting's own policy, as main's: `keep_warm` pings it within
-//! `keep_warm_time` of its last model call, each ping on the conversation's
-//! spend, and a member kept warm is hot (Q7); `compact_before_expire`
-//! compacts it, on disk too. Its ticks end when it is let go. On paused
-//! time, on a host wall clock that follows it.
+//! `[cache]` setting's own policy, as main's, on the hub's own timer:
+//! `keep_warm` pings it within `keep_warm_time` of its last model call, each
+//! ping on the conversation's spend, and a member kept warm is hot (Q7);
+//! `compact_before_expire` compacts it, on disk too. Its ticks end when it
+//! is let go, and the timer with the hub. On paused time, on a host wall
+//! clock that follows it: each test only sleeps.
 
 use std::{
     path::Path,
@@ -21,7 +22,6 @@ use haest_core::{
 use haest_settings::{CacheSettings, CompactBeforeExpire, MinContext};
 use serde_json::json;
 use tokio::time::{Instant, sleep};
-use tokio_util::sync::CancellationToken;
 
 use super::{
     super::super::{
@@ -31,9 +31,7 @@ use super::{
     MSG, NAME, answers, answers_after, reopens_once,
     wake::{Priced, main_sends_later, wall_clock},
 };
-use crate::agents::{
-    AgentDirectory, AgentMessage, MAIN_AGENT, Sidechains, SubagentCaps, SubagentParent,
-};
+use crate::agents::{AgentDirectory, AgentMessage, MAIN_AGENT, Sidechains, SubagentCaps};
 
 /// $3 in, $0.30 a read, $15 out, $3.75 a five-minute write: a ping pays.
 fn priced() -> ModelPricing {
@@ -42,7 +40,13 @@ fn priced() -> ModelPricing {
 
 /// A conversation whose agents run under `cache`, every model `priced`, on a
 /// wall clock that follows tokio's paused time.
-fn rig(main: Script, sub: Script, caps: SubagentCaps, host: Host, cache: CacheSettings) -> Rig {
+pub(super) fn rig(
+    main: Script,
+    sub: Script,
+    caps: SubagentCaps,
+    host: Host,
+    cache: CacheSettings,
+) -> Rig {
     let mut r = Rig::with_host(main, sub, caps, host);
     let (start, slept) = (Instant::now(), Arc::new(AtomicU64::new(0)));
     r.adjust(move |deps| {
@@ -54,7 +58,7 @@ fn rig(main: Script, sub: Script, caps: SubagentCaps, host: Host, cache: CacheSe
 }
 
 /// `keep_warm` on, `keep_warm_time` as given.
-fn keep_warm(time: Duration) -> CacheSettings {
+pub(super) fn keep_warm(time: Duration) -> CacheSettings {
     CacheSettings {
         keep_warm: true,
         keep_warm_time: time,
@@ -62,23 +66,13 @@ fn keep_warm(time: Duration) -> CacheSettings {
     }
 }
 
-const HOUR: Duration = Duration::from_secs(3600);
+pub(super) const HOUR: Duration = Duration::from_secs(3600);
 
-/// Where the compacted member is kept on disk.
-const DIR: &str = "/s/1.d/agents";
+/// Where a member is kept on disk.
+pub(super) const DIR: &str = "/s/1.d/agents";
 
-/// Sleep until the hub's next idle tick, then run it; false when none was due.
-async fn tick(r: &Rig) -> bool {
-    let Some(at) = r.hub.next_cache_tick() else {
-        return false;
-    };
-    let now = r.parent.deps().clock().now_ms();
-    sleep(Duration::from_millis(at.saturating_sub(now))).await;
-    r.hub.cache_tick(&CancellationToken::new()).await;
-    true
-}
-
-fn pings(r: &Rig) -> usize {
+/// How many pre-warms of a subagent's went out.
+pub(super) fn pings(r: &Rig) -> usize {
     *r.parent.provider.sub_pings.lock().unwrap()
 }
 
@@ -101,13 +95,10 @@ async fn keep_warm_pings_a_kept_member_on_the_conversations_spend_and_keeps_it_h
     );
     r.turn("go").await;
     let before = spent(&r);
-    for _ in 0..3 {
-        assert!(tick(&r).await, "a tick is due");
-    }
+    sleep(Duration::from_secs(14 * 60 + 30)).await;
     assert_eq!(pings(&r), 3);
     let cost = spent(&r) - before;
     assert!((cost - 3.0 * CALL_USD).abs() < 1e-9, "{cost}");
-    sleep(Duration::from_secs(60)).await;
     let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
     assert!(said.is_ok(), "{said:?}");
     assert_eq!(answers_after(&r, 1).await.len(), 1, "it went on");
@@ -128,12 +119,9 @@ async fn keep_warm_stops_at_keep_warm_minutes_after_the_members_last_call() {
         ten,
     );
     r.turn("go").await;
-    for _ in 0..3 {
-        assert!(tick(&r).await, "a tick is due");
-    }
+    sleep(Duration::from_secs(14 * 60)).await;
     assert_eq!(pings(&r), 2, "pinged at 4m30s and 9m, not at 13m30s");
     assert_eq!(r.hub.next_cache_tick(), None, "its ticks ended");
-    sleep(Duration::from_secs(30)).await;
     let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
     assert!(said.is_err(), "5 minutes after its last ping: {said:?}");
 }
@@ -153,8 +141,7 @@ async fn a_member_let_go_by_clear_is_not_kept_warm() {
     assert!(r.hub.next_cache_tick().is_some(), "kept: a tick is due");
     r.hub.clear_kept();
     assert_eq!(r.hub.next_cache_tick(), None);
-    sleep(Duration::from_secs(270)).await;
-    r.hub.cache_tick(&CancellationToken::new()).await;
+    sleep(Duration::from_secs(30 * 60)).await;
     assert_eq!(pings(&r), 0);
 }
 
@@ -176,41 +163,85 @@ async fn a_member_resumed_as_often_as_it_may_be_is_not_kept_warm() {
     r.turn("go").await;
     assert_eq!(answers_after(&r, 1).await.len(), 1, "its one resume ran");
     assert_eq!(r.hub.next_cache_tick(), None);
-    r.hub.cache_tick(&CancellationToken::new()).await;
     assert_eq!(pings(&r), 0);
 }
 
 /// A member kept with its agent does not keep its hub alive: its own agent
-/// tools reach the hub weakly, so a conversation that is dropped frees it.
+/// tools and the hub's timer reach the hub weakly, so a conversation that is
+/// dropped frees it, and nothing pings after.
 #[tokio::test(start_paused = true)]
 async fn a_member_kept_with_its_agent_does_not_keep_its_hub_alive() {
     let caps = SubagentCaps::default();
-    let mut r = Rig::new(main_sends_later(&json!({})), answers(), caps);
+    let mut r = rig(
+        main_sends_later(&json!({})),
+        answers(),
+        caps,
+        Host::default(),
+        keep_warm(HOUR),
+    );
     r.turn("go").await;
     assert!(r.hub.next_cache_tick().is_some(), "kept with its agent");
     let hub = r.hub.downgrade();
+    let provider = r.parent.provider.clone();
     drop(r);
     assert!(hub.upgrade().is_none(), "the kept agent holds its hub");
+    sleep(Duration::from_secs(30 * 60)).await;
+    assert_eq!(*provider.sub_pings.lock().unwrap(), 0, "the timer ended");
 }
 
 /// What the member's brief says: 480,000 characters, about 120,000 tokens,
 /// so a compaction that cuts it pays.
-fn brief() -> String {
+pub(super) fn brief() -> String {
     "walrus ".repeat(68_572)
 }
 
-/// The member's model: seven Glob calls (16 messages, more than the 12 a
-/// compaction keeps), an answer whose call read 150,000 tokens, then the
-/// summary, then the resumed turn's answer.
-fn compacting_model() -> ScriptedProvider {
+/// The member's first turn: seven Glob calls (16 messages, more than the 12
+/// a compaction keeps), then an answer whose call read 150,000 tokens.
+pub(super) fn long_turn() -> Vec<AssistantMessage> {
     let globs = (0..7).map(|i| tool_answer(&[(&format!("g{i}"), "Glob", json!({"pattern": "*"}))]));
     let mut done = text_answer("done");
     done.usage.input = 150_000;
+    globs.chain([done]).collect()
+}
+
+/// The compaction's summary, $0.02.
+pub(super) fn summary() -> AssistantMessage {
     let mut summary = text_answer("Earlier: it globbed seven times.");
     summary.usage = summary.usage.with_cost_usd(0.02);
-    let answers: Vec<AssistantMessage> =
-        globs.chain([done, summary, text_answer("again")]).collect();
-    ScriptedProvider::new(answers)
+    summary
+}
+
+/// Main starts the member on the long [`brief`], then answers "ok".
+pub(super) fn starts_on_the_brief() -> Script {
+    let spawn = call(
+        "m",
+        "Agent",
+        json!({"description": NAME, "name": NAME, "prompt": brief()}),
+    );
+    now(move |_, n| {
+        if n == 0 {
+            vec![spawn.clone()]
+        } else {
+            say("ok")
+        }
+    })
+}
+
+/// `compact_before_expire` on, whatever the context holds.
+pub(super) fn compacts() -> CacheSettings {
+    CacheSettings {
+        compact_before_expire: CompactBeforeExpire::When {
+            min_context: MinContext::Tokens(0),
+            instructions: None,
+        },
+        ..CacheSettings::default()
+    }
+}
+
+/// Whether a request's history still holds the long brief.
+pub(super) fn holds_the_brief(messages: &[Message]) -> bool {
+    let brief = |m: &Message| matches!(m, Message::User(u) if u.content.contains("walrus walrus"));
+    messages.iter().any(brief)
 }
 
 /// `compact_before_expire` on: the kept member is compacted before its cache
@@ -218,42 +249,21 @@ fn compacting_model() -> ScriptedProvider {
 /// the compacted one, and its resume goes on from the summary.
 #[tokio::test(start_paused = true)]
 async fn compact_before_expire_compacts_a_kept_member_and_its_copy_on_disk() {
-    let model = compacting_model();
+    let mut script = long_turn();
+    script.extend([summary(), text_answer("again")]);
+    let model = ScriptedProvider::new(script);
     let fs = Arc::new(MemFs::new());
     let host = Host {
         sub_model: Some(ProviderRef::new(model.clone())),
         sidechains: Some(Sidechains::new(fs.clone(), DIR)),
         ..Host::default()
     };
-    let spawn = call(
-        "m",
-        "Agent",
-        json!({"description": NAME, "name": NAME, "prompt": brief()}),
-    );
-    let main = now(move |_, n| {
-        if n == 0 {
-            vec![spawn.clone()]
-        } else {
-            say("ok")
-        }
-    });
-    let compact = CacheSettings {
-        compact_before_expire: CompactBeforeExpire::When {
-            min_context: MinContext::Tokens(0),
-            instructions: None,
-        },
-        ..CacheSettings::default()
-    };
-    let mut r = rig(
-        main,
-        now(|_, _| say("unused")),
-        SubagentCaps::default(),
-        host,
-        compact,
-    );
+    let sub = now(|_, _| say("unused"));
+    let caps = SubagentCaps::default();
+    let mut r = rig(starts_on_the_brief(), sub, caps, host, compacts());
     r.turn("go").await;
     let before = spent(&r);
-    assert!(tick(&r).await, "a tick is due");
+    sleep(Duration::from_secs(4 * 60 + 31)).await;
     let cost = spent(&r) - before;
     assert!((cost - 0.02).abs() < 1e-9, "the summary's spend: {cost}");
     let path = Path::new(DIR).join(format!("{NAME}.0.json"));
@@ -264,7 +274,17 @@ async fn compact_before_expire_compacts_a_kept_member_and_its_copy_on_disk() {
     assert!(r.hub.deliver(woken).is_ok());
     assert_eq!(answers_after(&r, 1).await.len(), 1, "it went on");
     let resumed = model.requests().pop().unwrap();
-    let text = |m: &Message| matches!(m, Message::User(u) if u.content.contains("walrus walrus"));
-    assert!(!resumed.messages.iter().any(text), "the brief was cut");
+    assert!(!holds_the_brief(&resumed.messages), "the brief was cut");
     assert!(resumed.messages.len() < 16, "{}", resumed.messages.len());
+}
+
+/// The hub's idle tick is run from a task of its own on any runtime thread:
+/// its future must be `Send` (compile-only).
+#[tokio::test]
+async fn cache_tick_is_send() {
+    fn is_send<T: Send>(_: &T) {}
+    let r = Rig::new(answers(), answers(), SubagentCaps::default());
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let future = r.hub.cache_tick(&cancel);
+    is_send(&future);
 }

@@ -22,6 +22,7 @@ mod wind_down;
 
 use std::time::Duration;
 
+use haest_core::caps::WakeAfter;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -40,7 +41,7 @@ pub(super) fn caps() -> SubagentCaps {
 /// a resume to say `wake_up` past 4m30s (the default 5m cache, T154).
 pub(super) fn no_wake() -> SubagentCaps {
     SubagentCaps {
-        wake_after: Some(Duration::ZERO),
+        wake_after: WakeAfter::Never,
         ..SubagentCaps::default()
     }
 }

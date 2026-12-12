@@ -4,9 +4,9 @@
 //! for a spawn and a reopen alike. Under `capped` the same budgets only
 //! tighten, as before.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
-use haest_core::caps::{ConversationCap, SubagentBudgets, SubagentCaps};
+use haest_core::caps::{ConversationCap, SubagentBudgets, SubagentCaps, WakeAfter};
 use serde_json::json;
 
 use super::{
@@ -66,7 +66,7 @@ async fn a_reopen_whose_budget_does_not_fit_is_refused_with_what_is_left_and_a_s
 async fn the_conversations_cap_binds_across_reopens() {
     let caps = SubagentCaps {
         resumes: 3,
-        wake_after: Some(Duration::ZERO),
+        wake_after: WakeAfter::Never,
         ..budgeted(SubagentBudgets::Capped)
     };
     let mut r = Rig::new(reopens_once(), always_capped(), caps);

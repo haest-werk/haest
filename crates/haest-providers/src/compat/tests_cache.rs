@@ -205,3 +205,18 @@ async fn a_pre_warm_elsewhere_is_refused_and_nothing_is_sent() {
         assert!(t.requests().is_empty(), "{model}: nothing sent");
     }
 }
+
+/// On OpenRouter a model that takes no breakpoint caches by itself; an
+/// Anthropic or a Google one caches only what its breakpoints mark, and
+/// another server's caching is not known (T154 review C4).
+#[test]
+fn only_an_openrouter_model_with_no_breakpoint_caches_by_itself() {
+    use haest_core::Provider;
+    let http = || haest_http::HttpClientRef::default();
+    let provider = CompatProvider::new(openrouter(), http());
+    assert!(provider.caches_by_itself("openai/gpt-6.1-sol"));
+    assert!(!provider.caches_by_itself("anthropic/claude-sonnet-5"));
+    assert!(!provider.caches_by_itself("google/gemini-3-pro"));
+    let local = CompatProvider::new(CompatOptions::new("local", "none"), http());
+    assert!(!local.caches_by_itself("openai/gpt-6.1-sol"));
+}

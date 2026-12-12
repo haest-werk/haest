@@ -157,16 +157,19 @@ fn subagent_budgets_are_off_and_resumes_on_by_default() {
 #[tokio::test]
 async fn the_wake_threshold_is_unset_by_default_and_follows_its_variable() {
     use std::time::Duration;
+
+    use haest_core::caps::WakeAfter;
     let bare = Config::bare("/w", "/h");
     assert_eq!(bare.get("subagent_wake_minutes"), None);
-    assert_eq!(bare.settings.subagents.wake_after, None);
+    assert_eq!(bare.settings.subagents.wake_after, WakeAfter::FollowsCache);
     let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "0")], &[]).await;
-    assert_eq!(s.subagents.wake_after, Some(Duration::ZERO));
+    assert_eq!(s.subagents.wake_after, WakeAfter::Never);
     let s = settings(&[("HAEST_SUBAGENT_WAKE_MINUTES", "12.5")], &[]).await;
-    assert_eq!(s.subagents.wake_after, Some(Duration::from_secs(750)));
+    let twelve = WakeAfter::After(Duration::from_secs(750));
+    assert_eq!(s.subagents.wake_after, twelve);
     for profile in ["claude", "full"] {
         let s = settings(&[("HAEST_PROFILE", profile)], &[]).await;
-        assert_eq!(s.subagents.wake_after, None, "{profile}");
+        assert_eq!(s.subagents.wake_after, WakeAfter::FollowsCache, "{profile}");
     }
 }
 

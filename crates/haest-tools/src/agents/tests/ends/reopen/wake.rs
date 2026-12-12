@@ -14,7 +14,7 @@ use std::{
 
 use haest_core::{
     ModelFacts,
-    caps::SubagentCaps,
+    caps::{SubagentCaps, WakeAfter},
     catalog::ModelPricing,
     provider::{ProviderRef, ProviderRequest},
 };
@@ -53,8 +53,13 @@ pub(super) fn main_sends_later(extra: &Value) -> Script {
 
 /// The caps with `wake_after` as the setting gives it, resumes on.
 pub(super) fn wake_after(wake_after: Duration) -> SubagentCaps {
+    let wake_after = if wake_after.is_zero() {
+        WakeAfter::Never
+    } else {
+        WakeAfter::After(wake_after)
+    };
     SubagentCaps {
-        wake_after: Some(wake_after),
+        wake_after,
         ..SubagentCaps::default()
     }
 }

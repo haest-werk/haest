@@ -84,3 +84,15 @@ async fn a_pre_warm_is_refused_and_nothing_is_sent() {
     assert_eq!(msg.stop_reason, StopReason::Error);
     assert!(t.requests().is_empty());
 }
+
+/// OpenAI's own API caches every model by itself; another server's caching
+/// is not known (T154 review C4).
+#[test]
+fn openais_own_api_caches_by_itself_and_another_server_is_not_known() {
+    use haest_core::Provider;
+    let http = || haest_http::HttpClientRef::default();
+    let own = ResponsesProvider::new(ResponsesOptions::new("openai", "k"), http());
+    assert!(own.caches_by_itself("gpt-6.1-sol"));
+    let proxy = ResponsesOptions::new("openai", "k").with_base_url("https://proxy.example/v1");
+    assert!(!ResponsesProvider::new(proxy, http()).caches_by_itself("gpt-6.1-sol"));
+}

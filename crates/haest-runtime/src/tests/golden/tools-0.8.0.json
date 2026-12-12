@@ -405,7 +405,7 @@
     }
   },
   {
-    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step. A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message. A subagent that has been idle for longer than its prompt cache lives, less half a minute (270 seconds on a five-minute cache, 3570 on an hour's) has a cold prompt cache, and resuming it reads its whole history again at full price: a message to it is refused unless you set `wake_up` to true.",
+    "description": "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step. A subagent that has ended, however it ended, is resumed instead: the message is its next turn, on its whole history (its context intact), and its answer arrives as a message. A subagent that has been idle for longer than its prompt cache lives, less 30 seconds (270 seconds on a five-minute cache, 3570 seconds on an hour's) has a cold prompt cache, and resuming it reads its whole history again at full price: a message to it is refused unless you set `wake_up` to true.",
     "name": "SendMessage",
     "parameters": {
       "properties": {

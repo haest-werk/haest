@@ -87,6 +87,10 @@ impl Provider for Roles {
         let provider = self.id().to_string();
         Err(PrewarmRefused::Unsupported { provider })
     }
+    /// As the subagents' own model says, when there is one (T154 review C4).
+    fn caches_by_itself(&self, model: &str) -> bool {
+        (self.sub_model.as_ref()).is_some_and(|m| m.caches_by_itself(model))
+    }
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let is_sub = of_subagent(&req);
         if is_sub && req.prewarm {

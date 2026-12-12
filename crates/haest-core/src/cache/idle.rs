@@ -91,8 +91,8 @@ impl IdleState<'_> {
 #[non_exhaustive]
 pub enum CacheTick {
     /// Nothing: the policy asked for nothing, or haest's own checks said no
-    /// (the cache already expired, a compaction that would not pay or had
-    /// nothing to cut).
+    /// (the conversation spent its budget, the cache already expired, a
+    /// compaction that would not pay or had nothing to cut).
     Nothing,
     /// A pre-warm went out ([`Agent::warm_cache`]); one that wrote instead
     /// of read was told to the human.
@@ -148,15 +148,29 @@ impl Agent {
     /// agent) are told to the human through
     /// [`AgentHooks::on_warning`](crate::AgentHooks::on_warning).
     ///
+    /// A conversation that has spent its budget
+    /// ([`Ledger::exhausted`](crate::ledger::Ledger::exhausted)) ticks no
+    /// more: nothing is sent. A tick `cancel` stopped before its ping or its
+    /// compaction ended leaves the ticks as they were, so the next one is due
+    /// at once (the host stopped it, not the cache: a human typed, a resume
+    /// took the agent); any other ends them unless it
+    /// [keeps going](CacheTick::keeps_going).
+    ///
     /// Call it at [`next_cache_tick`](Self::next_cache_tick), between turns.
     pub async fn cache_tick(&mut self, cancel: &CancellationToken) -> CacheTick {
         let tick = self.tick(cancel).await;
-        self.cache.ticking = tick.keeps_going();
+        let done = matches!(tick, CacheTick::Pinged(_) | CacheTick::Compacted(_));
+        if done || !cancel.is_cancelled() {
+            self.cache.ticking = tick.keeps_going();
+        }
         tick
     }
 
     async fn tick(&mut self, cancel: &CancellationToken) -> CacheTick {
         let shared = self.deps().shared().clone();
+        if shared.ledger().is_some_and(|l| l.exhausted().is_some()) {
+            return CacheTick::Nothing;
+        }
         let now = shared.clock().now_ms();
         let spec = self.model_spec().to_string();
         let (Some(ttl), Some(call), Some(refresh)) = (
