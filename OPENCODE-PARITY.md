@@ -208,12 +208,12 @@ ember stopped on a progress note at 30% of real push points with unlabelled
 history and 3% with history labelled so (T135). Ember does not mark its final
 answers, so a reply's own phase does not say whether it is done.
 
-So a Muse model gets the quiet nudge (PLAN D101): when a text reply would end
-its turn and nothing it started can still wake the conversation, haest asks it
-once to take a step it only described or to reply with nothing, and shows that
-reply only if it calls a tool. The catalog turns it on for its Muse rows
-(`nudgeTextEnd`). An entry of your own has no catalog row, so it turns it on
-for its models with `nudgeTextEnd`, as below.
+So a Muse model gets the quiet nudge (PLAN D101; every model does since D102):
+when a text reply would end its turn and nothing it started can still wake the
+conversation, haest asks it once to take a step it only described or to reply
+with nothing, and shows that reply only if it calls a tool. A model of an entry
+of your own gets it too; `nudgeTextEnd: {"<model id>": false}` on the entry
+turns one off.
 
 ```json
 {
@@ -221,8 +221,7 @@ for its models with `nudgeTextEnd`, as below.
     "type": "openai-responses",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": { "User-Agent": "haest/0.11" },
-    "nudgeTextEnd": { "muse-ember-1.1-free": true }
+    "headers": { "User-Agent": "haest/0.11" }
   }
 }
 ```

@@ -38,17 +38,24 @@ terminal's question apart from an approval (Fixes, below).
   of the same answer goes without its phase: those models refuse a
   commentary replayed while a call waits for its output.
 - haest-core, haest-providers and haest-runtime: the quiet nudge (T135,
-  PLAN D101). A model whose catalog row says `"nudgeTextEnd": true` (every
-  Muse row: `openrouter:meta/muse-*`, `opencode-go:muse-ember-1.1-free`)
-  gets one user message when a reply with visible text and no tool call
+  PLAN D101; every model and subagents too since T142, PLAN D102, Jonas
+  2026-12-12). Every model (a catalog row or a providers.json entry
+  turns one off with `"nudgeTextEnd": false`; no row does today) gets
+  one user message when a reply with visible text and no tool call
   would end its turn at a real end, asking it to take a step it only
   described or to reply with nothing. A real end: no steering landed, the
-  turn not stopped, out of time or winding down, the conversation's main
-  agent, and nothing it started can still wake it as this host wakes it:
-  an answer that is due (a subagent, a Monitor, a Code program in the
-  background) always; a plain background job only where its exit notice
-  runs a turn (not print mode, which ends once nothing is due) and only
-  one the turn started. Once a turn, a durable resume included. The
+  turn not stopped, out of time or winding down, not right after a call
+  that asked the human (a tool that says it is `interactive`: the model
+  asked, and waits for the person's next input), and nothing the agent
+  started can still wake it as this host wakes it: for the
+  conversation's main agent an answer that is due (a subagent, a
+  Monitor, a Code program in the background) always, and a plain
+  background job only where its exit notice runs a turn (not print
+  mode, which ends once nothing is due) and only one the turn started;
+  for a subagent nothing, since its run is its one turn and what it
+  started tells main once it ends. A subagent's handback is the last
+  answer it showed, never the hidden reply. Once a turn, a durable
+  resume included. The
   reply stays in history, marked `hidden`, and is shown only if it calls
   a tool: its text and thinking are held until its first call streams,
   and a reply with no call that did not fail gets no
@@ -57,10 +64,19 @@ terminal's question apart from an approval (Fixes, below).
   re-prompt does. `turn.end`'s `answer`, the anvil questions, and a
   history drawn again (`haest attach`, haest-gui, an ACP `session/load`)
   read past the loop's own messages: a nudge is drawn as its notice, a
-  hidden reply not at all. New: `ModelInfo::nudge_text_end` and
-  `with_nudge_text_end`, `ModelFacts::nudge_text_end` (default: the
-  row's, else false), `AgentHooks::can_wake` (default false; the
-  runtime's main hooks answer it), `BuildOptions::settles_when_idle`
+  hidden reply not at all. New: `ModelInfo::nudge_text_end` (absent
+  from a row: true; `ModelInfo::new` sets it) and `with_nudge_text_end`,
+  `ModelFacts::nudge_text_end` (default: the row's, and false for a spec
+  with no row, as every answer of a host that knows nothing of a model
+  leaves the loop as it is; haest's `CatalogFacts` answers true for one),
+  `AgentHooks::can_wake` (default false; the runtime's main hooks answer
+  it, and a subagent's own hooks answer for its run),
+  `Tool::interactive` (default false; no built-in tool is: ExitPlanMode's
+  approval is its own call's answer), haest-mcp's
+  `McpServerConfig::interactive_tools` and `with_interactive_tools` (an
+  MCP tool is interactive only when its server's config names it, in
+  `.mcp.json` as the server's `interactiveTools: ["dialog"]`: MCP has no
+  annotation that says it), `BuildOptions::settles_when_idle`
   (haest's print mode sets it: a job's end wakes nothing there),
   haest-tools' `JobHub::begin_turn` and `JobHub::running_this_turn` (a
   job is its turn's, by turn: a durable run's resume takes the jobs that
@@ -69,7 +85,8 @@ terminal's question apart from an approval (Fixes, below).
   `messages::last_answer` (the answer that ended
   the turn, past the loop's own messages), a providers.json key
   `nudgeTextEnd: {"<model id>": bool}` that stands in place of the row's
-  or opts in a model the catalog does not list
+  for the entry's models (`false` turns one off; a model it does not
+  name keeps the row's say, and one with no row is on)
   (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
   `EntryProblem::NudgeTextEnd`).
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
