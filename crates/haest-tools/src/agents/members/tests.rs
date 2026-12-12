@@ -290,3 +290,15 @@ fn a_zero_threshold_never_asks_for_the_flag() {
     let taken = members.take_kept("scout", &caps, "r", true, now, || Ok(None));
     assert!(matches!(taken, Ok(Some(_))), "not asked");
 }
+
+/// What a kept member writes to disk says whether it left the instruction
+/// files out (T157): the meta a kept-warm member is written with too.
+#[test]
+fn a_kept_members_meta_carries_its_choice() {
+    let omitting = Kept {
+        omit_context: true,
+        ..kept("scout")
+    };
+    assert!(omitting.meta().omit_context);
+    assert!(!kept("scout").meta().omit_context);
+}
