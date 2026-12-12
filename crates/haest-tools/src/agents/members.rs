@@ -118,7 +118,7 @@ pub(super) struct Members {
     kept: Vec<Kept>,
     /// Members reopened as many times as one may be, ended again.
     used_up: HashSet<String>,
-    /// Members kept, then pushed out by newer ones ([`KEPT_MAX`]): their
+    /// Members kept, then pushed out by newer ones ([`KEPT_MAX`](kept::KEPT_MAX)): their
     /// histories are gone.
     evicted: HashSet<String>,
     /// Members whose turn ended and whose keeping is not decided yet

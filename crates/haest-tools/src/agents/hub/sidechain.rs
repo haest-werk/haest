@@ -1,5 +1,5 @@
 //! T144: an ended member's history on disk, when the host keeps sidechains
-//! ([`SubagentParent::sidechains`]): written as its turn ends, read back when
+//! ([`SubagentParent::sidechains`](crate::agents::SubagentParent::sidechains)): written as its turn ends, read back when
 //! a restart brings it back or memory pushed it out.
 
 use haest_core::Message;
