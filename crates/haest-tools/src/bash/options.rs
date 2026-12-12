@@ -90,9 +90,10 @@ impl BashOptions {
         self.jobs.as_ref()
     }
 
-    /// Whether the description teaches waiting, with background jobs on: a
-    /// command that waits for a condition runs in the background, never a
-    /// foreground sleep. Off by default, which keeps haest 0.8.0's text;
+    /// Whether the description asks for `description` on every call and,
+    /// with background jobs on, teaches waiting: a command that waits for a
+    /// condition runs in the background, never a foreground sleep. Off by
+    /// default, which keeps haest 0.8.0's text;
     /// haest-runtime sets it from haest's `tool_guidance`.
     #[must_use]
     pub fn with_guidance(mut self, on: bool) -> Self {

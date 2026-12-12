@@ -141,7 +141,8 @@ pub struct Settings {
     /// The Agent and Bash descriptions teach delegating and waiting: when to
     /// start a subagent, how to brief one, never another agent program
     /// through Bash, and one call that waits for a condition instead of a
-    /// series of sleeps. Off keeps the 0.8.0 text.
+    /// series of sleeps. Bash also asks for its `description` on every
+    /// call. Off keeps the 0.8.0 text.
     pub tool_guidance: bool,
     /// Monitor, with background jobs (the real workspace and Bash): a
     /// background command whose every output line reaches the agent that

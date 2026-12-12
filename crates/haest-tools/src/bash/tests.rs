@@ -218,3 +218,16 @@ fn a_program_reads_its_own_description_of_bash() {
     let bash = BashTool::new(BashOptions::default());
     assert_ne!(bash.program_description(), bash.description());
 }
+
+/// T164: guidance changes what Bash says even with no background jobs (it
+/// asks for `description` on every call), and never its schema: the param
+/// stays optional, as Claude Code has it.
+#[test]
+fn guidance_changes_bash_text_without_jobs_and_never_its_schema() {
+    let bash = |on: bool| BashTool::new(BashOptions::default().with_guidance(on));
+    let (off, on) = (bash(false), bash(true));
+    assert_ne!(off.description(), on.description());
+    assert_eq!(off.parameters(), on.parameters());
+    assert!(on.parameters()["properties"]["description"].is_object());
+    assert_eq!(on.parameters()["required"], serde_json::json!(["command"]));
+}
