@@ -208,7 +208,7 @@ impl ResponsesProvider {
         with_session_header(
             post,
             self.opts.session_header.as_deref(),
-            req.routing_key.as_deref(),
+            req.agent_routing_key().as_deref(),
         )
     }
 }

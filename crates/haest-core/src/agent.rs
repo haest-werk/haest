@@ -225,15 +225,20 @@ impl fmt::Debug for Agent {
 
 impl Agent {
     /// An idle agent with `deps` and `opts`. Nothing is sent until [`Agent::run`].
-    /// It routes by the options' key, else by its deps'
-    /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key), a
-    /// subagent's with its id after it).
+    /// It routes by the options' key, else by its deps', the conversation's
+    /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key)), as the
+    /// options' agent, else its deps' subagent
+    /// ([`ProviderRequest::agent`](crate::ProviderRequest::agent)).
     pub fn new(deps: AgentDeps, opts: AgentOptions) -> Self {
         let thresholds = Watch::new(deps.shared().thresholds().clone());
         let mut call_ids = CallIds::default();
         call_ids.saw(&opts.history);
         let mut cache = opts.cache;
-        cache.routing_key = cache.routing_key.or_else(|| deps.routing_key());
+        let conversation = deps.shared().routing_key();
+        cache.routing_key = cache
+            .routing_key
+            .or_else(|| conversation.map(str::to_string));
+        cache.agent = cache.agent.or_else(|| deps.subagent().map(str::to_string));
         Self {
             history: opts.history,
             model_spec: opts.model_spec,

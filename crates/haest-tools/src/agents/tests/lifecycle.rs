@@ -50,6 +50,9 @@ pub(super) struct Lifecycle {
     pub caps: Option<MemberCaps>,
     /// Run it on deps of its own: hooks that keep its messages, its own ledger.
     pub own_deps: bool,
+    /// Run it on deps of its own built afresh: the parent's models and
+    /// workspace, and nothing else (no routing key).
+    pub fresh_deps: bool,
     /// Start only once this is notified (the run takes a while to start).
     pub wait: Option<Arc<tokio::sync::Notify>>,
     /// Hear each end only once this is notified (the run takes a while to
@@ -132,6 +135,11 @@ impl Lifecycle {
                 .deps()
                 .with_hooks(self.kept.clone())
                 .with_ledger(ledger)
+        });
+        let deps = deps.or_else(|| {
+            let base = parent.deps();
+            let fresh = SharedDeps::new(base.models().clone(), "/p", base.workspace().clone());
+            self.fresh_deps.then_some(fresh)
         });
         Ok(Member::new(Watched {
             name: start.name.clone(),

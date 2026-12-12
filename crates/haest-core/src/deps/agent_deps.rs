@@ -74,19 +74,6 @@ impl AgentDeps {
         self
     }
 
-    /// The routing key an agent on these deps sends when its options name
-    /// none: the conversation's ([`SharedDeps::routing_key`]), with a
-    /// subagent's id after it, so a subagent's prompt cache routes with
-    /// itself and not with its parent's. The one place a child's key is
-    /// derived (T143): every agent built on the conversation's deps routes.
-    pub(crate) fn routing_key(&self) -> Option<String> {
-        let key = self.shared.routing_key()?;
-        Some(match &self.subagent {
-            Some(id) => format!("{key}/{id}"),
-            None => key.to_string(),
-        })
-    }
-
     /// The tools: which to advertise, and which a call may run.
     pub fn tools(&self) -> &ToolSourceRef {
         &self.tools

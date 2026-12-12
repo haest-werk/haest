@@ -38,15 +38,11 @@ pub(crate) struct FetchModel {
     models: ModelResolverRef,
     spec_of: SpecOf,
     pricing_of: PricingOf,
-    /// What each call routes by ([`routing_key`]).
-    routing_key: String,
-}
-
-/// The routing key of the prompt runs of the conversation `session_id`:
-/// their own, so their cache routes apart from the agents' (T143). A
-/// gateway that routes by a session header refuses a request without one.
-fn routing_key(session_id: &str) -> String {
-    format!("{session_id}/web-fetch")
+    /// The conversation's session id, which each call routes by as a side
+    /// call of the conversation, of no agent of its own (T143): a gateway
+    /// that routes by a session header refuses a request without it, and
+    /// Claude Code's own header names the conversation.
+    session_id: String,
 }
 
 /// The spec a session's prompt runs follow: the subagent model when one
@@ -65,7 +61,7 @@ pub(crate) fn fetch_model(models: ModelResolverRef, hooks: RuntimeHooks) -> WebF
     let spec_hooks = hooks.clone();
     FetchModel {
         models,
-        routing_key: routing_key(hooks.store().session_id()),
+        session_id: hooks.store().session_id().to_string(),
         spec_of: Arc::new(move || session_spec(&spec_hooks)),
         pricing_of: Arc::new(move |spec| hooks.pricing(spec)),
     }
@@ -100,7 +96,7 @@ impl WebFetchModel for FetchModel {
         );
         let mut req = ProviderRequest::new(resolved.model(), vec![Message::user(user)])
             .with_system(SYSTEM)
-            .with_routing_key(&self.routing_key);
+            .with_routing_key(&self.session_id);
         req.cancel = cancel.clone();
         let call = tokio::time::timeout(PROMPT_TIMEOUT, resolved.complete(req)).await;
         let msg = match call {
@@ -156,7 +152,7 @@ mod tests {
             models,
             spec_of: Arc::new(move || spec.to_string()),
             pricing_of: Arc::new(|_| None),
-            routing_key: routing_key("session-1"),
+            session_id: "session-1".into(),
         }
     }
 
@@ -189,9 +185,11 @@ mod tests {
         // The markers carry a tag, so the page cannot end the block early.
         assert!(u.content.contains("--- PAGE "), "{}", u.content);
         assert!(!u.content.contains("--- PAGE START ---"), "{}", u.content);
-        // T143: it routes by its own key, which a gateway that routes by a
-        // session header refuses a request without.
-        assert_eq!(req.routing_key.as_deref(), Some("session-1/web-fetch"));
+        // T143: a side call of the conversation, of no agent: it routes by
+        // the session id as it is, which a gateway that routes by a session
+        // header refuses a request without.
+        assert_eq!(req.routing_key.as_deref(), Some("session-1"));
+        assert_eq!(req.agent, None);
     }
 
     /// S1: a provider failure surfaces its reason, never an empty or

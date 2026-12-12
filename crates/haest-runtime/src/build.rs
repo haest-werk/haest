@@ -341,9 +341,9 @@ where
         .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at))
         // The session id routes the conversation's requests to the upstream
-        // holding its prompt cache, main's and (with its id after it) each
-        // subagent's; a /clear keeps it, since the new conversation starts
-        // on the same system prompt and tools.
+        // holding its prompt cache, main's and (with its name beside it)
+        // each subagent's; a /clear keeps it, since the new conversation
+        // starts on the same system prompt and tools.
         .with_routing_key(hooks.store().session_id());
     if let Some(max) = s.caps.max_output_tokens {
         shared = shared.with_max_output_tokens(max);

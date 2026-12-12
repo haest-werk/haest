@@ -23,6 +23,7 @@ pub(crate) struct Seen {
     pub(crate) model_spec: String,
     pub(crate) effort: Option<Effort>,
     pub(crate) routing_key: Option<String>,
+    agent: Option<String>,
     sent_baseline: Option<(String, Vec<ToolSpec>)>,
     policy: CachePolicyRef,
 }
@@ -36,6 +37,7 @@ impl Default for Seen {
             model_spec: String::new(),
             effort: None,
             routing_key: None,
+            agent: None,
             sent_baseline: None,
             policy: CachePlan::default().into(),
         }
@@ -51,6 +53,7 @@ impl Seen {
             model_spec: &self.model_spec,
             effort: self.effort,
             routing_key: self.routing_key.as_deref(),
+            agent: self.agent.as_deref(),
             history: &self.history,
             sent_baseline: self.sent_baseline.as_ref(),
             policy: &self.policy,
@@ -179,6 +182,7 @@ impl Agent {
             model_spec: self.model_spec.clone(),
             effort: self.effort,
             routing_key: self.cache.routing_key.clone(),
+            agent: self.cache.agent.clone(),
             sent_baseline: self.cache.tool_baseline.clone(),
             policy: self.cache.policy.clone(),
         };

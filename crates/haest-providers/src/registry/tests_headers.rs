@@ -96,6 +96,29 @@ async fn an_entry_sends_the_session_id_in_the_header_it_names() {
     assert_eq!(value(&sent[3], "x-session"), None, "no key, no header");
 }
 
+/// T143: a gateway's session header routes each agent, so a subagent's
+/// request on an Anthropic-dialect route sends its own key there
+/// (`<routing key>/<agent>`), and none of Claude Code's headers.
+#[tokio::test]
+async fn a_gateways_session_header_carries_a_subagents_own_key() {
+    let t = FakeHttp::new([FakeReply::status(400, "")]);
+    let custom = entries(json!({
+        "go": {"type": "anthropic", "baseURL": "https://opencode.ai/inference/go/anthropic"},
+    }));
+    let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
+    let r = reg.resolve("go:claude").unwrap();
+    let req = request(r.model())
+        .with_routing_key("session-1")
+        .with_agent("helper-1");
+    collect(r.provider().stream(req)).await;
+    let sent = t.requests().pop().expect("one request");
+    assert_eq!(
+        sent.header("x-opencode-session"),
+        Some("session-1/helper-1")
+    );
+    assert_eq!(sent.header("x-claude-code-agent-id"), None);
+}
+
 /// The session header goes on last: it replaces a static header of the same
 /// name, whatever its case.
 #[tokio::test]

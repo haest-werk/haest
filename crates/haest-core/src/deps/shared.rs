@@ -184,10 +184,12 @@ impl SharedDeps {
 
     /// The conversation's routing key
     /// ([`ProviderRequest::routing_key`](crate::ProviderRequest::routing_key)),
-    /// which every agent built on these deps routes by: the conversation's
-    /// own agent as it is, a subagent with its id after it
-    /// ([`AgentDeps::with_subagent`]), unless the agent's options name its
-    /// own ([`AgentOptions::with_routing_key`](crate::AgentOptions::with_routing_key)).
+    /// which every agent built on these deps routes by, unless its options
+    /// name their own ([`AgentOptions::with_routing_key`](crate::AgentOptions::with_routing_key)).
+    /// A subagent's requests carry its name beside it
+    /// ([`ProviderRequest::agent`](crate::ProviderRequest::agent)), so a
+    /// provider that routes each agent apart routes it by
+    /// [`ProviderRequest::agent_routing_key`](crate::ProviderRequest::agent_routing_key).
     /// None unless set: then no agent sends one.
     pub fn routing_key(&self) -> Option<&str> {
         self.routing_key.as_deref()

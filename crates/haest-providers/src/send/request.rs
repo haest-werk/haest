@@ -81,8 +81,9 @@ pub(crate) fn configured(req: Request, extra: &[(String, String)]) -> Request {
         .fold(req, |req, (name, value)| req.with_header(name, value))
 }
 
-/// `req` sending the request's routing key (the conversation's session id) as
-/// the header `name`, when the options name one and the request has a key;
+/// `req` sending `routing_key` (the agent's, or on a Claude.ai subscription
+/// the conversation's) as the header `name`, when the options name one and
+/// the request has a key;
 /// otherwise `req` as it is. It goes on last, so it replaces a static header
 /// of the same name ([`Request::with_header`]).
 pub(crate) fn with_session_header(

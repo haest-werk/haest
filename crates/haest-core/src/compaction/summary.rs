@@ -86,9 +86,8 @@ pub(super) async fn summarize(
     }
     // It routes where the loop's requests go: a gateway that routes by a
     // session header refuses a request without the key.
-    if let Some(key) = agent.routing_key() {
-        req = req.with_routing_key(key);
-    }
+    req.routing_key = agent.routing_key().map(str::to_string);
+    req.agent = agent.cache.agent.clone();
     let mut cold = ask(&resolved, req, agent.deps().shared().hooks().as_ref()).await;
     agent.spent_outside_the_loop(&cold.usage);
     if let (Err(cold_why), Err(warm_why)) = (&mut cold.text, &warm.text) {

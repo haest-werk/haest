@@ -79,13 +79,18 @@ pub(super) fn mark_last_tool(
 const SESSION_ID_MAX: usize = 256;
 
 /// The request's two keys as the server named by `opts` takes them: on
-/// OpenRouter the `routing_key` as `session_id` (its sticky routing, at most
-/// 256 characters; a longer key is not sent), on OpenAI's own API the plan's
-/// `partition_key` as `prompt_cache_key`. Nothing for any other server, which
-/// may refuse a field it does not know.
+/// OpenRouter the agent's routing key
+/// ([`ProviderRequest::agent_routing_key`]) as `session_id` (its sticky
+/// routing, at most 256 characters; a longer key is not sent), on OpenAI's
+/// own API the plan's `partition_key` as `prompt_cache_key`. Nothing for any
+/// other server, which may refuse a field it does not know.
 pub(super) fn key_extras(opts: &CompatOptions, req: &ProviderRequest) -> Map<String, Value> {
     let mut extras = Map::new();
-    match (opts.flavor, &req.routing_key, &req.cache.partition_key) {
+    match (
+        opts.flavor,
+        &req.agent_routing_key(),
+        &req.cache.partition_key,
+    ) {
         (CompatFlavor::OpenRouter, Some(key), _) if key.chars().count() <= SESSION_ID_MAX => {
             extras.insert("session_id".into(), json!(key));
         }

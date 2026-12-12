@@ -226,16 +226,18 @@ async fn the_cache_policy_and_routing_key_ride_on_every_model_call() {
     assert_eq!(agent.last_cache_plan(), Some(&p.requests()[1].cache));
 }
 
-/// T143: an agent on deps that name the conversation's routing key sends
-/// it; a subagent's is that key with its id after it, so its prompt cache
-/// routes with itself; an agent's own key, from its options, wins.
+/// T143: every agent on deps that name the conversation's routing key
+/// sends that key as it is, a subagent with its agent beside it: its name
+/// from its options, else its deps' id. An agent's own key, from its
+/// options, wins over the deps'.
 #[tokio::test]
-async fn every_agent_of_a_conversation_routes_and_a_subagent_by_its_own_key() {
+async fn every_agent_of_a_conversation_routes_and_a_subagent_names_itself() {
     let mut sent = Vec::new();
-    for (subagent, own) in [
-        (None, None),
-        (Some("helper-1"), None),
-        (Some("helper-1"), Some("mine")),
+    for (subagent, name, own) in [
+        (None, None, None),
+        (Some("haest-helper-1-x"), None, None),
+        (Some("haest-helper-1-x"), Some("helper-1"), None),
+        (None, None, Some("mine")),
     ] {
         let p = ScriptedProvider::new([text_answer("hi")]);
         let shared =
@@ -246,18 +248,26 @@ async fn every_agent_of_a_conversation_routes_and_a_subagent_by_its_own_key() {
             deps = deps.with_subagent(id);
         }
         let mut opts = AgentOptions::new("scripted:m");
+        if let Some(name) = name {
+            opts = opts.with_agent(name);
+        }
         if let Some(key) = own {
             opts = opts.with_routing_key(key);
         }
         let mut agent = Agent::new(deps, opts);
         collect(&mut agent, "hello").await;
-        let key = agent.routing_key().map(str::to_string);
-        sent.push((key, p.requests()[0].routing_key.clone()));
+        assert_eq!(agent.routing_key(), p.requests()[0].routing_key.as_deref());
+        sent.push(p.requests()[0].agent_routing_key());
     }
-    let both = |key: &str| (Some(key.to_string()), Some(key.to_string()));
+    let key = |k: &str| Some(k.to_string());
     assert_eq!(
         sent,
-        [both("session-1"), both("session-1/helper-1"), both("mine")]
+        [
+            key("session-1"),
+            key("session-1/haest-helper-1-x"),
+            key("session-1/helper-1"),
+            key("mine"),
+        ]
     );
 }
 
@@ -270,5 +280,5 @@ async fn no_routing_key_anywhere_sends_none() {
     let mut agent = Agent::new(deps, AgentOptions::new("scripted:m"));
     collect(&mut agent, "hello").await;
     assert_eq!(agent.routing_key(), None);
-    assert_eq!(p.requests()[0].routing_key, None);
+    assert_eq!(p.requests()[0].agent_routing_key(), None);
 }

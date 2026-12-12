@@ -56,13 +56,21 @@ pub struct ProviderRequest {
     pub cache: CachePlan,
     /// What routes this request to the same upstream as the others of its
     /// conversation (the conversation's id, say), so it lands where its
-    /// prompt cache is; None = nothing. It is not a cache key: OpenRouter takes
-    /// it as `session_id`, its sticky routing, and a provider whose options
-    /// name a session header (OpenCode's gateway takes
-    /// `x-opencode-session`) sends it as that header; otherwise it is not
-    /// sent. The key OpenAI's own API partitions its cache by is the plan's
-    /// [`CachePlan::partition_key`].
+    /// prompt cache is; None = nothing. It is not a cache key: OpenRouter
+    /// takes it as `session_id`, its sticky routing, and a provider whose
+    /// options name a session header (OpenCode's gateway takes
+    /// `x-opencode-session`) sends it as that header, each with the
+    /// [`agent`](Self::agent) after it ([`agent_routing_key`](Self::agent_routing_key));
+    /// Claude Code's own session header on a Claude.ai subscription takes it
+    /// as it is. Otherwise it is not sent. The key OpenAI's own API
+    /// partitions its cache by is the plan's [`CachePlan::partition_key`].
     pub routing_key: Option<String>,
+    /// Which agent of the conversation sends it: a subagent's name, stable
+    /// for the conversation; None = the conversation's own agent. A
+    /// provider that routes each agent apart sends it after the
+    /// [`routing_key`](Self::routing_key); Claude Code's headers on a
+    /// Claude.ai subscription name it as `x-claude-code-agent-id`.
+    pub agent: Option<String>,
     /// A cache pre-warm: the provider reads the request into its prompt
     /// cache and generates as little as it can (nothing on Anthropic's own
     /// API, one token on OpenRouter). A provider sends one only when
@@ -77,7 +85,7 @@ impl ProviderRequest {
     /// tool baseline, a fresh cancel token, the model's own effort, no
     /// thinking text asked for, the model's own output cap and search, the
     /// default cache plan ([`CachePlan::default`]: five minutes), no routing
-    /// key or partition key, and not a pre-warm.
+    /// or partition key, the conversation's own agent, and not a pre-warm.
     pub fn new(model: impl Into<String>, messages: Vec<Message>) -> Self {
         Self {
             model: model.into(),
@@ -92,6 +100,7 @@ impl ProviderRequest {
             web_search: None,
             cache: CachePlan::default(),
             routing_key: None,
+            agent: None,
             prewarm: false,
         }
     }
@@ -220,6 +229,36 @@ impl ProviderRequest {
     pub fn with_routing_key(mut self, key: impl Into<String>) -> Self {
         self.routing_key = Some(key.into());
         self
+    }
+
+    /// Sent by the subagent `name` ([`agent`](Self::agent)).
+    #[must_use]
+    pub fn with_agent(mut self, name: impl Into<String>) -> Self {
+        self.agent = Some(name.into());
+        self
+    }
+
+    /// The key that routes this agent's requests apart from its
+    /// conversation's other agents, each to the upstream holding its own
+    /// prompt cache: the [`routing_key`](Self::routing_key), with `/` and
+    /// the [`agent`](Self::agent) after it for a subagent. None without a
+    /// routing key.
+    ///
+    /// ```
+    /// use haest_core::ProviderRequest;
+    ///
+    /// let main = ProviderRequest::new("m", vec![]).with_routing_key("session-42");
+    /// assert_eq!(main.agent_routing_key().as_deref(), Some("session-42"));
+    /// let sub = main.with_agent("helper-1");
+    /// assert_eq!(sub.agent_routing_key().as_deref(), Some("session-42/helper-1"));
+    /// assert_eq!(sub.routing_key.as_deref(), Some("session-42"), "the conversation's, as it is");
+    /// ```
+    pub fn agent_routing_key(&self) -> Option<String> {
+        let key = self.routing_key.as_deref()?;
+        Some(match &self.agent {
+            Some(agent) => format!("{key}/{agent}"),
+            None => key.to_string(),
+        })
     }
 
     /// Its prompt cache kept apart from requests under any other `key`

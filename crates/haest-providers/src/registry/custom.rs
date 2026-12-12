@@ -53,7 +53,7 @@ pub enum Dialect ("provider type") {
 /// | `apiKey` | [`api_key`](Self::api_key) | the key itself |
 /// | `apiKeyEnv` | [`api_key_env`](Self::api_key_env) | the name to ask the host for the key |
 /// | `headers` | [`headers`](Self::headers) | an object of headers sent on every request |
-/// | `sessionHeader` | [`session_header`](Self::session_header) | the header the conversation's session id goes in, for a gateway that routes by it |
+/// | `sessionHeader` | [`session_header`](Self::session_header) | the header the conversation's session id (a subagent's name after it) goes in, for a gateway that routes by it |
 /// | `reasoningEffort` | [`reasoning_effort`](Self::reasoning_effort) | `{ "efforts": [...], "mandatory": bool }` |
 /// | `pricing` | [`pricing`](Self::pricing) | `{ "<model id>": { "input", "cachedInput", "output", "cacheWrite"?, "cacheWrite1h"? } }` |
 /// | `cache` | [`cache`](Self::cache) | `{ "<model id>": { "minCacheableTokens"?, "ttl1h"?, "prewarmMaxTokens"?, "toolChanges"? } }` |
@@ -156,8 +156,9 @@ pub struct CustomProviderConfig {
     /// default header, in any case, replaces it. A name or a value HTTP
     /// cannot carry fails the provider's resolve.
     pub headers: Vec<(String, String)>,
-    /// `sessionHeader`: the header the conversation's session id goes in, for
-    /// a gateway that routes by it. None = no such header, except that a
+    /// `sessionHeader`: the header the conversation's session id goes in (a
+    /// subagent's name after it, `<id>/<name>`), for a gateway that routes
+    /// by it. None = no such header, except that a
     /// [`base_url`](Self::base_url) under `opencode.ai` gets
     /// `x-opencode-session`, which OpenCode's gateway requires. A name HTTP
     /// cannot carry (empty, or with a space, a `:` or another character no
@@ -250,8 +251,9 @@ impl CustomProviderConfig {
         self
     }
 
-    /// This entry sending the conversation's session id in the header `name`
-    /// (`sessionHeader`, [`session_header`](Self::session_header)).
+    /// This entry sending the conversation's session id (a subagent's name
+    /// after it) in the header `name` (`sessionHeader`,
+    /// [`session_header`](Self::session_header)).
     #[must_use]
     pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
         self.session_header = Some(name.into());

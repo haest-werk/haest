@@ -110,8 +110,15 @@ impl SubagentHub {
             ..start.clone()
         };
         let note = self.0.parent.subagent_note(&runs);
-        // Its own deps keep their hooks; the conversation's are lent, persisting nothing.
-        let base = member.deps().unwrap_or_else(|| {
+        // Its own deps keep their hooks, and route by the conversation's key
+        // when they name none; the conversation's are lent, persisting nothing.
+        let own = member.deps().map(|own| {
+            match (own.routing_key(), self.0.parent.deps().routing_key()) {
+                (None, Some(key)) => own.with_routing_key(key),
+                _ => own,
+            }
+        });
+        let base = own.unwrap_or_else(|| {
             let base = self.0.parent.deps();
             let hooks = ChildHooks {
                 hooks: base.hooks().clone(),
@@ -147,7 +154,10 @@ impl SubagentHub {
         // answer gives them the ids its parent's have.
         let deps =
             AgentDeps::new(base.with_turn_caps(child_caps), source, prompt).with_subagent(&run.id);
-        let mut opts = AgentOptions::new(model_spec).with_history(history);
+        // It routes by its name: one member for the conversation, across a
+        // restart, where its id is this process's.
+        let mut opts =
+            (AgentOptions::new(model_spec).with_history(history)).with_agent(&run.me.name);
         if let Some(effort) = effort {
             opts = opts.with_effort(effort);
         }

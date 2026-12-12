@@ -95,8 +95,14 @@ endpoint_options! {
 /// the plan chose gets one on its last block that is not thinking. Each
 /// carries its own TTL (`"ttl": "1h"` for an hour, nothing for the default
 /// five minutes). A request's
-/// [`routing_key`](haest_core::ProviderRequest::routing_key) is dropped:
-/// the Messages API has no routing field. `max_tokens` defaults to
+/// [`routing_key`](haest_core::ProviderRequest::routing_key) is dropped
+/// from the body: the Messages API has no routing field. A session header
+/// the options name carries the agent's routing key
+/// ([`agent_routing_key`](haest_core::ProviderRequest::agent_routing_key)),
+/// except Claude Code's own on a Claude.ai subscription, which names the
+/// conversation: the routing key as it is, with a subagent's
+/// [`agent`](haest_core::ProviderRequest::agent) in
+/// `x-claude-code-agent-id`, as Claude Code sends them. `max_tokens` defaults to
 /// 32,000 (also for a cap of 0). Effort becomes adaptive thinking with the
 /// effort level, or for models from before it (Claude 4.5 and older) a
 /// thinking budget of 2,048 tokens for low up to 31,999 for max, kept below
@@ -249,21 +255,29 @@ impl AnthropicProvider {
             &[],
         )
         .with_header("anthropic-version", API_VERSION);
-        post = if self.opts.auth_scheme == AuthScheme::OAuthBearer {
+        let oauth = self.opts.auth_scheme == AuthScheme::OAuthBearer;
+        post = if oauth {
             let post = post
                 .with_header("user-agent", OAUTH_USER_AGENT)
                 .with_header("x-app", "cli")
                 .with_header("anthropic-dangerous-direct-browser-access", "true");
+            let post = match &req.agent {
+                Some(agent) => post.with_header("x-claude-code-agent-id", agent),
+                None => post,
+            };
             OAUTH_BETAS.into_iter().fold(post, with_beta)
         } else {
             post
         };
         let post = configured(post, &self.opts.headers);
-        let post = with_session_header(
-            post,
-            self.opts.session_header.as_deref(),
-            req.routing_key.as_deref(),
-        );
+        // Claude Code's session header names the conversation, the same for
+        // its every agent; a gateway's routes each agent to its own cache.
+        let key = if oauth {
+            req.routing_key.clone()
+        } else {
+            req.agent_routing_key()
+        };
+        let post = with_session_header(post, self.opts.session_header.as_deref(), key.as_deref());
         if sends_tool_changes(req) {
             with_beta(post, INLINE_TOOLS_BETA)
         } else {

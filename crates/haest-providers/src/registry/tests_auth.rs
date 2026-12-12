@@ -50,6 +50,30 @@ async fn a_claude_ai_oauth_token_is_a_bearer_token_with_claude_codes_headers() {
     }
 }
 
+/// T143: Claude Code's session header names the conversation, so a
+/// subagent's request sends the conversation's key there as it is, and
+/// its own name as `x-claude-code-agent-id`, as Claude Code sends a
+/// subagent's. Main's sends no agent id.
+#[tokio::test]
+async fn a_subagents_oauth_request_names_the_conversation_and_itself() {
+    let t = FakeHttp::new([ok_reply("anthropic:"), ok_reply("anthropic:")]);
+    let pairs = [("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")];
+    let reg = over(ProviderRegistry::new(keys(&pairs)), &t);
+    let r = reg
+        .resolve("anthropic:claude-sonnet-5-5")
+        .expect("resolves");
+    let main = request(r.model()).with_routing_key("session-1");
+    let _ = collect(r.provider().stream(main.clone())).await;
+    let _ = collect(r.provider().stream(main.with_agent("helper-1"))).await;
+    let sent = t.requests();
+    let headers = |name: &str| -> Vec<_> { sent.iter().map(|r| r.header(name)).collect() };
+    assert_eq!(
+        headers("x-claude-code-session-id"),
+        [Some("session-1"), Some("session-1")]
+    );
+    assert_eq!(headers("x-claude-code-agent-id"), [None, Some("helper-1")]);
+}
+
 #[tokio::test]
 async fn a_gateway_bearer_token_wins_and_gets_no_claude_code_headers() {
     let req = request_with(&[

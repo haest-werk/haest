@@ -11,6 +11,7 @@ mod loop_hooks;
 mod options;
 mod post;
 mod quiet_nudge;
+mod routing;
 mod rules;
 mod schema;
 mod script;

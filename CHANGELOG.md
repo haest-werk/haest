@@ -1266,19 +1266,35 @@ terminal's question apart from an approval (Fixes, below).
   (OpenCode Go's `x-opencode-session`) every subagent's first request was
   refused with `400 Request is missing x-opencode-session` (T143), and on
   OpenRouter no subagent request had a `session_id`, so its prompt cache
-  hits were down to chance. Only
-  main's agent had a key: the runtime set it on main's `AgentOptions`,
-  which the subagent hub never sees. The conversation's key now lives on
-  its deps (`SharedDeps::with_routing_key`, new, read back with
-  `SharedDeps::routing_key`), and every agent built on them routes by it:
-  the conversation's own agent by the key itself, a subagent
-  (`AgentDeps::with_subagent`) by the key with `/<its id>` after it, so
-  its prompt cache routes with itself, as OpenCode's own client gives a
-  child session its own id. A key set on `AgentOptions::with_routing_key`
-  still wins. haest-runtime sets the session id there instead of on
-  main's options. Two calls outside the loop route too: compaction's
-  standalone (cold) summary sends the agent's key, and WebFetch's prompt
-  run sends `<session id>/web-fetch`.
+  hits were down to chance. Only main's agent had a key: the runtime set
+  it on main's `AgentOptions`, which the subagent hub never sees.
+  - The conversation's key now lives on its deps: `SharedDeps::with_routing_key`
+    (new, read back with `SharedDeps::routing_key`), and the same setter on
+    `AgentDeps` (new, from the one list of shared setters; it sets the
+    shared part's key). Every agent built on them sends it as
+    `ProviderRequest::routing_key`, unchanged for main and every
+    subagent, unless its options name their own
+    (`AgentOptions::with_routing_key`, which now wins over the deps' key;
+    `AgentOptions::routing_key` reads back the key set there, None for the
+    deps').
+  - A subagent's requests name it: `ProviderRequest::agent` (new, with
+    `with_agent`), from `AgentOptions::with_agent` (new), else its
+    `AgentDeps::with_subagent` id. haest-tools' hub names each subagent by
+    its name (`helper-1`), one member for the session and the same after a
+    restart. A member that brings its own `SharedDeps` with no key routes
+    by the conversation's.
+  - A provider that routes each agent apart sends
+    `ProviderRequest::agent_routing_key` (new): `<key>/<agent>`, the key
+    alone for main. That is OpenRouter's `session_id` and a providers.json
+    `sessionHeader`, so a subagent's cache routes with itself, as
+    OpenCode's own client gives a child session its own id. On a Claude.ai
+    subscription (OAuth), `x-claude-code-session-id` carries the
+    conversation's key as it is, for every agent and side call, and a
+    subagent's requests add `x-claude-code-agent-id: <its name>`, as
+    Claude Code 2.1.327 sends them.
+  - Two calls outside the loop route too: compaction's standalone (cold)
+    summary goes as the agent's loop requests go, and WebFetch's prompt run
+    routes by the session id, as a side call of no agent.
 - haest-gui: the stream drew a person's line, the model's answer and
   thinking, a tool's result, the guard's nudge and the lines the window
   says itself (a refusal's reason a haest gave) as they came, so a bidi

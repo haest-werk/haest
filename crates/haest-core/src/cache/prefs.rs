@@ -10,16 +10,18 @@ use crate::{
     provider::{ProviderRequest, ToolSpec},
 };
 
-/// The cache policy and the routing key a new agent starts with; None is
-/// the default policy, [`CachePlan::default`].
+/// The cache policy, the routing key and the agent a new agent starts with;
+/// None is the default policy, [`CachePlan::default`], and the deps' key
+/// and subagent ([`Agent::new`]).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CachePrefs {
     pub(crate) policy: Option<CachePolicyRef>,
     pub(crate) routing_key: Option<String>,
+    pub(crate) agent: Option<String>,
 }
 
 /// Two options are equal when they hold the same policy (one handle a clone
-/// of the other, or both the default) and the same routing key.
+/// of the other, or both the default), the same routing key and agent.
 impl PartialEq for CachePrefs {
     fn eq(&self, other: &Self) -> bool {
         let same_policy = match (&self.policy, &other.policy) {
@@ -27,17 +29,19 @@ impl PartialEq for CachePrefs {
             (Some(a), Some(b)) => CachePolicyRef::ptr_eq(a, b),
             _ => false,
         };
-        same_policy && self.routing_key == other.routing_key
+        same_policy && self.routing_key == other.routing_key && self.agent == other.agent
     }
 }
 
-/// An agent's prompt cache: its policy and routing key, the plan its last
-/// loop request sent, when the cache was last used, whether idle ticks are
-/// due, and what the human was already told.
+/// An agent's prompt cache: its policy, routing key and agent, the plan its
+/// last loop request sent, when the cache was last used, whether idle ticks
+/// are due, and what the human was already told.
 #[derive(Debug)]
 pub(crate) struct CacheState {
     pub(crate) policy: CachePolicyRef,
     pub(crate) routing_key: Option<String>,
+    /// Which agent of the conversation this is ([`ProviderRequest::agent`]).
+    pub(crate) agent: Option<String>,
     pub(crate) last_plan: Option<CachePlan>,
     /// When the loop's last answered model call started (ms since the
     /// epoch): where the human's idle time is counted from.
@@ -62,6 +66,7 @@ impl CacheState {
         Self {
             policy: prefs.policy.unwrap_or_else(|| CachePlan::default().into()),
             routing_key: prefs.routing_key,
+            agent: prefs.agent,
             last_plan: None,
             last_call_ms: None,
             last_refresh_ms: None,
@@ -109,12 +114,12 @@ impl AgentOptions {
     /// The same, with `key` as each model call's routing key
     /// ([`ProviderRequest::routing_key`](crate::ProviderRequest::routing_key)):
     /// OpenRouter keeps requests with the same key on the provider holding
-    /// their cache. Without it the agent routes by its deps' key
-    /// ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key), which a
-    /// host sets for the conversation, a subagent's with its id after it),
-    /// and with neither none is sent. It is never a cache key:
-    /// what keeps one cache apart from another on OpenAI's own API is the
-    /// policy's [`CachePlan::partition_key`].
+    /// their cache. Without it the agent routes by its deps' key, the
+    /// conversation's ([`SharedDeps::routing_key`](crate::SharedDeps::routing_key)),
+    /// and with neither none is sent. Either way a subagent's requests carry
+    /// its [`agent`](Self::with_agent) beside the key. It is never a cache
+    /// key: what keeps one cache apart from another on OpenAI's own API is
+    /// the policy's [`CachePlan::partition_key`].
     ///
     /// ```
     /// use haest_core::AgentOptions;
@@ -128,14 +133,27 @@ impl AgentOptions {
         self
     }
 
+    /// The same, as the subagent `name` of its conversation: each request
+    /// carries it ([`ProviderRequest::agent`](crate::ProviderRequest::agent)),
+    /// so a provider that routes each agent apart routes this one by its own
+    /// key. A name that stays the same for the conversation, across a
+    /// restart, keeps it routed where its cache is. Without it a subagent
+    /// goes by its deps' id ([`AgentDeps::with_subagent`](crate::AgentDeps::with_subagent)),
+    /// and the conversation's own agent by none.
+    #[must_use]
+    pub fn with_agent(mut self, name: impl Into<String>) -> Self {
+        self.cache.agent = Some(name.into());
+        self
+    }
+
     /// The cache policy set; None is the default. Becomes
     /// [`Agent::cache_policy`].
     pub fn cache_policy(&self) -> Option<&CachePolicyRef> {
         self.cache.policy.as_ref()
     }
 
-    /// The routing key set here; None = the deps' ([`Agent::new`]).
-    /// Becomes [`Agent::routing_key`].
+    /// The routing key set here; None = the deps', the conversation's
+    /// ([`Agent::new`]). Becomes [`Agent::routing_key`].
     pub fn routing_key(&self) -> Option<&str> {
         self.cache.routing_key.as_deref()
     }

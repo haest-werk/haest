@@ -100,10 +100,12 @@ macro_rules! endpoint_options {
                 self
             }
 
-            /// These options sending the request's routing key (the
-            /// conversation's session id) as the header `name`, so a gateway
-            /// that routes by it keeps one conversation on one upstream
-            /// (OpenCode's needs `x-opencode-session`). A request with no
+            /// These options sending the request's agent routing key (the
+            /// conversation's session id, with a subagent's name after it:
+            /// [`ProviderRequest::agent_routing_key`](::haest_core::ProviderRequest::agent_routing_key))
+            /// as the header `name`, so a gateway that routes by it keeps
+            /// each agent of a conversation on one upstream (OpenCode's
+            /// needs `x-opencode-session`). A request with no
             /// routing key sends no such header, and one goes on last: it
             /// replaces a static header of the same name
             /// ([`with_header`](Self::with_header)). Through haest's own

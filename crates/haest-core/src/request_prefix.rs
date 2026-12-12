@@ -38,6 +38,9 @@ pub(crate) struct RequestPrefix {
     /// The conversation's routing key; None sends none
     /// ([`ProviderRequest::routing_key`]).
     pub(crate) routing_key: Option<String>,
+    /// Which agent sends it; None = the conversation's own
+    /// ([`ProviderRequest::agent`]).
+    pub(crate) agent: Option<String>,
 }
 
 impl RequestPrefix {
@@ -62,6 +65,7 @@ impl RequestPrefix {
             web_search: self.web_search,
             cache: CachePlan::default(),
             routing_key: self.routing_key,
+            agent: self.agent,
             prewarm: false,
         }
     }
@@ -70,8 +74,8 @@ impl RequestPrefix {
 /// The prefix for one call of `resolved` (what `spec` resolved to): the
 /// system prompt built now, the tools [`ToolSource::tools`](crate::ToolSource::tools)
 /// advertises now, `effort` fitted to what the model takes, and the deps'
-/// thinking display, output cap and web search; no routing key or tool baseline, which
-/// the agent sets.
+/// thinking display, output cap and web search; no routing key, agent or
+/// tool baseline, which the agent sets.
 pub(crate) async fn build_request_prefix(
     deps: &AgentDeps,
     spec: &str,
@@ -103,5 +107,6 @@ pub(crate) async fn build_request_prefix(
         max_tokens: deps.shared().max_output_tokens(),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
+        agent: None,
     }
 }

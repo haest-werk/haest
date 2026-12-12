@@ -24,6 +24,7 @@ pub(crate) struct Basis<'a> {
     pub(crate) model_spec: &'a str,
     pub(crate) effort: Option<Effort>,
     pub(crate) routing_key: Option<&'a str>,
+    pub(crate) agent: Option<&'a str>,
     /// The conversation's history: where a recorded tool baseline is read.
     pub(crate) history: &'a [Message],
     /// The tool baseline the last answered loop call sent, and the model
@@ -42,13 +43,14 @@ pub(crate) struct LoopRequest {
 impl Basis<'_> {
     /// Everything a model call of `resolved` sends ahead of the history: the
     /// system prompt and the tools built now, the effort fitted, the routing
-    /// key, and for a model that takes mid-conversation tool changes the
+    /// key and the agent, and for a model that takes mid-conversation tool changes the
     /// conversation's tool baseline, so every request of the conversation
     /// sends the same `tools`.
     pub(crate) async fn prefix(&self, resolved: &ResolvedModel) -> RequestPrefix {
         let built = build_request_prefix(self.deps, self.model_spec, resolved, self.effort).await;
         RequestPrefix {
             routing_key: self.routing_key.map(str::to_string),
+            agent: self.agent.map(str::to_string),
             tool_baseline: self.tool_baseline(&built.tools),
             ..built
         }
@@ -111,6 +113,7 @@ impl Agent {
             model_spec: &self.model_spec,
             effort: self.effort,
             routing_key: self.cache.routing_key.as_deref(),
+            agent: self.cache.agent.as_deref(),
             history: &self.history,
             sent_baseline: self.cache.tool_baseline.as_ref(),
             policy: &self.cache.policy,
