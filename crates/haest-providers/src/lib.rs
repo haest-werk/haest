@@ -241,6 +241,8 @@ pub use haest_http as http;
 #[cfg(test)]
 mod driver_tests;
 #[cfg(test)]
+mod effort_tests;
+#[cfg(test)]
 mod estimate_tests;
 #[cfg(test)]
 mod media_tests;

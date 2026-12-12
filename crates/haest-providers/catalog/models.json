@@ -1255,6 +1255,16 @@
           ],
           "contextWindow": 1050000,
           "maxOutputTokens": 128000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
           "pricing": {
             "input": 8,
             "cachedInput": 0.4,
@@ -1279,6 +1289,16 @@
             "file"
           ],
           "contextWindow": 1050000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
           "pricing": {
             "input": 2,
             "cachedInput": 0.1,
@@ -1303,6 +1323,16 @@
             "file"
           ],
           "contextWindow": 1050000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
           "pricing": {
             "input": 2,
             "cachedInput": 0.1,

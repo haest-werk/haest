@@ -1378,6 +1378,15 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-providers: `effort = off` on a direct OpenAI model that cannot stop
+  thinking was sent as `reasoning.effort: "none"`, a 400 on every turn.
+  Their catalog rows had no `reasoning` block, so haest took them for models
+  that may stop thinking. `openai:gpt-6.3-astra`, `openai:gpt-6.2-sol` and
+  `openai:gpt-6.1-sol` now say `mandatory` with the levels `max` to `low`,
+  as OpenRouter's `/api/v1/models` serves each one (2026-12-12) and haest's
+  own OpenRouter rows of 6.3 Astra and 6.2 Sol list them: `off` becomes
+  `low` and haest says so. `openai:gpt-6-luna` stays as it was, as
+  OpenRouter says it may stop thinking.
 - haest-core, haest-runtime, haest-tools: a subagent's requests ignored the
   `[cache]` setting and always went out on the default plan (every
   breakpoint for five minutes), whatever `system`, `tools`, `history` and

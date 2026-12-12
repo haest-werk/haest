@@ -45,8 +45,8 @@ impl Tool for Named {
 }
 
 /// An agent on `spec` whose tools are `live`, sending through `http`, every
-/// key set, the catalog's facts (no nudge), web search on, an effort and a routing key.
-fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
+/// key set, the catalog's facts (no nudge), web search on, `effort` and a routing key.
+pub(crate) fn agent_at(http: &FakeHttp, spec: &str, live: &LiveTools, effort: Effort) -> Agent {
     let keys: HashMap<String, String> = [
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
@@ -63,12 +63,17 @@ fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
         .with_facts(Unnudged(CatalogFacts::new(CustomProviders::new())))
         .with_web_search(WebSearchOptions::new(WebSearchEngine::Native));
     let opts = AgentOptions::new(spec)
-        .with_effort(Effort::High)
+        .with_effort(effort)
         .with_routing_key("conversation-1");
     Agent::new(AgentDeps::new(shared, live.clone(), "sys"), opts)
 }
 
-async fn turn(agent: &mut Agent, input: &str) {
+/// [`agent_at`] at `high`.
+fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
+    agent_at(http, spec, live, Effort::High)
+}
+
+pub(crate) async fn turn(agent: &mut Agent, input: &str) {
     let end = agent.run(input, &mut Vec::<LoopEvent>::new()).await;
     assert_eq!(end.error, None);
 }
