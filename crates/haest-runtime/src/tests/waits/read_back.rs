@@ -137,3 +137,24 @@ async fn a_refused_write_the_file_cannot_check_is_unknown() {
     one_wake(&rt, &mem, 8).await;
     goes_on_with(&mut rt, &model, 8).await;
 }
+
+/// The human types over a turn that waits, the wait's end is refused (a
+/// full disk), and the file cannot be read after: whether it landed is
+/// unknown, so the input comes back unread with no model call, and the
+/// turn still waits.
+#[tokio::test]
+async fn typed_input_over_a_refused_write_the_file_cannot_check_comes_back_unread() {
+    let full = Arc::new(AtomicBool::new(false));
+    let mut fs = Fills::new(&full);
+    fs.fail_reads_after = Some((r#""wait":"message""#, READ_BACK_ATTEMPTS));
+    let (mut rt, model, mem) = waiting_on_go(fs).await;
+
+    full.store(true, Ordering::SeqCst);
+    let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    assert_eq!(model.requests().len(), 1, "no model call");
+    let file = file_text(&rt, &mem).await;
+    assert!(!file.contains(r#""wait":"message""#), "{file}");
+}

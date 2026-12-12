@@ -2,7 +2,7 @@
 //! session file. A read that fails then writes nothing and says so
 //! (`WakeError::Read`); a wake another writer already put in the file is
 //! found; a waiting run only the file holds is reloaded; and typed input
-//! over a run the file shows ended still runs.
+//! over a run the file shows ended runs as a turn of its own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -133,13 +133,14 @@ async fn a_reload_that_cannot_read_writes_nothing() {
 }
 
 /// Memory says the turn waits, but the file shows its run ended. The
-/// wake's sync finds nothing waiting, and the human's input still runs:
-/// it is neither refused nor handed back unread.
+/// wake's sync finds nothing waiting, and the human's input runs as a
+/// turn of its own. Steered into the ended run, it came back unread with
+/// the run's stored end and no model call.
 #[tokio::test]
-async fn input_over_a_run_the_file_shows_ended_still_runs() {
+async fn input_over_a_run_the_file_shows_ended_runs_as_its_own_turn() {
     let (mut rt, model, mem) = waiting_on_go(fills()).await;
     let run = rt.waiting().unwrap().run.as_str().to_string();
-    let ended = json!({"type": "run_end", "t": 999, "key": run, "stop_reason": "end_turn"});
+    let ended = json!({"type": "run_end", "t": 999, "key": run, "stopReason": "end_turn"});
     plant(&rt, &mem, ended).await;
 
     let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
@@ -148,4 +149,26 @@ async fn input_over_a_run_the_file_shows_ended_still_runs() {
     assert!(rt.waiting().is_none(), "nothing waits");
     let asked = format!("{:?}", model.requests()[1].messages.last());
     assert!(asked.contains("typed"), "{asked}");
+}
+
+/// The human types over a turn that waits and the wake's sync cannot read
+/// the file: nothing is written, the input comes back unread with no
+/// model call, and the turn still waits. Once the file reads, the same
+/// input ends the wait and is read.
+#[tokio::test]
+async fn typed_input_whose_sync_cannot_read_comes_back_unread() {
+    let fs = fills();
+    let fail_reads = fs.fail_reads.clone();
+    let (mut rt, model, _mem) = waiting_on_go(fs).await;
+
+    fail_reads.store(1, Ordering::SeqCst);
+    let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    assert_eq!(model.requests().len(), 1, "no model call");
+
+    let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+    assert_eq!(model.requests().len(), 2, "the input was read");
 }

@@ -101,8 +101,12 @@ impl Faulty {
 #[async_trait]
 impl Fs for Faulty {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if self.fail_reads.load(Ordering::SeqCst) > 0 {
-            self.fail_reads.fetch_sub(1, Ordering::SeqCst);
+        let take = |n: usize| n.checked_sub(1);
+        if self
+            .fail_reads
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, take)
+            .is_ok()
+        {
             return Err(io::Error::other("Input/output error"));
         }
         let then = self.on_read.lock().unwrap().take();

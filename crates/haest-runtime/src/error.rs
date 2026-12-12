@@ -157,11 +157,12 @@ pub enum WakeError {
     Read(#[source] io::Error),
     /// The write reported failure and the session file cannot be
     /// read to tell whether the wait's end landed: whether it was
-    /// taken is unknown. Do not send it again until the file can be
-    /// read.
+    /// taken is unknown. Sending it again is safe: while the file
+    /// cannot be read nothing is written ([`WakeError::Read`]), and once
+    /// it reads, an event that landed is answered [`WakeError::Woken`].
     #[error(
-        "the wake may or may not be recorded: the session file cannot be read; do not send it \
-         again until the file can be read"
+        "the wake may or may not be recorded: the session file cannot be read; send it again \
+         once it can, and an event that landed is answered as woken"
     )]
     Unknown,
 }

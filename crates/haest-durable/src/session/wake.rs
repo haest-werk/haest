@@ -6,7 +6,7 @@ use std::io;
 use haest_core::run::{RecordError, RunKey, RunStoreRef};
 
 use super::DurableSession;
-use crate::Woken;
+use crate::{MAX_PAYLOAD_BYTES, Woken};
 
 /// Attempts at reading a wake back after recording it, before memory
 /// takes a write that reported success as the truth. The retry covers a
@@ -20,9 +20,9 @@ const READ_BACK_ATTEMPTS: usize = 3;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum WakeError {
-    /// The wait is already woken.
+    /// The wait is already woken: a second wake would never be read.
     #[error("the wait is already woken")]
-    AlreadyWoken,
+    Woken,
     /// Nothing waits.
     #[error("nothing waits")]
     NotWaiting,
@@ -33,6 +33,15 @@ pub enum WakeError {
         event: String,
         /// The one it waits for; None when it waits only for a time.
         waits_for: Option<String>,
+    },
+    /// The event's payload is over [`MAX_PAYLOAD_BYTES`] of JSON: the
+    /// model reads it whole.
+    #[error("the payload is {bytes} bytes of JSON, over the {max} a wait takes")]
+    TooBig {
+        /// The payload's size, as JSON.
+        bytes: usize,
+        /// The most a wait takes.
+        max: usize,
     },
     /// The session file could not be read before anything was written:
     /// nothing was recorded, and the same wake can be sent again once
@@ -48,7 +57,10 @@ pub enum WakeError {
     #[error("the wait's end is not in the session file after its write")]
     NotShown,
     /// The write reported failure and the file cannot be read to tell
-    /// whether it landed: whether the wake was taken is unknown.
+    /// whether it landed: whether the wake was taken is unknown. Sending
+    /// it again is safe: while the file cannot be read nothing is
+    /// written ([`WakeError::Read`]), and once it reads, a wake that
+    /// landed is answered [`WakeError::Woken`].
     #[error("the wake may or may not be recorded: the session file cannot be read")]
     Unknown,
 }
@@ -65,7 +77,7 @@ impl DurableSession {
     ///
     /// The file is the truth. Before writing, memory is brought up to date
     /// with it: a wake already in the file is answered
-    /// [`WakeError::AlreadyWoken`] and never joined by a second, and a
+    /// [`WakeError::Woken`] and never joined by a second, and a
     /// waiting run only the file holds (memory lost it to a failed read) is
     /// found. After writing, the record counts once the file shows it,
     /// whatever its write reported. When the file cannot be read back after
@@ -74,9 +86,10 @@ impl DurableSession {
     ///
     /// # Errors
     ///
-    /// [`WakeError::NotWaiting`], [`WakeError::AlreadyWoken`] and
-    /// [`WakeError::OtherEvent`] for the states, and
-    /// [`WakeError::Read`] when the file cannot be read first: nothing is
+    /// [`WakeError::NotWaiting`], [`WakeError::Woken`] and
+    /// [`WakeError::OtherEvent`] for the states, [`WakeError::TooBig`] for
+    /// an event's payload, and [`WakeError::Read`] when the file cannot be
+    /// read first: nothing is
     /// written in any of these. After the write, [`WakeError::Write`] or
     /// [`WakeError::NotShown`] when the file does not show the record, and
     /// [`WakeError::Unknown`] when a write that reported failure cannot be
@@ -85,21 +98,26 @@ impl DurableSession {
         let run = self.waiting.as_ref().map(|w| (w.run.clone(), w.woken));
         match run {
             // Taken already, whether or not the file reads now.
-            Some((_, true)) => return Err(WakeError::AlreadyWoken),
+            Some((_, true)) => return Err(WakeError::Woken),
             Some((run, false)) => _ = self.waits(&run).await.map_err(WakeError::Read)?,
             None => self.reload_waiting().await.map_err(WakeError::Read)?,
         }
         let waiting = self.waiting.clone().ok_or(WakeError::NotWaiting)?;
         if waiting.woken {
-            return Err(WakeError::AlreadyWoken);
+            return Err(WakeError::Woken);
         }
-        if let Woken::Event { event, .. } = &woken
-            && !waiting.waits_for(event)
-        {
-            return Err(WakeError::OtherEvent {
-                event: event.clone(),
-                waits_for: waiting.event.clone(),
-            });
+        if let Woken::Event { event, payload } = &woken {
+            if !waiting.waits_for(event) {
+                return Err(WakeError::OtherEvent {
+                    event: event.clone(),
+                    waits_for: waiting.event.clone(),
+                });
+            }
+            let bytes = payload.to_string().len();
+            if bytes > MAX_PAYLOAD_BYTES {
+                let max = MAX_PAYLOAD_BYTES;
+                return Err(WakeError::TooBig { bytes, max });
+            }
         }
         let store = RunStoreRef::new(self.store.clone());
         let wrote = waiting.wake(&store, woken).await;

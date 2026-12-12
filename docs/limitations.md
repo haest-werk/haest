@@ -272,11 +272,13 @@ Sessions:
   the write is `WakeError::Read`: nothing was written, and the event
   can be sent again. When the write reported failure
   and the file cannot be read to tell, the wake is refused as
-  unknown (`WakeError::Unknown`): do not send it again until the
-  file can be read. If such a wake did land and the process
-  restarts before it is sent again, the resumed turn still answers
-  the Wait from the file (a message came, though the sender was
-  told not to send it): the cost of never sending it twice. A
+  unknown (`WakeError::Unknown`). Sending it again is safe: while
+  the file cannot be read nothing is written (`WakeError::Read`),
+  and once it reads, a wake that landed is answered as woken
+  (`WakeError::Woken`). If such a wake did land and the process
+  restarts first, the resumed turn answers the Wait from the file
+  with what woke it (the event and its payload, or that a message
+  came). A
   host's own waker
   that rings early prints "The wait is over" on each early ring.
 - Durable runs, as built: a run whose input never landed (killed right
