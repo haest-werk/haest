@@ -363,7 +363,8 @@ The `claude` and `full` profiles turn on every new setting that is off by
 default, so a program that drives haest with one gets each new behavior as
 it lands, the CHANGELOG naming it. Among them is `tool_guidance`: the Agent
 and Bash descriptions teach when to start a subagent, how to brief one, and
-how to wait for a condition. To keep one off, set it under
+how to wait for a condition, and Bash asks for its `description` on every
+call. To keep one off, set it under
 `[profiles.claude]`.
 
 That context costs tokens on every call. One "reply ok" turn on this machine

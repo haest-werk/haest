@@ -219,15 +219,29 @@ fn a_program_reads_its_own_description_of_bash() {
     assert_ne!(bash.program_description(), bash.description());
 }
 
-/// T164: guidance changes what Bash says even with no background jobs (it
-/// asks for `description` on every call), and never its schema: the param
-/// stays optional, as Claude Code has it.
+/// T164: guidance adds to what Bash says even with no background jobs (it
+/// asks for `description` on every call), and never changes its schema: the
+/// param stays optional, as Claude Code has it.
 #[test]
-fn guidance_changes_bash_text_without_jobs_and_never_its_schema() {
+fn guidance_adds_to_bash_text_without_jobs_and_never_changes_its_schema() {
     let bash = |on: bool| BashTool::new(BashOptions::default().with_guidance(on));
     let (off, on) = (bash(false), bash(true));
     assert_ne!(off.description(), on.description());
     assert_eq!(off.parameters(), on.parameters());
     assert!(on.parameters()["properties"]["description"].is_object());
     assert_eq!(on.parameters()["required"], serde_json::json!(["command"]));
+}
+
+/// T81: with background jobs, guidance is what teaches waiting; off, Bash
+/// keeps 0.8.0's plain background text.
+#[test]
+fn with_jobs_guidance_picks_the_waiting_text() {
+    let bash = |on: bool| {
+        let jobs = crate::jobs::JobHub::new(crate::inbox::NoInbox);
+        BashTool::new(BashOptions::default().with_jobs(jobs).with_guidance(on)).description()
+    };
+    let (off, on) = (bash(false), bash(true));
+    assert!(on.contains(super::wait::BACKGROUND));
+    assert!(off.contains(super::wait::BACKGROUND_PLAIN));
+    assert!(!off.contains(super::wait::BACKGROUND));
 }

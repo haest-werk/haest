@@ -90,7 +90,8 @@ impl BashOptions {
         self.jobs.as_ref()
     }
 
-    /// Whether the description asks for `description` on every call and,
+    /// Whether Bash's tool description asks for the `description` parameter
+    /// on every call and,
     /// with background jobs on, teaches waiting: a command that waits for a
     /// condition runs in the background, never a foreground sleep. Off by
     /// default, which keeps haest 0.8.0's text;

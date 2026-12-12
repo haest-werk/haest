@@ -44,8 +44,9 @@ fn bash_says_the_configured_timeouts() {
     );
 }
 
-/// T81: with background jobs, `tool_guidance` changes what Bash says (how
-/// to wait) and its tool guide line (V7), and nothing else about it.
+/// T81: with background jobs, `tool_guidance` reaches Bash: it changes what
+/// Bash says and its tool guide line (V7), and nothing else about it. Which
+/// text it picks is haest-tools' `with_jobs_guidance_picks_the_waiting_text`.
 #[test]
 fn tool_guidance_reaches_bash_with_background_jobs() {
     let bash = |tool_guidance: bool| {

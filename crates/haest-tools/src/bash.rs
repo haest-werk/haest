@@ -192,7 +192,7 @@ impl Tool for BashTool {
             String::new()
         };
         // With guidance on, every call says what it does, as Claude Code
-        // asks of its Bash: the human reads that line, not the command.
+        // asks of its Bash; a background job is named by it.
         let describe = if self.guidance {
             " Set description on every call: what the command does, in a few clear words of active voice (\"Run the workspace tests\", \"Show the working tree status\")."
         } else {
