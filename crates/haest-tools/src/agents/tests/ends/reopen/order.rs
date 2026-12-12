@@ -17,7 +17,7 @@ use super::{
     },
     MSG, NAME, always_capped, answers_after, finished, glob,
     kept::{AGAIN, shape},
-    reopenable, starts_in_background, stopped_early, told,
+    reopenable, reopenable_no_wake, starts_in_background, stopped_early, told,
 };
 use crate::agents::{AgentError, MAIN_AGENT};
 
@@ -86,7 +86,7 @@ async fn a_message_while_a_refused_reopen_started_reaches_the_next_reopen() {
         *seen.lock().unwrap() |= told(req, LATE);
         say("done")
     });
-    let mut r = Rig::with_lifecycle(starts_in_background(), member, reopenable(1), l);
+    let mut r = Rig::with_lifecycle(starts_in_background(), member, reopenable_no_wake(1), l);
     // The spawn's start.
     starts.notify_one();
     r.turn("go").await;
@@ -125,7 +125,7 @@ async fn a_reopen_running_at_a_clear_is_not_kept_after_it() {
         ..Lifecycle::default()
     });
     let main = starts_in_background();
-    let mut r = Rig::with_lifecycle(main, always_capped(), reopenable(2), l);
+    let mut r = Rig::with_lifecycle(main, always_capped(), reopenable_no_wake(2), l);
     // The spawn's start.
     starts.notify_one();
     r.turn("go").await;
@@ -164,7 +164,7 @@ async fn a_message_while_a_reopen_starts_reaches_that_reopen() {
         if read { say("done") } else { glob(n) }
     });
     let main = starts_in_background();
-    let mut r = Rig::with_lifecycle(main, member, reopenable(1), l.clone());
+    let mut r = Rig::with_lifecycle(main, member, reopenable_no_wake(1), l.clone());
     // The spawn's start.
     starts.notify_one();
     r.turn("go").await;

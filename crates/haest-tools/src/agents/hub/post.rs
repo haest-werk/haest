@@ -2,12 +2,10 @@
 //! ended, kept and reopened by it, reopen.rs), whose card a message to main
 //! goes on, and a background answer on its way back.
 
-use tokio::time::Instant;
-
 use super::{Open, SubagentHub, reopen::Taken};
 use crate::agents::{
     AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
-    members::{Reseated, Status},
+    members::{Moment, Reseated, Status},
     run::Run,
 };
 
@@ -48,6 +46,13 @@ impl SubagentHub {
         let ledger = (self.0.caps.resumes > 0)
             .then(|| self.0.parent.deps().ledger().cloned())
             .flatten();
+        // An agent's message that does not wake the member up finds it hot or
+        // is refused (T148); the person's own message is its own say. Its
+        // moment is read before the table is locked, as the host's clock is.
+        let unwoken = (!message.wake_up
+            && matches!(from, Sender::Agent(_))
+            && !self.0.caps.wake_after.is_zero())
+        .then(|| Moment::now(self.0.parent.deps().clock()));
         let mut members = self.lock_members();
         if let Some(m) = members.get_mut(to).filter(|m| m.status == Status::Running) {
             m.steer(body);
@@ -63,9 +68,6 @@ impl SubagentHub {
         }
         // The person writes for main; any other agent is a peer.
         let from_main = !matches!(from, Sender::Agent(name) if name != MAIN_AGENT);
-        // An agent's message that does not wake the member up finds it hot or
-        // is refused (T148); the person's own message is its own say.
-        let unwoken = (!message.wake_up && matches!(from, Sender::Agent(_))).then(Instant::now);
         let given = self.reopen_budget(message.budget);
         let hold = || match &given {
             Some(b) => budget::hold(ledger.as_ref(), b),

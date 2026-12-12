@@ -22,7 +22,7 @@ use super::{
         fake::Host,
         support::{Rig, Script, agent, now, say},
     },
-    MSG, NAME, answers_after, finished, main_reopens, reopenable, reopens_once,
+    MSG, NAME, answers_after, finished, main_reopens, reopenable, reopenable_no_wake, reopens_once,
     starts_in_background, stopped_early, told,
 };
 use crate::agents::{AgentDirectory, AgentError, MAIN_AGENT};
@@ -143,7 +143,7 @@ async fn a_stopped_member_is_resumed() {
             std::future::pending().await
         })
     });
-    let mut r = Rig::new(starts_in_background(), member, reopenable(1));
+    let mut r = Rig::new(starts_in_background(), member, reopenable_no_wake(1));
     r.turn("go").await;
     sleep(Duration::from_secs(1)).await;
     assert!(r.hub.stop(NAME), "it ran");

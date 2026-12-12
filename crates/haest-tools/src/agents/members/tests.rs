@@ -1,8 +1,13 @@
 use std::collections::HashSet;
 
-use tokio::time::Instant;
+use haest_core::ClockRef;
 
 use super::{super::SpawnInput, *};
+
+/// Now, on a host clock that does not move.
+fn moment() -> Moment {
+    Moment::now(&ClockRef::new(|| 1_000_000_u64))
+}
 
 fn named(name: &str) -> SpawnInput {
     SpawnInput {
@@ -100,7 +105,7 @@ fn kept(name: &str) -> Kept {
         model_spec: "fake:m".into(),
         history: Some(Vec::new()),
         last_turn: String::new(),
-        ended: Some(Instant::now()),
+        ended: Some(moment()),
         cached: true,
         history_tokens: 0,
         reopened: 0,
@@ -186,7 +191,7 @@ fn a_restored_member_is_cold_and_needs_the_flag() {
     let caps = SubagentCaps::default();
     let mut members = Members::default();
     assert!(members.restore_kept(card("scout"), caps.resumes));
-    let now = Some(Instant::now());
+    let now = Some(moment());
     let taken = members.take_kept("scout", &caps, "r", true, now, || Ok(None));
     assert!(
         matches!(taken, Err(AgentError::NeedsWakeUp { idle: None, .. })),

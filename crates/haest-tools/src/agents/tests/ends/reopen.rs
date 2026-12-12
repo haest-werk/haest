@@ -28,7 +28,7 @@ use tokio::time::{Instant, sleep};
 
 use super::{
     super::{
-        caps,
+        caps, no_wake,
         support::{Rig, Script, agent, call, now, say},
     },
     NAME, member_answers,
@@ -45,6 +45,17 @@ fn reopenable(resumes: u32) -> SubagentCaps {
         steps: 3,
         resumes,
         ..caps()
+    }
+}
+
+/// [`reopenable`] with the wake-up check off, for a test that waits longer
+/// than 4m30s between a member's end and its resume and cares for something
+/// else (T148).
+fn reopenable_no_wake(resumes: u32) -> SubagentCaps {
+    SubagentCaps {
+        steps: 3,
+        resumes,
+        ..no_wake()
     }
 }
 
@@ -235,7 +246,11 @@ async fn a_reopen_capped_again_reaches_main_once_as_stopped_early() {
 /// (`submit_answer`), exactly once.
 #[tokio::test(start_paused = true)]
 async fn a_reopen_after_mains_turn_ended_arrives_once_as_a_background_answer() {
-    let mut r = Rig::new(starts_in_background(), capped_then_done(), reopenable(1));
+    let mut r = Rig::new(
+        starts_in_background(),
+        capped_then_done(),
+        reopenable_no_wake(1),
+    );
     r.turn("go").await;
     let first = answers_after(&r, 1).await;
     assert!(first.len() == 1 && stopped_early(&first[0]), "{first:?}");

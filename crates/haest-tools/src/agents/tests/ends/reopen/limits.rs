@@ -13,7 +13,7 @@ use super::{
         lifecycle::Lifecycle,
         support::{Rig, agent, now, say},
     },
-    MSG, NAME, answers, answers_after, reopenable, starts_in_background,
+    MSG, NAME, answers, answers_after, reopenable, reopenable_no_wake, starts_in_background,
 };
 use crate::agents::{
     AgentDirectory, AgentError, AgentRef, MAIN_AGENT, SpawnInput, members::KEPT_MAX,
@@ -64,7 +64,7 @@ async fn a_message_as_an_unkept_member_ends_is_told_with_its_answer() {
         end_wait: Some(ends.clone()),
         ..Lifecycle::default()
     });
-    let mut r = Rig::with_lifecycle(starts_in_background(), answers(), reopenable(1), l);
+    let mut r = Rig::with_lifecycle(starts_in_background(), answers(), reopenable_no_wake(1), l);
     r.turn("go").await;
     sleep(Duration::from_secs(60)).await;
     ends.notify_one();

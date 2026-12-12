@@ -9,6 +9,7 @@ use std::{
 
 use haest_core::{
     Message,
+    catalog::ModelPricing,
     fs::{Fs, MemFs},
 };
 use tokio_util::sync::CancellationToken;
@@ -19,9 +20,11 @@ use super::{
         support::{Rig, Script, agent, now, say},
     },
     MSG, NAME, answers, answers_after, reopenable, told,
+    wake::Priced,
 };
 use crate::agents::{
-    AgentDirectory, AgentError, AgentRef, MAIN_AGENT, Sidechains, SpawnInput, members::KEPT_MAX,
+    AgentDirectory, AgentError, AgentMessage, AgentRef, MAIN_AGENT, Sidechains, SpawnInput,
+    members::KEPT_MAX,
 };
 
 const DIR: &str = "/s/1.d/agents";
@@ -68,9 +71,15 @@ async fn start(r: &Rig, name: &str) {
     assert!(out.is_ok(), "{out:?}");
 }
 
+/// Main's message to `name`, saying it wakes the member up: one restored
+/// from disk has no known idle time and counts as cold (T148).
+fn woken(name: &str) -> AgentMessage {
+    AgentMessage::new(agent(MAIN_AGENT), name, MSG).with_wake_up(true)
+}
+
 /// Resume `name` and wait for its answer to reach main.
 async fn resume(r: &Rig, name: &str) {
-    let said = r.deliver(agent(MAIN_AGENT), name, MSG);
+    let said = r.hub.deliver(woken(name));
     assert!(said.is_ok(), "{said:?}");
     assert!(r.hub.settled(Duration::from_secs(60)).await);
 }
@@ -183,7 +192,7 @@ async fn a_history_that_cannot_be_read_is_told_and_the_member_stays_kept() {
     assert_eq!(again.hub.restore_ended().await, 1);
     let history = Path::new(DIR).join(format!("{NAME}.0.json"));
     fs.write(&history, b"not json").await.unwrap();
-    let said = again.deliver(agent(MAIN_AGENT), NAME, MSG);
+    let said = again.hub.deliver(woken(NAME));
     assert!(said.is_ok(), "{said:?}");
     assert!(again.hub.settled(Duration::from_secs(60)).await);
     let all = answers_after(&again, 1).await;
@@ -195,7 +204,29 @@ async fn a_history_that_cannot_be_read_is_told_and_the_member_stays_kept() {
     // Mended, it resumes: still kept.
     let mended = serde_json::to_vec(&[Message::user(BRIEF)]).unwrap();
     fs.write(&history, &mended).await.unwrap();
-    assert!(again.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
+    assert!(again.hub.deliver(woken(NAME)).is_ok());
+}
+
+/// A member restored from disk is looked up as a live one is: on a model
+/// whose price has no cache discount it needs no flag, on one with a
+/// discount it is cold and does (T148 review M2).
+#[tokio::test(start_paused = true)]
+async fn a_restored_member_needs_the_flag_only_where_the_model_has_a_cache() {
+    for (price, asked) in [
+        (ModelPricing::new(3.0, 3.0, 15.0), false),
+        (ModelPricing::new(3.0, 0.3, 15.0), true),
+    ] {
+        let fs = Arc::new(MemFs::new());
+        let first = rig(&fs, &Arc::default(), 2);
+        start(&first, NAME).await;
+        drop(first);
+        let mut again = rig(&fs, &Arc::default(), 2);
+        again.adjust(move |deps| deps.with_facts(Priced(price.clone())));
+        assert_eq!(again.hub.restore_ended().await, 1);
+        let said = again.deliver(agent(MAIN_AGENT), NAME, MSG);
+        let refused = matches!(said, Err(AgentError::NeedsWakeUp { idle: None, .. }));
+        assert_eq!(refused, asked, "{said:?}");
+    }
 }
 
 /// A member that used every resume, after a restart, says so (not "no such

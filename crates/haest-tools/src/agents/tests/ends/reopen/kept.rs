@@ -16,8 +16,8 @@ use super::{
         lifecycle::{Lifecycle, Step},
         support::{Rig, Script, agent, now, say},
     },
-    MSG, NAME, answers_after, capped_then_done, finished, glob, reopenable, reopens_once,
-    starts_in_background, told,
+    MSG, NAME, answers_after, capped_then_done, finished, glob, reopenable, reopenable_no_wake,
+    reopens_once, starts_in_background, told,
 };
 use crate::agents::{AgentError, AgentRef, Ending, MAIN_AGENT};
 
@@ -95,7 +95,11 @@ async fn a_durable_member_is_reopened_outside_any_durable_run() {
 #[tokio::test(start_paused = true)]
 async fn a_reopens_answer_never_takes_the_place_of_a_durable_answer_owed() {
     let store = MemoryRunStore::new();
-    let mut r = Rig::new(starts_in_background(), capped_then_done(), reopenable(1));
+    let mut r = Rig::new(
+        starts_in_background(),
+        capped_then_done(),
+        reopenable_no_wake(1),
+    );
     let runs = store.clone();
     r.adjust(move |d| d.with_run_store(runs.clone()));
     let turn = RunKey::new("s1/1");
@@ -169,7 +173,7 @@ async fn a_reopen_the_host_refuses_or_panics_on_stays_kept_unused_and_its_sender
             on_prompt: true,
             ..Lifecycle::default()
         });
-        let caps = reopenable(1);
+        let caps = reopenable_no_wake(1);
         let mut r = Rig::with_lifecycle(reopens_once(), done_when_told_again(), caps, l.clone());
         r.turn("go").await;
         let results = r.tool_results();

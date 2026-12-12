@@ -7,7 +7,7 @@
 
 use std::{mem, time::Duration};
 
-use haest_core::{Message, ledger::Hold};
+use haest_core::{ClockRef, Message, ledger::Hold};
 use tokio::time::Instant;
 
 use super::{AgentError, AgentRef, Member, Members, SubagentCaps};
@@ -36,10 +36,10 @@ pub(in crate::agents) struct Kept {
     pub persisted: bool,
     /// How its last turn ended, as its next turn is told it.
     pub last_turn: String,
-    /// When its turn ended, on the hub's clock: where its idle time starts
-    /// (T148). None for one a restart brought back, whose idle time nobody
-    /// knows: it counts as cold.
-    pub ended: Option<Instant>,
+    /// When its turn ended: where its idle time starts (T148). None for one
+    /// a restart brought back, whose idle time nobody knows: it counts as
+    /// cold.
+    pub ended: Option<Moment>,
     /// Whether its model's prompt cache holds its history: false when the
     /// model's price says a cache read costs no less than uncached input,
     /// so a resume costs the same at any time.
@@ -140,7 +140,7 @@ impl Members {
     /// its depth, for a reopen sent by main (`from_main`; the person counts
     /// as main), with what `hold` holds of its budget; None when it is not
     /// kept. Decided under the table's one lock, so two reopens never race.
-    /// `unwoken` is the time now when the message does not say it wakes the
+    /// `unwoken` is the moment now when the message does not say it wakes the
     /// member up (SendMessage's `wake_up`), else None. Refused, and still
     /// kept, when it was reopened as often as one may be, when the sender is
     /// a peer (told to ask main), when the member idled past
@@ -153,7 +153,7 @@ impl Members {
         caps: &SubagentCaps,
         run_id: &str,
         from_main: bool,
-        unwoken: Option<Instant>,
+        unwoken: Option<Moment>,
         hold: impl FnOnce() -> Result<Option<Hold>, AgentError>,
     ) -> Result<Option<Reseated<'_>>, AgentError> {
         if self.used_up.contains(name) {
@@ -193,16 +193,43 @@ impl Members {
     }
 }
 
+/// A moment on both clocks a member's idle time is told by (RS-INT-14): the
+/// monotonic one, which stops while a laptop sleeps, and the host's wall
+/// clock ([`Clock`](haest_core::Clock)), which does not.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::agents) struct Moment {
+    mono: Instant,
+    wall_ms: u64,
+}
+
+impl Moment {
+    /// Now, on `clock` and on the monotonic clock.
+    pub(in crate::agents) fn now(clock: &ClockRef) -> Self {
+        Self {
+            mono: Instant::now(),
+            wall_ms: clock.now_ms(),
+        }
+    }
+
+    /// How long since `earlier`: the longer of what each clock says, so a
+    /// sleep that stopped the monotonic clock still counts, and a wall clock
+    /// set back never shortens it.
+    fn since(self, earlier: Self) -> Duration {
+        let wall = Duration::from_millis(self.wall_ms.saturating_sub(earlier.wall_ms));
+        self.mono.saturating_duration_since(earlier.mono).max(wall)
+    }
+}
+
 impl Kept {
     /// Refuses a resume at `now` that does not say it wakes this member up
     /// (T148), when its prompt cache is cold: it idled more than `after`
     /// (or for as long as nobody knows), its model has a cache that makes
     /// the difference, and `after` is not 0.
-    fn must_be_woken(&self, now: Instant, after: Duration) -> Result<(), AgentError> {
+    fn must_be_woken(&self, now: Moment, after: Duration) -> Result<(), AgentError> {
         if after.is_zero() || !self.cached {
             return Ok(());
         }
-        let idle = self.ended.map(|at| now.saturating_duration_since(at));
+        let idle = self.ended.map(|at| now.since(at));
         if idle.is_some_and(|idle| idle <= after) {
             return Ok(());
         }

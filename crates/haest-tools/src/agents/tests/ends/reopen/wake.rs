@@ -4,7 +4,13 @@
 //! whole history again at full price. On paused time, with the default
 //! caps' threshold unless a test sets its own.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use haest_core::{
     ModelFacts,
@@ -17,7 +23,7 @@ use haest_providers::{
     testing::{FakeHttp, FakeReply, chat_sse},
 };
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use super::{
     super::super::{
@@ -74,7 +80,7 @@ async fn sent_after(
 }
 
 /// A host that prices every model as its row says.
-struct Priced(ModelPricing);
+pub(super) struct Priced(pub(super) ModelPricing);
 
 impl ModelFacts for Priced {
     fn pricing(&self, _spec: &str) -> Option<ModelPricing> {
@@ -254,4 +260,105 @@ async fn the_refusal_carries_how_many_tokens_the_history_holds() {
         ),
         "{refused:?}"
     );
+}
+
+/// The comparison at the threshold: idle for exactly `subagent_wake_minutes`
+/// is still hot, a millisecond more is cold ("more than 4m30s").
+#[tokio::test(start_paused = true)]
+async fn exactly_the_threshold_is_hot_and_a_millisecond_past_it_is_cold() {
+    let after = Duration::from_secs(270);
+    for (idle, cold) in [(after, false), (after + Duration::from_millis(1), true)] {
+        let mut r = Rig::new(
+            main_sends_later(&json!({})),
+            answers(),
+            SubagentCaps::default(),
+        );
+        r.turn("go").await;
+        // The member's turn ended just now; idle counts from there.
+        sleep(idle).await;
+        let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+        let refused = matches!(said, Err(AgentError::NeedsWakeUp { .. }));
+        assert_eq!(refused, cold, "idle {idle:?}: {said:?}");
+    }
+}
+
+/// A refusal uses up no resume: with one resume allowed, the refused
+/// message and then the woken one still resume the member, and only after
+/// that are its resumes used up.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_uses_up_no_resume() {
+    let caps = SubagentCaps {
+        resumes: 1,
+        ..SubagentCaps::default()
+    };
+    let mut r = Rig::new(main_sends_later(&json!({})), answers(), caps);
+    r.turn("go").await;
+    sleep(COLD).await;
+    let refused = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(
+        matches!(refused, Err(AgentError::NeedsWakeUp { .. })),
+        "{refused:?}"
+    );
+    let woken = AgentMessage::new(agent(MAIN_AGENT), NAME, MSG).with_wake_up(true);
+    assert!(
+        r.hub.deliver(woken.clone()).is_ok(),
+        "its one resume is still there"
+    );
+    assert_eq!(answers_after(&r, 0).await.len(), 1);
+    let again = r.hub.deliver(woken);
+    assert!(
+        matches!(again, Err(AgentError::ResumesUsedUp { .. })),
+        "{again:?}"
+    );
+}
+
+/// A host's wall clock: tokio's paused time since `start`, plus `slept`
+/// milliseconds the machine slept, which stop `Instant` (macOS, Linux) but
+/// not the wall clock (RS-INT-14).
+fn wall_clock(start: Instant, slept: &Arc<AtomicU64>) -> impl Fn() -> u64 + Send + Sync + 'static {
+    let slept = slept.clone();
+    move || {
+        let since = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        1_000_000_000 + since + slept.load(Ordering::SeqCst)
+    }
+}
+
+/// The machine sleeps for an hour: `Instant` stops, the wall clock does not.
+/// The member's idle time is the longer of the two, so it is cold.
+#[tokio::test(start_paused = true)]
+async fn a_sleep_that_stops_the_monotonic_clock_still_counts_as_idle() {
+    let slept = Arc::new(AtomicU64::new(0));
+    let mut r = Rig::new(
+        main_sends_later(&json!({})),
+        answers(),
+        SubagentCaps::default(),
+    );
+    let (start, handle) = (Instant::now(), slept.clone());
+    r.adjust(move |deps| deps.with_clock(wall_clock(start, &handle)));
+    r.turn("go").await;
+    slept.store(3_600_000, Ordering::SeqCst);
+    let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(
+        matches!(&said, Err(AgentError::NeedsWakeUp { idle: Some(idle), .. })
+            if *idle >= Duration::from_secs(3600)),
+        "{said:?}"
+    );
+}
+
+/// A wall clock set back (a time sync) never makes a member older than
+/// the monotonic clock says: it is still hot.
+#[tokio::test(start_paused = true)]
+async fn a_wall_clock_set_back_does_not_make_a_hot_member_cold() {
+    let slept = Arc::new(AtomicU64::new(3_600_000));
+    let mut r = Rig::new(
+        main_sends_later(&json!({})),
+        answers(),
+        SubagentCaps::default(),
+    );
+    let (start, handle) = (Instant::now(), slept.clone());
+    r.adjust(move |deps| deps.with_clock(wall_clock(start, &handle)));
+    r.turn("go").await;
+    slept.store(0, Ordering::SeqCst);
+    let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(said.is_ok(), "{said:?}");
 }

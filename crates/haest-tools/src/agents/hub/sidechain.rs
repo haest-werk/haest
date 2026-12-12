@@ -4,7 +4,7 @@
 
 use haest_core::Message;
 
-use super::SubagentHub;
+use super::{SubagentHub, reopen::caches};
 use crate::agents::{AgentRef, Sidechains, members::Kept, sidechain::Meta};
 
 impl SubagentHub {
@@ -81,9 +81,11 @@ impl SubagentHub {
         }
         let found = listing.found;
         let max = self.0.caps.resumes;
+        let deps = self.0.parent.deps();
         let mut members = self.lock_members();
         let mut back = 0;
         for (name, meta) in found {
+            let cached = caches(deps.facts(), &meta.model_spec);
             let kept = Kept {
                 me: AgentRef {
                     name,
@@ -96,7 +98,7 @@ impl SubagentHub {
                 persisted: true,
                 last_turn: meta.last_turn,
                 ended: None,
-                cached: true,
+                cached,
                 history_tokens: 0,
                 reopened: meta.reopened,
                 pending: Vec::new(),

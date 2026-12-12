@@ -24,8 +24,8 @@ use super::{
         fake::Host,
         support::{Rig, Script, agent, now, say},
     },
-    MSG, NAME, answers_after, glob, main_reopens, reopenable, reopens_once, starts_in_background,
-    told,
+    MSG, NAME, answers_after, glob, main_reopens, reopenable_no_wake, reopens_once,
+    starts_in_background, told,
 };
 use crate::agents::{AgentDirectory, MAIN_AGENT};
 
@@ -55,7 +55,7 @@ async fn read_after(how: &str) -> String {
     match how {
         "answered" => {
             let member = noting(&seen, now(|_, _| say("done")));
-            let mut r = Rig::new(reopens_once(), member, reopenable(1));
+            let mut r = Rig::new(reopens_once(), member, reopenable_no_wake(1));
             r.turn("go").await;
             answers_after(&r, 1).await;
         }
@@ -68,7 +68,7 @@ async fn read_after(how: &str) -> String {
                     },
                 ),
             );
-            let mut r = Rig::new(reopens_once(), member, reopenable(1));
+            let mut r = Rig::new(reopens_once(), member, reopenable_no_wake(1));
             r.turn("go").await;
             answers_after(&r, 1).await;
         }
@@ -81,7 +81,11 @@ async fn read_after(how: &str) -> String {
                     std::future::pending().await
                 })
             });
-            let mut r = Rig::new(starts_in_background(), noting(&seen, hangs), reopenable(1));
+            let mut r = Rig::new(
+                starts_in_background(),
+                noting(&seen, hangs),
+                reopenable_no_wake(1),
+            );
             r.turn("go").await;
             sleep(Duration::from_secs(1)).await;
             assert!(r.hub.stop(NAME));
@@ -100,7 +104,8 @@ async fn read_after(how: &str) -> String {
                 ..Host::default()
             };
             let main = main_reopens(&json!({}), &[json!({})]);
-            let mut r = Rig::with_host(main, now(|_, _| say("unused")), reopenable(1), host);
+            let mut r =
+                Rig::with_host(main, now(|_, _| say("unused")), reopenable_no_wake(1), host);
             r.turn("go").await;
             answers_after(&r, 1).await;
             let body = http.last_body();

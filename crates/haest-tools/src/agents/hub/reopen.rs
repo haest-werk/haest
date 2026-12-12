@@ -8,13 +8,15 @@
 use std::panic::AssertUnwindSafe;
 
 use futures::FutureExt;
-use haest_core::{__private::panic_message, Agent, caps::SubagentBudgets, ledger::Hold};
-use tokio::time::Instant;
+use haest_core::{
+    __private::panic_message, Agent, caps::SubagentBudgets, catalog::ModelFactsRef, ledger::Hold,
+};
 
 use super::{Open, Seat, SubagentHub};
 use crate::agents::{
     AgentMessage, Ending, MAIN_AGENT, MemberStart, SpawnInput, SubagentBudget, SubagentEvent,
-    members::Kept, run::Run,
+    members::{Kept, Moment},
+    run::Run,
 };
 
 /// What a reopen took from the table: the member's run, what it was kept
@@ -142,7 +144,8 @@ impl SubagentHub {
     /// may be is used up, its history never copied.
     pub(super) async fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
         // Its idle time starts as its turn ends, not once its files are written.
-        let ended = Instant::now();
+        let deps = self.0.parent.deps();
+        let ended = Moment::now(deps.clock());
         let max = self.0.caps.resumes;
         let on = max > 0 && run.schema.is_none();
         let Some(reopened) = run.reopened.filter(|_| on) else {
@@ -161,7 +164,7 @@ impl SubagentHub {
             persisted: false,
             last_turn: last_turn(ending),
             ended: Some(ended),
-            cached: caches(agent),
+            cached: caches(deps.facts(), agent.model_spec()),
             history_tokens: agent.context_tokens(),
             reopened,
             pending: Vec::new(),
@@ -207,15 +210,13 @@ impl SubagentHub {
     }
 }
 
-/// Whether `agent`'s model has a prompt cache that makes a cold resume cost
+/// Whether the model `spec` has a prompt cache that makes a cold resume cost
 /// more (T148): not when its price says a cache read is no cheaper than
 /// uncached input. A model with no price (or no row) is taken as cached: that
-/// is what haest knows of it.
-fn caches(agent: &Agent) -> bool {
-    let facts = agent.deps().shared().facts();
-    facts
-        .pricing(agent.model_spec())
-        .is_none_or(|price| price.cached_input < price.input)
+/// is what haest knows of it. The one rule for a member that ended here and
+/// for one restored from disk (sidechain.rs).
+pub(super) fn caches(facts: &ModelFactsRef, spec: &str) -> bool {
+    (facts.pricing(spec)).is_none_or(|price| price.cached_input < price.input)
 }
 
 /// How a member's last turn ended, as its next turn is told.

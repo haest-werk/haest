@@ -22,7 +22,7 @@ use super::{
     },
     MSG, NAME, always_capped, answers, answers_after, capped_then_done, finished,
     raised::started_usd,
-    reopenable, starts_in_background,
+    reopenable, reopenable_no_wake, starts_in_background,
 };
 use crate::{
     agents::{
@@ -114,7 +114,7 @@ async fn a_reopen_counts_toward_max_concurrent() {
     });
     let caps = SubagentCaps {
         max_concurrent: 1,
-        ..reopenable(1)
+        ..reopenable_no_wake(1)
     };
     let mut r = Rig::with_lifecycle(starts_in_background(), capped_then_done(), caps, l);
     starts.notify_one();
@@ -214,7 +214,7 @@ async fn a_refused_start_gives_back_what_its_budget_held() {
     let caps = SubagentCaps {
         usd: 0.05,
         budgets: SubagentBudgets::Capped,
-        ..reopenable(1)
+        ..reopenable_no_wake(1)
     };
     let mut r = Rig::with_lifecycle(starts_in_background(), always_capped(), caps, l);
     r.parent.ledger.set_cap(ConversationCap::Usd(1.0));

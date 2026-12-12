@@ -22,7 +22,7 @@ pub(super) use closing::Released;
 use durable::Owed;
 #[cfg(test)]
 pub(super) use kept::KEPT_MAX;
-pub(super) use kept::{Kept, Reseated};
+pub(super) use kept::{Kept, Moment, Reseated};
 
 /// Unique per hub, so the same agent name in a revived host is a different id.
 pub(super) fn run_id() -> String {

@@ -6,6 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use haest_core::caps::SubagentCaps;
 use tokio::{sync::Notify, time::sleep};
 
 use super::{
@@ -13,19 +14,19 @@ use super::{
         lifecycle::Lifecycle,
         support::{Rig, agent},
     },
-    MSG, NAME, answers, answers_after, reopenable, starts_in_background,
+    MSG, NAME, answers, answers_after, reopenable, reopenable_no_wake, starts_in_background,
 };
 use crate::agents::{AgentError, MAIN_AGENT};
 
 /// A rig whose host's end of a member's turn waits on the returned
 /// notifier: the member's keeping waits behind it.
-fn waiting_end(resumes: u32) -> (Rig, Arc<Notify>) {
+fn waiting_end(caps: SubagentCaps) -> (Rig, Arc<Notify>) {
     let ends = Arc::new(Notify::new());
     let l = Arc::new(Lifecycle {
         end_wait: Some(ends.clone()),
         ..Lifecycle::default()
     });
-    let r = Rig::with_lifecycle(starts_in_background(), answers(), reopenable(resumes), l);
+    let r = Rig::with_lifecycle(starts_in_background(), answers(), caps, l);
     (r, ends)
 }
 
@@ -33,7 +34,7 @@ fn waiting_end(resumes: u32) -> (Rig, Arc<Notify>) {
 /// the member, as it would a moment later: nothing else ever would.
 #[tokio::test(start_paused = true)]
 async fn mains_message_as_a_member_ends_resumes_it() {
-    let (mut r, ends) = waiting_end(2);
+    let (mut r, ends) = waiting_end(reopenable(2));
     r.turn("go").await;
     sleep(Duration::from_secs(60)).await;
     let said = r.deliver(agent(MAIN_AGENT), NAME, MSG);
@@ -50,7 +51,7 @@ async fn mains_message_as_a_member_ends_resumes_it() {
 /// not lost and not a second resume.
 #[tokio::test(start_paused = true)]
 async fn a_second_message_in_the_window_rides_with_the_resume() {
-    let (mut r, ends) = waiting_end(3);
+    let (mut r, ends) = waiting_end(reopenable_no_wake(3));
     r.turn("go").await;
     sleep(Duration::from_secs(60)).await;
     assert!(r.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
@@ -70,7 +71,7 @@ async fn a_second_message_in_the_window_rides_with_the_resume() {
 /// A peer's message in the window is refused as it is a moment later.
 #[tokio::test(start_paused = true)]
 async fn a_peers_message_as_a_member_ends_is_refused() {
-    let (mut r, _ends) = waiting_end(2);
+    let (mut r, _ends) = waiting_end(reopenable(2));
     r.turn("go").await;
     sleep(Duration::from_secs(60)).await;
     let said = r.deliver(agent("someone-else"), NAME, MSG);
@@ -84,7 +85,7 @@ async fn a_peers_message_as_a_member_ends_is_refused() {
 /// conversation and is not kept into the new one.
 #[tokio::test(start_paused = true)]
 async fn a_member_ending_across_a_clear_is_not_kept() {
-    let (mut r, ends) = waiting_end(2);
+    let (mut r, ends) = waiting_end(reopenable(2));
     r.turn("go").await;
     sleep(Duration::from_secs(60)).await;
     r.hub.clear_kept();

@@ -24,7 +24,9 @@ terminal's question apart from an approval (Fixes, below).
   (`AgentError::NeedsWakeUp`, new) says the cache is cold, about how many
   tokens a resume reads again (what the subagent's last model call read),
   and names the flag. Under the threshold a resume needs no flag, whatever
-  the ending; the idle time starts when the subagent's turn ends. A
+  the ending; the idle time starts when the subagent's turn ends and is
+  the longer of what the monotonic clock and the host's wall clock say, so a
+  laptop's sleep counts. A
   subagent whose model has no cache to lose (its price says a cache read
   costs no less than uncached input) is never asked, one with no price is
   taken as cached, and one a restart brought back from disk is taken as

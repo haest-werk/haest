@@ -30,10 +30,15 @@ use crate::jobs::tests::until;
 use fake::ActivityGate;
 use support::{ForMain, Rig, call, now, say, spawns};
 
-/// The default caps, but a resume is never asked to say `wake_up` (T148):
-/// most tests wait however long they need on paused time and care for
-/// something else. `ends::reopen::wake` tests the flag with the real default.
 pub(super) fn caps() -> SubagentCaps {
+    SubagentCaps::default()
+}
+
+/// The default caps with the wake-up check off (`subagent_wake_minutes = 0`),
+/// for a test that waits however long it needs on paused time before it
+/// resumes a member and cares for something else (T148). The default asks
+/// a resume to say `wake_up` past 4m30s.
+pub(super) fn no_wake() -> SubagentCaps {
     SubagentCaps {
         wake_after: Duration::ZERO,
         ..SubagentCaps::default()
