@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     caps,
     lifecycle::Lifecycle,
+    no_resumes,
     support::{ForMain, Heard, Host, Rig, Script, agent, call, now, say},
 };
 use crate::agents::{
@@ -66,7 +67,7 @@ async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_a
             })
         })
     };
-    let r = Rig::new(now(|_, _| say("ok")), sub, caps());
+    let r = Rig::new(now(|_, _| say("ok")), sub, no_resumes());
     let main = AgentRef::main();
     let cancel = CancellationToken::new();
     let spawn = r.hub.spawn(&main, background("looker", "look"), &cancel);

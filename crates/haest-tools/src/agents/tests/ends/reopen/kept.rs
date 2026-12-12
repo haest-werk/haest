@@ -1,5 +1,5 @@
 //! Which members are kept to be reopened, and what a reopen that cannot
-//! start leaves: off with resumes off; a durable member is kept
+//! start leaves: nothing is kept with resumes off (`subagent_resumes = 0`); a durable member is kept
 //! and goes on outside any durable run; a start the host refuses or panics
 //! in leaves it kept, its reopen unused.
 

@@ -6,7 +6,7 @@ use haest_core::{LoopEvent, caps::SubagentCaps};
 use serde_json::json;
 
 use super::{
-    caps,
+    caps, no_resumes,
     script::call,
     support::{CALL_USD, Rig, agent, now, say, spawns},
 };
@@ -43,7 +43,7 @@ async fn stop_ends_a_running_agent_and_the_post_office_refuses_who_is_not_runnin
             "ok",
         ),
         Box::new(|_, _| Box::pin(std::future::pending())),
-        caps(),
+        no_resumes(),
     );
     r.turn("go").await;
     let main = AgentRef::main();

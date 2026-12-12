@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     caps,
     lifecycle::{Lifecycle, Step},
+    no_resumes,
     support::{CALL_USD, Rig, call, now, say, spawns},
 };
 use crate::agents::{
@@ -133,7 +134,7 @@ async fn stop_agent_reaches_the_end_and_a_background_answer_goes_back_only_after
             "ok",
         ),
         hangs(),
-        caps(),
+        no_resumes(),
         l.clone(),
     );
     r.turn("go").await;
@@ -198,7 +199,7 @@ async fn a_member_stopped_while_its_run_starts_never_runs_and_its_end_says_stopp
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_caller_reaches_its_foreground_members_end() {
     let l = Arc::new(Lifecycle::default());
-    let r = Rig::with_lifecycle(now(|_, _| say("x")), hangs(), caps(), l.clone());
+    let r = Rig::with_lifecycle(now(|_, _| say("x")), hangs(), no_resumes(), l.clone());
     let cancel = CancellationToken::new();
     let (hub, caller) = (r.hub.clone(), cancel.clone());
     let input = SpawnInput {

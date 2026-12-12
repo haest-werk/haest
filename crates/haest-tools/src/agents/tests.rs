@@ -30,10 +30,14 @@ use crate::jobs::tests::until;
 use fake::ActivityGate;
 use support::{ForMain, Rig, call, now, say, spawns};
 
-/// The default caps with resumes off: these tests pin what a member that
-/// ended leaves behind (a refusal, a result that invites no message). The
-/// reopen tests (`ends::reopen`) turn resumes on, as the default does (T146).
 pub(super) fn caps() -> SubagentCaps {
+    SubagentCaps::default()
+}
+
+/// The default caps with resumes off (`subagent_resumes = 0`), for a test
+/// that pins what a member that ended leaves behind: a refusal, a result
+/// that invites no message. The default resumes it (T146).
+pub(super) fn no_resumes() -> SubagentCaps {
     SubagentCaps {
         resumes: 0,
         ..SubagentCaps::default()
@@ -338,7 +342,11 @@ async fn a_background_answer_whose_starter_already_finished_reaches_main_instead
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_hub_is_a_handle_a_clone_runs_the_same_subagents_and_dropping_it_ends_nothing() {
-    let r = Rig::new(now(|_, _| say("ok")), now(|_, _| say("found")), caps());
+    let r = Rig::new(
+        now(|_, _| say("ok")),
+        now(|_, _| say("found")),
+        no_resumes(),
+    );
     let other = r.hub.clone();
     let input = super::SpawnInput {
         description: "look".into(),

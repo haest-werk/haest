@@ -2,8 +2,10 @@
 //! it: `golden/tools-0.8.0.json` holds the name, description and schema of
 //! each tool of a conversation with every built-in, Code and subagents on,
 //! as 0.8.0's build wrote them. A change that moves a byte of them is a
-//! change of what every model reads, and belongs behind a setting. The
-//! order of an object's keys is not compared: it follows the build.
+//! change of what every model reads, and belongs behind a setting, unless
+//! Jonas rules it on by default and the CHANGELOG's Breaking changes names
+//! it (T146: SendMessage says an ended subagent is resumed). The order of
+//! an object's keys is not compared: it follows the build.
 //!
 //! `HAEST_BLESS=1 cargo test -p haest-runtime descriptions` rewrites it.
 

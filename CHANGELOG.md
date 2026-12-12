@@ -638,8 +638,8 @@ terminal's question apart from an approval (Fixes, below).
   as `running` on the wire, as it did before.
 - haest-core, haest-config, haest-settings and haest-tools: a subagent that
   stopped at a cap can be resumed (`subagent_resumes`,
-  `SubagentCaps::resumes`, 0 by default: off; T144 below makes it any
-  subagent that ended). While it is above 0, a
+  `SubagentCaps::resumes`; T144 below makes it any subagent that ended,
+  and T146 makes it 8 by default). While it is above 0, a
   subagent that stopped at a cap or wound down keeps its history, and its
   result says main can resume it and how many resumes are left. Main's
   SendMessage to it (or the person's message, which is for main) starts a
@@ -853,14 +853,21 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
-- haest-core: `SubagentCaps::default().resumes` is 8 (was 0), and so is
-  the `subagent_resumes` default in every profile, bare included (T146;
-  Jonas 2026-12-12). A subagent that ended keeps its history, and
-  SendMessage to it resumes it, as Claude Code, Codex and OpenCode do. The
-  Agent tool's result and SendMessage's description say so, so a bare
-  tool listing changes. A host that wants the old behavior sets `resumes:
-  0` (`subagent_resumes = 0`). `[profiles.claude]` no longer sets it,
-  because it only restated the default.
+- haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
+  is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the
+  `subagent_resumes` default in every profile, bare included (T146;
+  Jonas 2026-12-12). With subagents on, a subagent that ended keeps its
+  history, and SendMessage to it resumes it, as Claude Code, Codex and
+  OpenCode do. What a host sees:
+  - SendMessage's description says so, so a bare tool listing changes.
+  - Every Agent result says the subagent can be resumed.
+  - Each ended subagent's history is written beside the session
+    (`<session id>.d/agents/`), and up to 32 histories are held in
+    memory.
+  With `agents` off (the bare default) nothing changes. A host that wants
+  the old behavior sets `resumes: 0` (`subagent_resumes = 0`).
+  `[profiles.claude]` no longer sets it, because it only restated the
+  default.
 - haest-mcp: `McpHub::connect_transport` takes a third argument,
   `interactive_tools: &BTreeSet<String>`: the server's tools that ask
   the human, as a config's `interactive_tools` names them (T142, PLAN

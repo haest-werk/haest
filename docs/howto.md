@@ -43,11 +43,12 @@ use their own step, time and USD caps, but inherit the turn-token and request-to
 --profile claude` to check that profile separately. See the [settings reference](settings.md)
 for every flag, environment variable, and default.
 
-To let the main agent reserve a slice of the conversation's budget and resume a subagent
-that ended once (the claude and full profiles allow eight resumes already), opt in for a run:
+To let the main agent reserve a slice of the conversation's budget for a subagent, opt in
+for a run. A subagent that ended can be resumed up to eight times in every profile;
+`--subagent-resumes 0` turns that off and keeps no subagent history:
 
 ```sh
-haest --profile full --subagent-budgets capped --subagent-resumes 1
+haest --profile full --subagent-budgets capped
 ```
 
 - `Agent` can take `budget: {"usd": 1, "minutes": 5}`. With `capped`, those values can

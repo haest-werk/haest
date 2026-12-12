@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use haest_core::{
     Message,
+    caps::SubagentCaps,
     provider::{ProviderRef, ProviderRequest},
 };
 use haest_providers::{
@@ -77,6 +78,26 @@ async fn an_answered_member_is_resumed_with_its_history_and_its_answer_reaches_m
     );
     assert_eq!(*seen.lock().unwrap(), [(true, true, true)], "its history");
     assert!(r.hub.idle());
+}
+
+/// With the default caps, nothing set (T146: resumes are on in bare too), an
+/// answered member is resumed by main's message all the same.
+#[tokio::test(start_paused = true)]
+async fn with_the_default_caps_an_answered_member_is_resumed() {
+    assert_eq!(SubagentCaps::default().resumes, 8);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let main = main_reopens(&json!({"prompt": BRIEF}), &[json!({})]);
+    let mut r = Rig::new(main, answers_twice(seen.clone()), SubagentCaps::default());
+    r.turn("go").await;
+    let results = r.tool_results();
+    assert_eq!(results[0].0, FIRST);
+    assert!(!results[1].1, "the resume is refused: {}", results[1].0);
+    let answers = answers_after(&r, 1).await;
+    assert!(
+        answers.len() == 1 && finished(&answers[0]) && answers[0].contains(SECOND),
+        "{answers:?}"
+    );
+    assert_eq!(*seen.lock().unwrap(), [(true, true, true)], "its history");
 }
 
 /// A member whose model call failed is resumed the same way: its brief is in
