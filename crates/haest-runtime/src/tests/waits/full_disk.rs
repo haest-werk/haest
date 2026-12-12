@@ -90,7 +90,9 @@ async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits(
     let fs = Fills::new(&full);
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("went"));
-    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
@@ -123,7 +125,9 @@ async fn a_wait_whose_end_cannot_be_written_ends_in_error_still_waiting() {
     let fs = Fills::new(&full);
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("never"));
-    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
@@ -157,7 +161,9 @@ async fn a_new_wait_the_input_could_not_end_is_told() {
     let model = waits(json!({"event": "go", "reason": "the go"}));
     let again = json!({"event": "again", "reason": "the next"});
     model.push(tool_answer(&[("w2", "Wait", again)]));
-    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
@@ -189,7 +195,9 @@ async fn a_wait_whose_end_is_lost_ends_nothing() {
     fs.loses = Some(r#""wait":"message""#);
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("never"));
-    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
@@ -222,7 +230,9 @@ async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back(
     let fs = Fills::new(&full);
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("read it"));
-    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();

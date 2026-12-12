@@ -117,6 +117,7 @@ async fn built(
     resume: Resume,
 ) -> Runtime<Recorded> {
     let inputs = RuntimeInputs::new(durable(), World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
         .with_models(models)
         .with_mod(writes.clone());
     let opts = BuildOptions {
@@ -253,8 +254,9 @@ async fn with_durable_off_a_turn_writes_no_run_records() {
         durable: false,
         ..durable()
     };
-    let inputs =
-        RuntimeInputs::new(settings, World::files(fs.clone())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(settings, World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();

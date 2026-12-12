@@ -70,8 +70,9 @@ async fn btw_answers_from_the_conversation_and_keeps_nothing() {
     };
 
     let model = ScriptedProvider::new([text_answer("hi there"), text_answer("You said hi.")]);
-    let inputs =
-        RuntimeInputs::new(hardcoded(), World::files(MemFs::new())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(MemFs::new()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();

@@ -132,6 +132,7 @@ async fn a_tool_with_side_effects_starts_with_its_call_in_the_session_file() {
         seen: seen.clone(),
     };
     let inputs = RuntimeInputs::new(settings, World::files(SlowAppends(files)))
+        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_mod(witness);
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())

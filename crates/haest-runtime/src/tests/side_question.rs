@@ -121,7 +121,9 @@ async fn over(fs: &Arc<MemFs>, held: &Arc<Held>, hub: &Hub) -> Runtime<HubUi> {
         let model = spec.split_once(':').map_or(spec, |(_, m)| m).to_string();
         Ok(ResolvedModel::new(p.clone(), model))
     };
-    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs.clone())).with_models(resolve);
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(resolve);
     let ui = HubUi::new(hub.clone());
     build(inputs, ui, Deny, BuildOptions::default())
         .await

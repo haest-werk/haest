@@ -105,8 +105,9 @@ async fn over(
     answer: &str,
 ) -> Result<Runtime<Recorded>, BuildError> {
     let model = ScriptedProvider::new([text_answer(answer)]);
-    let inputs =
-        RuntimeInputs::new(hardcoded(), World::files(fs.clone())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()

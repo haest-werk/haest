@@ -135,8 +135,9 @@ async fn built_with(
     resume: Resume,
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
-    let inputs =
-        RuntimeInputs::new(settings, World::files(fs.clone())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(settings, World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()

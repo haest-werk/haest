@@ -87,7 +87,8 @@ async fn a_persons_slash_command_sent_mid_turn_is_never_steered_as_text() {
             !(said.iter()).any(|m| matches!(m, Message::User(u) if u.content.contains("/plan"))),
             "{queued_input:?}: the model read it: {said:?}"
         );
-        assert_eq!(model.calls.load(Ordering::SeqCst), 2, "{queued_input:?}");
+        // The Read, the answer, and the reply to its quiet nudge.
+        assert_eq!(model.calls.load(Ordering::SeqCst), 3, "{queued_input:?}");
         session.close().await;
     }
 }

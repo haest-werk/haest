@@ -97,12 +97,14 @@ fn tools_sent(body: &Value) -> Vec<String> {
 }
 
 /// What one turn on `settings` with `keys` sends as its first model
-/// request's tools, and what the human was warned of.
+/// request's tools, and what the human was warned of. Each turn here ends
+/// on a text reply, so it gets the quiet nudge, and a second reply answers
+/// it.
 async fn first_tools(
     settings: Settings,
     keys: impl Into<KeySourceRef>,
 ) -> (Vec<String>, Vec<String>) {
-    let http = FakeHttp::new([answered()]);
+    let http = FakeHttp::new([answered(), answered()]);
     let mut rt = conversation(settings, keys, &Arc::new(MemFs::new()), &http).await;
     let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
     assert_eq!(outcome.error, None, "{outcome:?}");
@@ -125,7 +127,7 @@ async fn exa_with_a_key_runs_web_search_on_haests_side_and_sends_no_server_tool(
 
 #[tokio::test]
 async fn exa_without_a_key_keeps_openrouters_server_tool_as_before() {
-    let http = FakeHttp::new([answered()]);
+    let http = FakeHttp::new([answered(), answered()]);
     let mut rt = conversation(exa_on(), keys(false), &Arc::new(MemFs::new()), &http).await;
     let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
     assert_eq!(outcome.error, None, "{outcome:?}");
@@ -152,7 +154,7 @@ async fn every_other_engine_with_an_exa_key_still_sends_the_server_tool() {
             web_search: Some(*engine),
             ..hardcoded()
         };
-        let http = FakeHttp::new([answered()]);
+        let http = FakeHttp::new([answered(), answered()]);
         let mut rt = conversation(settings, keys(true), &Arc::new(MemFs::new()), &http).await;
         let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
         assert_eq!(outcome.error, None, "{engine:?}: {outcome:?}");
@@ -221,7 +223,7 @@ async fn an_exa_key_the_host_could_not_read_leaves_no_search_and_says_why() {
 /// in the session file, the diagnostic log or anything the human was told.
 #[tokio::test]
 async fn a_turn_searches_through_exa_and_the_key_stays_out_of_the_transcript_and_the_log() {
-    let http = FakeHttp::new([searches(), exa_answer(), answered()]);
+    let http = FakeHttp::new([searches(), exa_answer(), answered(), answered()]);
     let fs = Arc::new(MemFs::new());
     // `debug` on: the diagnostic log reaches the human as info lines.
     let logged = Settings {
@@ -235,7 +237,11 @@ async fn a_turn_searches_through_exa_and_the_key_stays_out_of_the_transcript_and
     assert_eq!(outcome.error, None, "{outcome:?}");
 
     let sent = http.requests();
-    assert_eq!(sent.len(), 3, "a model call, the search, a model call");
+    assert_eq!(
+        sent.len(),
+        4,
+        "a model call, the search, a model call, the nudge's"
+    );
     assert_eq!(sent[1].url, "https://api.exa.ai/search");
     assert_eq!(sent[1].header("x-api-key"), Some(EXA_KEY));
     assert_eq!(sent[1].json_body()["query"], "rust 1.95");
@@ -288,7 +294,8 @@ fn anthropic_turn() -> [FakeReply; 2] {
 #[tokio::test]
 async fn exa_with_a_key_searches_on_an_anthropic_model_too() {
     let [call, answer] = anthropic_turn();
-    let http = FakeHttp::new([call, exa_answer(), answer]);
+    let [_, nudge_reply] = anthropic_turn();
+    let http = FakeHttp::new([call, exa_answer(), answer, nudge_reply]);
     let settings = Settings {
         model_spec: "anthropic:claude-haiku-5-5".into(),
         ..exa_on()
@@ -299,7 +306,11 @@ async fn exa_with_a_key_searches_on_an_anthropic_model_too() {
         .await;
     assert_eq!(outcome.error, None, "{outcome:?}");
     let sent = http.requests();
-    assert_eq!(sent.len(), 3, "a model call, the search, a model call");
+    assert_eq!(
+        sent.len(),
+        4,
+        "a model call, the search, a model call, the nudge's"
+    );
     assert!(sent[0].url.contains("anthropic"), "{}", sent[0].url);
     let tools = tools_sent(&sent[0].json_body());
     assert!(tools.contains(&"WebSearch".to_string()), "{tools:?}");

@@ -112,7 +112,9 @@ async fn built_with(
     let ui = Arc::new(Recorded::default());
     let path = std::env::var("PATH").unwrap_or_default();
     let world = World::disk(ChildEnv::new([("PATH", path)]));
-    let inputs = RuntimeInputs::new(settings, world).with_models(models);
+    let inputs = RuntimeInputs::new(settings, world)
+        .with_providers(crate::testkit::unnudged())
+        .with_models(models);
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()

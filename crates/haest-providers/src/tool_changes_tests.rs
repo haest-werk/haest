@@ -4,11 +4,12 @@
 //! each change as a `system` message; OpenRouter (its Anthropic models too)
 //! and OpenAI get the current tools, as before.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use haest_core::{
     Agent, AgentDeps, AgentOptions, JsonMap, LiveTools, LoopEvent, SharedDeps, ShutWorkspace, Tool,
     ToolContext, ToolError, ToolOutput, Tools,
+    catalog::{CacheFacts, InputModality, ModelFacts, ModelInfo, ModelPricing, Reasoning},
 };
 use haest_http::async_trait;
 use serde_json::{Value, json};
@@ -17,6 +18,32 @@ use crate::{
     CatalogFacts, CustomProviders, ProviderRegistry, RetryPolicy,
     testing::{FakeHttp, ok_reply as ok},
 };
+
+/// The bundled catalog's facts, but no quiet nudge: these tests count a
+/// turn's requests, and are about what each sends, not how a turn ends.
+pub(crate) struct Unnudged(pub CatalogFacts);
+
+#[warn(clippy::missing_trait_methods)]
+impl ModelFacts for Unnudged {
+    fn model_info(&self, spec: &str) -> Option<ModelInfo> {
+        self.0.model_info(spec)
+    }
+    fn input_modalities(&self, spec: &str) -> Option<HashSet<InputModality>> {
+        self.0.input_modalities(spec)
+    }
+    fn reasoning(&self, spec: &str) -> Option<Reasoning> {
+        self.0.reasoning(spec)
+    }
+    fn pricing(&self, spec: &str) -> Option<ModelPricing> {
+        self.0.pricing(spec)
+    }
+    fn cache_facts(&self, spec: &str) -> Option<CacheFacts> {
+        self.0.cache_facts(spec)
+    }
+    fn nudge_text_end(&self, _spec: &str) -> bool {
+        false
+    }
+}
 
 /// A tool that only has a name.
 struct Named(&'static str);
@@ -41,7 +68,7 @@ impl Tool for Named {
 }
 
 /// An agent on `spec` whose tools are `live`, sending through `http`, every
-/// key set, the catalog's facts.
+/// key set, the catalog's facts (no nudge).
 fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
     let keys: HashMap<String, String> =
         ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
@@ -52,7 +79,7 @@ fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
         .with_http(http.clone())
         .with_retry(RetryPolicy::none());
     let shared = SharedDeps::new(models, "/", ShutWorkspace)
-        .with_facts(CatalogFacts::new(CustomProviders::new()));
+        .with_facts(Unnudged(CatalogFacts::new(CustomProviders::new())));
     Agent::new(
         AgentDeps::new(shared, live.clone(), "sys"),
         AgentOptions::new(spec),

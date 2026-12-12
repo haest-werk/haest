@@ -38,8 +38,9 @@ fn with_mods() -> Settings {
 
 /// A conversation over `fs` on `model`, resuming as `resume` says.
 async fn built(fs: &Arc<MemFs>, model: &ScriptedProvider, resume: Resume) -> Runtime<Recorded> {
-    let inputs =
-        RuntimeInputs::new(with_mods(), World::files(fs.clone())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(with_mods(), World::files(fs.clone()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()

@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     CatalogFacts, CustomProviders, ProviderRegistry, RetryPolicy,
     testing::{FakeHttp, ok_reply as ok},
+    tool_changes_tests::Unnudged,
 };
 
 /// A tool that only has a name.
@@ -44,7 +45,7 @@ impl Tool for Named {
 }
 
 /// An agent on `spec` whose tools are `live`, sending through `http`, every
-/// key set, the catalog's facts, web search on, an effort and a routing key.
+/// key set, the catalog's facts (no nudge), web search on, an effort and a routing key.
 fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
     let keys: HashMap<String, String> = [
         "ANTHROPIC_API_KEY",
@@ -59,7 +60,7 @@ fn agent(http: &FakeHttp, spec: &str, live: &LiveTools) -> Agent {
         .with_http(http.clone())
         .with_retry(RetryPolicy::none());
     let shared = SharedDeps::new(models, "/", ShutWorkspace)
-        .with_facts(CatalogFacts::new(CustomProviders::new()))
+        .with_facts(Unnudged(CatalogFacts::new(CustomProviders::new())))
         .with_web_search(WebSearchOptions::new(WebSearchEngine::Native));
     let opts = AgentOptions::new(spec)
         .with_effort(Effort::High)

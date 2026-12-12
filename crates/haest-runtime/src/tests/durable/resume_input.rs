@@ -313,6 +313,7 @@ async fn a_resume_that_fails_before_reading_the_input_leaves_it_unread() {
         text_answer("ran it"),
     ]);
     let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
+        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver());
     let built = crate::build(
         inputs,

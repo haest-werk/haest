@@ -61,8 +61,9 @@ async fn built() -> Runtime<Recorded> {
         ..Settings::bare("/w", "/h")
     };
     let resolve = move |_: &str| Ok::<_, ModelError>(ResolvedModel::new(Model, "m"));
-    let inputs =
-        RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new()))).with_models(resolve);
+    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(resolve);
     build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap()

@@ -83,8 +83,9 @@ async fn a_subagents_system_prompt_carries_the_section_too() {
         agents: true,
         ..hardcoded()
     };
-    let inputs =
-        RuntimeInputs::new(settings, World::files(MemFs::new())).with_models(model.resolver());
+    let inputs = RuntimeInputs::new(settings, World::files(MemFs::new()))
+        .with_providers(crate::testkit::unnudged())
+        .with_models(model.resolver());
     let mut rt = built(inputs).await;
     let outcome = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
     assert_eq!(outcome.error, None, "{outcome:?}");

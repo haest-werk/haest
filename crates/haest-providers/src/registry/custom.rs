@@ -88,12 +88,12 @@ pub enum Dialect ("provider type") {
 /// row's for that model: haest checks a request's cache breakpoints
 /// against it and keeps a conversation warm only where it says a pre-warm
 /// goes out ([`CatalogFacts`](crate::CatalogFacts) answers with both).
-/// `nudgeTextEnd` opts a model in (or out) of the quiet nudge, in place of
-/// the catalog row's `nudgeTextEnd`
+/// `nudgeTextEnd` turns the quiet nudge off for a model (`false`), or on
+/// (`true`), in place of the catalog row's `nudgeTextEnd`
 /// ([`ModelInfo::nudge_text_end`](haest_core::catalog::ModelInfo::nudge_text_end)):
-/// a text reply that would end its turn gets one nudge to act first, for a
-/// model that ends turns on a progress note. A model the catalog has no
-/// row for gets it only from here.
+/// a text reply that would end its turn gets one nudge to act first. It is
+/// on for every model this does not turn off, one the catalog has no row
+/// for included.
 ///
 /// A host builds one in Rust as well, from [`openai`](Self::openai),
 /// [`anthropic`](Self::anthropic) or
@@ -169,7 +169,8 @@ pub struct CustomProviderConfig {
     pub pricing: HashMap<String, ModelPricing>,
     /// `cache`: what each model's prompt cache can do, by model id.
     pub cache: HashMap<String, CacheFacts>,
-    /// `nudgeTextEnd`: whether each model gets the quiet nudge, by model id.
+    /// `nudgeTextEnd`: whether each model gets the quiet nudge, by model
+    /// id; a model not named keeps the row's say, and one with no row gets it.
     pub nudge_text_end: HashMap<String, bool>,
 }
 
