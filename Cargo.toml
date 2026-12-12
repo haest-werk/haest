@@ -155,6 +155,18 @@ codegen-units = 1
 strip = true
 
 # What `dist` builds a release with (dist-workspace.toml): the release
-# profile unchanged, so a shipped haest is the binary `haest-install` builds.
+# profile unchanged.
 [profile.dist]
 inherits = "release"
+
+# What `haest-install` builds the `haest` on Jonas's PATH with (T151; Jonas
+# 2026-12-12; cargo reserves the name `install`): the release profile with
+# thin LTO and 16 codegen units, so
+# the last step is not one fat-LTO thread (it ran past 10 minutes twice at
+# load 275). It is not the shipped binary: a bug only fat LTO shows does
+# not show here, and the binary is larger. `haest-install --release`
+# builds the shipped profile instead.
+[profile.local]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

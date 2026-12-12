@@ -173,6 +173,12 @@
       { echo "docs of $c"; break; }
   done
   ```
+  `.cargo/config.toml` turns on workspace feature unification (nightly
+  cargo, T151), so a `-p` run builds a crate with every feature a sibling
+  turns on: `-p haest-http --no-default-features` would quietly build
+  `http` too. Every per-crate feature run here and in the docs loop above
+  sets `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` (cargo's old default)
+  in front of it, so it tests the crate's own features.
   Code behind a feature no workspace crate turns on runs only when asked:
   `cargo clippy --workspace --all-targets --no-default-features -- -D warnings`,
   `cargo test -p haest-http --features http`, `cargo test -p haest-http --no-default-features`,
@@ -181,7 +187,11 @@
   haest-runtime's `durable`, so the workspace run covers it; alone, it is
   `cargo test -p haest-runtime --features durable`.
 - **Before a release**, beyond those gates, every one of these passes. A
-  mistake in the public API ships for good, so it is caught here:
+  mistake in the public API ships for good, so it is caught here. Run
+  `cargo semver-checks`, `cargo hack` and `cargo publish --dry-run` with
+  `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` exported (they start
+  cargos of their own), so each crate is checked with its own features,
+  not the workspace's unified set:
   - `cargo semver-checks --workspace --baseline-rev <last release tag>`:
     the version bump fits what changed. It catches removed items, a new
     `#[non_exhaustive]`, a newly sealed trait and a lost auto trait (`Send`,

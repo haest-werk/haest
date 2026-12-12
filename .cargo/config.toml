@@ -1,0 +1,13 @@
+# Workspace feature unification (T151): every package in the workspace is
+# built with one feature set per dependency, whichever `-p` is built, so
+# switching `-p` (haest-cli, haest-tools, ...) does not rebuild tokio and
+# what sits above it once per feature set (6 for tokio before this).
+# Nightly cargo only; stable cargo warns and ignores it. It can hide a
+# crate's missing feature from a `-p` run, so the per-crate feature gates
+# and the release gates in CONTRIBUTING.md run with
+# `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` (cargo's old default).
+[unstable]
+feature-unification = true
+
+[resolver]
+feature-unification = "workspace"
