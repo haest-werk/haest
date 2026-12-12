@@ -119,10 +119,9 @@ impl TurnLeft {
 
 /// The `budget` parameter, as the model reads it: within `caps`, or above
 /// them any amount (`reach`); the Agent tool's or SendMessage's (`param`).
+/// A cap of 0 is none: its value is any amount, and the model is told when
+/// leaving it out is refused ([`hold`], [`of_call`]).
 pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value {
-    let cap = |on: bool, text: String| if on { text } else { "no cap".into() };
-    let usd = cap(caps.usd > 0.0, format!("${}", caps.usd));
-    let time = cap(!caps.time.is_zero(), wall_clock(caps.time));
     let (what, noun) = match param {
         Param::Reopen => (
             "its new turn, when this message resumes a subagent that ended",
@@ -130,17 +129,28 @@ pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value
         ),
         Param::Spawn => ("this subagent", "a spawn"),
     };
-    let amounts = match reach {
-        Reach::Above => {
-            format!("Caps for {what} (optional), any amounts; an absent value is {usd} and {time}.")
-        }
-        Reach::Within => format!(
-            "Tighter caps for {what} (optional): at most {usd} and {time}; an absent value is the cap."
-        ),
+    let value = |key: &str, cap: Option<String>, uncapped: &str| match (cap, reach) {
+        (Some(cap), Reach::Within) => format!("{key} at most {cap} ({cap} when absent)"),
+        (Some(cap), Reach::Above) => format!("{key} any amount ({cap} when absent)"),
+        (None, _) => format!("{key} any amount, no cap when absent ({uncapped})"),
     };
+    let usd = (caps.usd > 0.0).then(|| format!("${}", caps.usd));
+    let usd = value(
+        "usd",
+        usd,
+        &format!(
+            "name one: {noun} with no spend cap is refused while the conversation has a budget"
+        ),
+    );
+    let time = (!caps.time.is_zero()).then(|| wall_clock(caps.time));
+    let minutes = value(
+        "minutes",
+        time,
+        "name one when your own turn has a time cap: one with none is refused then",
+    );
     json!({
         "type": "object",
-        "description": format!("{amounts} Its spend is held from the conversation's budget while it runs, and its time must fit what is left of your turn; {noun} that does not fit is refused with what is left."),
+        "description": format!("Caps for {what} (optional): {usd}; {minutes}. Its spend is held from the conversation's budget while it runs, and its time must fit what is left of your turn; {noun} that does not fit is refused with what is left."),
         "properties": {
             "usd": {"type": "number", "description": "Its spend, in USD"},
             "minutes": {"type": "number", "description": "Its wall clock, in minutes"}

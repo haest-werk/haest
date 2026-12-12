@@ -272,10 +272,12 @@ impl ModelInfo {
     }
 
     /// The output cap one response gets by default
-    /// ([`max_output_tokens`](Self::max_output_tokens)).
+    /// ([`max_output_tokens`](Self::max_output_tokens)); `0` clears it, as
+    /// [`SharedDeps::with_max_output_tokens`](crate::SharedDeps::with_max_output_tokens)'s
+    /// does.
     #[must_use]
     pub fn with_max_output_tokens(mut self, max_tokens: u32) -> Self {
-        self.max_output_tokens = Some(max_tokens);
+        self.max_output_tokens = (max_tokens > 0).then_some(max_tokens);
         self
     }
 

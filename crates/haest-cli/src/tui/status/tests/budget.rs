@@ -93,6 +93,19 @@ fn with_no_cap_the_row_shows_no_budget() {
     assert!(shown.contains("session $2.4345"), "{shown}");
 }
 
+/// A status from a peer that says a cap of 0, a negative one or one that
+/// is no number says no cap: the row shows no budget (no `$x/$0`, red
+/// from a division by 0).
+#[test]
+fn a_cap_that_is_no_positive_amount_shows_no_budget() {
+    for cap in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+        let [_, spent] = rows(2.4345, Some(cap)).footer(100);
+        let shown = text(&spent);
+        assert!(!shown.contains("/$"), "{cap}: {shown}");
+        assert!(shown.contains("session $2.4345"), "{cap}: {shown}");
+    }
+}
+
 /// A new cap (`/budget`) changes the rows as its status comes; the same
 /// cap again changes nothing.
 #[test]

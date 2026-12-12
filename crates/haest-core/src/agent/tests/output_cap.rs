@@ -95,6 +95,10 @@ async fn max_output_tokens_reaches_turns_side_questions_and_compaction() {
 async fn with_no_cap_set_every_request_sends_the_catalog_rows() {
     let caps = caps_sent(|deps| deps.with_facts(Row(128_000))).await;
     assert_eq!(caps, [Some(128_000); 5]);
+    // A row's cap of 0 is none, as the host's is: the provider's default.
+    let row = ModelInfo::new("a:m", 1).with_max_output_tokens(0);
+    assert_eq!(row.max_output_tokens, None);
+    assert_eq!(caps_sent(|deps| deps.with_facts(Row(0))).await, [None; 5]);
 }
 
 /// A cap the host sets wins over the row's, lower or higher; a 0 the host

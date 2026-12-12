@@ -111,19 +111,28 @@ impl StatusRow {
                 let model = inert(&s.model_spec).into_owned();
                 let effort = s.effort.as_deref().map(|e| inert(e).into_owned());
                 let context = s.context.zip(s.window).filter(|(_, w)| *w > 0);
-                let next = (s.queued, SessionSpend::of(s), model, effort, context);
+                // A peer's frame: a cap that is no positive amount is none.
+                let cap = s.max_usd.filter(|cap| cap.is_finite() && *cap > 0.0);
+                let next = (s.queued, SessionSpend::of(s), cap, model, effort, context);
                 let was = (
                     self.queued,
                     self.usd,
+                    self.max_usd,
                     std::mem::take(&mut self.model),
                     self.effort.take(),
                     self.context,
                 );
                 let changed = was != next || s.waiting != self.waiting;
-                (self.queued, self.usd, self.model, self.effort, self.context) = next;
+                (
+                    self.queued,
+                    self.usd,
+                    self.max_usd,
+                    self.model,
+                    self.effort,
+                    self.context,
+                ) = next;
                 self.waiting.clone_from(&s.waiting);
-                let new_cap = std::mem::replace(&mut self.max_usd, s.max_usd) != s.max_usd;
-                changed || new_cap
+                changed
             }
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()

@@ -38,15 +38,19 @@ terminal's question apart from an approval (Fixes, below).
   Agent tool's descriptions teach it, so the tool listing changes.
 - haest-core and haest-providers: a model's own output cap (T147). A
   catalog row takes `"maxOutputTokens"` (`ModelInfo::max_output_tokens`,
-  set with `ModelInfo::with_max_output_tokens`). Each model call sends
-  it, the side question, compaction's summaries and subagents too,
-  whenever the host sets no cap of its own (`SharedDeps::max_output_tokens`,
-  the `max_output_tokens` setting). The cap the host sets still wins.
+  set with `ModelInfo::with_max_output_tokens`; 0 clears it). A turn's
+  model calls send it whenever the host sets no cap of its own
+  (`SharedDeps::max_output_tokens`, the `max_output_tokens` setting), and
+  so do subagents, side questions and compaction's summaries; the cap
+  the host sets still wins. Calls that already sent
+  no cap still send none, such as WebFetch's prompt call to its model.
   The bundled catalog gives the direct Claude rows Claude Code 2.1.327's
   numbers: 128,000 for `anthropic:claude-opus-5-5`, `-sonnet-5-5`,
   `-haiku-5-5` and `-fable-5-2`. A model with no cap in its row keeps
   its provider's default: 32,000 on `anthropic:`, no field on
-  OpenRouter and the other dialects. The OpenRouter rows name none, so
+  OpenRouter and the other dialects. Claude Code's 64,000 tier (Opus 5,
+  Sonnet 5, Opus 4.6 to 4.8, Fable 5 and 5.1) has no catalog rows yet,
+  so those models keep 32,000 on `anthropic:`. The OpenRouter rows name none, so
   what OpenRouter is sent does not change. `clamp_max_tokens` lowers the
   row's cap as it lowers yours.
 - haest-cli: the TUI's second row under the composer shows the
@@ -930,6 +934,17 @@ terminal's question apart from an approval (Fixes, below).
   your own config file loses to the profile's, as every profile key
   does. To keep a cap, set it under `[profiles.claude]` (or
   `[profiles.full]`), as a variable or as a flag.
+- haest-config and haest-tools: under `claude` or `full` with
+  `subagent_budgets = capped` or `main` turned on, `subagent_usd = 0`
+  means a subagent has no spend cap of its own (T147). While the
+  conversation has a budget (`max_conversation_usd` above 0), a spawn
+  whose `budget` names no `usd` is refused, and so is a resume whose
+  `budget` names none, because haest cannot hold an unbounded spend
+  against the budget. Before, the same call got `subagent_usd`'s $1.
+  The `budget` parameter's description says so now: with a cap of 0 a
+  value reads as any amount, and the model is told to name a `usd`
+  (and `minutes`, when its own turn has a time cap). To spawn without
+  naming one, set `subagent_usd` above 0 under `[profiles.claude]`.
 - haest-core, haest-settings and haest-config: `SubagentCaps::default().resumes`
   is 8 (was 0), and so is `Settings::bare().subagents.resumes` and the
   `subagent_resumes` default in every profile, bare included (T146;

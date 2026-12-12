@@ -174,7 +174,7 @@ async fn effort_off_still_turns_thinking_off_where_the_model_can() {
 /// gives none the Messages API's default, 32K.
 #[tokio::test]
 async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_models_default() {
-    let (known, unknown) = ("anthropic:claude-haiku-5-5", "anthropic:claude-opus-5");
+    let (known, unknown) = ("anthropic:claude-haiku-5-5", "anthropic:no-such-model-1");
     for (spec, setting, expected) in [
         (known, Some(2048), 2048),
         (known, Some(200_000), 200_000),
