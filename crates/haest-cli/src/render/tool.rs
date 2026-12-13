@@ -19,7 +19,7 @@ mod rows;
 use haest::{ToolCall, ToolOutput};
 
 use self::rows::fit;
-use super::call::{arg, described_command};
+use super::call::{arg, described};
 use crate::{
     markdown::{DIM, Line, Modifier, Span, Style, one_line},
     palette::Palette,
@@ -74,45 +74,27 @@ pub(crate) fn block(
     let header = header(call, output, duration_ms, look);
     let header = Line::from(fit(header, width));
     let body = body::of(call, output, width - INDENT.len(), look.palette);
-    let command: Vec<&str> = described_command(call).map_or_else(Vec::new, |c| c.lines().collect());
-    let lead = |all: bool| {
-        let shown = if all {
-            command.len()
-        } else {
-            command.len().min(1)
-        };
-        let mut rows = vec![Line::default(), header.clone()];
-        rows.extend(command[..shown].iter().map(|line| {
-            let mut text = one_line(line.trim_end());
-            if !all && command.len() > 1 {
-                text.push_str(&more_lines(command.len() - 1, look.expand));
-            }
-            Line::from(fit(
-                vec![Span::plain(INDENT), Span::styled(text, DIM)],
-                width,
-            ))
-        }));
-        rows
-    };
+    let (command, whole_command) = command_rows(call, width, look.expand);
+    let lead = |command: &[Line]| [&[Line::default(), header.clone()], command].concat();
     let hidden = body.rows.len().saturating_sub(body.shown);
     let shown = if hidden > 0 {
         body.shown.saturating_sub(1)
     } else {
         body.rows.len()
     };
-    let mut rows = lead(false);
+    let mut rows = lead(&command);
     rows.extend(under_gutter(&body, &body.rows[..shown], width));
-    if hidden == 0 && command.len() <= 1 {
+    if hidden == 0 && command.len() == whole_command.len() {
         return Block { rows, whole: None };
     }
     if hidden > 0 {
         let hint = more_lines(body.rows.len() - shown, look.expand);
         rows.push(Line::from(fit(
-            vec![Span::plain(INDENT), Span::styled(hint.trim_start(), DIM)],
+            vec![Span::plain(INDENT), Span::styled(hint, DIM)],
             width,
         )));
     }
-    let mut whole = lead(true);
+    let mut whole = lead(&whole_command);
     whole.extend(under_gutter(&body, &body.rows, width));
     Block {
         rows,
@@ -120,11 +102,49 @@ pub(crate) fn block(
     }
 }
 
-/// ` … +3 lines (/expand)`: how many rows a block left out, and what shows
+/// `… +3 lines (/expand)`: how many rows a block left out, and what shows
 /// them.
 fn more_lines(more: usize, expand: &str) -> String {
     let s = if more == 1 { "" } else { "s" };
-    format!(" … +{more} line{s} ({expand})")
+    format!("… +{more} line{s} ({expand})")
+}
+
+/// The rows of a described command ([`described`]) under its header, dimmed
+/// where the output's start: its first line and how many more there are,
+/// then every line, for what shows a block whole. Both are empty for any
+/// other call. Each line is inert with its tabs as spaces; blank lines at
+/// either end are left out.
+fn command_rows(call: &ToolCall, width: usize, expand: &str) -> (Vec<Line>, Vec<Line>) {
+    let Some((_, command)) = described(call) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut lines: Vec<String> = command.lines().map(|l| rows::line(l.trim_end())).collect();
+    lines.truncate(
+        lines
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1),
+    );
+    lines.drain(..lines.iter().position(|l| !l.is_empty()).unwrap_or(0));
+    // The hint has its own span after the cut line, so a long first line
+    // never cuts it away.
+    let row = |text: &str, hint: Option<String>| {
+        let hint: Vec<Span> = hint
+            .map(|h| Span::styled(format!(" {h}"), DIM))
+            .into_iter()
+            .collect();
+        let room = width.saturating_sub(INDENT.len() + hint.iter().map(Span::width).sum::<usize>());
+        let line = fit(vec![Span::styled(text, DIM)], room);
+        Line::from(fit([vec![Span::plain(INDENT)], line, hint].concat(), width))
+    };
+    let all: Vec<Line> = lines.iter().map(|l| row(l, None)).collect();
+    let first = match lines.as_slice() {
+        [first, rest @ ..] if !rest.is_empty() => {
+            vec![row(first, Some(more_lines(rest.len(), expand)))]
+        }
+        _ => all.clone(),
+    };
+    (first, all)
 }
 
 /// What a finished call's row starts with: `●` when it worked, `✗` when it

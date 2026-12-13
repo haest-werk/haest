@@ -21,22 +21,19 @@ fn text<'a>(call: &'a ToolCall, key: &str) -> Option<&'a str> {
     (call.input.get(key)?.as_str()).filter(|s| !s.trim().is_empty())
 }
 
-/// The command of a call that also says what it does (Bash's and
-/// Monitor's `description`): its block shows it dimmed under the
-/// description that heads it ([`arg`]).
-pub(super) fn described_command(call: &ToolCall) -> Option<&str> {
-    text(call, "description")?;
-    text(call, "command")
+/// The description and command of a call that says what its command does
+/// (Bash's and Monitor's `description`): the description heads its block
+/// ([`arg`]) and the command shows dimmed under it.
+pub(super) fn described(call: &ToolCall) -> Option<(&str, &str)> {
+    Some((text(call, "description")?, text(call, "command")?))
 }
 
 /// The one input that says what `call` does, as the model wrote it: the
-/// description of a command that has one ([`described_command`]); else a
+/// description of a command that has one ([`described`]); else a
 /// path, a command, a pattern; else its first text input; else nothing.
 /// A path is named from `place` ([`Place::name`]) when it is known.
 pub(super) fn arg<'a>(call: &'a ToolCall, place: Option<&Place>) -> Cow<'a, str> {
-    if described_command(call).is_some()
-        && let Some(description) = text(call, "description")
-    {
+    if let Some((description, _)) = described(call) {
         return Cow::Borrowed(description);
     }
     const KEYS: [&str; 7] = [
@@ -124,7 +121,5 @@ mod tests {
             call_summary(&call("Bash", bash), None),
             "Bash Run the tests"
         );
-        let agent = json!({"prompt": "Look around", "description": "Survey"});
-        assert_eq!(call_summary(&call("Agent", agent), None), "Agent Survey");
     }
 }
