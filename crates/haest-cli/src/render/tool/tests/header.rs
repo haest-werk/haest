@@ -194,3 +194,21 @@ fn blank_lines_around_a_command_are_left_out() {
     assert_eq!(rows[2].trim(), "cargo test", "{rows:?}");
     assert!(b.whole.is_none(), "{rows:?}");
 }
+
+/// A command of one line that its description repeats shows once, in the
+/// header.
+#[test]
+fn a_command_its_description_repeats_shows_once() {
+    let bash = call(
+        "Bash",
+        json!({"command": "cargo test", "description": "cargo test "}),
+    );
+    let b = block(&bash, &shell("ok\n", 0), 3, look());
+    let rows = texts(&b.rows);
+    assert_eq!(
+        rows.iter().filter(|r| r.contains("cargo test")).count(),
+        1,
+        "{rows:?}"
+    );
+    assert!(rows[2].contains('⎿'), "{rows:?}");
+}

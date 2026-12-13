@@ -112,35 +112,37 @@ fn more_lines(more: usize, expand: &str) -> String {
 /// The rows of a described command ([`described`]) under its header, dimmed
 /// where the output's start: its first line and how many more there are,
 /// then every line, for what shows a block whole. Both are empty for any
-/// other call. Each line is inert with its tabs as spaces; blank lines at
-/// either end are left out.
+/// other call, and for a command of one line its description repeats. Each
+/// line is inert with its tabs as spaces; blank lines at either end are
+/// left out.
 fn command_rows(call: &ToolCall, width: usize, expand: &str) -> (Vec<Line>, Vec<Line>) {
-    let Some((_, command)) = described(call) else {
+    let Some((description, command)) = described(call) else {
         return (Vec::new(), Vec::new());
     };
-    let mut lines: Vec<String> = command.lines().map(|l| rows::line(l.trim_end())).collect();
-    lines.truncate(
-        lines
-            .iter()
-            .rposition(|l| !l.is_empty())
-            .map_or(0, |i| i + 1),
-    );
-    lines.drain(..lines.iter().position(|l| !l.is_empty()).unwrap_or(0));
+    let lines: Vec<String> = (command.trim_end().lines())
+        .skip_while(|l| l.trim().is_empty())
+        .map(|l| rows::line(l.trim_end()))
+        .collect();
+    if let [only] = lines.as_slice()
+        && only.trim() == description.trim()
+    {
+        return (Vec::new(), Vec::new());
+    }
     // The hint has its own span after the cut line, so a long first line
     // never cuts it away.
-    let row = |text: &str, hint: Option<String>| {
-        let hint: Vec<Span> = hint
-            .map(|h| Span::styled(format!(" {h}"), DIM))
-            .into_iter()
-            .collect();
-        let room = width.saturating_sub(INDENT.len() + hint.iter().map(Span::width).sum::<usize>());
+    let row = |text: &str, hint: Option<&str>| {
+        let hint = hint.map(|h| Span::styled(format!(" {h}"), DIM));
+        let room = width.saturating_sub(INDENT.len() + hint.as_ref().map_or(0, Span::width));
         let line = fit(vec![Span::styled(text, DIM)], room);
-        Line::from(fit([vec![Span::plain(INDENT)], line, hint].concat(), width))
+        Line::from(fit(
+            [vec![Span::plain(INDENT)], line, hint.into_iter().collect()].concat(),
+            width,
+        ))
     };
     let all: Vec<Line> = lines.iter().map(|l| row(l, None)).collect();
     let first = match lines.as_slice() {
         [first, rest @ ..] if !rest.is_empty() => {
-            vec![row(first, Some(more_lines(rest.len(), expand)))]
+            vec![row(first, Some(&more_lines(rest.len(), expand)))]
         }
         _ => all.clone(),
     };
