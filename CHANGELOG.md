@@ -18,6 +18,11 @@ terminal's question apart from an approval (Fixes, below).
   profiles), Bash's description asks for its optional `description` on
   every call, a few words of active voice on what the command does, as
   Claude Code asks of its Bash (T164). Off, Bash reads as in 0.8.0.
+- haest-cli: a call that says what its command does (Bash's or Monitor's
+  `description`) is headed by that in the terminal, the TUI, the spinner
+  and a subagent's line; its block shows the command dimmed on the row
+  under it, and a command of many lines its first, with the whole in
+  `/expand` and Ctrl+O (T165). A call with no description shows as before.
 - haest-durable: `DurableSession::wake(Woken)`, new: records a wake on
   the waiting run and reads it back in one call, the file as the truth.
   It fails with `haest_durable::WakeError` (`#[non_exhaustive]`): the

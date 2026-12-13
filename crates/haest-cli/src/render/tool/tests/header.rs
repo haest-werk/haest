@@ -60,3 +60,62 @@ fn a_subagents_result_line_is_marked_as_a_header_is() {
         assert_eq!(mark(&line), mark(&header), "{line:?} and {header:?}");
     }
 }
+
+/// T165: a command that says what it does is headed by that, and shows
+/// under it, dimmed, where the output's rows start.
+#[test]
+fn a_described_command_heads_its_block_and_shows_dimmed_under_it() {
+    let bash = call(
+        "Bash",
+        json!({"command": "cargo test --workspace", "description": "Run the workspace tests"}),
+    );
+    let b = block(&bash, &shell("ok\n", 0), 3, look());
+    let rows = texts(&b.rows);
+    assert!(rows[1].contains("Run the workspace tests"), "{rows:?}");
+    assert!(!rows[1].contains("cargo test"), "{rows:?}");
+    assert_eq!(rows[2].trim(), "cargo test --workspace");
+    assert_eq!(
+        rows[2].chars().position(|c| c == 'c'),
+        rows[3].chars().position(|c| c == 'o'),
+        "aligned with the output: {rows:?}"
+    );
+    let command = spans_with(&b.rows, "cargo test");
+    assert!(command.iter().all(|s| s.style == DIM), "{command:?}");
+    assert!(b.whole.is_none());
+}
+
+/// T165: a command of many lines shows its first, how many more, and the
+/// whole of it in what /expand shows.
+#[test]
+fn a_described_command_of_many_lines_shows_its_first_and_keeps_the_whole() {
+    let bash = call(
+        "Bash",
+        json!({"command": "cd x\ncargo build\ncargo test", "description": "Build and test"}),
+    );
+    let b = block(&bash, &shell("ok\n", 0), 3, look());
+    let rows = texts(&b.rows);
+    assert!(
+        rows[2].contains("cd x") && rows[2].contains("+2 lines"),
+        "{rows:?}"
+    );
+    assert!(!rows.iter().any(|r| r.contains("cargo build")), "{rows:?}");
+    let whole = texts(&b.whole.unwrap());
+    let command: Vec<&str> = whole[2..5].iter().map(|r| r.trim()).collect();
+    assert_eq!(command, ["cd x", "cargo build", "cargo test"]);
+    assert!(whole[5].contains("ok"), "{whole:?}");
+}
+
+/// A command with no description, or a blank one, is headed by the
+/// command as before, with no row of its own.
+#[test]
+fn an_undescribed_command_heads_its_block_alone() {
+    for input in [
+        json!({"command": "cargo test"}),
+        json!({"command": "cargo test", "description": "  "}),
+    ] {
+        let b = block(&call("Bash", input), &shell("ok\n", 0), 3, look());
+        let rows = texts(&b.rows);
+        assert!(rows[1].contains("cargo test"), "{rows:?}");
+        assert!(rows[2].contains('⎿'), "{rows:?}");
+    }
+}

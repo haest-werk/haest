@@ -1,7 +1,8 @@
 //! A tool call drawn as a block, the way Claude Code and pi draw one: a
 //! blank row, then the header (a green `●` when the call worked and a red
 //! `✗` when it failed, the tool's name in bold, the input that says what it
-//! does), then what it did under a gutter (`⎿`): a summary (`Read 8
+//! does: a command's description, the command dimmed on the row under it),
+//! then what it did under a gutter (`⎿`): a summary (`Read 8
 //! lines`), the first rows of its output, or a numbered diff of an edit.
 //! A long output shows its first rows and says how many more there are;
 //! the block keeps every row ([`Block::whole`]) for `/expand` and Ctrl+O.
@@ -18,7 +19,7 @@ mod rows;
 use haest::{ToolCall, ToolOutput};
 
 use self::rows::fit;
-use super::call::arg;
+use super::call::{arg, described_command};
 use crate::{
     markdown::{DIM, Line, Modifier, Span, Style, one_line},
     palette::Palette,
@@ -73,31 +74,57 @@ pub(crate) fn block(
     let header = header(call, output, duration_ms, look);
     let header = Line::from(fit(header, width));
     let body = body::of(call, output, width - INDENT.len(), look.palette);
-    let lead = || vec![Line::default(), header.clone()];
+    let command: Vec<&str> = described_command(call).map_or_else(Vec::new, |c| c.lines().collect());
+    let lead = |all: bool| {
+        let shown = if all {
+            command.len()
+        } else {
+            command.len().min(1)
+        };
+        let mut rows = vec![Line::default(), header.clone()];
+        rows.extend(command[..shown].iter().map(|line| {
+            let mut text = one_line(line.trim_end());
+            if !all && command.len() > 1 {
+                text.push_str(&more_lines(command.len() - 1, look.expand));
+            }
+            Line::from(fit(
+                vec![Span::plain(INDENT), Span::styled(text, DIM)],
+                width,
+            ))
+        }));
+        rows
+    };
     let hidden = body.rows.len().saturating_sub(body.shown);
     let shown = if hidden > 0 {
         body.shown.saturating_sub(1)
     } else {
         body.rows.len()
     };
-    let mut rows = lead();
+    let mut rows = lead(false);
     rows.extend(under_gutter(&body, &body.rows[..shown], width));
-    if hidden == 0 {
+    if hidden == 0 && command.len() <= 1 {
         return Block { rows, whole: None };
     }
-    let more = body.rows.len() - shown;
-    let s = if more == 1 { "" } else { "s" };
-    let hint = format!("… +{more} line{s} ({})", look.expand);
-    rows.push(Line::from(fit(
-        vec![Span::plain(INDENT), Span::styled(hint, DIM)],
-        width,
-    )));
-    let mut whole = lead();
+    if hidden > 0 {
+        let hint = more_lines(body.rows.len() - shown, look.expand);
+        rows.push(Line::from(fit(
+            vec![Span::plain(INDENT), Span::styled(hint.trim_start(), DIM)],
+            width,
+        )));
+    }
+    let mut whole = lead(true);
     whole.extend(under_gutter(&body, &body.rows, width));
     Block {
         rows,
         whole: Some(whole),
     }
+}
+
+/// ` … +3 lines (/expand)`: how many rows a block left out, and what shows
+/// them.
+fn more_lines(more: usize, expand: &str) -> String {
+    let s = if more == 1 { "" } else { "s" };
+    format!(" … +{more} line{s} ({expand})")
 }
 
 /// What a finished call's row starts with: `●` when it worked, `✗` when it

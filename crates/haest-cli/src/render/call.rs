@@ -16,10 +16,29 @@ pub(crate) fn result_line(call: &ToolCall, is_error: bool, duration_ms: u64) -> 
     format!("{mark} {} ({duration_ms} ms)", call_summary(call, None))
 }
 
-/// The one input that says what `call` does, as the model wrote it: a
+/// `key`'s text in `call`'s input, when it holds more than blanks.
+fn text<'a>(call: &'a ToolCall, key: &str) -> Option<&'a str> {
+    (call.input.get(key)?.as_str()).filter(|s| !s.trim().is_empty())
+}
+
+/// The command of a call that also says what it does (Bash's and
+/// Monitor's `description`): its block shows it dimmed under the
+/// description that heads it ([`arg`]).
+pub(super) fn described_command(call: &ToolCall) -> Option<&str> {
+    text(call, "description")?;
+    text(call, "command")
+}
+
+/// The one input that says what `call` does, as the model wrote it: the
+/// description of a command that has one ([`described_command`]); else a
 /// path, a command, a pattern; else its first text input; else nothing.
 /// A path is named from `place` ([`Place::name`]) when it is known.
 pub(super) fn arg<'a>(call: &'a ToolCall, place: Option<&Place>) -> Cow<'a, str> {
+    if described_command(call).is_some()
+        && let Some(description) = text(call, "description")
+    {
+        return Cow::Borrowed(description);
+    }
     const KEYS: [&str; 7] = [
         "path",
         "file_path",
@@ -94,5 +113,18 @@ mod tests {
             call_summary(&read("/home/j/b.rs"), None),
             "Read /home/j/b.rs"
         );
+    }
+
+    /// T165: the spinner and a subagent's line name what a described
+    /// command does, not the command.
+    #[test]
+    fn a_described_command_is_summed_up_by_its_description() {
+        let bash = json!({"command": "cargo test", "description": "Run the tests"});
+        assert_eq!(
+            call_summary(&call("Bash", bash), None),
+            "Bash Run the tests"
+        );
+        let agent = json!({"prompt": "Look around", "description": "Survey"});
+        assert_eq!(call_summary(&call("Agent", agent), None), "Agent Survey");
     }
 }
