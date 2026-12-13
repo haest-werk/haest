@@ -84,9 +84,10 @@ fn a_paste_made_while_a_turn_runs_is_one_entry_at_the_next_prompt() {
     drop(end);
 
     assert!(pty.at_prompt(0, WAIT, "go\r"), "{}", pty.screen());
-    // The turn runs `sleep 3`: the prompt is closed, the terminal cooked.
+    // The turn runs `sleep 3`, the spinner naming it by its description
+    // (T165): the prompt is closed, the terminal cooked.
     assert!(
-        pty.wait_for(WAIT, |s| s.contains("sleep 3")),
+        pty.wait_for(WAIT, |s| s.contains("Bash wait")),
         "{}",
         pty.screen()
     );
