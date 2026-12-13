@@ -163,7 +163,8 @@
           "input": [
             "text",
             "file",
-            "image"
+            "image",
+            "audio"
           ],
           "contextWindow": 1050000,
           "reasoning": {
