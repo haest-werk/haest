@@ -766,7 +766,7 @@
           }
         },
         {
-          "spec": "openrouter:deepseek/deepseek-v4.1-flash-1017",
+          "spec": "openrouter:deepseek/deepseek-v4.1-flash-1214",
           "label": "DeepSeek V4.1 Flash",
           "family": "deepseek",
           "tier": "flash",
