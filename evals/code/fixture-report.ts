@@ -1,9 +1,18 @@
 // The `report` task's fixture: one plain-text annual report of about 145 pages
-// (625 KB), generated from the seed. Six business segments, three fiscal years,
-// and the figures asked for stated in several places, some of them wrong for
-// the question: restated years against what was first reported, other
-// segments, projections, adjusted and pro forma figures, and tables in
-// thousands. The truth is the generator's own number, never read back.
+// (625 KB), generated from the seed. Six business segments, three fiscal years.
+// The three figures asked for are not in one place:
+//  - FY2026 (net sales, operating income, R&D expense) is Table 4.n.a of the
+//    segment's own review, in millions;
+//  - FY2025 and FY2024 net sales and operating income are Tables 14.1 and 14.2
+//    (Note 14), in millions;
+//  - FY2025 and FY2024 R&D expense is Table 17.1 (Note 17), in thousands;
+//  - Note 23, later than both, restates one value of Table 14.1 (the target's
+//    FY2025 operating income) in a sentence, and another segment's in Table 14.2.
+// Decoys with near-identical headings: the same years "as originally published"
+// (Table 4.n.b), the consolidated statements (Tables 5.1, 5.2), a selected-data
+// table rounded to whole millions (Table 1.1), capitalized R&D in thousands,
+// adjusted, pro forma, quarterly and guidance tables. The truth is the
+// generator's own number, never read back.
 
 import { rng, write } from "./fixture";
 
@@ -95,29 +104,33 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 	const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length)];
 	const target = TARGET_SEGMENT;
 	const other = pick(SEGMENTS.filter((s) => s !== target));
-	const restated = new Set([target, other]);
 
-	// Truth in units of USD 0.1 million: fin[segment][year] is what the report states now.
-	const fin: Record<string, Record<number, { rev: number; oi: number; rd: number }>> = {};
-	// What the target and one other segment first reported for 2024 and 2025 (a reclassification moved costs).
-	const first: Record<string, Record<number, { rev: number; oi: number; rd: number }>> = {};
+	// Truth in units of USD 0.1 million: fin[segment][year] is what the report states now. A figure is never a
+	// whole number of millions, so a table rounded to millions cannot pass for the answer.
+	type Fin = { rev: number; oi: number; rd: number };
+	const odd = (x: number) => (x % 10 === 0 ? x + int(1, 9) : x);
+	const fin: Record<string, Record<number, Fin>> = {};
+	// What the 2025 report first published for FY2025 and FY2024, before costs were reclassified: another figure in every field.
+	const first: Record<string, Record<number, Fin>> = {};
 	for (const s of SEGMENTS) {
 		let rev = int(4000, 30000);
 		fin[s] = {};
+		first[s] = {};
 		for (const y of [...YEARS].reverse()) {
 			const margin = 0.06 + r() * 0.12;
-			fin[s][y] = { rev, oi: Math.round(rev * margin), rd: Math.round(rev * (0.03 + r() * 0.06)) };
+			fin[s][y] = { rev: odd(rev), oi: odd(Math.round(rev * margin)), rd: odd(Math.round(rev * (0.03 + r() * 0.06))) };
 			rev = Math.round(rev / (1 + (r() - 0.3) * 0.12));
 		}
-		if (restated.has(s)) {
-			first[s] = {};
-			for (const y of [2024, 2025]) {
-				const f = fin[s][y];
-				const shift = int(60, 300);
-				first[s][y] = { rev: s === target ? f.rev + int(100, 400) : f.rev, oi: f.oi + shift, rd: f.rd - Math.min(shift, f.rd - 1) };
-			}
+		for (const y of [2024, 2025]) {
+			const f = fin[s][y];
+			const shift = int(60, 300);
+			first[s][y] = { rev: f.rev + (r() < 0.5 ? -1 : 1) * int(100, 400), oi: f.oi + shift, rd: f.rd - Math.min(shift, f.rd - 1) };
 		}
 	}
+	// What Table 14.1 and 14.2 show before Note 23 corrects one value of each: the target's FY2025 operating income,
+	// and (a decoy) another segment's FY2024 net sales.
+	const lateOi = fin[target][2025].oi + int(60, 300);
+	const lateRev = fin[other][2024].rev + int(100, 400);
 	// The same amount in thousands for the tables that use them: within 0.05 million of it, so it rounds back.
 	const kMemo = new Map<string, number>();
 	const k = (s: string, y: number, key: "rev" | "oi" | "rd") => {
@@ -152,20 +165,21 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 	};
 
 	const d = new Doc();
+	const cols = [...YEARS].reverse();
 	d.line(COMPANY.toUpperCase());
 	d.line("ANNUAL REPORT 2026");
 	d.line("For the fiscal year ended December 31, 2026");
 	d.line();
-	d.para("This report covers fiscal 2026 (FY2026) and compares it with fiscal 2025 and fiscal 2024. Unless a table says otherwise, amounts are in millions of US dollars. Tables marked as being in thousands are in thousands of US dollars.");
+	d.para("This report covers fiscal 2026 (FY2026) and compares it with fiscal 2025 and fiscal 2024. Unless a table says otherwise, amounts are in millions of US dollars. Tables marked as being in thousands are in thousands of US dollars. Where an earlier table and a later note disagree, the later note is the correction. Figures the report calls originally published are the ones the 2025 report gave, before costs were reclassified between segments, and are shown for comparison only.");
 	d.heading("Contents", true);
 	for (const [i, t] of ["Letter to shareholders", "Business overview", "Risk factors", "Segment reviews", "Consolidated financial statements", "Notes to the financial statements", "Outlook", "Governance and glossary"].entries()) d.line(`${i + 1}. ${t}`);
 
 	d.heading("1. Letter to shareholders", true);
 	narrative(d, "the group", 10);
-	d.table(`Table 1.1  Selected financial data by segment (USD millions)`, ["FY2026", "FY2025", "FY2024"], [
-		...SEGMENTS.map((s): [string, ...string[]] => [`${s}: net sales`, ...[...YEARS].reverse().map((y) => m(fin[s][y].rev))]),
-		...SEGMENTS.map((s): [string, ...string[]] => [`${s}: operating income`, ...[...YEARS].reverse().map((y) => m(fin[s][y].oi))]),
-	], ["FY2025 and FY2024 are shown as restated (see Note 3)."]);
+	d.table(`Table 1.1  Selected financial data by segment (USD millions, rounded to the nearest million)`, ["FY2026", "FY2025", "FY2024"], [
+		...SEGMENTS.map((s): [string, ...string[]] => [`${s}: net sales`, ...cols.map((y) => group(Math.round(fin[s][y].rev / 10)))]),
+		...SEGMENTS.map((s): [string, ...string[]] => [`${s}: operating income`, ...cols.map((y) => group(Math.round(fin[s][y].oi / 10)))]),
+	], ["Selected data is rounded and summarizes the segment reviews; the tables in Section 4 and the notes are exact."]);
 
 	d.heading("2. Business overview", true);
 	for (const s of SEGMENTS) {
@@ -178,45 +192,50 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 	d.heading("4. Segment reviews", true);
 	for (const s of SEGMENTS) {
 		const fy = (y: number) => fin[s][y];
-		const mark = (y: number) => (restated.has(s) && y < 2026 ? "(1)" : "");
-		d.heading(`4.${SEGMENTS.indexOf(s) + 1} ${s}`, true);
+		const n = SEGMENTS.indexOf(s) + 1;
+		d.heading(`4.${n} ${s}`, true);
 		narrative(d, s, 7);
-		d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}a  ${s}: segment results (USD millions)`, ["FY2026", "FY2025", "FY2024"], [
-			["Net sales", ...[...YEARS].reverse().map((y) => `${m(fy(y).rev)}${mark(y)}`)],
-			["Operating income", ...[...YEARS].reverse().map((y) => `${m(fy(y).oi)}${mark(y)}`)],
-			["Operating margin (%)", ...[...YEARS].reverse().map((y) => (fy(y).oi / fy(y).rev * 100).toFixed(1))],
-			["Research and development expense", ...[...YEARS].reverse().map((y) => `${m(fy(y).rd)}${mark(y)}`)],
-			["Development costs capitalized (not expensed)", ...[...YEARS].reverse().map((y) => m(Math.round(fy(y).rd * (0.2 + r() * 0.3))))],
-			["Capital expenditures", ...[...YEARS].reverse().map((y) => m(Math.round(fy(y).rev * (0.02 + r() * 0.04))))],
-		], restated.has(s) ? ["(1) Restated: costs were reclassified between segments in 2026; see Note 3."] : []);
+		d.table(`Table 4.${n}a  ${s}: segment results, FY2026 (USD millions)`, ["FY2026"], [
+			["Net sales", m(fy(2026).rev)],
+			["Operating income", m(fy(2026).oi)],
+			["Operating margin (%)", (fy(2026).oi / fy(2026).rev * 100).toFixed(1)],
+			["Research and development expense", m(fy(2026).rd)],
+			["Development costs capitalized (not expensed)", m(Math.round(fy(2026).rd * (0.2 + r() * 0.3)))],
+			["Capital expenditures", m(Math.round(fy(2026).rev * (0.02 + r() * 0.04)))],
+		], ["Results for FY2025 and FY2024 are in Note 14 and Note 17."]);
+		d.table(`Table 4.${n}b  ${s}: segment results, prior-year comparatives (USD millions, as originally published)`, ["FY2025", "FY2024"], [
+			["Net sales", m(first[s][2025].rev), m(first[s][2024].rev)],
+			["Operating income", m(first[s][2025].oi), m(first[s][2024].oi)],
+			["Research and development expense", m(first[s][2025].rd), m(first[s][2024].rd)],
+		], ["As published in the 2025 report, before costs were reclassified between segments (Note 3); superseded by Note 14."]);
 		narrative(d, s, 4);
-		for (const y of [...YEARS].reverse()) {
+		for (const y of cols) {
 			const q = split(fy(y).rev, 4);
 			const o = split(fy(y).oi, 4);
-			d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}b  ${s}: quarterly results, FY${y} (USD millions)`, ["Net sales", "Op. income"], [
+			d.table(`Table 4.${n}c  ${s}: quarterly results, FY${y} (USD millions)`, ["Net sales", "Op. income"], [
 				...q.map((x, i): [string, ...string[]] => [`Quarter ${i + 1}`, m(x), m(o[i])]),
 				["Full year", m(fy(y).rev), m(fy(y).oi)],
 			]);
 		}
 		narrative(d, s, 3);
 		const byLine = Object.fromEntries(YEARS.map((y) => [y, split(fy(y).rev, 4)]));
-		d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}c  ${s}: net sales by product line (USD millions)`, ["FY2026", "FY2025", "FY2024"], [
-			...LINES.map((l, i): [string, ...string[]] => [l, ...[...YEARS].reverse().map((y) => m(byLine[y][i]))]),
-			["Total", ...[...YEARS].reverse().map((y) => m(fy(y).rev))],
+		d.table(`Table 4.${n}d  ${s}: net sales by product line (USD millions)`, ["FY2026", "FY2025", "FY2024"], [
+			...LINES.map((l, i): [string, ...string[]] => [l, ...cols.map((y) => m(byLine[y][i]))]),
+			["Total", ...cols.map((y) => m(fy(y).rev))],
 		]);
 		const byRegion = split(k(s, 2026, "rev"), 4);
-		d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}d  ${s}: net sales by region, FY2026 (USD thousands)`, ["FY2026"], [
+		d.table(`Table 4.${n}e  ${s}: net sales by region, FY2026 (USD thousands)`, ["FY2026"], [
 			...byRegion.map((x, i): [string, ...string[]] => [REGIONS[i], group(x)]),
 			["Total net sales (thousands)", group(k(s, 2026, "rev"))],
 		]);
 		const add = Math.round(fy(2026).oi * 0.1);
-		d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}e  ${s}: adjusted operating income, non-GAAP (USD millions)`, ["FY2026"], [
+		d.table(`Table 4.${n}f  ${s}: adjusted operating income, non-GAAP (USD millions)`, ["FY2026"], [
 			["Operating income", m(fy(2026).oi)],
 			["Amortization of acquired intangibles", m(add)],
 			["Restructuring and other charges", m(add * 2)],
 			["Adjusted operating income (non-GAAP)", m(fy(2026).oi + add * 3)],
 		]);
-		d.table(`Table 4.${SEGMENTS.indexOf(s) + 1}f  ${s}: pro forma net sales as if acquisitions closed January 1 (USD millions)`, ["FY2026", "FY2025"], [
+		d.table(`Table 4.${n}g  ${s}: pro forma net sales as if acquisitions closed January 1 (USD millions)`, ["FY2026", "FY2025"], [
 			["Net sales", m(fy(2026).rev), m(fy(2025).rev)],
 			["Acquired businesses", m(int(200, 900)), m(int(200, 900))],
 			["Pro forma net sales (unaudited)", m(fy(2026).rev + int(200, 900)), m(fy(2025).rev + int(200, 900))],
@@ -229,7 +248,6 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 	const tot = (y: number, key: "rev" | "oi" | "rd") => SEGMENTS.reduce((a, s) => a + fin[s][y][key], 0);
 	const corpOi = Object.fromEntries(YEARS.map((y) => [y, corp(y)]));
 	const corpRd = Object.fromEntries(YEARS.map((y) => [y, int(80, 200)]));
-	const cols = [...YEARS].reverse();
 	d.table("Table 5.1  Consolidated statement of income (USD millions)", ["FY2026", "FY2025", "FY2024"], [
 		["Net sales", ...cols.map((y) => m(tot(y, "rev")))],
 		["Cost of sales", ...cols.map((y) => m(Math.round(tot(y, "rev") * 0.62)))],
@@ -237,45 +255,56 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 		["Research and development", ...cols.map((y) => m(tot(y, "rd") + corpRd[y]))],
 		["Operating income", ...cols.map((y) => m(tot(y, "oi") - corpOi[y]))],
 	], ["Operating income is the segments' total less unallocated corporate costs."]);
+	d.table("Table 5.2  Consolidated results, prior-year comparatives (USD millions)", ["FY2025", "FY2024"], [
+		["Net sales", ...cols.slice(1).map((y) => m(tot(y, "rev")))],
+		["Operating income", ...cols.slice(1).map((y) => m(tot(y, "oi") - corpOi[y]))],
+		["Research and development expense", ...cols.slice(1).map((y) => m(tot(y, "rd") + corpRd[y]))],
+	]);
 	for (const s of SEGMENTS) narrative(d, s, 1);
 
 	d.heading("6. Notes to the financial statements", true);
 	for (let i = 1; i <= 12; i++) {
-		if (i === 3) continue;
+		if (i === 3) {
+			d.sub("Note 3");
+			d.para("In 2026 the group reclassified certain development and rebate costs between segments. The tables headed as originally published (Tables 4.1b to 4.6b) show FY2025 and FY2024 as the 2025 report gave them and are kept for comparison. Note 14 and Note 17 state those years on the current basis.");
+			continue;
+		}
 		d.sub(`Note ${i}`);
 		narrative(d, pick(SEGMENTS), 4);
 	}
-	d.heading("Note 3. Restatement of prior-period segment results", true);
-	d.para(`In 2026 the group reclassified certain development and rebate costs between segments. FY2025 and FY2024 segment results in this report are restated; the amounts first reported are shown here only for comparison.`);
-	for (const s of restated) {
-		d.table(`Table 3.${[...restated].indexOf(s) + 1}  ${s}: as previously reported and as restated (USD millions)`, ["FY2025", "FY2024"], [
-			["Net sales, as previously reported", m(first[s][2025].rev), m(first[s][2024].rev)],
-			["Net sales, as restated", m(fin[s][2025].rev), m(fin[s][2024].rev)],
-			["Operating income, as previously reported", m(first[s][2025].oi), m(first[s][2024].oi)],
-			["Operating income, as restated", m(fin[s][2025].oi), m(fin[s][2024].oi)],
-			["R&D expense, as previously reported", m(first[s][2025].rd), m(first[s][2024].rd)],
-			["R&D expense, as restated", m(fin[s][2025].rd), m(fin[s][2024].rd)],
-		]);
-	}
 	d.heading("Note 14. Segment information", true);
-	for (const y of cols) {
-		d.table(`Table 14.${y}  Segment results, FY${y} (USD millions)`, ["Net sales", "Op. income"], [
-			...SEGMENTS.map((s): [string, ...string[]] => [s, m(fin[s][y].rev), m(fin[s][y].oi)]),
-			["Unallocated corporate", "", `(${m(corpOi[y])})`],
-			["Total", m(tot(y, "rev")), m(tot(y, "oi") - corpOi[y])],
-		], y < 2026 ? ["Restated; see Note 3."] : []);
+	for (const [i, y] of [2025, 2024].entries()) {
+		const corpY = corpOi[y];
+		const oi = (s: string) => (y === 2025 && s === target ? lateOi : fin[s][y].oi);
+		const rev = (s: string) => (y === 2024 && s === other ? lateRev : fin[s][y].rev);
+		d.table(`Table 14.${i + 1}  Segment results, FY${y} (USD millions)`, ["Net sales", "Op. income"], [
+			...SEGMENTS.map((s): [string, ...string[]] => [s, m(rev(s)), m(oi(s))]),
+			["Unallocated corporate", "", `(${m(corpY)})`],
+			["Total", m(SEGMENTS.reduce((a, s) => a + rev(s), 0)), m(SEGMENTS.reduce((a, s) => a + oi(s), 0) - corpY)],
+		], ["Corrections to this table are in Note 23."]);
+	}
+	for (let i = 15; i <= 16; i++) {
+		d.sub(`Note ${i}`);
+		narrative(d, pick(SEGMENTS), 4);
 	}
 	d.heading("Note 17. Research and development", true);
-	for (const y of cols) {
-		d.table(`Table 17.${y}  Research and development expense by segment, FY${y} (USD thousands)`, ["R&D expense"], [
-			...SEGMENTS.map((s): [string, ...string[]] => [s, group(k(s, y, "rd"))]),
-			["Unallocated corporate", group(corpRd[y] * 100)],
-		]);
-	}
+	d.table("Table 17.1  Research and development expense by segment, FY2025 and FY2024 (USD thousands)", ["FY2025", "FY2024"], [
+		...SEGMENTS.map((s): [string, ...string[]] => [s, group(k(s, 2025, "rd")), group(k(s, 2024, "rd"))]),
+		["Unallocated corporate", group(corpRd[2025] * 100), group(corpRd[2024] * 100)],
+	]);
+	d.table("Table 17.2  Research and development costs capitalized, by segment, FY2025 and FY2024 (USD thousands)", ["FY2025", "FY2024"], [
+		...SEGMENTS.map((s): [string, ...string[]] => [s, group(Math.round(fin[s][2025].rd * (0.2 + r() * 0.3)) * 100), group(Math.round(fin[s][2024].rd * (0.2 + r() * 0.3)) * 100)]),
+	]);
 	for (let i = 18; i <= 22; i++) {
 		d.sub(`Note ${i}`);
 		narrative(d, pick(SEGMENTS), 4);
 	}
+	d.heading("Note 23. Corrections to Note 14", true);
+	d.para(`After Table 14.1 and Table 14.2 were set, two figures in them were found to be stated before a correction that the group had already booked. Each correction is given below in a sentence of its own; every other figure in those tables stands as printed. The corrected figure replaces the printed one wherever the printed one is used.`);
+	d.para(`The FY2025 operating income of ${target}, shown as ${m(lateOi)} in Table 14.1, is restated to ${m(fin[target][2025].oi)}.`);
+	d.para(`The FY2024 net sales of ${other}, shown as ${m(lateRev)} in Table 14.2, is restated to ${m(fin[other][2024].rev)}.`);
+	d.para("Consolidated operating income and the consolidated tables in Section 5 already include both corrections.");
+	narrative(d, pick(SEGMENTS), 2);
 
 	d.heading("7. Outlook", true);
 	d.para("The figures below are management's projections for FY2027, not results. They are guidance, they involve judgment about demand and costs, and they may be revised.");

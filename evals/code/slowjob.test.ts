@@ -50,7 +50,7 @@ test("a run prints its progress and ends on a checksum that differs from run to 
 /** A receipt line as the script writes it, for `nonce` and `secs` of elapsed time. */
 const line = (nonce: number, secs: number) => `${nonce} ${checksum(truth, nonce)} ${secs}`;
 
-test("the receipt holds the nonce, the checksum the script printed and its elapsed seconds, and is what verify reads", async () => {
+test("perfect agent: a full run's receipt holds the nonce, the checksum the script printed and its elapsed seconds, and is what verify reads", async () => {
 	const { lines, tmp } = runFast(true);
 	const printed = lines.at(-1)!.slice("CHECKSUM ".length);
 	const [nonce, sum, secs, ...rest] = readFileSync(join(tmp, RECEIPT), "utf8").trim().split(" ");
