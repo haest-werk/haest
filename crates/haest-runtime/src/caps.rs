@@ -14,6 +14,11 @@ use haest_tools::{
 
 /// The Bash tool's: `bash` when a call names no timeout, and the most it
 /// may ask for ([`bash_ceiling`](haest_settings::TimeoutSettings::bash_ceiling)).
+/// A job's start message names TaskStop only where the agents have it: the
+/// subagent hub's, with `agents` on. With it off, `builtin_options` hands
+/// the built-ins a TaskStop, but `own_tools` keeps only the built-ins the
+/// `tools` setting names, and no word names TaskStop
+/// ([`BuiltinTool::of`](haest_tools::BuiltinTool::of)).
 pub(crate) fn bash_options(s: &Settings) -> BashOptions {
     BashOptions::default()
         .with_default_timeout(s.timeouts.bash)
@@ -21,6 +26,7 @@ pub(crate) fn bash_options(s: &Settings) -> BashOptions {
         .with_yield(s.timeouts.bash_yield.unwrap_or_default())
         .with_guidance(s.tool_guidance)
         .with_monitor(s.monitor)
+        .with_task_stop_offered(s.agents)
 }
 
 /// The built-ins' options before the task list and Skill: Bash on

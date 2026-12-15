@@ -1,5 +1,7 @@
 //! [`NewJob`]: what [`JobHub::start`](super::JobHub::start) starts.
 
+use std::time::Duration;
+
 /// A background job to start: its command line and what it is for.
 ///
 /// The command comes first and alone ([`NewJob::new`]), the description by
@@ -21,6 +23,10 @@ pub struct NewJob {
     /// told, until [`JobHub::unmute`](super::JobHub::unmute) says the job
     /// outlived its foreground call (finished in-window: told inline already).
     muted: bool,
+    /// A Monitor's, or a yielded Bash call's (T168): it is killed once it
+    /// has run this long, and its end told as timed out. None: it runs
+    /// until it exits or is stopped.
+    timeout: Option<Duration>,
 }
 
 impl NewJob {
@@ -30,6 +36,7 @@ impl NewJob {
             command: command.into(),
             description: None,
             muted: false,
+            timeout: None,
         }
     }
 
@@ -37,6 +44,13 @@ impl NewJob {
     #[must_use]
     pub(crate) fn with_muted(mut self, muted: bool) -> Self {
         self.muted = muted;
+        self
+    }
+
+    /// The same job, killed once it has run `timeout` (see the field).
+    #[must_use]
+    pub(crate) fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
         self
     }
 
@@ -57,9 +71,10 @@ impl NewJob {
         self.description.as_deref().unwrap_or(&self.command)
     }
 
-    /// Its command, its description and its muted flag, moved out.
-    pub(super) fn into_parts(self) -> (String, String, bool) {
+    /// Its command, its description, its muted flag and its timeout, moved
+    /// out.
+    pub(super) fn into_parts(self) -> (String, String, bool, Option<Duration>) {
         let description = self.description.unwrap_or_else(|| self.command.clone());
-        (self.command, description, self.muted)
+        (self.command, description, self.muted, self.timeout)
     }
 }

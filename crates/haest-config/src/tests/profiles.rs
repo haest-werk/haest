@@ -162,3 +162,63 @@ async fn a_files_full_table_wins_key_by_key_over_the_built_in() {
     assert_eq!(r.resolved.source("thinking_display"), table);
     assert_eq!(r.resolved.source("tools"), built_in);
 }
+
+#[tokio::test]
+async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
+    let file = r#"tools = ["read", "write", "bash"]
+code = true
+agents = true
+image = true
+mcp = true
+mods = true
+project_mods = true
+context = ["agents", "claude"]
+skills = ["claude"]
+anvil = ["choice"]
+web_search = "native"
+workspace = "sandbox"
+history_file = false
+meter = false
+monitor = true
+tool_guidance = true"#;
+    let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
+        .await
+        .unwrap();
+    let s = &r.config.settings;
+    assert!(
+        s.history_file && s.meter,
+        "the paper's editable history and meter"
+    );
+    assert_eq!(s.tools.words(), ["bash"]);
+    assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
+    // Monitor comes with Bash's word; the guide lines change the prompt.
+    assert!(!s.monitor && !s.tool_guidance);
+    assert!(!r.config.mcp);
+    for (key, words) in [
+        ("context", s.context.words()),
+        ("skills", s.skills.words()),
+        ("anvil", s.anvil.words()),
+    ] {
+        assert!(words.is_empty(), "{key}: {words:?}");
+    }
+    assert_eq!(s.web_search, None);
+    assert_eq!(s.workspace, haest_core::workspace::WorkspaceMode::Real);
+    // Its own identity, short: the paper's prompt was about 200 words.
+    let identity = s.system_prompt.as_deref().unwrap_or_default();
+    let words = identity.split_whitespace().count();
+    assert!(words > 0 && words <= 200, "{words} words: {identity}");
+}
+
+/// T168: freehand runs a Bash call in the foreground up to its timeout, as
+/// the paper's one shell did: no call yields, whatever the user's file
+/// says. The user's other timeouts stay: a table merges key by key.
+#[tokio::test]
+async fn freehand_never_yields_a_bash_call_and_keeps_the_users_other_timeouts() {
+    let file = "[timeouts]\nbash_yield = \"5s\"\nbash = \"3m\"";
+    let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
+        .await
+        .unwrap();
+    let timeouts = &r.config.settings.timeouts;
+    assert_eq!(timeouts.bash_yield, None);
+    assert_eq!(timeouts.bash, Duration::from_secs(180));
+}

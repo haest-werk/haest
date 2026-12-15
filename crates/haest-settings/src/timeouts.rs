@@ -19,7 +19,7 @@ use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, durati
 /// ask           = "10m"   # a human's Allow/Deny prompt; unanswered, it is a Deny
 /// bash          = "2m"    # a Bash call that names no timeout
 /// bash_max      = "10m"   # the most a Bash call may ask for; the sandbox shell's ceiling too
-/// bash_yield    = "10s"   # a Bash call still running then yields into a background job; "off" never yields
+/// bash_yield    = "10s"   # a Bash call still running then yields into a background job, its timeout kept; "off" never yields
 /// model_headers = "10m"   # one try of a model call, until the provider starts answering
 /// model_stall   = "5m"    # a started answer that sends nothing this long ends; "off" waits
 /// mcp_connect   = "15s"   # an MCP server's start, and again its tool list
@@ -70,9 +70,11 @@ pub struct TimeoutSettings {
     pub bash_max: Duration,
     /// How long a foreground Bash call runs before it yields into a
     /// background job (T93): the call returns its start message and the
-    /// command keeps running, its end told to the model. Only where
-    /// background jobs run, and never for a program's calls. Default ten
-    /// seconds; None (`"off"`): never yields, foreground as always.
+    /// command keeps running, its end told to the model. It stays the
+    /// model's call (T168): the call's own timeout still kills it, and
+    /// until its end is told it is due, so print mode waits for it. Only
+    /// where background jobs run, and never for a program's calls. Default
+    /// ten seconds; None (`"off"`): never yields, foreground as always.
     #[serde(deserialize_with = "de_duration_or_off")]
     pub bash_yield: Option<Duration>,
     /// How long one try of a model call waits for the provider to start

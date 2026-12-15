@@ -41,6 +41,10 @@ pub(super) struct Entry {
     /// A muted job's held exit notice (and its durable owing), flushed by
     /// `unmute` when the job outlives the yielding call.
     pub pending: Option<(String, Option<Owed>)>,
+    /// T168: it outlived the Bash call that yielded into it, and its end
+    /// is not told yet: the model awaits it
+    /// ([`JobHub::awaiting`](super::JobHub::awaiting)).
+    pub awaited: bool,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -192,6 +196,12 @@ impl Jobs {
         self.entries.iter().any(|e| e.monitor.is_some())
     }
 
+    /// Whether a yielded call's job still runs, or its end is still to be
+    /// told ([`JobHub::awaiting`](super::JobHub::awaiting)).
+    pub(super) fn awaiting(&self) -> bool {
+        self.entries.iter().any(|e| e.awaited)
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.job.id == id)
     }
@@ -232,6 +242,7 @@ impl Jobs {
             muted,
             settled_inline: false,
             pending: None,
+            awaited: false,
         });
         job
     }
@@ -257,6 +268,7 @@ impl Jobs {
             muted: false,
             settled_inline: false,
             pending: None,
+            awaited: entry.awaited,
         });
     }
 
@@ -299,4 +311,6 @@ pub(super) struct AdoptedEntry {
     pub detached: Option<Detached>,
     /// The durable run that started it.
     pub run: RunKey,
+    /// A yielded Bash call's job, still running: the model awaits its end.
+    pub awaited: bool,
 }

@@ -13,7 +13,7 @@ use std::{
 
 use haest_core::tool::truncate_middle;
 
-use super::Job;
+use super::{Job, JobStatus};
 use crate::agents::wall_clock;
 
 /// The most lines a Monitor tells in any minute; one more stops it.
@@ -25,10 +25,9 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 /// What a Monitor keeps of its job's output, beside the job's own buffer.
 pub(super) struct Monitor {
-    /// The job is killed once it has run this long.
-    pub(super) timeout: Duration,
-    /// The timeout ran out: the job was killed for it.
-    pub(super) expired: bool,
+    /// The job is killed once it has run this long (it ends
+    /// [`JobStatus::TimedOut`] then).
+    timeout: Duration,
     /// The line being printed, not ended yet.
     partial: String,
     /// Lines told so far.
@@ -52,7 +51,6 @@ impl Monitor {
     pub(super) fn new(timeout: Duration) -> Self {
         Self {
             timeout,
-            expired: false,
             partial: String::new(),
             told: 0,
             recent: VecDeque::new(),
@@ -110,7 +108,7 @@ pub(super) fn end_notice(job: &Job, monitor: &Monitor) -> String {
         1 => "1 line told".to_string(),
         n => format!("{n} lines told"),
     };
-    if monitor.expired {
+    if job.status == JobStatus::TimedOut {
         format!(
             "[Monitor {} ({}) expired after {}, {lines}. Start it again if you still need it.]",
             job.id,

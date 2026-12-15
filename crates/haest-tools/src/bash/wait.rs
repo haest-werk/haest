@@ -5,9 +5,13 @@
 //!
 //! It teaches the one wait that works for every agent and every front: a
 //! subagent's job that ends after the subagent did is told to main, and
-//! `-p` exits when the turn ends with a plain job still running (it waits
-//! only for a Monitor). Bash refuses no command for its shape: a
-//! foreground `until` loop is that one wait.
+//! `-p` exits when the turn ends with a job the model started with
+//! `run_in_background` still running (it waits for a Monitor, and for a
+//! yielded call). Bash refuses no command for its shape: a foreground
+//! `until` loop is that one wait. Past the yield (T93) it goes on as a
+//! job, and stays the model's call (T168): bounded by the call's own
+//! timeout, its end awaited, so every front, `-p` included, waits for it
+//! and runs a turn on its exit notice.
 
 /// What Bash's description says of background jobs and waiting, with
 /// guidance on ([`BashOptions::with_guidance`](super::BashOptions::with_guidance)).

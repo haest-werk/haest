@@ -14,6 +14,17 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
+  timeout ran out (a Monitor's, or a Bash call's that yielded into a
+  job). Its end is told, as an exit is. An expired Monitor reads
+  `TimedOut` now, where it read `Exited` with the kill's code; on the
+  stream (`--json`, a session's frames) it is still `exited`.
+- haest-tools: `JobHub::awaiting()` (T168), whether a Bash call that
+  yielded into a job still runs or its end is still to be told.
+  haest-runtime counts it as an answer due, beside `JobHub::monitoring`.
+- haest-tools: `BashOptions::with_task_stop_offered(bool)` (T168), whether
+  the agents that call Bash can call TaskStop; a background job's start
+  message names TaskStop only then (Breaking changes, below).
 - haest-tools: with `tool_guidance` on (the `claude` and `full`
   profiles), Bash's description asks for its optional `description` on
   every call, a few words of active voice on what the command does, as
@@ -1004,6 +1015,16 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-tools: a background job's start message names TaskStop only
+  with `BashOptions::with_task_stop_offered(true)` (T168, off by
+  default). A host that offers TaskStop beside Bash turns it on to keep
+  the message as it was; haest-runtime turns it on with `agents` on,
+  where every agent has the subagent hub's TaskStop.
+- haest-tools, session file: a durable run's job that a Bash call yielded
+  into (T93) records the call's timeout in its `starting` record
+  (`timeout_ms`, absent before), and a job its timeout killed records
+  its end as `timed_out` (T168). An older haest ignores the field, and
+  reads that end as one whose cause is not known.
 - haest-durable: `Waiting::wake` is crate-private now: a wake goes
   through `DurableSession::wake`, which syncs and reads back.
 - haest-core: `SubagentCaps` gains `omit_context: bool` (T157, Added above;
@@ -1481,6 +1502,22 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-tools, haest-runtime: a Bash call that yields into a background
+  job (`bash_yield`, T93) stays the model's call (T168). Under `-p` the
+  run ended while the model waited for the job's exit notice: the job's
+  end woke nothing, the quiet nudge fired, and haest killed the job as
+  it exited. The `until` loop Bash teaches for waiting yielded at 10
+  seconds as well. Now the job keeps the call's own `timeout`; past it,
+  the job is killed and its end told as a timeout (before, it ran with
+  no limit). Until its end is told it counts as due, so print mode waits
+  for it, the turn that ends to wait for it gets no quiet nudge, and its
+  exit notice runs the next turn. A durable run's resume keeps both. A
+  job started with `run_in_background` is not changed: it is never due,
+  since a server may never end.
+- haest-config: the `freehand` profile sets `timeouts.bash_yield =
+  "off"` (T168): a Bash call runs in the foreground up to its timeout,
+  as the paper's one shell did. The user's other `[timeouts]` keys
+  stay.
 - haest-runtime, haest-durable: a wake written but not read back was reported
   unwritten while the turn still waited, and the next input wrote a
   second wake record. The read-back is retried, then memory takes

@@ -29,10 +29,15 @@ async fn a_monitor_that_runs_past_its_timeout_is_killed_and_its_end_says_it_expi
         .unwrap();
     until(HANG_MS, || r.hub.running().is_empty()).await;
     assert!(r.hub.running().is_empty(), "killed at its timeout");
-    // The same job, its end read as if it had exited so.
     let ended = r.hub.get(&id).unwrap();
     assert!(end.contains(&id));
-    assert_ne!(end, end_notice(&ended, &Monitor::new(timeout)));
+    assert_eq!(ended.status, JobStatus::TimedOut);
+    // The same job, its end read as if it had exited so.
+    let exited = crate::Job {
+        status: JobStatus::Exited,
+        ..ended
+    };
+    assert_ne!(end, end_notice(&exited, &Monitor::new(timeout)));
 }
 
 /// What the inbox was handed, and whether the hub still had a Monitor

@@ -29,6 +29,9 @@ impl JobHub {
     /// ([`Workspace::shell_streaming`](haest_core::Workspace::shell_streaming));
     /// it runs until it exits or is killed, with no timeout.
     ///
+    /// One a Bash call yielded (T93) has the call's timeout: past it, it
+    /// is killed and ends [`JobStatus::TimedOut`](super::JobStatus::TimedOut).
+    ///
     /// # Errors
     ///
     /// [`JobError::TooMany`] when [`MAX_JOBS`] already run,
@@ -46,7 +49,7 @@ impl JobHub {
         timeout: Duration,
         ctx: &ToolContext,
     ) -> Result<Job, JobError> {
-        self.begin(job, ctx, Some(Monitor::new(timeout)))
+        self.begin(job.with_timeout(timeout), ctx, Some(Monitor::new(timeout)))
     }
 
     fn begin(
@@ -55,8 +58,7 @@ impl JobHub {
         ctx: &ToolContext,
         monitor: Option<Monitor>,
     ) -> Result<Job, JobError> {
-        let (command, description, muted) = job.into_parts();
-        let timeout = monitor.as_ref().map(|m| m.timeout);
+        let (command, description, muted, timeout) = job.into_parts();
         let rt =
             tokio::runtime::Handle::try_current().map_err(|_no_runtime| JobError::NoRuntime)?;
         let shared = self.shared();

@@ -137,9 +137,9 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     /// An answer is still due (hooks/wakers.rs `due`): a subagent's
     /// (between turns, a background one's), a Code program's in the
-    /// background ([`Runtime::background_code`]), or a Monitor's lines and
-    /// end; never a plain background job's end, which may never come (a
-    /// server). None is after a durable turn this process suspended: no turn starts
+    /// background ([`Runtime::background_code`]), a Monitor's lines and
+    /// end, or a yielded Bash call's end; never the end of a job started
+    /// with `run_in_background`, which may never come (a server). None is after a durable turn this process suspended: no turn starts
     /// on an answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
         let (jobs, code) = (self.jobs.as_ref(), self.background_code.as_ref());

@@ -5,6 +5,7 @@ mod bg_bash;
 mod monitor;
 mod panics;
 mod set_events;
+mod yielded;
 
 use std::{
     path::{Path, PathBuf},
