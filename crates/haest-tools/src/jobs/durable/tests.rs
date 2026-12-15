@@ -33,6 +33,7 @@ mod cut;
 mod during;
 mod newer;
 mod scripted;
+mod yielded;
 
 /// The lease of a test's jobs: one that leaks ends within seconds.
 const LEASE: Duration = Duration::from_secs(5);
@@ -473,6 +474,7 @@ async fn a_start_cut_off_is_reported_as_not_known_and_its_call_answers_so() {
         description: "serve".into(),
         files: JobFiles::new(rig.jobs_dir.join("cut-off")),
         run: rig.run.clone(),
+        timeout_ms: None,
     });
     let records = [ToolRecord::new(
         ctx.effect_key().unwrap(),
@@ -524,6 +526,8 @@ async fn a_bash_call_that_started_a_job_answers_from_its_records_on_resume() {
                 "{}",
                 out.content
             );
+            // T168: no TaskStop offered, none named.
+            assert!(!out.content.contains("TaskStop"), "{}", out.content);
         }
         other => panic!("{other:?}"),
     }

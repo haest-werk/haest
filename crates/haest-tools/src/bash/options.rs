@@ -65,7 +65,8 @@ impl BashOptions {
     }
 
     /// Background jobs on `jobs`: Bash takes `run_in_background` (its end
-    /// is told with the end of what it printed, and TaskStop stops it).
+    /// is told with the end of what it printed, and TaskStop stops it,
+    /// where the host offers one: [`JobHub::offer_task_stop`]).
     /// Without one, Bash has no background switch.
     #[must_use]
     pub fn with_jobs(mut self, jobs: JobHub) -> Self {
@@ -75,7 +76,9 @@ impl BashOptions {
 
     /// The yield (T93): a foreground call still running after this long
     /// keeps running as a background job and returns its start message,
-    /// instead of holding the turn. Only with [`with_jobs`](Self::with_jobs),
+    /// instead of holding the turn. It stays the model's call (T168): the
+    /// job keeps the call's timeout, and the model awaits its end
+    /// ([`JobHub::awaiting`]). Only with [`with_jobs`](Self::with_jobs),
     /// and never for a program's calls. Zero (the default) is off:
     /// foreground as always. haest-runtime sets it from `[timeouts]
     /// bash_yield` (default `BASH_YIELD`).

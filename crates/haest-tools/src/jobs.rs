@@ -41,6 +41,7 @@ mod task;
 mod tell;
 #[cfg(test)]
 pub(crate) mod tests;
+mod yielded;
 
 pub(crate) use durable::JobRecord;
 pub use durable::{Adopted, DurableJobs, JOB_LEASE};
@@ -52,7 +53,7 @@ pub use start::JobError;
 
 use std::{
     fmt,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
 use haest_core::{newest::Newest, run::RunKey, tool::ToolContext};
@@ -156,6 +157,7 @@ impl JobHub {
             owed: Mutex::default(),
             live: Arc::new(()),
             agents: Mutex::new(None),
+            task_stop: AtomicBool::new(false),
         }))))
     }
 
@@ -201,12 +203,16 @@ impl JobHub {
         self.shared().lock_jobs().running_this_turn()
     }
 
-    /// Whether a Monitor still runs: its lines and its end are messages
-    /// still to come. A host that waits for what is due (print mode) waits
-    /// for it; each one ends by its timeout at the latest.
-    pub fn monitoring(&self) -> bool {
+    /// Whether news the model awaits is still to come from a job (T168): a
+    /// Monitor's lines and end (until its end is told), or the
+    /// end of a Bash call that yielded into a job (T93), whose result the
+    /// model asked for. A host that waits for what is due (print mode)
+    /// waits for it; each one ends by its own timeout at the latest. A job
+    /// the model started with `run_in_background` never counts: a server
+    /// may never end.
+    pub fn awaiting(&self) -> bool {
         let jobs = self.shared().lock_jobs();
-        jobs.monitoring()
+        jobs.awaiting()
     }
 
     /// The job `id` as it stands, running or ended; None when it is unknown
@@ -258,71 +264,6 @@ impl JobHub {
             self.shared().told(id);
         }
         Some(taken)
-    }
-
-    /// Wait until job `id` ends, `until` passes, or `cancel` fires:
-    /// Some(job) when it ended (exit code set), None when still running
-    /// at the deadline or cancelled -- and when the hub has forgotten
-    /// the job. Polls the table; a yield wait (T93) is the caller: its
-    /// deadlines are seconds, the poll is 5 ms.
-    pub(crate) async fn wait(
-        &self,
-        id: &str,
-        until: std::time::Instant,
-        cancel: &tokio_util::sync::CancellationToken,
-    ) -> Option<Job> {
-        loop {
-            match self.get(id) {
-                Some(job) if job.exit_code.is_some() => return Some(job),
-                Some(_) => {}
-                None => return None,
-            }
-            if cancel.is_cancelled() || std::time::Instant::now() >= until {
-                return None;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    }
-
-    /// Unmute job `id` (T93 yield): later news is told as usual, and a
-    /// notice held while muted is told now. Called by the yielding
-    /// foreground call when the job outlived it. False when unknown.
-    pub(crate) fn unmute(&self, id: &str) -> bool {
-        let shared = self.shared();
-        let held = {
-            let mut jobs = shared.lock_jobs();
-            let Some(e) = jobs.get_mut(id) else {
-                return false;
-            };
-            e.muted = false;
-            e.pending
-                .take()
-                .map(|(notice, owed)| (notice, owed, e.owner.clone()))
-        };
-        if let Some((notice, owed, owner)) = held {
-            shared.tell(owner.as_deref(), notice, owed);
-        }
-        true
-    }
-
-    /// Settle muted job `id` inline (T93 yield): its end is being returned
-    /// by the foreground call, so a held exit notice is dropped and its
-    /// durable owing noted told, and `finish` drops the notice if it has
-    /// not landed yet. The table lock decides, exactly once.
-    pub(crate) fn settle_muted_inline(&self, id: &str) {
-        let shared = self.shared();
-        let held = {
-            let mut jobs = shared.lock_jobs();
-            let Some(e) = jobs.get_mut(id) else {
-                return;
-            };
-            e.settled_inline = true;
-            e.muted = false;
-            e.pending.take()
-        };
-        if let Some((_, Some(o))) = held {
-            let _ = o.recorder.note(&JobRecord::Told);
-        }
     }
 
     /// Stop job `id`: it is marked killed and its run is cancelled, which the

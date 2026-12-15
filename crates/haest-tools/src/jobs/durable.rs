@@ -114,6 +114,21 @@ pub(crate) struct JobStart {
     pub(crate) files: JobFiles,
     /// The run the call is of: a later process records on its behalf.
     pub(crate) run: RunKey,
+    /// A yielded Bash call's timeout, in ms (T168): the job is killed once
+    /// it has run this long, by whichever process holds it then, and the
+    /// model awaits its end. None (an older haest's record too): a job
+    /// started with `run_in_background`, which runs until it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) timeout_ms: Option<u64>,
+}
+
+impl JobStart {
+    /// When the job is to be killed, for one that started at `started`:
+    /// None for one with no timeout, or one so far off an [`Instant`]
+    /// cannot hold it (never).
+    fn deadline(&self, started: Instant) -> Option<Instant> {
+        started.checked_add(Duration::from_millis(self.timeout_ms?))
+    }
 }
 
 /// What a Bash call that started a durable run's job records, in order.
@@ -159,6 +174,8 @@ pub(crate) enum JobEnd {
         code: i32,
     },
     Killed,
+    /// Killed when its call's timeout ran out (T168): told, as an exit is.
+    TimedOut,
     Expired,
     NotStarted,
     /// Ended, how not known here. An end a newer haest added reads as this
@@ -184,6 +201,7 @@ impl JobEnd {
         match self {
             Self::Exited { code } => (JobStatus::Exited, code),
             Self::Killed => (JobStatus::Killed, KILLED),
+            Self::TimedOut => (JobStatus::TimedOut, KILLED),
             Self::Expired => (JobStatus::Expired, KILLED),
             Self::Lost | Self::NotStarted => (JobStatus::Lost, UNKNOWN),
         }
@@ -252,19 +270,16 @@ impl JobHub {
     /// records do not land starts nothing (one that started is killed).
     pub(crate) async fn launch(&self, job: NewJob, ctx: &ToolContext) -> Result<Job, ToolError> {
         let Some(how) = self.launching(ctx) else {
-            return self
-                .start(job, ctx)
-                .map_err(|e: JobError| ToolError::Failed(e.to_string()));
+            return self.start(job, ctx).map_err(|e| self.refused(e));
         };
-        let (command, description, muted) = job.into_parts();
+        let (command, description, muted, timeout) = job.into_parts();
         let shared = self.shared();
         let stop = CancellationToken::new();
         let release = CancellationToken::new();
         let job = {
             let mut jobs = shared.lock_jobs();
             if jobs.running().len() >= MAX_JOBS {
-                let e = JobError::TooMany { max: MAX_JOBS };
-                return Err(ToolError::Failed(e.to_string()));
+                return Err(self.refused(JobError::TooMany { max: MAX_JOBS }));
             }
             let owner = ctx.subagent().map(String::from);
             let job = jobs.add(
@@ -296,14 +311,16 @@ impl JobHub {
             process: None,
             watched: false,
         };
-        let start = JobRecord::Starting(JobStart {
+        let start = JobStart {
             id: job.id.clone(),
             command: command.clone(),
             description,
             files: how.files.clone(),
             run: how.run.clone(),
-        });
-        if let Err(e) = how.recorder.record(&start).await {
+            timeout_ms: timeout.map(|t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX)),
+        };
+        let deadline = start.deadline(job.started);
+        if let Err(e) = how.recorder.record(&JobRecord::Starting(start)).await {
             return Err(ToolError::Failed(format!(
                 "The job was not started: its record could not be saved ({}).",
                 report(&e)
@@ -347,6 +364,7 @@ impl JobHub {
             offset: 0,
             cuts: 0,
             pending: Vec::new(),
+            deadline,
             _live: shared.live.clone(),
         };
         tokio::spawn(follow(watch, stop, release));
@@ -444,6 +462,7 @@ impl JobHub {
                     run: start.run.clone(),
                     stop: CancellationToken::new(),
                     detached: Some(detached),
+                    awaited: false,
                 };
                 let (missed, text) = (unread.missed, unread.all());
                 let told = tell.then(|| told_again(&job, &text, missed));
@@ -473,10 +492,14 @@ impl JobHub {
                     release: release.clone(),
                     leftover: None,
                 };
+                // A yielded call's job: still the model's call, bounded by
+                // its timeout from when it started, and awaited (T168).
+                let deadline = start.deadline(job.started);
                 let entry = AdoptedEntry {
                     run: start.run.clone(),
                     stop: stop.clone(),
                     detached: Some(detached),
+                    awaited: start.timeout_ms.is_some(),
                 };
                 let text = std::mem::take(&mut unread.text);
                 shared
@@ -493,6 +516,7 @@ impl JobHub {
                     offset: unread.offset,
                     cuts: unread.cuts,
                     pending: unread.pending,
+                    deadline,
                     _live: shared.live.clone(),
                 };
                 tokio::spawn(follow(watch, stop, release));
@@ -521,6 +545,7 @@ impl JobHub {
                 run: start.run.clone(),
                 stop: CancellationToken::new(),
                 detached,
+                awaited: false,
             };
             shared.lock_jobs().adopt(job.clone(), text, missed, entry);
             shared.events().on_exit(&job);

@@ -9,7 +9,7 @@ use haest_core::{
 };
 use serde_json::{Value, json};
 
-use crate::jobs::{Job, JobHub, NewJob};
+use crate::jobs::{Job, JobHub, JobStatus, NewJob};
 
 /// Run the command now and wait for it.
 pub(super) async fn run_now(
@@ -102,7 +102,11 @@ pub(super) fn shell_schema() -> Value {
 /// `yield_for` (or the call's `timeout`, when tighter). Ended inside the
 /// window: its output inline, shaped like [`run_now`]'s. Still running
 /// past the yield: the job runs on in the background and the call
-/// returns its start message. Past the call's own timeout: killed, as a
+/// returns its start message (`started`). It stays the model's call
+/// (T168): the job keeps the call's `timeout`, past which it is killed and
+/// its end told as timed out, and until its end is told the model awaits
+/// it ([`JobHub::awaiting`]), so a host that settles once nothing is due
+/// waits for it. Past the timeout inside the window: killed, as a
 /// foreground call was. Cancelled: killed and reported interrupted.
 /// The job's streams arrive merged (the hub keeps one buffer), so the
 /// result's `stderr` is empty and `stdout` holds both.
@@ -113,58 +117,40 @@ pub(super) async fn run_yielding(
     timeout: Duration,
     yield_for: Duration,
     ctx: &ToolContext,
+    started: impl FnOnce(&str) -> String,
 ) -> Result<ToolOutput, ToolError> {
     let started_at = Instant::now();
     // Muted: finishing inside the window must not also leave an exit
     // notice behind the inline result (unmuted below when it yields).
-    let mut job = NewJob::new(command).with_muted(true);
+    let mut job = NewJob::new(command).with_muted(true).with_timeout(timeout);
     if let Some(description) = opt_str(input, "description")? {
         job = job.with_description(description);
     }
     let job = jobs.launch(job, ctx).await?;
     let id = job.id.clone();
     let deadline = started_at + timeout.min(yield_for);
+    let inline = |done: Option<Job>, interrupted: bool| {
+        from_job(jobs, done.as_ref(), interrupted, timeout, started_at)
+    };
     if let Some(done) = jobs.wait(&id, deadline, ctx.cancel()).await {
         jobs.settle_muted_inline(&id);
-        return Ok(from_job(
-            jobs,
-            Some(&done),
-            false,
-            false,
-            timeout,
-            started_at,
-        ));
+        return Ok(inline(Some(done), false));
     }
     if ctx.cancel().is_cancelled() {
         jobs.kill(&id);
-        let done = settle(jobs, &id).await;
-        return Ok(from_job(
-            jobs,
-            done.as_ref(),
-            false,
-            true,
-            timeout,
-            started_at,
-        ));
+        return Ok(inline(settle(jobs, &id).await, true));
     }
     if timeout <= yield_for {
-        jobs.kill(&id);
+        jobs.time_out(&id);
         let done = settle(jobs, &id).await;
-        return Ok(from_job(
-            jobs,
-            done.as_ref(),
-            true,
-            false,
-            timeout,
-            started_at,
-        ));
+        // Its end is this call's result, never a notice too. Settled after
+        // the kill: unmuted while it runs, its end would be told.
+        jobs.settle_muted_inline(&id);
+        return Ok(inline(done, false));
     }
     // Still running past the yield: it lives on as a background job.
     jobs.unmute(&id);
-    Ok(ToolOutput::text(super::started(
-        &id,
-        super::told_while(ctx),
-    )))
+    Ok(ToolOutput::text(started(&id)))
 }
 
 /// After a kill, the job as it ends (briefly): its exit code for the
@@ -178,10 +164,10 @@ async fn settle(jobs: &JobHub, id: &str) -> Option<Job> {
 
 /// One yielded job's inline result, shaped as [`run_now`]'s: combined
 /// output, exit note, the same data a program reads (streams merged).
+/// Its own timeout ended it when it ended [`JobStatus::TimedOut`].
 fn from_job(
     jobs: &JobHub,
     job: Option<&Job>,
-    timed_out: bool,
     interrupted: bool,
     timeout: Duration,
     started: Instant,
@@ -190,6 +176,7 @@ fn from_job(
         Some(t) => (t.fresh, t.missed),
         None => (String::new(), 0),
     };
+    let timed_out = job.is_some_and(|j| j.status == JobStatus::TimedOut);
     let (text, cut) = truncate_middle(&fresh, TRUNCATE_CHARS);
     let truncated = cut || missed > 0;
     let exit_code = job.and_then(|j| j.exit_code).unwrap_or(-1);

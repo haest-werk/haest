@@ -15,6 +15,10 @@ pub enum JobStatus {
     /// leaves the running set at once; [`Job::exit_code`] is set when its
     /// process is gone.
     Killed,
+    /// Killed when its own timeout ran out: a Monitor's, or a Bash call's
+    /// that yielded into a job (T168). Its end is told, as an exit is;
+    /// [`Job::exit_code`] is the code the kill gave.
+    TimedOut,
     /// EXPERIMENTAL (a durable run's job, [`JobHub::set_durable`](super::JobHub::set_durable)):
     /// no process held it for its lease, so it killed itself. A job whose
     /// conversation stayed stopped that long ends so.
@@ -70,6 +74,7 @@ impl fmt::Display for JobState<'_> {
         match job.status {
             JobStatus::Running => write!(f, "running for {}s", job.started.elapsed().as_secs()),
             JobStatus::Killed => f.write_str("killed"),
+            JobStatus::TimedOut => f.write_str("killed when its timeout ran out"),
             JobStatus::Expired => f.write_str("killed when its lease ran out"),
             JobStatus::Lost => f.write_str("ended, how is not known"),
             JobStatus::Exited => match job.exit_code {

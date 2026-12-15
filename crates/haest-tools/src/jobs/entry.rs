@@ -41,6 +41,10 @@ pub(super) struct Entry {
     /// A muted job's held exit notice (and its durable owing), flushed by
     /// `unmute` when the job outlives the yielding call.
     pub pending: Option<(String, Option<Owed>)>,
+    /// T168: a Monitor's or a yielded Bash call's (T93), whose news the
+    /// model awaits ([`JobHub::awaiting`](super::JobHub::awaiting)). Set when
+    /// added, cleared once its end is said or the call took it inline.
+    pub awaited: bool,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -186,10 +190,10 @@ impl Jobs {
             .collect()
     }
 
-    /// Whether a Monitor still runs, or its end is still to be told
-    /// ([`JobHub::monitoring`](super::JobHub::monitoring)).
-    pub(super) fn monitoring(&self) -> bool {
-        self.entries.iter().any(|e| e.monitor.is_some())
+    /// Whether news the model awaits is still to come from a job
+    /// ([`JobHub::awaiting`](super::JobHub::awaiting)).
+    pub(super) fn awaiting(&self) -> bool {
+        self.entries.iter().any(|e| e.awaited)
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Entry> {
@@ -218,6 +222,7 @@ impl Jobs {
             exit_code: None,
             started: Instant::now(),
         };
+        let awaited = muted || monitor.is_some();
         self.entries.push(Entry {
             job: job.clone(),
             output: String::new(),
@@ -232,6 +237,7 @@ impl Jobs {
             muted,
             settled_inline: false,
             pending: None,
+            awaited,
         });
         job
     }
@@ -257,6 +263,7 @@ impl Jobs {
             muted: false,
             settled_inline: false,
             pending: None,
+            awaited: entry.awaited,
         });
     }
 
@@ -299,4 +306,6 @@ pub(super) struct AdoptedEntry {
     pub detached: Option<Detached>,
     /// The durable run that started it.
     pub run: RunKey,
+    /// A yielded Bash call's job, still running: the model awaits its end.
+    pub awaited: bool,
 }

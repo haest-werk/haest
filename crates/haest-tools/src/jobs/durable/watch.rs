@@ -41,13 +41,17 @@ pub(super) struct Watch {
     pub(super) cuts: u64,
     /// A character cut off at `offset`.
     pub(super) pending: Vec<u8>,
+    /// A yielded Bash call's job (T168): killed at this instant, its end
+    /// told as timed out. None: it runs until it ends or is stopped.
+    pub(super) deadline: Option<Instant>,
     /// Counts it among the hub's live watches
     /// ([`JobHub::watching`](crate::JobHub::watching)).
     pub(super) _live: Arc<()>,
 }
 
-/// Watch the job until it ends, `stop` fires (it is killed) or `release`
-/// does (it runs on, unwatched). A panic in the watch (a listener's) kills
+/// Watch the job until it ends, `stop` fires (it is killed), its deadline
+/// passes (it is killed and told timed out) or `release` fires (it runs
+/// on, unwatched). A panic in the watch (a listener's) kills
 /// the job and reports it ended with exit code -1, then goes on.
 pub(super) async fn follow(mut watch: Watch, stop: CancellationToken, release: CancellationToken) {
     let watched = AssertUnwindSafe(watch.watch(&stop, &release))
@@ -73,6 +77,9 @@ impl Watch {
                 self.drain(true).await;
                 return self.ended(JobEnd::of(state), false, release).await;
             }
+            if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                return self.time_out(release).await;
+            }
             if held.elapsed() >= renew {
                 let _ = self.detach.hold(&self.files).await;
                 held = Instant::now();
@@ -92,6 +99,19 @@ impl Watch {
                 () = tokio::time::sleep(POLL) => {}
             }
         }
+    }
+
+    /// The job's own timeout ran out: killed, and its end recorded and told
+    /// as [`JobEnd::TimedOut`] (unlike a stop's), its files kept till the
+    /// model has read what it printed. One that ended first ends as it did.
+    async fn time_out(&mut self, release: &CancellationToken) {
+        let end = if self.detach.kill(&self.process, &self.files).await {
+            JobEnd::TimedOut
+        } else {
+            JobEnd::of(self.detach.state(&self.process, &self.files).await)
+        };
+        self.drain(true).await;
+        self.ended(end, false, release).await;
     }
 
     /// Read what the file holds past `offset` into the hub, up to the size

@@ -110,19 +110,24 @@ impl Shared {
         }
     }
 
-    /// Job `id`'s Monitor has said all it will: it no longer counts as
-    /// running ([`JobHub::monitoring`](super::JobHub::monitoring)).
-    pub(super) fn unwatch(&self, id: &str) {
+    /// Job `id` has said all it will: it is due no more, as a Monitor
+    /// ([`JobHub::monitoring`](super::JobHub::monitoring)) or as a yielded
+    /// call ([`JobHub::awaiting`](super::JobHub::awaiting)).
+    pub(super) fn said_all(&self, id: &str) {
         if let Some(e) = self.lock_jobs().get_mut(id) {
             e.monitor = None;
+            e.awaited = false;
         }
     }
 
-    /// Job `id`'s Monitor ran out of time: its end says it expired.
-    pub(super) fn expired(&self, id: &str) {
+    /// Job `id` ran out of its own timeout (a Monitor's, a yielded call's):
+    /// it ends [`JobStatus::TimedOut`], unless something stopped it first.
+    pub(super) fn timed_out(&self, id: &str) {
         let mut jobs = self.lock_jobs();
-        if let Some(m) = jobs.get_mut(id).and_then(|e| e.monitor.as_mut()) {
-            m.expired = true;
+        if let Some(e) = jobs.get_mut(id)
+            && e.job.status == JobStatus::Running
+        {
+            e.job.status = JobStatus::TimedOut;
         }
     }
 }

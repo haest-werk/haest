@@ -86,7 +86,10 @@ const FULL: RawEntries = &[
 /// the user's file says (a profile wins over it): built-in tools, Monitor,
 /// Code, agents, web search, image generation, the project's MCP servers,
 /// mods; and no instruction files, skills, ANVIL or tool guidance. The real disk and shell, as
-/// under `claude`. The paper's history the model edits (`history_file`) and
+/// under `claude`, and a Bash call runs in the foreground up to its
+/// timeout, as the paper's shell did: it never yields into a background
+/// job (`timeouts.bash_yield`; the user's other timeouts stay, a table
+/// merges key by key). The paper's history the model edits (`history_file`) and
 /// its meter of tokens, cost and time after each step (`meter`). The user's
 /// own choices still apply, since no profile sets them or they say what the
 /// model may do: `mcp_config`'s servers, approvals, hooks,
@@ -111,6 +114,7 @@ const FREEHAND: RawEntries = &[
     ("skills", "none"),
     ("anvil", "none"),
     ("workspace", "real"),
+    ("timeouts", r#"{ bash_yield = "off" }"#),
     ("history_file", "true"),
     ("meter", "true"),
     ("max_turn_steps", "0"),

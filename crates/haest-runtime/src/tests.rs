@@ -373,3 +373,5 @@ mod turns;
 #[cfg(feature = "durable")]
 mod waits;
 mod web_search;
+#[cfg(feature = "session")]
+mod yielded;

@@ -79,6 +79,24 @@ async fn a_monitor_the_model_kills_says_nothing_more() {
     );
 }
 
+/// T168 review R2: a Monitor's description and start message name TaskStop
+/// only where the agents can call it (`JobHub::offer_task_stop`): a model
+/// sent to a tool it does not have gives up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_monitor_names_task_stop_only_where_it_is_offered() {
+    for offered in [false, true] {
+        let r = Rig::real();
+        r.hub.offer_task_stop(offered);
+        let tool = MonitorTool::new(r.hub.clone());
+        let v = json!({"command": "sleep 30", "description": "w"});
+        let out = tool.execute(input(v), &r.ctx).await.unwrap().content;
+        assert_eq!(out.contains("TaskStop"), offered, "{out}");
+        let about = tool.description();
+        assert_eq!(about.contains("TaskStop"), offered, "{about}");
+        r.hub.kill_all();
+    }
+}
+
 /// T81 review V4: a subagent that starts a Monitor is told it hears of it
 /// only while its turn runs; main is told no such thing.
 #[tokio::test(flavor = "multi_thread")]

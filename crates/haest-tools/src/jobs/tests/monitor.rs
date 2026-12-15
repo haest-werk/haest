@@ -29,10 +29,17 @@ async fn a_monitor_that_runs_past_its_timeout_is_killed_and_its_end_says_it_expi
         .unwrap();
     until(HANG_MS, || r.hub.running().is_empty()).await;
     assert!(r.hub.running().is_empty(), "killed at its timeout");
-    // The same job, its end read as if it had exited so.
     let ended = r.hub.get(&id).unwrap();
     assert!(end.contains(&id));
-    assert_ne!(end, end_notice(&ended, &Monitor::new(timeout)));
+    assert_eq!(ended.status, JobStatus::TimedOut);
+    // The same job, its end read as if it had exited so.
+    let exited = crate::Job {
+        status: JobStatus::Exited,
+        ..ended
+    };
+    assert_ne!(end, end_notice(&exited, &Monitor::default()));
+    // How long it ran is its timeout, read off the job.
+    assert!(end.contains("expired after 1 second,"), "{end}");
 }
 
 /// What the inbox was handed, and whether the hub still had a Monitor
@@ -46,7 +53,7 @@ struct Watching {
 impl Inbox for Watching {
     fn submit(&self, text: String) {
         let hub = self.hub.lock().unwrap().clone();
-        let monitoring = hub.is_some_and(|h| h.monitoring());
+        let monitoring = hub.is_some_and(|h| h.awaiting());
         self.told.lock().unwrap().push((text, monitoring));
     }
 }
@@ -74,7 +81,7 @@ async fn a_monitor_runs_until_its_end_is_told() {
     let told = inbox.told.lock().unwrap().clone();
     assert!(told.len() >= 2, "{told:?}");
     assert!(told.iter().all(|(_, monitoring)| *monitoring), "{told:?}");
-    assert!(!hub.monitoring());
+    assert!(!hub.awaiting());
     inbox.hub.lock().unwrap().take();
 }
 
@@ -146,6 +153,6 @@ async fn a_monitor_stops_counting_as_running_though_a_host_s_handler_panics() {
         .unwrap()
         .id;
     until(HANG_MS, || r.hub.get(&id).unwrap().exit_code.is_some()).await;
-    until(HANG_MS, || !r.hub.monitoring()).await;
-    assert!(!r.hub.monitoring());
+    until(HANG_MS, || !r.hub.awaiting()).await;
+    assert!(!r.hub.awaiting());
 }

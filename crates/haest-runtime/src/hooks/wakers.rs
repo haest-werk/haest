@@ -24,8 +24,9 @@ pub(crate) struct Wakers {
 
 impl Wakers {
     /// Whether anything can still wake the conversation, as this host
-    /// wakes it: an answer that is due ([`due`]) always; a plain
-    /// background job's end only where the host runs a turn on its exit
+    /// wakes it: an answer that is due ([`due`]) always, a yielded Bash
+    /// call's end among them; a plain background job's end only where the
+    /// host runs a turn on its exit
     /// notice (it does not settle when idle), and only a job the current
     /// turn started ([`JobHub::running_this_turn`]). A job an earlier turn
     /// started (a server left running) is not this turn's to wait on.
@@ -38,17 +39,18 @@ impl Wakers {
 
 /// An answer still due: a subagent's (one starting or running, or a
 /// background one's not yet handed back); a Code program's in the
-/// background; or a Monitor's lines and end ([`JobHub::monitoring`]).
-/// Never a plain background job's end, which may never come (a server):
-/// a host that waits for what is due does not wait for it.
+/// background; or news the model awaits of a job ([`JobHub::awaiting`],
+/// T168): a Monitor's lines and end, or the end of a Bash call that
+/// yielded into a job, each bounded by its own timeout. Never the end of a
+/// job the model started with `run_in_background`, which may never come (a
+/// server): a host that waits for what is due does not wait for it.
 pub(crate) fn due(
     subagents: &SubagentHub,
     jobs: Option<&JobHub>,
     background_code: Option<&BackgroundCode>,
 ) -> bool {
     let programs = background_code.is_some_and(|b| !b.idle());
-    let monitors = jobs.is_some_and(JobHub::monitoring);
-    !subagents.idle() || programs || monitors
+    !subagents.idle() || programs || jobs.is_some_and(JobHub::awaiting)
 }
 
 /// One of main's turns begins, with `run` the key of a durable run's turn:

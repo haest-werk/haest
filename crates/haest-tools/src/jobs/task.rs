@@ -10,7 +10,7 @@ use std::{
     mem,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 
@@ -56,6 +56,9 @@ pub(super) struct Shared {
     /// Where a subagent's job tells it of its end
     /// ([`JobHub::set_subagents`](super::JobHub::set_subagents)); None: the inbox.
     pub(super) agents: Mutex<Option<WeakHub>>,
+    /// Whether the agents that start jobs can call TaskStop
+    /// ([`JobHub::offer_task_stop`](super::JobHub::offer_task_stop)).
+    pub(super) task_stop: AtomicBool,
 }
 
 impl Shared {
@@ -131,10 +134,17 @@ impl Shared {
     }
 
     pub(super) fn kill(&self, id: &str) -> bool {
+        self.stop(id, JobStatus::Killed)
+    }
+
+    /// Stop job `id`, marked `status`: [`JobStatus::Killed`] (its end is
+    /// told to nobody) or [`JobStatus::TimedOut`] (it is). False when the
+    /// job is unknown or no longer running.
+    pub(super) fn stop(&self, id: &str, status: JobStatus) -> bool {
         let mut jobs = self.lock_jobs();
         match jobs.get_mut(id) {
             Some(e) if e.job.status == JobStatus::Running => {
-                e.job.status = JobStatus::Killed;
+                e.job.status = status;
                 e.stop.cancel();
                 true
             }
@@ -215,7 +225,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, owner, last_words, tail, gone, owe, muted) = {
+        let (job, owner, last_words, tail, gone, owe) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -241,18 +251,18 @@ impl Shared {
                 (rest, monitor::end_notice(&job, m))
             });
             let owner = e.owner.clone();
-            let muted = e.muted;
             // The unread tail for the exit notice, read now: the forget
             // below can drop this very entry (the oldest ended one) before
             // a later lock would look for it.
             let tail = e.unread();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, owner, last_words, tail, gone, owe, muted)
+            (job, owner, last_words, tail, gone, owe)
         };
-        // Cleared however this ends, a host's handler panicking below too:
-        // a Monitor left counted as running would hold a `-p` run for good.
-        let _unwatch = last_words.is_some().then(|| Unwatch(self, id));
+        // Due no more once told, however this ends, a host's handler
+        // panicking below too: a Monitor or a yielded call left due would
+        // hold a `-p` run for good.
+        let _said_all = SaidAll(self, id);
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
             self.events().on_output(&job, JobOutput::Done);
@@ -273,55 +283,49 @@ impl Shared {
                 recorder,
                 whole,
             });
-            if muted {
-                // T93 yield: held for `unmute` (the foreground call may
-                // still be returning this result inline) -- unless that
-                // call already settled inline (`settled_inline`), which
-                // takes the end (and its owing) itself; or it unmuted
-                // first, in which case this tells as usual. The table
-                // lock decides, exactly once.
-                let mut notice = Some(notice);
-                let mut owed = owed;
-                let mut settled = false;
-                {
-                    let mut jobs = self.lock_jobs();
-                    match jobs.get_mut(&job.id) {
-                        Some(e) if e.settled_inline => settled = true,
-                        Some(e) if e.muted => {
-                            e.pending = Some((notice.take().unwrap(), owed.take()));
-                        }
-                        // Unmuted first (or the entry is already gone):
-                        // tell below, owing intact, as an unmuted end does.
-                        Some(_) | None => {}
-                    }
+            self.deliver(&job.id, owner.as_deref(), notice, owed);
+        }
+    }
+
+    /// `notice` of job `id`'s end, told to `owner` ([`tell`](Self::tell)),
+    /// unless the Bash call that yielded into it (T93) has it: one still
+    /// muted is held for `unmute` (the call may yet return the end inline);
+    /// one the call settled inline tells nothing, its owing noted told. One
+    /// unmuted first, or forgotten, is told as usual. The table lock
+    /// decides, exactly once, whenever the call settles: a kill that takes
+    /// long to land still ends unheard.
+    fn deliver(&self, id: &str, owner: Option<&str>, notice: String, owed: Option<Owed>) {
+        let settled = {
+            let mut jobs = self.lock_jobs();
+            match jobs.get_mut(id) {
+                Some(e) if e.settled_inline => true,
+                Some(e) if e.muted => {
+                    e.pending = Some((notice, owed));
+                    return;
                 }
-                if settled {
-                    // The foreground call returned this end inline: note
-                    // the owing told, tell nothing.
-                    if let Some(o) = owed.take() {
-                        let _ = o.recorder.note(&JobRecord::Told);
-                    }
-                } else if let Some(n) = notice.take() {
-                    self.tell(owner.as_deref(), n, owed);
-                }
-            } else {
-                self.tell(owner.as_deref(), notice, owed);
+                Some(_) | None => false,
             }
+        };
+        if !settled {
+            self.tell(owner, notice, owed);
+        } else if let Some(o) = owed {
+            let _ = o.recorder.note(&JobRecord::Told);
         }
     }
 }
 
-/// Job `id`'s Monitor, cleared when this drops ([`Shared::unwatch`]).
-struct Unwatch<'a>(&'a Shared, &'a str);
+/// Job `id`, due no more when this drops ([`Shared::said_all`]).
+struct SaidAll<'a>(&'a Shared, &'a str);
 
-impl Drop for Unwatch<'_> {
+impl Drop for SaidAll<'_> {
     fn drop(&mut self) {
-        self.0.unwatch(self.1);
+        self.0.said_all(self.1);
     }
 }
 
 /// Run `job` until it exits, `stop` fires or `timeout` runs out (the
-/// workspace kills it then); a job has none but a Monitor's.
+/// workspace kills it then); only a Monitor and a yielded Bash call have
+/// one.
 pub(super) async fn run(
     shared: Arc<Shared>,
     workspace: WorkspaceRef,
@@ -340,7 +344,7 @@ pub(super) async fn run(
         .catch_unwind()
         .await;
     if ran.as_ref().is_ok_and(|r| r.timed_out) {
-        shared.expired(&job.id);
+        shared.timed_out(&job.id);
     }
     shared.finish(&job.id, ran.as_ref().ok().map(|r| r.exit_code));
     if let Err(panic) = ran {

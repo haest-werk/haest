@@ -5,8 +5,8 @@
 //! Bash call that exits once it holds.
 //!
 //! A Monitor is a job of the conversation's [`JobHub`] ([`JobHub::monitor`]):
-//! TaskStop stops it, and its messages go
-//! where its end goes ([`JobHub::set_subagents`]).
+//! TaskStop stops it where the host offers one ([`JobHub::offer_task_stop`]),
+//! and its messages go where its end goes ([`JobHub::set_subagents`]).
 
 use std::time::Duration;
 
@@ -65,9 +65,15 @@ A command that never ends stays armed until its timeout, so never use one for a 
 
 Silence is not success: match every way the watched thing can end, not only the good one (`grep -E --line-buffered 'ready|error|FAILED|panicked|Killed'`). If it crashed now, would your filter print anything?
 
-Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout_ms` (default {} minutes, at most {}), and you are told; start it again if you still need it. TaskStop stops it early.",
+Each line is a message, so print only what matters: a monitor that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout_ms` (default {} minutes, at most {}), and you are told; start it again if you still need it.{}",
             MONITOR_TIMEOUT.as_secs() / 60,
-            MONITOR_MAX_TIMEOUT.as_secs() / 60
+            MONITOR_MAX_TIMEOUT.as_secs() / 60,
+            // Only where the agents have it (T168).
+            if self.jobs.task_stop_offered() {
+                " TaskStop stops it early."
+            } else {
+                ""
+            }
         )
     }
     fn prompt_guide(&self) -> Option<String> {
@@ -103,11 +109,12 @@ Each line is a message, so print only what matters: a monitor that prints more t
             .clamp(MONITOR_MIN_TIMEOUT, MONITOR_MAX_TIMEOUT);
         let job = (self.jobs)
             .monitor(job, timeout, ctx)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+            .map_err(|e| self.jobs.refused(e))?;
         let id = &job.id;
         Ok(ToolOutput::text(format!(
-            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it. Stop it with TaskStop (task_id \"{id}\").",
-            told_while(ctx)
+            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it.{}",
+            told_while(ctx),
+            self.jobs.how_to_stop(id)
         )))
     }
 }

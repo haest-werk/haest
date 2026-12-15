@@ -13,7 +13,7 @@ use std::{
 
 use haest_core::tool::truncate_middle;
 
-use super::Job;
+use super::{Job, JobStatus};
 use crate::agents::wall_clock;
 
 /// The most lines a Monitor tells in any minute; one more stops it.
@@ -24,11 +24,10 @@ const MAX_EVENT_CHARS: usize = 4_000;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// What a Monitor keeps of its job's output, beside the job's own buffer.
+/// Its timeout is the job's ([`NewJob`](super::NewJob)'s): past it the job
+/// ends [`JobStatus::TimedOut`].
+#[derive(Default)]
 pub(super) struct Monitor {
-    /// The job is killed once it has run this long.
-    pub(super) timeout: Duration,
-    /// The timeout ran out: the job was killed for it.
-    pub(super) expired: bool,
     /// The line being printed, not ended yet.
     partial: String,
     /// Lines told so far.
@@ -49,16 +48,6 @@ pub(super) enum Heard {
 }
 
 impl Monitor {
-    pub(super) fn new(timeout: Duration) -> Self {
-        Self {
-            timeout,
-            expired: false,
-            partial: String::new(),
-            told: 0,
-            recent: VecDeque::new(),
-        }
-    }
-
     /// `chunk` of the job's output, come at `now`: the lines it ends, as
     /// one event.
     pub(super) fn feed(&mut self, chunk: &str, now: Instant) -> Heard {
@@ -110,12 +99,13 @@ pub(super) fn end_notice(job: &Job, monitor: &Monitor) -> String {
         1 => "1 line told".to_string(),
         n => format!("{n} lines told"),
     };
-    if monitor.expired {
+    if job.status == JobStatus::TimedOut {
+        // How long it ran: its timeout (the kill's milliseconds round away).
         format!(
             "[Monitor {} ({}) expired after {}, {lines}. Start it again if you still need it.]",
             job.id,
             job.description,
-            wall_clock(monitor.timeout)
+            wall_clock(job.started.elapsed())
         )
     } else {
         format!(
@@ -140,7 +130,7 @@ mod tests {
     use super::*;
 
     fn monitor() -> Monitor {
-        Monitor::new(MINUTE)
+        Monitor::default()
     }
 
     fn event(lines: &[&str]) -> Heard {
