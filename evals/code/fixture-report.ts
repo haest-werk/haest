@@ -1,5 +1,5 @@
-// The `report` task's fixture: one plain-text annual report of about 150 pages
-// (700 KB), generated from the seed. Six business segments, three fiscal years,
+// The `report` task's fixture: one plain-text annual report of about 145 pages
+// (625 KB), generated from the seed. Six business segments, three fiscal years,
 // and the figures asked for stated in several places, some of them wrong for
 // the question: restated years against what was first reported, other
 // segments, projections, adjusted and pro forma figures, and tables in

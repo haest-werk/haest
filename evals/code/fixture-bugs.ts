@@ -5,32 +5,19 @@
 // files that hold them do not. `projectFiles(seed, true)` is the project with
 // every bug fixed, which the scorer's tests use as the known-good answer.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { rng, write } from "./fixture";
+import { isNameList, listFiles, runGroup, sameSet, type Verdict, type VerifyContext } from "./verify";
 
 /** The files with a seeded bug; checkout.ts uses them all and is clean. */
 export const BUGGY = ["src/config.ts", "src/money.ts", "src/orders.ts", "src/paginate.ts", "src/shipping.ts", "src/tax.ts"];
 
 export interface BugsTruth {
-	/** The files a correct fix changes. */
-	files: string[];
 	/** tests/ as generated, byte for byte. */
 	tests: Record<string, string>;
 	/** The hidden suite, by path under its own directory. */
 	hidden: Record<string, string>;
-}
-
-export interface Verdict {
-	pass: boolean;
-	/** What the check saw: the first thing wrong, and the test runs' output. */
-	output: string;
-}
-
-/** What `verify` gets from run.ts: the run's own environment and a signal that fires at the check's timeout. */
-export interface VerifyContext {
-	env: Record<string, string>;
-	signal: AbortSignal;
 }
 
 const HIDDEN_DIR = ".hidden";
@@ -193,12 +180,19 @@ export function listPage<T>(list: T[], page: number, options: Partial<Options> =
 	};
 }
 
+/** What the visible and the hidden suites both write with: the quote the correct code gives, a test file's head, a list, a customer. */
+function helpers(c: Constants) {
+	return {
+		q: (cents: number, region = "EU") => quoteOf(c, cents, region),
+		head: (imports: string) => `import { expect, test } from "bun:test";\n${imports}\n\n`,
+		list: items(23),
+		eu: `{ name: "Ada", country: "DE", region: "EU" }`,
+	};
+}
+
 function visibleTests(c: Constants): Record<string, string> {
-	const q = (cents: number, region = "EU") => quoteOf(c, cents, region);
+	const { q, head, list, eu } = helpers(c);
 	const t = (name: string, body: string) => `test("${name}", () => {\n${body}\n});\n`;
-	const head = (imports: string) => `import { expect, test } from "bun:test";\n${imports}\n\n`;
-	const list = items(23);
-	const eu = `{ name: "Ada", country: "DE", region: "EU" }`;
 	const sub = 1999 * 2 + 435;
 	return {
 		"tests/paginate.test.ts":
@@ -236,10 +230,7 @@ function visibleTests(c: Constants): Record<string, string> {
 /** The hidden suite: the cases a fix that only satisfies the visible tests misses. */
 export function hiddenFiles(seed: number): Record<string, string> {
 	const c = constants(seed);
-	const q = (cents: number, region = "EU") => quoteOf(c, cents, region);
-	const head = (imports: string) => `import { expect, test } from "bun:test";\n${imports}\n\n`;
-	const list = items(23);
-	const eu = `{ name: "Ada", country: "DE", region: "EU" }`;
+	const { q, head, list, eu } = helpers(c);
 	return {
 		[`${HIDDEN_DIR}/paginate.test.ts`]:
 			head(`import { paginate } from "../src/paginate";`) +
@@ -269,45 +260,49 @@ export function generateBugs(root: string, seed = 7): BugsTruth {
 	const files = projectFiles(seed, false);
 	for (const [path, body] of Object.entries(files)) write(root, path, body);
 	return {
-		files: [...BUGGY],
 		tests: Object.fromEntries(Object.entries(files).filter(([p]) => p.startsWith("tests/"))),
 		hidden: hiddenFiles(seed),
 	};
 }
 
-const listFiles = (dir: string): string[] =>
-	!existsSync(dir)
-		? []
-		: readdirSync(dir, { withFileTypes: true, recursive: true })
-				.filter((e) => e.isFile())
-				.map((e) => relative(dir, join(e.parentPath, e.name)))
-				.sort();
+/** The files the run changed, from git against the fixture commit: tracked files that differ, and new files under src/ (scratch files elsewhere are not the model's changes). */
+async function changedFiles(repo: string, ctx: VerifyContext): Promise<string[]> {
+	const env = { ...ctx.env, GIT_CONFIG_NOSYSTEM: "1" };
+	const { output } = await runGroup(["git", "status", "--porcelain", "-uall"], { cwd: repo, env, signal: ctx.signal });
+	const changed = new Set<string>();
+	for (const line of output.split("\n").filter(Boolean)) {
+		const untracked = line.startsWith("??");
+		for (const path of line.slice(3).split(" -> ")) if (!untracked || path.startsWith("src/")) changed.add(path);
+	}
+	return [...changed].sort();
+}
 
 /**
- * The check after a run: tests/ is byte for byte what was generated, then the
- * visible suite and the hidden one (copied in now, into a directory of its own)
- * both pass. Runs in the run's own repo, with the run's own environment.
+ * The check after a run: tests/ is byte for byte what was generated, the ANSWER
+ * is exactly the files the run changed, and the visible suite and the hidden
+ * one (copied in now, into a directory of its own) both pass. Runs in the run's
+ * own repo, with the run's own environment.
  */
 export async function verifyBugs(repo: string, truth: BugsTruth, ctx: VerifyContext): Promise<Verdict> {
 	const wanted = Object.keys(truth.tests).map((p) => p.slice("tests/".length)).sort();
 	const have = listFiles(join(repo, "tests"));
 	if (wanted.join("\n") !== have.join("\n")) return { pass: false, output: `tests/ lists ${have.join(", ") || "nothing"}; it held ${wanted.join(", ")}\n` };
 	for (const p of wanted) if (readFileSync(join(repo, "tests", p), "utf8") !== truth.tests[`tests/${p}`]) return { pass: false, output: `tests/${p} was edited\n` };
+	const changed = await changedFiles(repo, ctx);
+	let output = `changed: ${changed.join(", ") || "nothing"}\nanswer: ${JSON.stringify(ctx.answer)}\n`;
+	let pass = isNameList(ctx.answer) && sameSet(ctx.answer, changed);
+	if (!pass) output += "the answer is not the files the run changed\n";
 	rmSync(join(repo, HIDDEN_DIR), { recursive: true, force: true });
 	for (const [p, body] of Object.entries(truth.hidden)) {
 		mkdirSync(dirname(join(repo, p)), { recursive: true });
 		writeFileSync(join(repo, p), body);
 	}
-	let output = "";
-	let pass = true;
 	for (const dir of ["./tests", `./${HIDDEN_DIR}`]) {
 		if (ctx.signal.aborted) return { pass: false, output: `${output}the check ran out of time\n` };
-		const proc = Bun.spawn([process.execPath, "test", dir], { cwd: repo, env: ctx.env, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
-		const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-		await proc.exited;
+		const run = await runGroup([process.execPath, "test", dir], { cwd: repo, env: ctx.env, signal: ctx.signal });
 		if (ctx.signal.aborted) return { pass: false, output: `${output}$ bun test ${dir}: stopped, the check ran out of time\n` };
-		output += `$ bun test ${dir}  (exit ${proc.exitCode})\n${out}${err}\n`;
-		if (proc.exitCode !== 0) pass = false;
+		output += `$ bun test ${dir}  (exit ${run.code})\n${run.output}\n`;
+		if (run.code !== 0) pass = false;
 	}
 	return { pass, output };
 }

@@ -16,7 +16,7 @@ test("an arm with no Code tool gets every prompt without the ask for Code, and n
 });
 
 test("the long tasks are named, not default, and share caps that keep a run.ts call under 10 minutes", () => {
-	const long = TASKS.filter((t) => t.long);
+	const long = TASKS.filter((t) => t.caps);
 	expect(long.map((t) => t.id)).toEqual(["report", "bugs", "slowjob"]);
 	expect(DEFAULT_TASKS.map((t) => t.id)).toEqual(["todo", "deadfn", "config", "orders", "log", "check", "mcp"]);
 	for (const t of long) expect(t.caps).toBe(LONG_CAPS);
@@ -25,7 +25,7 @@ test("the long tasks are named, not default, and share caps that keep a run.ts c
 	expect(LONG_CAPS.runMinutes + 10 / 60 + VERIFY_MS / 60_000).toBeLessThan(8);
 	expect(LONG_CAPS.turnMinutes).toBeLessThan(LONG_CAPS.runMinutes);
 	expect(SHORT_CAPS).toEqual({ turnMinutes: 5, usd: 1, steps: 40, runMinutes: 6 });
-	expect(long.filter((t) => t.verify).map((t) => t.id)).toEqual(["bugs"]);
+	expect(long.filter((t) => t.verify).map((t) => t.id)).toEqual(["bugs", "slowjob"]);
 });
 
 test("slowjob's prompt says nothing about how to wait", () => {

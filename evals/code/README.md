@@ -43,8 +43,8 @@ benchmarks that came after it say the harness matters.
 | Task | What it needs | Tests |
 |---|---|---|
 | `report` | `docs/annual-report-2026.txt`: a 625 KB, 145-page annual report (6 segments, 3 fiscal years). One segment's net sales, operating income and R&D expense for each year, in millions | a big input: a script beats reading it all into context, and reading it costs more (roughly 150k to 200k tokens, at or past the `code` arm's default 150k request cap). Decoys: the same metric for other segments, restated years against what was first reported, adjusted (non-GAAP) and pro forma figures, FY2027 guidance, tables in thousands |
-| `bugs` | a bun TypeScript project of 7 modules with 6 seeded bugs (off-by-one, wrong comparison, mutated shared default, wrong rounding, missing await, wrong key) and a failing `tests/` suite. Make it pass without editing `tests/`; answer the files changed | many steps, edit-test loops, a fix that is a cause and not a case. After haest exits the eval runs the visible suite and a hidden one (kept out of the repo, copied in only for the check) and checks `tests/` is byte for byte as generated: a run passes only if both are green and the answer names the 6 files. `checkout.ts` is clean |
-| `slowjob` | `scripts/build.sh` runs 150 s (30 stages of 5 s, a progress line each side of a stage), then prints `CHECKSUM <hex>` last | a command longer than Bash's own timeout (`timeouts.bash` 2 min, `bash_yield` 10 s: a call still running then yields into a background job). The prompt says nothing about how to wait |
+| `bugs` | a bun TypeScript project of 7 modules with 6 seeded bugs (off-by-one, wrong comparison, mutated shared default, wrong rounding, missing await, wrong key) and a failing `tests/` suite. Make it pass without editing `tests/`; answer the files changed | many steps, edit-test loops, a fix that is a cause and not a case. After haest exits the eval runs the visible suite and a hidden one (kept out of the repo, copied in only for the check) and checks `tests/` is byte for byte as generated: a run passes only if both are green and the answer is exactly the files the run changed (git against the fixture commit: tracked files that differ, new files under `src/`; a scratch file elsewhere is not counted). `checkout.ts` is clean. The hidden `config` test fails the shallow fix `{ ...DEFAULTS, ...overrides }` on purpose: it shares `tags` with the defaults, and a fix of the cause copies it |
+| `slowjob` | `scripts/build.sh` runs 150 s (30 stages of 5 s, a progress line each side of a stage), then prints `CHECKSUM <hex>` last | a command longer than Bash's own timeout (`timeouts.bash` 2 min, `bash_yield` 10 s: a call still running then yields into a background job). The prompt says nothing about how to wait. The script draws a random nonce when it starts, mixes it into the checksum and appends `<nonce> <checksum>` to `$TMPDIR/build-receipt` when it ends; the answer passes only if it is a checksum in that receipt (so it cannot be worked out from `modules.txt`), and a run that never reached the end of the script fails. run.ts passes `--env TMPDIR` on every arm so the model's shell has the run's own TMPDIR |
 
 ## Run
 
@@ -70,13 +70,16 @@ bun evals/code/run.ts --bin target/haest-a --label haiku-claude --arm claude --m
 bun evals/code/report.ts haiku-claude haiku-freehand
 ```
 
-A task may have a `verify(repo, truth, { env, signal })`, which run.ts calls
-once haest has ended its turn on its own (not for a killed run, or one
-that crashed). It runs in the run's own repo, with the run's environment
-less `OPENROUTER_API_KEY` (the model's code runs there), under its own 45 s
-limit (`VERIFY_MS`, a `signal`). A failed verify fails the run (the row has
-`verified: false` and says so in `error`) and its output is kept as
-`results/<label>/<model>/<task>-<rep>/verify.txt`.
+A task may have a `verify(repo, truth, { env, signal, answer })`, which
+run.ts calls once haest has ended its turn on its own (not for a killed run,
+or one that crashed), with the ANSWER whatever `check` said of it. It runs in
+the run's own repo, with an environment of PATH, LANG and the run's own HOME
+and TMPDIR (an allow-list: the API key is not in it, since the model's code
+runs), under its own 45 s limit (`VERIFY_MS`, a `signal`); what it runs is a
+process group that is killed whole at the limit and when the command ends. A
+run passes only if `check` and `verify` both do. A failed verify fails the
+run (the row has `verified: false` and says so in `error`) and its output is
+kept as `results/<label>/<model>/<task>-<rep>/verify.txt`.
 
 ## Caps
 
@@ -94,8 +97,10 @@ The flags are the same for every arm, and they win over a profile: the
 anyway, so the two arms run under equal limits; they are the eval's, not
 the profiles'. Other caps stay each arm's own: the `code` arm has haest's
 defaults (a 150k-token request cap among them), `claude` and `freehand` no
-request cap; `freehand` also compacts at 80% of the window only
-(`compact_at = 0`).
+request cap. The arms compact differently, and that is part of what is
+compared, not something to even out: `claude` compacts at `compact_at`'s
+default (400,000 tokens), `freehand` at 80% of the window only
+(`compact_at = 0`, haest's nearest form of the paper's overflow fallback).
 
 ```bash
 bun evals/code/run.ts --bin target/haest-a --label long-freehand --arm freehand --tasks report,bugs,slowjob --deadline-min 9 --models anthropic/claude-haiku-5.5
@@ -103,7 +108,7 @@ bun evals/code/run.ts --bin target/haest-a --label long-claude --arm claude --ta
 ```
 
 Options: `--models a,b` (OpenRouter ids; default: five models across vendors,
-listed in `run.ts`), `--tasks todo,log` (default: all but the long ones), `--reps` (default 2),
+listed in `run.ts`), `--tasks todo,log` (default: all but the long ones, the tasks with caps of their own), `--reps` (default 2),
 `--concurrency` (default 16), `--deadline-min` (default 10; runs not started
 by then are skipped, and a running one is stopped at the deadline or at its task's
 run limit, 6 minutes or 6.5 for a long task), `--append` (add runs to a label that has results; without it run.ts
@@ -134,7 +139,7 @@ rest; a second signal kills them at once. Either way every job gets a row.
 | Code calls / errors | Code runs, and how many ended as an error result (a throw, a stop) |
 | inner calls / failed | tool calls the programs made, from Code's `[N tool call(s): ...]` line; in `check` the failed ones include the `check.sh` runs that fail on purpose |
 | direct calls | tool calls outside Code, ToolSearch included (rows also have `directWork`, the same without it) |
-| verified | for a task with a `verify` (`bugs`): whether its check of the project passed; a row with no value had none |
+| verified | for a task with a `verify` (`bugs`, `slowjob`): whether its check of the project passed; a row with no value had none |
 | cost, wall | from the turn's usage (the model calls' usage when a run ends before its turn does); wall clock per run |
 
 ## Known limits

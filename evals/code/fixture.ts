@@ -228,7 +228,9 @@ echo "ok $1"
  * file or hook reaches it; it reads no system config and copies no template
  * into .git.
  */
-export function generateRepo<T = Truth>(root: string, home: string, seed = 7, build: (root: string, seed: number) => T = generate as never): T {
+export function generateRepo(root: string, home: string, seed?: number): Truth;
+export function generateRepo<T>(root: string, home: string, seed: number, build: (root: string, seed: number) => T): T;
+export function generateRepo(root: string, home: string, seed = 7, build: (root: string, seed: number) => unknown = generate): unknown {
 	const truth = build(root, seed);
 	const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 	const who = { NAME: "eval", EMAIL: "eval@example.com", DATE: "2026-11-29T00:00:00Z" };

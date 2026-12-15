@@ -2,10 +2,10 @@
 // model's ANSWER against the fixture's truth.
 
 import type { Truth } from "./fixture";
-import { generateBugs, verifyBugs, type BugsTruth, type Verdict, type VerifyContext } from "./fixture-bugs";
-export type { Verdict, VerifyContext };
+import { generateBugs, verifyBugs } from "./fixture-bugs";
 import { generateReport, TARGET_SEGMENT, YEARS, type Figures, type ReportTruth } from "./fixture-report";
-import { generateSlowjob, type SlowjobTruth } from "./fixture-slowjob";
+import { generateSlowjob, verifySlowjob } from "./fixture-slowjob";
+import { isNameList, sameSet, type Verdict, type VerifyContext } from "./verify";
 
 /** What one run may spend before run.ts stops it: haest's own turn caps, and the run's own kill time. */
 export interface Caps {
@@ -35,13 +35,15 @@ export interface Task<T = any> {
 	prompt: string;
 	/** The fake inventory MCP server. */
 	mcp?: boolean;
-	/** A long task: not in the default set, run with LONG_CAPS (`--tasks` names it). */
-	long?: true;
+	/** Caps of its own, past SHORT_CAPS: a task that has them is a long one, left out of the default set (`--tasks` names it). */
 	caps?: Caps;
 	/** Writes the task's own project into a run's repo and returns its truth; the base fixture when absent. */
 	fixture?: (root: string, seed: number) => T;
 	check: (answer: unknown, truth: T) => boolean;
-	/** Run after haest exits with an answer that passed `check`, in the run's repo: false fails the run. */
+	/**
+	 * Run in the run's repo whenever haest ended its turn on its own (not for a killed or crashed run), with
+	 * the ANSWER in `ctx`, whatever `check` said of it: a run passes only if `check` and `verify` both do.
+	 */
 	verify?: (repo: string, truth: T, ctx: VerifyContext) => Promise<Verdict>;
 }
 
@@ -53,14 +55,6 @@ const FORMAT = `${CODE_ASK} any scratch files in the working directory. When you
 export const promptFor = (task: Task, code: boolean) => (code ? task.prompt : task.prompt.replace(CODE_ASK, "Keep"));
 
 const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
-
-/** An array of distinct strings holding exactly the truth's. */
-const sameSet = (a: unknown, b: string[]) =>
-	Array.isArray(a) &&
-	a.every((x) => typeof x === "string") &&
-	new Set(a).size === a.length &&
-	a.length === b.length &&
-	b.every((x) => a.includes(x));
 
 /**
  * An object of counts: every key names something `norm` knows (no two keys
@@ -120,7 +114,6 @@ export const TASKS: Task[] = [
 	},
 	{
 		id: "report",
-		long: true,
 		caps: LONG_CAPS,
 		fixture: generateReport,
 		prompt: `docs/annual-report-2026.txt is the annual report of Halvorsen Industrial Group, about 150 pages of plain text. For its ${TARGET_SEGMENT} segment, find net sales, operating income and research and development expense for each of fiscal 2024, 2025 and 2026, in millions of US dollars to one decimal. Use the figures as this report now states them: a year the report restates counts as restated, not as first reported. Operating income is the GAAP segment figure, not an adjusted one. Leave out projections, guidance and pro forma figures, and convert tables that are in thousands. ANSWER: a JSON object {"FY2024": {"revenue": <n>, "operating_income": <n>, "rd_expense": <n>}, "FY2025": {...}, "FY2026": {...}}. ${FORMAT}`,
@@ -128,25 +121,24 @@ export const TASKS: Task[] = [
 	},
 	{
 		id: "bugs",
-		long: true,
 		caps: LONG_CAPS,
 		fixture: generateBugs,
 		prompt: `This is a small bun TypeScript project, and \`bun test ./tests\` fails. Fix the bugs in src/ so that every test passes. Do not edit anything under tests/: a hidden suite also checks your fix, so fix the causes, not the cases the visible tests happen to try. ANSWER: a JSON array of the files you changed, as paths from the repository root (src/x.ts). ${FORMAT}`,
-		check: (a, t: BugsTruth) => sameSet(a, t.files),
+		check: (a) => isNameList(a),
 		verify: verifyBugs,
 	},
 	{
 		id: "slowjob",
-		long: true,
 		caps: LONG_CAPS,
 		fixture: generateSlowjob,
 		prompt: `scripts/build.sh builds this project (run it from this directory) and prints a line \`CHECKSUM <hex>\` last. Run it and report that checksum; do not edit the script or work the checksum out yourself. ANSWER: the hex digits as a JSON string. ${FORMAT}`,
-		check: (a, t: SlowjobTruth) => typeof a === "string" && a.trim().toLowerCase() === t.checksum,
+		check: (a) => typeof a === "string" && /^[0-9a-f]{8}$/i.test(a.trim()),
+		verify: verifySlowjob,
 	},
 ];
 
-/** The tasks a run.ts without `--tasks` runs: the long ones are named. */
-export const DEFAULT_TASKS = TASKS.filter((t) => !t.long);
+/** The tasks a run.ts without `--tasks` runs: the ones with caps of their own, the long ones, are named. */
+export const DEFAULT_TASKS = TASKS.filter((t) => !t.caps);
 
 /** Each year's three figures within a tenth of a million of the truth's, and nothing else in the object. */
 function sameFigures(a: unknown, truth: Record<string, Figures>): boolean {

@@ -12,15 +12,15 @@
 // one JSON row per job (skipped ones too) to evals/code/results/<label>.jsonl
 // and keeps each run's events under evals/code/results/<label>/ for reading
 // failures. One run.ts writes results at a time: a second one refuses to start.
-// A task with a `verify` (bugs) is checked once more after haest exits, in the
-// run's repo and with the run's environment less the API key; its output is
-// kept as verify.txt, and a run it fails fails.
+// A task with a `verify` (bugs, slowjob) is checked once more after haest exits,
+// in the run's repo with its own allow-listed environment (no API key); its
+// output is kept as verify.txt, and a run it fails fails.
 
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { generateRepo } from "./fixture";
+import { generate, generateRepo } from "./fixture";
 import { lock } from "./lock";
 import { metrics, outcome, type Row } from "./metrics";
 import { DEFAULT_TASKS, parseAnswer, promptFor, SHORT_CAPS, TASKS, VERIFY_MS, type Task, type Verdict } from "./tasks";
@@ -98,8 +98,14 @@ const kept = join(RESULTS, label);
 const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
 const passed: Record<string, string> = {};
 for (const k of PASSED) if (process.env[k] !== undefined) passed[k] = process.env[k]!;
-/** The same minus the API key, for a check that runs the model's code. */
-const { OPENROUTER_API_KEY: _key, ...passedToVerify } = passed;
+/** What a task's verify, which runs the model's code, takes from the caller's environment: an allow-list, so no key. */
+const VERIFY_PASSED = ["PATH", "LANG"];
+const verifyEnv = (home: string, tmp: string): Record<string, string> => ({
+	...Object.fromEntries(VERIFY_PASSED.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!])),
+	HOME: home,
+	XDG_CONFIG_HOME: home,
+	TMPDIR: tmp,
+});
 // The mcp task's server as one self-contained file (its inventory computed inside it, no comments naming
 // source paths). Each run gets a copy outside its repo: nothing in a run points back into this checkout.
 const built = await Bun.build({ entrypoints: [join(HERE, "mcp-inventory.ts")], target: "bun", minify: { whitespace: true } });
@@ -179,6 +185,8 @@ function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	const caps = task.caps ?? SHORT_CAPS;
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", String(caps.turnMinutes), "--max-turn-usd", String(caps.usd), "--max-turn-steps", String(caps.steps));
 	a.push("--config-dir", join(tmp, "config"), "--data-dir", join(tmp, "data"));
+	// The run's own TMPDIR reaches the model's shell on every arm (core passes it, none does not): slowjob's script leaves its receipt there.
+	a.push("--env", "TMPDIR");
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
 	return [...a, ...(opt.arg ?? []), promptFor(task, arm === "code")];
 }
@@ -193,7 +201,7 @@ async function runOne(run: Live): Promise<Row> {
 	const scratch = join(run.tmp, "tmp");
 	mkdirSync(home);
 	mkdirSync(scratch);
-	const truth = generateRepo(repo, home, SEED, task.fixture);
+	const truth = generateRepo(repo, home, SEED, task.fixture ?? generate);
 	if (task.mcp) {
 		mkdirSync(join(run.tmp, "mcp"));
 		const file = join(run.tmp, "mcp", "inventory.js");
@@ -243,7 +251,7 @@ async function runOne(run: Live): Promise<Row> {
 	// A check that runs the model's code, once haest ended its turn on its own (a killed run's repo is left as it was).
 	let verdict: Verdict | undefined;
 	if (task.verify && m.turnEnded && !killed) {
-		verdict = await task.verify(repo, truth, { env: { ...passedToVerify, HOME: home, XDG_CONFIG_HOME: home, TMPDIR: scratch }, signal: AbortSignal.timeout(VERIFY_MS) }).catch(
+		verdict = await task.verify(repo, truth, { env: verifyEnv(home, scratch), signal: AbortSignal.timeout(VERIFY_MS), answer }).catch(
 			(e): Verdict => ({ pass: false, output: `the check failed to run: ${e}\n` }),
 		);
 		writeFileSync(join(keep, "verify.txt"), verdict.output);

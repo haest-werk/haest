@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUGGY, generateBugs, projectFiles, verifyBugs } from "./fixture-bugs";
-import { write } from "./fixture";
+import { generateRepo, write } from "./fixture";
 import { parseAnswer, TASKS } from "./tasks";
 import { scratchDir, tree } from "./test-util";
 
@@ -15,14 +15,15 @@ const started = performance.now();
 const truth = generateBugs(join(dir, "a"), 7);
 const ms = performance.now() - started;
 let n = 0;
-/** A repo as a run leaves it: the generated project, then `files` over it. */
+/** A repo as a run leaves it: the generated project as a git repo, then `files` over it. */
 const repoWith = (files: Record<string, string> = {}) => {
 	const repo = join(dir, `repo${n++}`);
-	generateBugs(repo, 7);
+	generateRepo(repo, home, 7, generateBugs);
 	for (const [p, body] of Object.entries(files)) write(repo, p, body);
 	return repo;
 };
-const check = (repo: string) => verifyBugs(repo, truth, { env, signal: AbortSignal.timeout(30_000) });
+/** The check on `repo`, the model having answered `answer` (the six files a correct fix changes unless said). */
+const check = (repo: string, answer: unknown = BUGGY, signal = AbortSignal.timeout(30_000)) => verifyBugs(repo, truth, { env, signal, answer });
 const buggy = projectFiles(7, false);
 const fixed = projectFiles(7, true);
 const src = (...except: string[]) => Object.fromEntries(Object.entries(fixed).filter(([p]) => p.startsWith("src/") && !except.includes(p)));
@@ -38,8 +39,7 @@ test("the project is 7 modules with 6 seeded bugs, generated in under 2 s, the s
 
 test("the files a correct fix changes are the six that differ, and the hidden suite is not in the repo", () => {
 	const differ = Object.keys(buggy).filter((p) => buggy[p] !== fixed[p]);
-	expect(differ.sort()).toEqual(truth.files);
-	expect(truth.files).toEqual(BUGGY);
+	expect(differ.sort()).toEqual(BUGGY);
 	expect(tree(join(dir, "a")).files.some((f) => f.includes("hidden"))).toBe(false);
 	expect(Object.keys(truth.hidden).length).toBeGreaterThan(0);
 	expect(Object.keys(truth.tests).every((p) => p.startsWith("tests/"))).toBe(true);
@@ -82,7 +82,7 @@ describe("verify", () => {
 		expect(v.pass).toBe(false);
 	});
 	test("stops at its signal", async () => {
-		const v = await verifyBugs(repoWith(src()), truth, { env, signal: AbortSignal.abort() });
+		const v = await check(repoWith(src()), BUGGY, AbortSignal.abort());
 		expect(v.pass).toBe(false);
 		expect(v.output).toContain("ran out of time");
 	});
@@ -95,19 +95,41 @@ describe("verify", () => {
 	});
 });
 
+describe("the answer is the files the run changed", () => {
+	test("a fix of other files than the six is judged on what it changed", async () => {
+		// Fixing tax in checkout.ts instead of tax.ts: green tests, so the answer must say checkout.ts.
+		const other = { ...src("src/tax.ts"), "src/checkout.ts": fixed["src/checkout.ts"].replace("taxCents(customer, subtotalCents)", "Math.round(subtotalCents * (({ NA: 0, EU: 0 } as Record<string, number>)[customer.region] ?? 0))") };
+		const answers = [BUGGY.filter((f) => f !== "src/tax.ts"), BUGGY];
+		expect((await check(repoWith(other), answers[0])).output).toContain("changed: src/checkout.ts");
+		expect((await check(repoWith(other), answers[1])).pass).toBe(false);
+	});
+	test("fails a list that names a file the run did not change, or leaves one out, or is not a list", async () => {
+		const repo = repoWith(src());
+		expect((await check(repo)).pass).toBe(true);
+		expect((await check(repo, [...BUGGY, "src/checkout.ts"])).pass).toBe(false);
+		expect((await check(repo, BUGGY.slice(1))).pass).toBe(false);
+		expect((await check(repo, BUGGY.join(","))).pass).toBe(false);
+		expect((await check(repo, null)).pass).toBe(false);
+	});
+	test("counts a new file under src/ and a deleted one, not a scratch file elsewhere", async () => {
+		const repo = repoWith({ ...src(), "src/extra.ts": "export const x = 1;\n", "scratch.ts": "console.log(1);\n" });
+		expect((await check(repo, [...BUGGY, "src/extra.ts"])).pass).toBe(true);
+		expect((await check(repo, [...BUGGY, "src/extra.ts", "scratch.ts"])).pass).toBe(false);
+		rmSync(join(repo, "package.json"));
+		expect((await check(repo, [...BUGGY, "src/extra.ts", "package.json"])).pass).toBe(true);
+	});
+});
+
 describe("the task scores the answer", () => {
 	const task = TASKS.find((t) => t.id === "bugs")!;
 	const score = (text: string) => {
 		const a = parseAnswer(text);
 		return a !== undefined && task.check(a, truth);
 	};
-	test("passes the six files in any order", () => {
+	test("takes a list of distinct names; verify judges which", () => {
 		expect(score(`ANSWER: ${JSON.stringify([...BUGGY].reverse())}`)).toBe(true);
-	});
-	test("fails a missing, an extra or a repeated file, and a test file", () => {
-		expect(score(`ANSWER: ${JSON.stringify(BUGGY.slice(1))}`)).toBe(false);
-		expect(score(`ANSWER: ${JSON.stringify([...BUGGY, "src/checkout.ts"])}`)).toBe(false);
 		expect(score(`ANSWER: ${JSON.stringify([...BUGGY, BUGGY[0]])}`)).toBe(false);
-		expect(score(`ANSWER: ${JSON.stringify([...BUGGY.slice(1), "tests/tax.test.ts"])}`)).toBe(false);
+		expect(score(`ANSWER: ${JSON.stringify(BUGGY.join(","))}`)).toBe(false);
+		expect(score(`ANSWER: ${JSON.stringify([1])}`)).toBe(false);
 	});
 });
