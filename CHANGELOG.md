@@ -1047,6 +1047,18 @@ terminal's question apart from an approval (Fixes, below).
   your own config file loses to the profile's, as every profile key
   does. To keep a cap, set it under `[profiles.claude]` (or
   `[profiles.full]`), as a variable or as a flag.
+- haest-config: the `freehand` profile caps as the Freehand paper's
+  harness does (T166, after arXiv 2612.02442): it sets `max_turn_steps`,
+  `max_turn_usd`, `max_turn_minutes`, `max_turn_tokens` and
+  `max_request_tokens` to 0 (no cap), as T147 did for `claude`, so a turn
+  runs until the model ends it, the conversation's budget is spent or the
+  human stops it. `max_conversation_usd`, `max_conversation_tokens` and
+  `max_repeats` keep their defaults. It also sets `compact_at = 0`,
+  compaction at 80% of the window only: the paper turns automatic
+  compaction off and falls back to one on a context overflow, and haest
+  has no compaction that waits for an overflow error, so this is the
+  nearest form. A value in your own config file loses to the profile's;
+  a variable or a flag wins, so a run that wants a cap sets it there.
 - haest-config and haest-tools: under `claude` or `full` with
   `subagent_budgets = capped` or `main` turned on, `subagent_usd = 0`
   means a subagent has no spend cap of its own (T147). While the

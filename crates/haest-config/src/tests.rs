@@ -13,7 +13,7 @@ mod table;
 mod typed;
 mod wind_down;
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 use haest_core::{error::report, fs::MemFs};
 use haest_settings::Settings;
@@ -210,6 +210,22 @@ tool_guidance = true"#;
     let identity = s.system_prompt.as_deref().unwrap_or_default();
     let words = identity.split_whitespace().count();
     assert!(words > 0 && words <= 200, "{words} words: {identity}");
+    // The paper's Freehand caps no turn and compacts at the window's 80% only;
+    // the conversation's budget and the repeat guard keep the bare defaults.
+    let bare = Settings::bare("/w", HOME);
+    let turn = s.turn_caps_for(1_000_000);
+    let uncapped = (
+        turn.max_turn_steps,
+        turn.max_turn_usd,
+        turn.max_turn_time,
+        turn.max_turn_tokens,
+        turn.max_request_tokens,
+    );
+    assert_eq!(uncapped, (0, 0.0, Duration::ZERO, 0, 0));
+    assert_eq!(s.caps.compact_at, 0);
+    assert_eq!(s.conversation_caps(), bare.conversation_caps());
+    assert_eq!(s.caps.max_repeats, bare.caps.max_repeats);
+    assert_eq!(s.max_agent_turns, bare.max_agent_turns);
 }
 
 type Pairs = &'static [(&'static str, &'static str)];

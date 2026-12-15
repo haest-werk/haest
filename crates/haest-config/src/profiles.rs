@@ -90,7 +90,12 @@ const FULL: RawEntries = &[
 /// its meter of tokens, cost and time after each step (`meter`). The user's
 /// own choices still apply, since no profile sets them or they say what the
 /// model may do: `mcp_config`'s servers, approvals, hooks,
-/// `append_system_prompt`.
+/// `append_system_prompt`. And the paper's caps: none on a turn (the paper
+/// runs to the model's own end), the conversation's budget and the repeat
+/// guard at their defaults, as `claude`. Compaction at the window's 80% only
+/// (`compact_at = 0`): the paper turns automatic compaction off and falls
+/// back to one when the context overflows, and haest has no compaction
+/// that waits for an overflow error, so this is its nearest form.
 const FREEHAND: RawEntries = &[
     ("tools", "bash"),
     ("monitor", "false"),
@@ -108,6 +113,12 @@ const FREEHAND: RawEntries = &[
     ("workspace", "real"),
     ("history_file", "true"),
     ("meter", "true"),
+    ("max_turn_steps", "0"),
+    ("max_turn_usd", "0"),
+    ("max_turn_minutes", "0"),
+    ("max_turn_tokens", "0"),
+    ("max_request_tokens", "0"),
+    ("compact_at", "0"),
     ("system_prompt", FREEHAND_IDENTITY),
 ];
 
