@@ -361,8 +361,8 @@ terminal's question apart from an approval (Fixes, below).
   `--json`) run waits for a Monitor until its end is told, as it waits
   for a background subagent, so its lines reach the model; it still
   does not wait for a plain background job, which may never end.
-  `JobHub::monitoring()` says whether one runs, a host's handler that
-  panics as it ends notwithstanding. The `freehand` profile
+  `JobHub::awaiting()` says whether one runs (or a yielded Bash call,
+  T168), a host's handler that panics as it ends notwithstanding. The `freehand` profile
   turns it off, and `tool_guidance` too.
 - haest-tools: `JobHub::set_subagents(&SubagentHub)`: a job a subagent
   starts tells that subagent of its end while it runs, and the inbox once

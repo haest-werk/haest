@@ -203,16 +203,8 @@ impl JobHub {
         self.shared().lock_jobs().running_this_turn()
     }
 
-    /// Whether a Monitor still runs: its lines and its end are messages
-    /// still to come. A host that waits for what is due (print mode) waits
-    /// for it; each one ends by its timeout at the latest.
-    pub fn monitoring(&self) -> bool {
-        let jobs = self.shared().lock_jobs();
-        jobs.monitoring()
-    }
-
     /// Whether news the model awaits is still to come from a job (T168): a
-    /// Monitor's lines and end ([`monitoring`](Self::monitoring)), or the
+    /// Monitor's lines and end (until its end is told), or the
     /// end of a Bash call that yielded into a job (T93), whose result the
     /// model asked for. A host that waits for what is due (print mode)
     /// waits for it; each one ends by its own timeout at the latest. A job

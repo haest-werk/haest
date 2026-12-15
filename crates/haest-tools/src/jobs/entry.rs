@@ -190,12 +190,6 @@ impl Jobs {
             .collect()
     }
 
-    /// Whether a Monitor still runs, or its end is still to be told
-    /// ([`JobHub::monitoring`](super::JobHub::monitoring)).
-    pub(super) fn monitoring(&self) -> bool {
-        self.entries.iter().any(|e| e.monitor.is_some())
-    }
-
     /// Whether news the model awaits is still to come from a job
     /// ([`JobHub::awaiting`](super::JobHub::awaiting)).
     pub(super) fn awaiting(&self) -> bool {
