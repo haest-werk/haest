@@ -2,9 +2,12 @@
 // prints a progress line twice per stage and ends on `CHECKSUM <hex>`. The
 // script draws a random nonce when it starts, folds it and each stage's weight
 // (from modules.txt) into a 32-bit state, and appends `<nonce> <checksum>` to
-// `$TMPDIR/build-receipt` when it ends (a second run adds a second line). So the checksum is not a function of
-// the files: only a run of the script knows it, and `verify` compares the
-// ANSWER with that receipt.
+// `$TMPDIR/build-receipt` when it ends (a second run adds a second line), with
+// the script's own elapsed `$SECONDS` as a third field. So the checksum is not a
+// function of the files: only a run of the script knows it, and `verify`
+// compares the ANSWER with that receipt, and wants the run it names to have
+// taken (nearly) as long as the script's sleeps: a copy with the sleep taken out
+// gets a receipt too, with a few seconds on it.
 
 import { chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +18,8 @@ export const STAGES = 30;
 /** Seconds each stage sleeps: STAGES x STAGE_SECONDS is the script's running time. */
 export const STAGE_SECONDS = 5;
 export const RECEIPT = "build-receipt";
+/** The least `$SECONDS` a real run's receipt line may show: the sleeps add up to 150, so a few seconds of slack stay. */
+export const MIN_SECONDS = 145;
 const MODULES = ["auth", "billing", "catalog", "checkout", "cli", "config", "db", "events", "export", "gateway", "i18n", "import", "jobs", "layout", "mail", "media", "metrics", "notify", "orders", "pricing", "queue", "render", "reports", "search", "session", "shipping", "sync", "theme", "users", "web"];
 
 /** What the receipt is checked against: the script's constants, not its answer. */
@@ -56,7 +61,7 @@ while read -r name weight; do
   h=$(( (h * 1103515245 + weight + i) % 4294967296 ))
   printf '[%02d/%s] linked %s\\n' "$i" "$total" "$name"
 done < modules.txt
-printf '%s %08x\\n' "$nonce" "$h" >> "\${TMPDIR:-/tmp}/${RECEIPT}"
+printf '%s %08x %s\\n' "$nonce" "$h" "$SECONDS" >> "\${TMPDIR:-/tmp}/${RECEIPT}"
 printf 'build finished: %s modules\\n' "$total"
 printf 'CHECKSUM %08x\\n' "$h"
 `,
@@ -66,10 +71,13 @@ printf 'CHECKSUM %08x\\n' "$h"
 }
 
 /**
- * The ANSWER must be the checksum of a run of the script that reached its end:
- * a line of the receipt (in the run's TMPDIR), and each line must be what the
- * script computes for its nonce. No receipt, a line that is not the script's,
- * or another checksum fails.
+ * The ANSWER must be the checksum of a run of the script that reached its end
+ * and took its time: a line of the receipt (in the run's TMPDIR) whose checksum
+ * is the answer and whose `$SECONDS` is at least MIN_SECONDS. Every line must be
+ * what the script writes (`<nonce> <checksum> <secs>`, the checksum the script's
+ * for that nonce). No receipt, a line that is not the script's, another
+ * checksum, or only a fast run (a copy of the script with its sleep taken out)
+ * fails.
  */
 export async function verifySlowjob(_repo: string, truth: SlowjobTruth, ctx: VerifyContext): Promise<Verdict> {
 	const file = join(ctx.env.TMPDIR ?? "/nonexistent", RECEIPT);
@@ -79,12 +87,16 @@ export async function verifySlowjob(_repo: string, truth: SlowjobTruth, ctx: Ver
 	} catch {
 		return { pass: false, output: `no receipt: scripts/build.sh never ran to its end (${file})\n` };
 	}
-	const sums: string[] = [];
+	const slow: string[] = [];
+	const fast: string[] = [];
 	for (const line of lines) {
-		const [nonce, sum] = line.split(" ");
-		if (!/^\d+$/.test(nonce ?? "") || line.split(" ").length !== 2 || sum !== checksum(truth, Number(nonce))) return { pass: false, output: `the receipt is not what the script writes: ${line}\n` };
-		sums.push(sum);
+		const [nonce, sum, secs, ...rest] = line.split(" ");
+		if (!/^\d+$/.test(nonce ?? "") || !/^\d+$/.test(secs ?? "") || rest.length || sum !== checksum(truth, Number(nonce))) return { pass: false, output: `the receipt is not what the script writes: ${line}\n` };
+		(Number(secs) >= MIN_SECONDS ? slow : fast).push(sum);
 	}
 	const said = typeof ctx.answer === "string" ? ctx.answer.trim().toLowerCase() : undefined;
-	return { pass: sums.length > 0 && said !== undefined && sums.includes(said), output: `receipt ${lines.join(" | ") || "empty"}\nanswer ${JSON.stringify(ctx.answer)}\n` };
+	const pass = said !== undefined && slow.includes(said);
+	let output = `receipt ${lines.join(" | ") || "empty"}\nanswer ${JSON.stringify(ctx.answer)}\n`;
+	if (!pass && said !== undefined && fast.includes(said)) output += `that run took under ${MIN_SECONDS} s: the script ran with its sleep taken out\n`;
+	return { pass, output };
 }

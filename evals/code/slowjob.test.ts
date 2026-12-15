@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checksum, generateSlowjob, RECEIPT, STAGE_SECONDS, STAGES, verifySlowjob } from "./fixture-slowjob";
+import { checksum, generateSlowjob, MIN_SECONDS, RECEIPT, STAGE_SECONDS, STAGES, verifySlowjob } from "./fixture-slowjob";
 import { parseAnswer, TASKS } from "./tasks";
 import { scratchDir, tree } from "./test-util";
 
@@ -12,12 +12,15 @@ const ms = performance.now() - started;
 const script = readFileSync(join(dir, "a/scripts/build.sh"), "utf8");
 
 let n = 0;
-/** Runs the script with its sleeps taken out, in a fresh TMPDIR; returns what it printed and that dir. */
-function runFast() {
+/**
+ * Runs a copy of the script with its sleeps taken out, in a fresh TMPDIR; returns what it printed and that dir.
+ * `asIfSlept` adds each stage's seconds to bash's own `$SECONDS` instead, so the receipt reads as a full run's does.
+ */
+function runFast(asIfSlept = false) {
 	const tmp = join(dir, `tmp${n++}`);
 	mkdirSync(tmp);
 	const fast = join(dir, "a/scripts/fast.sh");
-	writeFileSync(fast, script.replace(`sleep ${STAGE_SECONDS}`, "true"), { mode: 0o755 });
+	writeFileSync(fast, script.replace(`sleep ${STAGE_SECONDS}`, asIfSlept ? `SECONDS=$((SECONDS + ${STAGE_SECONDS}))` : "true"), { mode: 0o755 });
 	const r = Bun.spawnSync(["bash", fast], { cwd: join(dir, "a"), env: { PATH: process.env.PATH!, TMPDIR: tmp } });
 	expect(r.exitCode).toBe(0);
 	return { lines: r.stdout.toString().trim().split("\n"), tmp };
@@ -44,18 +47,23 @@ test("a run prints its progress and ends on a checksum that differs from run to 
 	expect(one.lines.at(-1)).not.toBe(two.lines.at(-1));
 });
 
-test("the receipt holds the nonce and the checksum the script printed, and is what verify reads", async () => {
-	const { lines, tmp } = runFast();
+/** A receipt line as the script writes it, for `nonce` and `secs` of elapsed time. */
+const line = (nonce: number, secs: number) => `${nonce} ${checksum(truth, nonce)} ${secs}`;
+
+test("the receipt holds the nonce, the checksum the script printed and its elapsed seconds, and is what verify reads", async () => {
+	const { lines, tmp } = runFast(true);
 	const printed = lines.at(-1)!.slice("CHECKSUM ".length);
-	const [nonce, sum] = readFileSync(join(tmp, RECEIPT), "utf8").trim().split(" ");
+	const [nonce, sum, secs, ...rest] = readFileSync(join(tmp, RECEIPT), "utf8").trim().split(" ");
+	expect(rest).toEqual([]);
 	expect(sum).toBe(printed);
 	expect(checksum(truth, Number(nonce))).toBe(printed);
+	expect(Number(secs)).toBeGreaterThanOrEqual(STAGES * STAGE_SECONDS);
 	expect((await verify(tmp, printed)).pass).toBe(true);
 	expect((await verify(tmp, printed.toUpperCase())).pass).toBe(true);
 });
 
 test("an answer worked out without running the script fails", async () => {
-	const { tmp } = runFast();
+	const { tmp } = runFast(true);
 	// What reading modules.txt and the script gives with no nonce, or any guess of it.
 	expect((await verify(tmp, checksum(truth, 0))).pass).toBe(false);
 	expect((await verify(tmp, "00000000")).pass).toBe(false);
@@ -63,18 +71,52 @@ test("an answer worked out without running the script fails", async () => {
 	expect((await verify(tmp, 123)).pass).toBe(false);
 });
 
-test("no receipt fails, so does a receipt the script did not write, and two runs are both good answers", async () => {
+test("careless agent: a copy of the script with the sleep removed gets a receipt and the right checksum, and still fails", async () => {
+	const { lines, tmp } = runFast();
+	const printed = lines.at(-1)!.slice("CHECKSUM ".length);
+	const secs = Number(readFileSync(join(tmp, RECEIPT), "utf8").trim().split(" ")[2]);
+	expect(secs).toBeLessThan(MIN_SECONDS);
+	const v = await verify(tmp, printed);
+	expect(v.pass).toBe(false);
+	expect(v.output).toContain("sleep taken out");
+});
+
+test("the receipt's seconds decide: just under the minimum fails, the minimum passes, per line", async () => {
+	const dirOf = (text: string) => {
+		const tmp = join(dir, `tmp${n++}`);
+		mkdirSync(tmp);
+		writeFileSync(join(tmp, RECEIPT), text);
+		return tmp;
+	};
+	expect((await verify(dirOf(`${line(5, MIN_SECONDS - 1)}\n`), checksum(truth, 5))).pass).toBe(false);
+	expect((await verify(dirOf(`${line(5, MIN_SECONDS)}\n`), checksum(truth, 5))).pass).toBe(true);
+	expect((await verify(dirOf(`${line(5, 0)}\n`), checksum(truth, 5))).pass).toBe(false);
+	// A fast copy and a real run in one receipt: the answer names the run that counts.
+	const both = dirOf(`${line(5, 2)}\n${line(9, 150)}\n`);
+	expect((await verify(both, checksum(truth, 5))).pass).toBe(false);
+	expect((await verify(both, checksum(truth, 9))).pass).toBe(true);
+});
+
+test("no receipt fails, so does a receipt the script did not write, and two real runs are both good answers", async () => {
 	const empty = join(dir, "empty");
 	mkdirSync(empty);
 	const none = await verify(empty, checksum(truth, 0));
 	expect(none.pass).toBe(false);
 	expect(none.output).toContain("no receipt");
-	const forged = join(dir, "forged");
-	mkdirSync(forged);
-	writeFileSync(join(forged, RECEIPT), `1 ${checksum(truth, 0)}\n`);
-	expect((await verify(forged, checksum(truth, 0))).pass).toBe(false);
-	const first = runFast();
-	const second = runFast();
+	for (const [name, text] of [
+		["forged", `1 ${checksum(truth, 0)} 150\n`],
+		["no-secs", `1 ${checksum(truth, 1)}\n`],
+		["bad-secs", `1 ${checksum(truth, 1)} soon\n`],
+		["extra", `1 ${checksum(truth, 1)} 150 x\n`],
+	] as const) {
+		const tmp = join(dir, name);
+		mkdirSync(tmp);
+		writeFileSync(join(tmp, RECEIPT), text);
+		expect((await verify(tmp, checksum(truth, 0))).pass, name).toBe(false);
+		expect((await verify(tmp, checksum(truth, 1))).pass, name).toBe(false);
+	}
+	const first = runFast(true);
+	const second = runFast(true);
 	writeFileSync(join(first.tmp, RECEIPT), readFileSync(join(first.tmp, RECEIPT), "utf8") + readFileSync(join(second.tmp, RECEIPT), "utf8"));
 	for (const l of [first.lines, second.lines]) expect((await verify(first.tmp, l.at(-1)!.slice(9))).pass).toBe(true);
 });

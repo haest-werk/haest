@@ -43,6 +43,8 @@ const PASSED = ["PATH", "LANG", "OPENROUTER_API_KEY"];
 const ARMS: Record<string, string[]> = {
 	code: ["--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"],
 	// claude hands bash every variable, and a run has OPENROUTER_API_KEY: core keeps the key from the model.
+	// Every arm is `env_passthrough = core` (checked with `haest settings`: code and freehand by default), and core
+	// includes TMPDIR, so the run's own TMPDIR reaches the model's shell with no `--env`: slowjob's script leaves its receipt there.
 	claude: ["--profile", "claude", "--env-passthrough", "core"],
 	freehand: ["--profile", "freehand"],
 };
@@ -185,8 +187,6 @@ function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	const caps = task.caps ?? SHORT_CAPS;
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", String(caps.turnMinutes), "--max-turn-usd", String(caps.usd), "--max-turn-steps", String(caps.steps));
 	a.push("--config-dir", join(tmp, "config"), "--data-dir", join(tmp, "data"));
-	// The run's own TMPDIR reaches the model's shell on every arm (core passes it, none does not): slowjob's script leaves its receipt there.
-	a.push("--env", "TMPDIR");
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
 	return [...a, ...(opt.arg ?? []), promptFor(task, arm === "code")];
 }
