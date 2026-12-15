@@ -225,6 +225,35 @@ async fn a_background_jobs_start_message_says_what_the_hosts_end_does_to_it() {
     }
 }
 
+/// T169 review V2: a subagent's background job under a host that settles
+/// (`-p`) is stopped by main's final answer, not the subagent's own: its
+/// start message says so, says where the exit goes after the subagent's
+/// answer, and promises no exit notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_background_job_under_print_mode_is_stopped_by_mains_answer() {
+    let r = Rig::real();
+    r.hub.set_settles_when_idle(true);
+    let tool = BashTool::new(BashOptions::default().with_jobs(r.hub.clone()));
+    let v = json!({"command": "sleep 30", "run_in_background": true});
+    let ctx = r.ctx.clone().with_subagent("helper-1");
+    let started = tool.execute(input(v), &ctx).await.unwrap().content;
+    assert!(
+        started.contains("ends with main's final answer"),
+        "{started}"
+    );
+    assert!(
+        !started.contains("ends with your final answer"),
+        "{started}"
+    );
+    // Who hears of an exit before the run's end reads as one sentence.
+    let told = "If it exits before then, you are told, while your turn runs \
+                (after your final answer, main is told instead).";
+    assert!(started.contains(told), "{started}");
+    assert!(!started.contains("told when it exits"), "{started}");
+    assert!(started.contains("foreground"), "{started}");
+    r.hub.kill_all();
+}
+
 /// T168: the start message points at TaskStop only where the agent can
 /// call it; a model sent to a tool it does not have gives up.
 #[tokio::test(flavor = "multi_thread")]

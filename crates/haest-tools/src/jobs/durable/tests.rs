@@ -32,6 +32,7 @@ use crate::{
 mod cut;
 mod during;
 mod newer;
+mod resumed_text;
 mod scripted;
 mod yielded;
 

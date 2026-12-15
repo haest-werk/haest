@@ -79,13 +79,13 @@ const FULL: RawEntries = &[
     ("thinking_display", "summarized"),
 ];
 
-/// `freehand`: one shell and a short prompt that sets no workflow, after
-/// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
-/// cost with only a shell than inside their own vendors' harnesses (and
-/// lower-tier models scored lower). The model gets Bash, and TaskStop for
-/// the jobs Bash starts with `run_in_background` (T169: it comes with
-/// Bash's word wherever the real disk gives Bash a job hub, as for any
-/// profile). Every way to another tool shut, whatever the user's file says
+/// `freehand`: Bash, TaskStop for its background jobs, and a short prompt
+/// that sets no workflow, after Freehand (arXiv 2612.02442), where frontier
+/// models scored higher at lower cost with only a shell than inside their own
+/// vendors' harnesses (and lower-tier models scored lower). TaskStop stops
+/// the jobs Bash starts with `run_in_background` (T169: it comes with Bash's
+/// word wherever the real disk gives Bash a job hub, as for any profile).
+/// Every way to another tool shut, whatever the user's file says
 /// (a profile wins over it): the other built-in tools, Monitor, Code,
 /// agents, web search, image generation, the project's MCP servers, mods;
 /// and no instruction files, skills, ANVIL or tool guidance. The real disk

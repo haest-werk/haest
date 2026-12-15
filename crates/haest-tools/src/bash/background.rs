@@ -39,7 +39,7 @@ pub(super) fn start_message(
     if how == Started::Background && jobs.is_some_and(JobHub::settles_when_idle) {
         let whose = if subagent.is_some() { "main's" } else { "your" };
         format!(
-            "Started background job {id}.{stop} It runs until the run ends with {whose} final answer, which stops it: you are told of its exit only if that comes first{told_while}. To wait for its result, wait for it in the foreground instead: one call that exits once it is done, within its timeout."
+            "Started background job {id}.{stop} It runs until the run ends with {whose} final answer, which stops it. If it exits before then, you are told{told_while}. To wait for its result, wait for it in the foreground instead: one call that exits once it is done, within its timeout."
         )
     } else {
         format!(

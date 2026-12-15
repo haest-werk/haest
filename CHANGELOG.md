@@ -1559,9 +1559,10 @@ terminal's question apart from an approval (Fixes, below).
 - haest-tools, haest-runtime: under `-p`, a job started with
   `run_in_background` was told "You will be told when it exits", but
   the run ends with the model's final answer and kills it (T169). Its
-  start message now says that: the job runs until the run ends, its
-  exit is told only if it comes first, and to wait for its result the
-  model waits in the foreground. New: `JobHub::set_settles_when_idle`
+  start message now says that: the job runs until the run ends (a
+  subagent's too, with main's final answer), its exit is told only if it
+  comes first, and to wait for its result the model waits in the
+  foreground. New: `JobHub::set_settles_when_idle`
   (off by default), which haest-runtime sets from
   `BuildOptions::settles_when_idle`. A Bash call that yielded and a
   Monitor are awaited, so theirs are unchanged, and so is every start
