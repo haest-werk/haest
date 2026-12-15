@@ -32,7 +32,6 @@ pub struct BashOptions {
     pub(super) yield_time: Duration,
     pub(super) guidance: bool,
     pub(super) monitor: bool,
-    pub(super) task_stop_offered: bool,
 }
 
 impl Default for BashOptions {
@@ -44,7 +43,6 @@ impl Default for BashOptions {
             yield_time: Duration::ZERO,
             guidance: false,
             monitor: false,
-            task_stop_offered: false,
         }
     }
 }
@@ -68,7 +66,7 @@ impl BashOptions {
 
     /// Background jobs on `jobs`: Bash takes `run_in_background` (its end
     /// is told with the end of what it printed, and TaskStop stops it,
-    /// where the host offers one: [`with_task_stop_offered`](Self::with_task_stop_offered)).
+    /// where the host offers one: [`JobHub::offer_task_stop`]).
     /// Without one, Bash has no background switch.
     #[must_use]
     pub fn with_jobs(mut self, jobs: JobHub) -> Self {
@@ -114,19 +112,6 @@ impl BashOptions {
     #[must_use]
     pub fn with_monitor(mut self, on: bool) -> Self {
         self.monitor = on;
-        self
-    }
-
-    /// Whether the agents that call this Bash can call TaskStop beside it
-    /// (a host's [`BuiltinOptions::with_task_stop`](crate::BuiltinOptions::with_task_stop),
-    /// or a subagent hub's own, [`task_stop_tool`](crate::task_stop_tool)):
-    /// only then does a background job's start message say to stop it with
-    /// TaskStop. Off by default: a start message that names a tool the
-    /// model cannot call sends it looking for one (T168). haest-runtime
-    /// turns it on where its agents have TaskStop.
-    #[must_use]
-    pub fn with_task_stop_offered(mut self, offered: bool) -> Self {
-        self.task_stop_offered = offered;
         self
     }
 

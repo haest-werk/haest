@@ -81,6 +81,35 @@ async fn a_background_job_s_life_is_on_the_stream() {
     assert_eq!(ended, Some((JobEnd::Exited, Some(0))));
 }
 
+/// T168 review R4: a job its own timeout killed (here a Monitor's) ends
+/// `killed` on the stream, its kill's code beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_its_own_timeout_killed_ends_killed_on_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (rt, hub, ctx) = real(dir.path(), true).await;
+    let mut sub = hub.subscribe(0);
+    let tools = rt.agent().deps().tools().tools();
+    let monitor = tools.iter().find(|t| t.name() == "Monitor").unwrap();
+    let call = serde_json::json!({"command": "sleep 30", "description": "w", "timeout_ms": 1000});
+    let out = monitor
+        .execute(call.as_object().unwrap().clone(), &ctx)
+        .await;
+    assert!(!out.unwrap().is_error);
+    let read = async {
+        while let Some(frame) = sub.recv().await {
+            if let Body::Wire(Outbound::JobEnded(end)) = &frame.body {
+                return (end.how, end.code);
+            }
+        }
+        panic!("the stream closed");
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(20), read).await;
+    let (how, code) = ended.expect("the job's end never came");
+    assert_eq!(how, JobEnd::Killed);
+    assert!(code.is_some_and(|c| c != 0), "{code:?}");
+    rt.shut_down().await;
+}
+
 /// T81: a host that waits for what is due (print mode) waits for a Monitor
 /// still running, since its lines and its end are messages to come; a
 /// plain background job, which may never end (a server), it does not.

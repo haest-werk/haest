@@ -90,7 +90,6 @@ pub struct BashTool {
     jobs: Option<JobHub>,
     yield_time: Duration,
     guidance: bool,
-    task_stop_offered: bool,
 }
 
 impl BashTool {
@@ -103,19 +102,14 @@ impl BashTool {
             jobs: opts.jobs,
             yield_time: opts.yield_time,
             guidance: opts.guidance,
-            task_stop_offered: opts.task_stop_offered,
         }
     }
 
     /// What the model is told of job `id` it started; `told_while` says
     /// when it is told of its exit ([`told_while`]). TaskStop is named only
-    /// where the agent can call it ([`BashOptions::with_task_stop_offered`]).
+    /// where the agent can call it ([`JobHub::offer_task_stop`]).
     fn started(&self, id: &str, told_while: &str) -> String {
-        let stop = if self.task_stop_offered {
-            format!(" Stop it with TaskStop (task_id \"{id}\").")
-        } else {
-            String::new()
-        };
+        let stop = (self.jobs.as_ref()).map_or_else(String::new, |j| j.how_to_stop(id));
         format!(
             "Started background job {id}.{stop} You will be told when it exits{told_while} -- do not poll in a loop."
         )

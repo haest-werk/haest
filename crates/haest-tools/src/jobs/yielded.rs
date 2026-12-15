@@ -1,7 +1,8 @@
 //! The hub's side of the yield (T93): a foreground Bash call's job, muted
 //! while the call waits for it, then told inline or awaited as a job.
 //! Either way it stays the model's call (T168): its own timeout ends it,
-//! and once it yields the model awaits its end ([`JobHub::awaiting`]).
+//! and its end is awaited ([`JobHub::awaiting`]) until it is said or the
+//! call takes it inline.
 
 use std::time::{Duration, Instant};
 
@@ -35,9 +36,10 @@ impl JobHub {
     }
 
     /// Job `id` outlived the yielding call (T93): unmuted, so later news
-    /// is told as usual and a notice held while muted is told now; until
-    /// its end is told, the model awaits it ([`awaiting`](Self::awaiting)).
-    /// False when unknown.
+    /// is told as usual and a notice held while muted is told now. It
+    /// stays awaited ([`awaiting`](Self::awaiting)) as it was since it
+    /// started: until its end is said, which may already be. False when
+    /// unknown.
     pub(crate) fn unmute(&self, id: &str) -> bool {
         let shared = self.shared();
         let held = {
@@ -47,9 +49,6 @@ impl JobHub {
             };
             e.muted = false;
             let held = e.pending.take();
-            // An end held is told below; one still to come clears this
-            // once told (`Shared::said_all`).
-            e.awaited = held.is_none();
             held.map(|(notice, owed)| (notice, owed, e.owner.clone()))
         };
         if let Some((notice, owed, owner)) = held {
@@ -60,8 +59,9 @@ impl JobHub {
 
     /// Settle muted job `id` inline (T93 yield): its end is being returned
     /// by the foreground call, so a held exit notice is dropped and its
-    /// durable owing noted told, and `finish` drops the notice if it has
-    /// not landed yet. The table lock decides, exactly once.
+    /// durable owing noted told, `finish` drops the notice if it has not
+    /// landed yet, and nothing more of it is awaited. The table lock
+    /// decides, exactly once.
     pub(crate) fn settle_muted_inline(&self, id: &str) {
         let shared = self.shared();
         let held = {
@@ -71,6 +71,7 @@ impl JobHub {
             };
             e.settled_inline = true;
             e.muted = false;
+            e.awaited = false;
             e.pending.take()
         };
         if let Some((_, Some(o))) = held {

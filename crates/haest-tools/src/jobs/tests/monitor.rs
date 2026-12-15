@@ -37,7 +37,9 @@ async fn a_monitor_that_runs_past_its_timeout_is_killed_and_its_end_says_it_expi
         status: JobStatus::Exited,
         ..ended
     };
-    assert_ne!(end, end_notice(&exited, &Monitor::new(timeout)));
+    assert_ne!(end, end_notice(&exited, &Monitor::default()));
+    // How long it ran is its timeout, read off the job.
+    assert!(end.contains("expired after 1 second,"), "{end}");
 }
 
 /// What the inbox was handed, and whether the hub still had a Monitor

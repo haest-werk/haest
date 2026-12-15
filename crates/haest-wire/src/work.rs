@@ -48,7 +48,9 @@ word_enum! {
     pub enum JobEnd ("job end", unknown = Lost) {
         /// It exited on its own.
         Exited = "exited",
-        /// It was stopped (`stop_job`, KillShell, the conversation ending).
+        /// It was stopped (`stop_job`, KillShell, the conversation ending),
+        /// or killed when its own timeout ran out (a Monitor's, a Bash
+        /// call's that yielded into a job).
         Killed = "killed",
         /// A durable turn's job no process held for its lease, so it killed
         /// itself.

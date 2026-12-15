@@ -270,9 +270,7 @@ impl JobHub {
     /// records do not land starts nothing (one that started is killed).
     pub(crate) async fn launch(&self, job: NewJob, ctx: &ToolContext) -> Result<Job, ToolError> {
         let Some(how) = self.launching(ctx) else {
-            return self
-                .start(job, ctx)
-                .map_err(|e: JobError| ToolError::Failed(e.to_string()));
+            return self.start(job, ctx).map_err(|e| self.refused(e));
         };
         let (command, description, muted, timeout) = job.into_parts();
         let shared = self.shared();
@@ -281,8 +279,7 @@ impl JobHub {
         let job = {
             let mut jobs = shared.lock_jobs();
             if jobs.running().len() >= MAX_JOBS {
-                let e = JobError::TooMany { max: MAX_JOBS };
-                return Err(ToolError::Failed(e.to_string()));
+                return Err(self.refused(JobError::TooMany { max: MAX_JOBS }));
             }
             let owner = ctx.subagent().map(String::from);
             let job = jobs.add(

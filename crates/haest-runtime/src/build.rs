@@ -399,6 +399,12 @@ where
     let code_behind = main_tools.code_behind();
     let deferral = ToolDeferral::new(s.deferred_tools);
     let tools = refused.deferred(main_tools, deferral.clone());
+    // What the jobs tell the model names TaskStop only where main has it
+    // (T168): read off main's tools as built, not guessed from a setting.
+    // A subagent has the hub's TaskStop whenever main does.
+    if let Some(jobs) = &jobs {
+        jobs.offer_task_stop(tools.callable().iter().any(|t| t.name() == "TaskStop"));
+    }
     // Main's hooks also say whether the work it started can still wake the
     // conversation; the subagents' deps (cloned above) keep the hooks
     // without it, so the hub holds no handle on itself.

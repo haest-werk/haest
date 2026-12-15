@@ -19,13 +19,11 @@ use crate::{
     testkit::input,
 };
 
-/// Bash over `r`'s jobs, with TaskStop beside it ([`task_stop`]).
+/// Bash over `r`'s jobs, with TaskStop beside it ([`task_stop`]): the hub
+/// says so in what it tells the model.
 fn bash(r: &Rig) -> BashTool {
-    BashTool::new(
-        BashOptions::default()
-            .with_jobs(r.hub.clone())
-            .with_task_stop_offered(true),
-    )
+    r.hub.offer_task_stop(true);
+    BashTool::new(BashOptions::default().with_jobs(r.hub.clone()))
 }
 
 async fn call(tool: &dyn Tool, r: &Rig, v: Value) -> Result<ToolOutput, ToolError> {
@@ -94,18 +92,24 @@ async fn a_background_command_returns_at_once_and_its_exit_notice_carries_its_ou
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_background_job_past_the_cap_is_refused_for_the_model_to_act_on() {
-    let r = Rig::real();
-    let tool = bash(&r);
-    for _ in 0..MAX_JOBS {
+    // T168 review R2: the way to make room names TaskStop only where the
+    // agents can call it; elsewhere a job has to end first.
+    for offered in [false, true] {
+        let r = Rig::real();
+        r.hub.offer_task_stop(offered);
+        let tool = BashTool::new(BashOptions::default().with_jobs(r.hub.clone()));
+        for _ in 0..MAX_JOBS {
+            let v = json!({"command": "sleep 30", "run_in_background": true});
+            call(&tool, &r, v).await.unwrap();
+        }
         let v = json!({"command": "sleep 30", "run_in_background": true});
-        call(&tool, &r, v).await.unwrap();
+        let Err(ToolError::Failed(why)) = call(&tool, &r, v).await else {
+            panic!("one past the cap started");
+        };
+        assert_eq!(why.contains("TaskStop"), offered, "{why}");
+        assert_eq!(why.contains("wait for one to end"), !offered, "{why}");
+        r.hub.kill_all();
     }
-    let v = json!({"command": "sleep 30", "run_in_background": true});
-    assert!(matches!(
-        call(&tool, &r, v).await,
-        Err(ToolError::Failed(_))
-    ));
-    r.hub.kill_all();
 }
 
 fn user_texts(messages: &[Message]) -> Vec<String> {

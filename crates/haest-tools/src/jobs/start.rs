@@ -1,9 +1,9 @@
 //! Starting a job: a plain one ([`JobHub::start`]) or a Monitor
 //! ([`JobHub::monitor`]), each on a task of its own.
 
-use std::time::Duration;
+use std::{sync::atomic::Ordering, time::Duration};
 
-use haest_core::tool::ToolContext;
+use haest_core::tool::{ToolContext, ToolError};
 use tokio_util::sync::CancellationToken;
 
 use super::{Job, JobHub, MAX_JOBS, NewJob, monitor::Monitor, task::run};
@@ -12,9 +12,9 @@ use super::{Job, JobHub, MAX_JOBS, NewJob, monitor::Monitor, task::run};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum JobError {
-    /// As many jobs run as one hub allows ([`MAX_JOBS`]): the model stops one
-    /// first.
-    #[error("{max} background jobs are already running; TaskStop one first")]
+    /// As many jobs run as one hub allows ([`MAX_JOBS`]): one has to end
+    /// first. What the model is told says how it can make room.
+    #[error("{max} background jobs are already running")]
     TooMany {
         /// How many may run at once.
         max: usize,
@@ -25,12 +25,51 @@ pub enum JobError {
 }
 
 impl JobHub {
+    /// Whether the agents that start this hub's jobs can call TaskStop
+    /// (a host's [`BuiltinOptions::with_task_stop`](crate::BuiltinOptions::with_task_stop),
+    /// or a subagent hub's own, [`task_stop_tool`](crate::task_stop_tool)).
+    /// Only then do a job's start message (Bash's, Monitor's), Monitor's
+    /// description and the refusal of one job too many name it: a model
+    /// sent to a tool it does not have gives up (T168). Off until set;
+    /// haest-runtime sets it from the tools main is offered.
+    pub fn offer_task_stop(&self, offered: bool) {
+        self.shared().task_stop.store(offered, Ordering::Relaxed);
+    }
+
+    /// How the model stops job `id`, to end its start message: TaskStop,
+    /// where it is offered ([`offer_task_stop`](Self::offer_task_stop));
+    /// else nothing.
+    pub(crate) fn how_to_stop(&self, id: &str) -> String {
+        if self.task_stop_offered() {
+            format!(" Stop it with TaskStop (task_id \"{id}\").")
+        } else {
+            String::new()
+        }
+    }
+
+    /// What the model is told when `e` started nothing: one job too many
+    /// says how to make room, with TaskStop where it is offered, else by
+    /// waiting for one to end.
+    pub(crate) fn refused(&self, e: JobError) -> ToolError {
+        let room = match e {
+            JobError::TooMany { .. } if self.task_stop_offered() => "; TaskStop one first",
+            JobError::TooMany { .. } => "; wait for one to end",
+            JobError::NoRuntime => "",
+        };
+        ToolError::Failed(format!("{e}{room}"))
+    }
+
+    /// Whether TaskStop is offered ([`offer_task_stop`](Self::offer_task_stop)).
+    pub(crate) fn task_stop_offered(&self) -> bool {
+        self.shared().task_stop.load(Ordering::Relaxed)
+    }
+
     /// Start `job`'s command in the context's `cwd`, through its workspace
     /// ([`Workspace::shell_streaming`](haest_core::Workspace::shell_streaming));
-    /// it runs until it exits or is killed, with no timeout.
-    ///
-    /// One a Bash call yielded (T93) has the call's timeout: past it, it
-    /// is killed and ends [`JobStatus::TimedOut`](super::JobStatus::TimedOut).
+    /// it runs until it exits or is killed. A job started here has no
+    /// timeout: only the ones this crate starts for a Monitor and for a
+    /// Bash call that yielded (T93) carry one, past which they are killed
+    /// and end [`JobStatus::TimedOut`](super::JobStatus::TimedOut).
     ///
     /// # Errors
     ///
@@ -49,7 +88,7 @@ impl JobHub {
         timeout: Duration,
         ctx: &ToolContext,
     ) -> Result<Job, JobError> {
-        self.begin(job.with_timeout(timeout), ctx, Some(Monitor::new(timeout)))
+        self.begin(job.with_timeout(timeout), ctx, Some(Monitor::default()))
     }
 
     fn begin(

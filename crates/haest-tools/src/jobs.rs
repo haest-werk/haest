@@ -53,7 +53,7 @@ pub use start::JobError;
 
 use std::{
     fmt,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
 use haest_core::{newest::Newest, run::RunKey, tool::ToolContext};
@@ -157,6 +157,7 @@ impl JobHub {
             owed: Mutex::default(),
             live: Arc::new(()),
             agents: Mutex::new(None),
+            task_stop: AtomicBool::new(false),
         }))))
     }
 
@@ -210,12 +211,13 @@ impl JobHub {
         jobs.monitoring()
     }
 
-    /// Whether a Bash call that yielded into a job (T93) still runs, or its
-    /// end is still to be told: the model asked for its result and awaits
-    /// it (T168). A host that waits for what is due (print mode) waits for
-    /// it; each one ends by its call's timeout at the latest. A job the
-    /// model started with `run_in_background` never counts: a server may
-    /// never end.
+    /// Whether news the model awaits is still to come from a job (T168): a
+    /// Monitor's lines and end ([`monitoring`](Self::monitoring)), or the
+    /// end of a Bash call that yielded into a job (T93), whose result the
+    /// model asked for. A host that waits for what is due (print mode)
+    /// waits for it; each one ends by its own timeout at the latest. A job
+    /// the model started with `run_in_background` never counts: a server
+    /// may never end.
     pub fn awaiting(&self) -> bool {
         let jobs = self.shared().lock_jobs();
         jobs.awaiting()

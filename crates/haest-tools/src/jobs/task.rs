@@ -10,7 +10,7 @@ use std::{
     mem,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 
@@ -56,6 +56,9 @@ pub(super) struct Shared {
     /// Where a subagent's job tells it of its end
     /// ([`JobHub::set_subagents`](super::JobHub::set_subagents)); None: the inbox.
     pub(super) agents: Mutex<Option<WeakHub>>,
+    /// Whether the agents that start jobs can call TaskStop
+    /// ([`JobHub::offer_task_stop`](super::JobHub::offer_task_stop)).
+    pub(super) task_stop: AtomicBool,
 }
 
 impl Shared {

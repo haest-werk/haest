@@ -18,13 +18,17 @@ terminal's question apart from an approval (Fixes, below).
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
   job). Its end is told, as an exit is. An expired Monitor reads
   `TimedOut` now, where it read `Exited` with the kill's code; on the
-  stream (`--json`, a session's frames) it is still `exited`.
-- haest-tools: `JobHub::awaiting()` (T168), whether a Bash call that
-  yielded into a job still runs or its end is still to be told.
-  haest-runtime counts it as an answer due, beside `JobHub::monitoring`.
-- haest-tools: `BashOptions::with_task_stop_offered(bool)` (T168), whether
-  the agents that call Bash can call TaskStop; a background job's start
-  message names TaskStop only then (Breaking changes, below).
+  stream (`--json`, a session's frames) it ends `killed` now, where it
+  ended `exited`.
+- haest-tools: `JobHub::awaiting()` (T168), whether news the model awaits
+  is still to come from a job: a Monitor's lines and end, or the end of
+  a Bash call that yielded into a job. haest-runtime counts it as an
+  answer due.
+- haest-tools: `JobHub::offer_task_stop(bool)` (T168), whether the agents
+  that start the hub's jobs can call TaskStop; Bash's and Monitor's start
+  messages, Monitor's description and the refusal of one job too many
+  name TaskStop only then (Breaking changes, below). haest-runtime sets
+  it from the tools main is offered.
 - haest-tools: with `tool_guidance` on (the `claude` and `full`
   profiles), Bash's description asks for its optional `description` on
   every call, a few words of active voice on what the command does, as
@@ -1015,11 +1019,15 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
-- haest-tools: a background job's start message names TaskStop only
-  with `BashOptions::with_task_stop_offered(true)` (T168, off by
-  default). A host that offers TaskStop beside Bash turns it on to keep
-  the message as it was; haest-runtime turns it on with `agents` on,
-  where every agent has the subagent hub's TaskStop.
+- haest-tools: what the jobs tell the model names TaskStop only after
+  `JobHub::offer_task_stop(true)` (T168, off by default): Bash's and
+  Monitor's start messages, Monitor's description, and the refusal of a
+  job past `MAX_JOBS`, which says to wait for one to end instead.
+  A host that offers TaskStop beside Bash calls it to keep the texts as
+  they were. `JobError::TooMany`'s own text no longer names TaskStop.
+- haest-runtime, stream: a job killed when its own timeout ran out (an
+  expired Monitor) ends `killed` in its `job_ended` frame, where it
+  ended `exited` (T168).
 - haest-tools, session file: a durable run's job that a Bash call yielded
   into (T93) records the call's timeout in its `starting` record
   (`timeout_ms`, absent before), and a job its timeout killed records

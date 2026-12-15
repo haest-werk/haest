@@ -139,8 +139,9 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// (between turns, a background one's), a Code program's in the
     /// background ([`Runtime::background_code`]), a Monitor's lines and
     /// end, or a yielded Bash call's end; never the end of a job started
-    /// with `run_in_background`, which may never come (a server). None is after a durable turn this process suspended: no turn starts
-    /// on an answer then, so a host that waits for them stops waiting.
+    /// with `run_in_background`, which may never come (a server). None is
+    /// after a durable turn this process suspended: no turn starts on an
+    /// answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
         let (jobs, code) = (self.jobs.as_ref(), self.background_code.as_ref());
         !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code)
@@ -359,9 +360,12 @@ impl Ui for HubUi {
 
     fn job_ended(&self, job: &Job) {
         let how = match job.status {
-            JobStatus::Killed => JobEnd::Killed,
+            // Killed at its own timeout is killed, its kill's code beside it.
+            JobStatus::Killed | JobStatus::TimedOut => JobEnd::Killed,
             JobStatus::Expired => JobEnd::Expired,
             JobStatus::Lost => JobEnd::Lost,
+            // Exited, and a status a later haest-tools adds (a job's end
+            // is never Running).
             _ => JobEnd::Exited,
         };
         let mut frame = JobEnded::new(job.id.clone(), how);

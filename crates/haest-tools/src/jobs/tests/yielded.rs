@@ -8,7 +8,7 @@ use haest_core::tool::{Tool, ToolError, ToolOutput};
 use serde_json::{Value, json};
 
 use super::{Rig, until, wait_for};
-use crate::{BashOptions, BashTool, JobStatus, testkit::input};
+use crate::{BashOptions, BashTool, JobStatus, NewJob, testkit::input};
 
 async fn call(tool: &dyn Tool, r: &Rig, v: Value) -> Result<ToolOutput, ToolError> {
     tool.execute(input(v), &r.ctx).await
@@ -221,6 +221,26 @@ async fn a_yielded_call_is_awaited_until_its_end_is_told_and_a_background_one_ne
     // Cleared once the notice is out, on the job's own task.
     wait_for("awaited no more", || !r.hub.awaiting()).await;
     r.hub.kill_all();
+}
+
+/// T168 review R1: a job killed quietly (`kill_all`, the hub dropped)
+/// between the yield's wait and `unmute` is awaited no more: its end said
+/// nothing, and nothing more will come. Awaited for good, it would hold a
+/// `-p` run for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_killed_before_its_call_unmutes_it_is_not_awaited() {
+    let r = Rig::real();
+    let muted = NewJob::new("sleep 30").with_muted(true);
+    let id = r.hub.start(muted, &r.ctx).unwrap().id;
+    r.hub.kill_all();
+    wait_for("its end", || {
+        r.hub.get(&id).is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    // Its end is handled on the job's own task, just after the exit code.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(r.hub.unmute(&id));
+    assert!(!r.hub.awaiting(), "a job that ended is awaited for good");
 }
 
 /// T168: a yielded call the model stops says nothing more, and is awaited
