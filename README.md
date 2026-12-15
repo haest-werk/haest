@@ -86,6 +86,7 @@ haest --tools all                     # every built-in tool, in the sandbox
 haest --tools all -w real             # the same on your real files, with your bash
 haest --profile claude                # everything haest can use from your Claude Code setup
 haest --profile full                  # the same, plus ANVIL questions and the model's thinking
+haest --profile freehand              # only a shell and a short prompt, modeled on Microsoft's Freehand paper
 ```
 
 The sandbox is a simulated bash working on a copy of the current directory, with no
@@ -198,7 +199,9 @@ and skills, every built-in tool, subagents, web search, the project's MCP server
 the real workspace, and at an interactive terminal draws the pane, as Claude Code
 does. [The `claude` profile](#the-claude-profile) says what it reads and what that
 costs. `--profile full` adds ANVIL questions and the model's thinking text
-([The `full` profile](#the-full-profile)).
+([The `full` profile](#the-full-profile)). `--profile freehand` goes the other
+way: Bash and a short prompt, at about half the cost of `claude`
+([The `freehand` profile](#the-freehand-profile)).
 
 ### Background, watching and driving
 
@@ -393,6 +396,81 @@ Two warnings:
   OpenAI has verified your organization. The error says how to turn the
   thinking text off (`--thinking-display omitted`, or
   `thinking_display = "omitted"` under `[profiles.full]` in your config file).
+
+### The `freehand` profile
+
+`--profile freehand` follows Microsoft's Freehand paper (arXiv 2612.02442).
+The paper gives a model one shell, a prompt of about 200 words and no
+workflow, and lets it decide how to work. haest builds that design itself
+and uses none of Microsoft's code.
+
+The model gets:
+
+- Bash, on your real files. A call runs in the foreground until it ends or
+  hits its timeout, and never moves into a background job on its own.
+  `run_in_background` starts a job, and TaskStop stops one. Under `-p` a
+  background job is stopped when the run ends with the final answer, and
+  the model is told so when it starts one.
+- A prompt of 100 words: work through the shell, no required workflow,
+  every call costs tokens and time.
+- Its history as a file it can edit (`history_file`). Before every model
+  call haest writes the conversation to
+  `<data_dir>/spill/<session id>/history.json`. The model can drop, shorten
+  or reorder messages there with its shell, and the next call sends its
+  version. If the edited file is not valid history (not JSON of that shape,
+  a tool call without its result, over 8 MiB), haest keeps the history as
+  it was and tells the model why.
+- A meter (`meter`). After each step that ran tools, the model reads its
+  step, context size, tokens, cost and elapsed time:
+  `[haest] step 12 | context 48210 / 200000 tokens | total in 512300 (cached 401200) out 9100 | $0.8400 | 6.5 min elapsed`.
+
+It turns off, whatever your config file says:
+
+- every other tool: Read, Write, Edit, Grep, Glob, Monitor, Code,
+  subagents, web search, image generation
+- the project's MCP servers and mods
+- AGENTS.md, CLAUDE.md and skills, which it reads only if it `cat`s them
+- ANVIL and tool guidance
+
+It keeps your own MCP servers (`mcp_config`; the project's stay off), your
+approvals and hooks, and `append_system_prompt`.
+
+Like the paper, it puts no cap on a turn. The conversation's budget
+(`max_conversation_usd`) and `max_repeats` stay at their defaults.
+Compaction runs only at 80% of the window. The paper turns compaction off
+and summarizes only when the context overflows; haest has no compaction
+that waits for overflow, so 80% is the closest it gets.
+
+Cost and pass rate against `--profile claude`, measured on 2026-12-15 with
+`evals/code` (180 runs: three long tasks, 10 reps per model and profile):
+
+| model | `claude` pass, cost | `freehand` pass, cost | cheaper by |
+|---|---|---|---|
+| claude-haiku-5.5 | 28/30, $0.19 | 27/30, $0.08 | 58% |
+| claude-sonnet-5.5 | 28/30, $2.25 | 30/30, $1.15 | 49% |
+| claude-opus-5.5 | 30/30, $3.62 | 30/30, $1.91 | 47% |
+
+The pass rates are within noise at 30 runs each. Most of the saving is the
+context every call sends: about 0.9k tokens of prompt and tool schemas,
+against about 6.5k under `claude`. Freehand also takes fewer steps where
+`claude` reaches for Monitor and background jobs: on the task that waits
+for a slow build, claude-haiku-5.5 took 25 steps a run under `claude` and 7
+under `freehand`. The table was measured before TaskStop was added to this
+profile. A rerun on claude-haiku-5.5 with TaskStop (30 runs) came out the
+same: 27/30, $0.08.
+[evals/code/RESULTS.md](https://github.com/haest-werk/haest/blob/main/evals/code/RESULTS.md)
+has the per-task numbers.
+
+What it gives up:
+
+- Edits go through the shell (`perl -pi`, heredocs), with no Edit tool,
+  no stale-file check and no diff of the edit.
+- No subagents, so no parallel work.
+- No web tools.
+- No project instructions unless the model reads them.
+
+The measured tasks needed no multi-file edits, subagents, web tools or
+project instructions.
 
 ## Background jobs, sessions, files
 

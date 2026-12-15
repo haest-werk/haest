@@ -139,6 +139,11 @@ Per task, out of 10, claude / freehand:
   - A claude call carries about 6.5k fixed tokens: a 1.1k system prompt and 5.5k of tool schemas. A freehand call carries about 0.8k.
   - The tool juggling costs more steps on top. On `slowjob`, claude haiku took 24.8 steps and 386k input tokens per run; freehand haiku took 7 steps and 22k.
 - **Before T168 the long tasks could not measure this.** In the 1-rep pilot, 3 of 6 `slowjob` runs failed because `-p` killed a Bash call that had yielded into a background job.
+- **The haiku freehand rerun after T169 (`3ff3e775`) came out the same.** That build adds TaskStop and drops "Prefer Read/Grep/Glob" from freehand's Bash. 30 runs gave 27/30 for $0.082, against 27/30 for $0.081 before.
+  - `bugs` 8/10: same slug rule.
+  - `report` 10/10.
+  - `slowjob` 9/10. The one fail: the build hit Bash's 2-minute default, haiku relaunched it with `nohup &` inside a background job, that process died, and the turn ran out at its 6-minute cap.
+  - Fixed tokens per call went from 0.8k to 0.86k.
 - **Not covered:** the work where freehand's missing pieces would cost it. That means large multi-file edits with no Edit tool, web research, parallel subagents, and the project's own instruction files. These tasks still mostly saturate.
 
 ## What the eval caught along the way
