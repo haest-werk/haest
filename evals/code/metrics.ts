@@ -23,7 +23,7 @@ export interface Metrics {
 /**
  * How a job ended: `completed` (haest ended the turn on its own), `errored`
  * (haest ended the turn on an error, such as the provider's; `error` says
- * which), `killed` (the eval stopped it: its 6 minutes, the deadline, a
+ * which), `killed` (the eval stopped it: the task's run limit, the deadline, a
  * signal to run.ts), `crashed` (it exited with no turn_end, or could not be
  * run; `error` says why) or `skipped` (never started: the deadline or a
  * signal came first).
@@ -41,6 +41,8 @@ export interface Row extends Partial<Metrics> {
 	/** A pass that called Code and where no direct call did the work (`directWork` is 0; a ToolSearch is fine). */
 	passViaCode: boolean;
 	answer?: unknown;
+	/** For a task with a check that runs the model's code (bugs): whether it passed. */
+	verified?: boolean;
 	exitCode?: number | null;
 	wallMs?: number;
 	error?: string;

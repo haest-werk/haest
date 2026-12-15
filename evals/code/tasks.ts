@@ -2,13 +2,47 @@
 // model's ANSWER against the fixture's truth.
 
 import type { Truth } from "./fixture";
+import { generateBugs, verifyBugs, type BugsTruth, type Verdict, type VerifyContext } from "./fixture-bugs";
+export type { Verdict, VerifyContext };
+import { generateReport, TARGET_SEGMENT, YEARS, type Figures, type ReportTruth } from "./fixture-report";
+import { generateSlowjob, type SlowjobTruth } from "./fixture-slowjob";
 
-export interface Task {
-	id: keyof Truth;
+/** What one run may spend before run.ts stops it: haest's own turn caps, and the run's own kill time. */
+export interface Caps {
+	turnMinutes: number;
+	usd: number;
+	steps: number;
+	/** The run's own kill time, past the turn's minutes so haest ends its turn first. */
+	runMinutes: number;
+}
+export const SHORT_CAPS: Caps = { turnMinutes: 5, usd: 1, steps: 40, runMinutes: 6 };
+/**
+ * The long tasks' caps: a run is 6.5 minutes at most, then up to 10 s to stop
+ * and up to 45 s for its verify, so a run.ts call with `--deadline-min 9`
+ * ends inside this machine's 10-minute cap.
+ */
+export const LONG_CAPS: Caps = { turnMinutes: 6, usd: 3, steps: 100, runMinutes: 6.5 };
+/** The longest a task's `verify` may take (run.ts aborts it, and its run fails). */
+export const VERIFY_MS = 45_000;
+
+/**
+ * A task's truth is what its own fixture returns: the base fixture's
+ * (`Truth`) unless the task has a `fixture`, so `check` and `verify` are typed
+ * by the task, and the list holds them all.
+ */
+export interface Task<T = any> {
+	id: string;
 	prompt: string;
 	/** The fake inventory MCP server. */
 	mcp?: boolean;
-	check: (answer: unknown, truth: Truth) => boolean;
+	/** A long task: not in the default set, run with LONG_CAPS (`--tasks` names it). */
+	long?: true;
+	caps?: Caps;
+	/** Writes the task's own project into a run's repo and returns its truth; the base fixture when absent. */
+	fixture?: (root: string, seed: number) => T;
+	check: (answer: unknown, truth: T) => boolean;
+	/** Run after haest exits with an answer that passed `check`, in the run's repo: false fails the run. */
+	verify?: (repo: string, truth: T, ctx: VerifyContext) => Promise<Verdict>;
 }
 
 /** The words that ask for Code; an arm with no Code tool (run.ts `--arm`) asks without them. */
@@ -51,40 +85,79 @@ export const TASKS: Task[] = [
 	{
 		id: "todo",
 		prompt: `Count the TODO comments in src/: lines whose first non-blank characters are \`// TODO\`. Give the count per directory directly under src/ (api, db, jobs, ui, util), as a JSON object {"<dir>": <count>}. ${FORMAT}`,
-		check: (a, t) => sameCounts(a, t.todo, (k) => (Object.hasOwn(t.todo, k) ? k : undefined)),
+		check: (a, t: Truth) => sameCounts(a, t.todo, (k) => (Object.hasOwn(t.todo, k) ? k : undefined)),
 	},
 	{
 		id: "deadfn",
 		prompt: `List every function declared with \`export function\` in src/ whose name never appears in any OTHER file under src/. ANSWER: a JSON array of the names. ${FORMAT}`,
-		check: (a, t) => sameSet(a, t.deadfn),
+		check: (a, t: Truth) => sameSet(a, t.deadfn),
 	},
 	{
 		id: "config",
 		prompt: `The code reads settings with \`config.get("<section>.<key>")\`. config/defaults.toml holds the defaults as TOML sections ([section] then key = value). Which keys read anywhere in src/ have no default in that file? ANSWER: a JSON array of the dotted keys. ${FORMAT}`,
-		check: (a, t) => sameSet(a, t.config),
+		check: (a, t: Truth) => sameSet(a, t.config),
 	},
 	{
 		id: "orders",
 		prompt: `data/orders/ holds one JSON file per order. What is the total price_cents of the orders whose status is "active" and region is "EU"? ANSWER: one integer. ${FORMAT}`,
-		check: (a, t) => isInt(a) && a === t.orders,
+		check: (a, t: Truth) => isInt(a) && a === t.orders,
 	},
 	{
 		id: "log",
 		prompt: `logs/app.log has one line per event: an ISO timestamp, a level (INFO, WARN, ERROR), a service and a message. Count the lines whose LEVEL is ERROR, per hour of the timestamp. ANSWER: a JSON object {"<hour 00-23>": <count>} with the hours that have at least one. ${FORMAT}`,
-		check: (a, t) => sameCounts(a, t.log, hour),
+		check: (a, t: Truth) => sameCounts(a, t.log, hour),
 	},
 	{
 		id: "check",
 		prompt: `scripts/check.sh <order-id> validates one order (run it from this directory) and exits non-zero when the order fails. Run it for every order in data/orders/ whose status is "pending", one Bash call per order (no shell loops). Which order ids fail? ANSWER: a JSON array of the ids. ${FORMAT}`,
-		check: (a, t) => sameSet(a, t.check),
+		check: (a, t: Truth) => sameSet(a, t.check),
 	},
 	{
 		id: "mcp",
 		mcp: true,
 		prompt: `The inventory MCP server's tools know how much stock each warehouse holds. data/skus.txt lists some SKUs, one per line. What is the total stock of those SKUs across all warehouses? ANSWER: one integer. ${FORMAT}`,
-		check: (a, t) => isInt(a) && a === t.mcp,
+		check: (a, t: Truth) => isInt(a) && a === t.mcp,
+	},
+	{
+		id: "report",
+		long: true,
+		caps: LONG_CAPS,
+		fixture: generateReport,
+		prompt: `docs/annual-report-2026.txt is the annual report of Halvorsen Industrial Group, about 150 pages of plain text. For its ${TARGET_SEGMENT} segment, find net sales, operating income and research and development expense for each of fiscal 2024, 2025 and 2026, in millions of US dollars to one decimal. Use the figures as this report now states them: a year the report restates counts as restated, not as first reported. Operating income is the GAAP segment figure, not an adjusted one. Leave out projections, guidance and pro forma figures, and convert tables that are in thousands. ANSWER: a JSON object {"FY2024": {"revenue": <n>, "operating_income": <n>, "rd_expense": <n>}, "FY2025": {...}, "FY2026": {...}}. ${FORMAT}`,
+		check: (a, t: ReportTruth) => sameFigures(a, t.figures),
+	},
+	{
+		id: "bugs",
+		long: true,
+		caps: LONG_CAPS,
+		fixture: generateBugs,
+		prompt: `This is a small bun TypeScript project, and \`bun test ./tests\` fails. Fix the bugs in src/ so that every test passes. Do not edit anything under tests/: a hidden suite also checks your fix, so fix the causes, not the cases the visible tests happen to try. ANSWER: a JSON array of the files you changed, as paths from the repository root (src/x.ts). ${FORMAT}`,
+		check: (a, t: BugsTruth) => sameSet(a, t.files),
+		verify: verifyBugs,
+	},
+	{
+		id: "slowjob",
+		long: true,
+		caps: LONG_CAPS,
+		fixture: generateSlowjob,
+		prompt: `scripts/build.sh builds this project (run it from this directory) and prints a line \`CHECKSUM <hex>\` last. Run it and report that checksum; do not edit the script or work the checksum out yourself. ANSWER: the hex digits as a JSON string. ${FORMAT}`,
+		check: (a, t: SlowjobTruth) => typeof a === "string" && a.trim().toLowerCase() === t.checksum,
 	},
 ];
+
+/** The tasks a run.ts without `--tasks` runs: the long ones are named. */
+export const DEFAULT_TASKS = TASKS.filter((t) => !t.long);
+
+/** Each year's three figures within a tenth of a million of the truth's, and nothing else in the object. */
+function sameFigures(a: unknown, truth: Record<string, Figures>): boolean {
+	const obj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+	if (!obj(a) || Object.keys(a).length !== YEARS.length) return false;
+	return Object.entries(truth).every(([fy, want]) => {
+		const got = a[fy];
+		if (!obj(got) || Object.keys(got).length !== Object.keys(want).length) return false;
+		return Object.entries(want).every(([k, v]) => typeof got[k] === "number" && Math.abs((got[k] as number) - v) < 0.05);
+	});
+}
 
 /**
  * The one JSON value after the last `ANSWER:` in the final reply, or

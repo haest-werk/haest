@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generate } from "./fixture";
-import { CODE_ASK, parseAnswer, promptFor, TASKS } from "./tasks";
+import { CODE_ASK, DEFAULT_TASKS, LONG_CAPS, parseAnswer, promptFor, SHORT_CAPS, TASKS, VERIFY_MS } from "./tasks";
 
 test("an arm with no Code tool gets every prompt without the ask for Code, and nothing else changed", () => {
 	for (const t of TASKS) {
@@ -13,6 +13,24 @@ test("an arm with no Code tool gets every prompt without the ask for Code, and n
 		expect(bare).toContain("ANSWER: <json>");
 		expect(promptFor(t, true)).toBe(t.prompt);
 	}
+});
+
+test("the long tasks are named, not default, and share caps that keep a run.ts call under 10 minutes", () => {
+	const long = TASKS.filter((t) => t.long);
+	expect(long.map((t) => t.id)).toEqual(["report", "bugs", "slowjob"]);
+	expect(DEFAULT_TASKS.map((t) => t.id)).toEqual(["todo", "deadfn", "config", "orders", "log", "check", "mcp"]);
+	for (const t of long) expect(t.caps).toBe(LONG_CAPS);
+	for (const t of DEFAULT_TASKS) expect(t.caps).toBeUndefined();
+	// A run is killed at runMinutes, its group gets 10 s, then verify gets VERIFY_MS: under 8 minutes in all.
+	expect(LONG_CAPS.runMinutes + 10 / 60 + VERIFY_MS / 60_000).toBeLessThan(8);
+	expect(LONG_CAPS.turnMinutes).toBeLessThan(LONG_CAPS.runMinutes);
+	expect(SHORT_CAPS).toEqual({ turnMinutes: 5, usd: 1, steps: 40, runMinutes: 6 });
+	expect(long.filter((t) => t.verify).map((t) => t.id)).toEqual(["bugs"]);
+});
+
+test("slowjob's prompt says nothing about how to wait", () => {
+	const prompt = TASKS.find((t) => t.id === "slowjob")!.prompt;
+	expect(prompt).not.toMatch(/background|timeout|wait|poll|nohup|sleep|long/i);
 });
 
 const dir = mkdtempSync(join(tmpdir(), "haest-eval-test-"));

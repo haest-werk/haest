@@ -3,6 +3,7 @@
 //
 //   OPENROUTER_API_KEY=... bun evals/code/run.ts --bin <haest> --label baseline \
 //     [--models a,b] [--tasks todo,log] [--reps 2] [--concurrency 16] [--deadline-min 10] [--append]
+//   bun evals/code/run.ts ... --tasks report,bugs,slowjob --deadline-min 9   # the long tasks
 //
 // Each run works in a temp dir of its own, removed after it: the fixture as a
 // git repo of its own, an empty HOME, its own TMPDIR, haest's config and data
@@ -11,6 +12,9 @@
 // one JSON row per job (skipped ones too) to evals/code/results/<label>.jsonl
 // and keeps each run's events under evals/code/results/<label>/ for reading
 // failures. One run.ts writes results at a time: a second one refuses to start.
+// A task with a `verify` (bugs) is checked once more after haest exits, in the
+// run's repo and with the run's environment less the API key; its output is
+// kept as verify.txt, and a run it fails fails.
 
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +23,7 @@ import { parseArgs } from "node:util";
 import { generateRepo } from "./fixture";
 import { lock } from "./lock";
 import { metrics, outcome, type Row } from "./metrics";
-import { parseAnswer, promptFor, TASKS, type Task } from "./tasks";
+import { DEFAULT_TASKS, parseAnswer, promptFor, SHORT_CAPS, TASKS, VERIFY_MS, type Task, type Verdict } from "./tasks";
 
 export const MODELS = [
 	"anthropic/claude-haiku-5.5",
@@ -31,8 +35,6 @@ export const MODELS = [
 const SEED = 7;
 const HERE = import.meta.dir;
 const RESULTS = join(HERE, "results");
-/** One run's own cap, past haest's 5-minute turn cap. */
-const RUN_MS = 6 * 60_000;
 /** How long a stopped haest gets to end its turn before its process group is killed. */
 const GRACE_MS = 10_000;
 /** What a run takes from the caller's environment: what haest and bun need, and nothing that changes what a run sees. */
@@ -89,12 +91,15 @@ const arm = opt.arm!;
 if (!(arm in ARMS)) throw new Error(`--arm ${arm}: one of ${Object.keys(ARMS).join(", ")}`);
 // freehand starts no MCP server (its profile turns mcp off, and a flag would turn it back on).
 if (arm === "freehand" && taskIds?.includes("mcp")) throw new Error("--arm freehand has no MCP tools: leave out the mcp task");
-const tasks = (taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS).filter((t) => !(arm === "freehand" && t.mcp));
+// The long tasks run only when named: they take minutes each, and --deadline-min 9 keeps a run.ts call inside 10.
+const tasks = (taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : DEFAULT_TASKS).filter((t) => !(arm === "freehand" && t.mcp));
 const out = join(RESULTS, `${label}.jsonl`);
 const kept = join(RESULTS, label);
 const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
 const passed: Record<string, string> = {};
 for (const k of PASSED) if (process.env[k] !== undefined) passed[k] = process.env[k]!;
+/** The same minus the API key, for a check that runs the model's code. */
+const { OPENROUTER_API_KEY: _key, ...passedToVerify } = passed;
 // The mcp task's server as one self-contained file (its inventory computed inside it, no comments naming
 // source paths). Each run gets a copy outside its repo: nothing in a run points back into this checkout.
 const built = await Bun.build({ entrypoints: [join(HERE, "mcp-inventory.ts")], target: "bun", minify: { whitespace: true } });
@@ -170,7 +175,9 @@ if (!opt.append && (existsSync(out) || existsSync(kept)))
 
 function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, ...ARMS[arm]];
-	a.push("-w", "real", "-C", repo, "--max-turn-minutes", "5", "--max-turn-usd", "1", "--max-turn-steps", "40");
+	// The task's caps, whatever the arm: the same flags for claude and freehand (whose profiles set no turn cap, and a flag wins over a profile).
+	const caps = task.caps ?? SHORT_CAPS;
+	a.push("-w", "real", "-C", repo, "--max-turn-minutes", String(caps.turnMinutes), "--max-turn-usd", String(caps.usd), "--max-turn-steps", String(caps.steps));
 	a.push("--config-dir", join(tmp, "config"), "--data-dir", join(tmp, "data"));
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
 	return [...a, ...(opt.arg ?? []), promptFor(task, arm === "code")];
@@ -186,7 +193,7 @@ async function runOne(run: Live): Promise<Row> {
 	const scratch = join(run.tmp, "tmp");
 	mkdirSync(home);
 	mkdirSync(scratch);
-	const truth = generateRepo(repo, home, SEED);
+	const truth = generateRepo(repo, home, SEED, task.fixture);
 	if (task.mcp) {
 		mkdirSync(join(run.tmp, "mcp"));
 		const file = join(run.tmp, "mcp", "inventory.js");
@@ -220,7 +227,7 @@ async function runOne(run: Live): Promise<Row> {
 		grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
 	};
 	run.kill = () => group("SIGKILL");
-	const timer = setTimeout(run.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
+	const timer = setTimeout(run.stop, Math.max(Math.min(deadline, started + (task.caps ?? SHORT_CAPS).runMinutes * 60_000) - Date.now(), 1000));
 	const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
 	await proc.exited;
 	clearTimeout(timer);
@@ -232,13 +239,24 @@ async function runOne(run: Live): Promise<Row> {
 	writeFileSync(join(keep, "stderr.txt"), stderr);
 	const m = metrics(stdout);
 	const answer = parseAnswer(m.finalText);
-	const o = outcome(m, killed, proc.exitCode, answer !== undefined && task.check(answer, truth));
+	const answered = answer !== undefined && task.check(answer, truth);
+	// A check that runs the model's code, once haest ended its turn on its own (a killed run's repo is left as it was).
+	let verdict: Verdict | undefined;
+	if (task.verify && m.turnEnded && !killed) {
+		verdict = await task.verify(repo, truth, { env: { ...passedToVerify, HOME: home, XDG_CONFIG_HOME: home, TMPDIR: scratch }, signal: AbortSignal.timeout(VERIFY_MS) }).catch(
+			(e): Verdict => ({ pass: false, output: `the check failed to run: ${e}\n` }),
+		);
+		writeFileSync(join(keep, "verify.txt"), verdict.output);
+	}
+	const o = outcome(m, killed, proc.exitCode, answered && (verdict?.pass ?? true));
 	const error =
 		o.status === "errored"
 			? m.turnError ?? "the turn ended on an error"
 			: o.status === "crashed"
 				? stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end`
-				: undefined;
+				: verdict && !verdict.pass && o.status === "completed"
+					? "the check of the project failed (verify.txt)"
+					: undefined;
 	return {
 		label,
 		model,
@@ -246,6 +264,7 @@ async function runOne(run: Live): Promise<Row> {
 		rep,
 		...o,
 		answer,
+		...(verdict ? { verified: verdict.pass } : {}),
 		exitCode: proc.exitCode,
 		wallMs,
 		...(error ? { error } : {}),

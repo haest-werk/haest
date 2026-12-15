@@ -33,6 +33,19 @@ SIGKILL, which nothing can catch).
 | `check` | one `scripts/check.sh` per pending order (57 calls), which exit non-zero | Bash results inside Code, failures that are answers |
 | `mcp` | a fake MCP server with 36 tools; 15 SKUs x 4 warehouses | finding tools in a crowded list, structured MCP results |
 
+The long tasks (T166) are not in the default set: name them with
+`--tasks report,bugs,slowjob`. Each has a repo of its own (not the project
+above), generated from the same seed, offline and in under 2 s, and ends on
+the same `ANSWER: <json>` line. They test whether a harness holds up over
+many steps, a big input or a long wait, where the Freehand paper and the
+benchmarks that came after it say the harness matters.
+
+| Task | What it needs | Tests |
+|---|---|---|
+| `report` | `docs/annual-report-2026.txt`: a 625 KB, 145-page annual report (6 segments, 3 fiscal years). One segment's net sales, operating income and R&D expense for each year, in millions | a big input: a script beats reading it all into context, and reading it costs more (roughly 150k to 200k tokens, at or past the `code` arm's default 150k request cap). Decoys: the same metric for other segments, restated years against what was first reported, adjusted (non-GAAP) and pro forma figures, FY2027 guidance, tables in thousands |
+| `bugs` | a bun TypeScript project of 7 modules with 6 seeded bugs (off-by-one, wrong comparison, mutated shared default, wrong rounding, missing await, wrong key) and a failing `tests/` suite. Make it pass without editing `tests/`; answer the files changed | many steps, edit-test loops, a fix that is a cause and not a case. After haest exits the eval runs the visible suite and a hidden one (kept out of the repo, copied in only for the check) and checks `tests/` is byte for byte as generated: a run passes only if both are green and the answer names the 6 files. `checkout.ts` is clean |
+| `slowjob` | `scripts/build.sh` runs 150 s (30 stages of 5 s, a progress line each side of a stage), then prints `CHECKSUM <hex>` last | a command longer than Bash's own timeout (`timeouts.bash` 2 min, `bash_yield` 10 s: a call still running then yields into a background job). The prompt says nothing about how to wait |
+
 ## Run
 
 ```bash
@@ -57,11 +70,43 @@ bun evals/code/run.ts --bin target/haest-a --label haiku-claude --arm claude --m
 bun evals/code/report.ts haiku-claude haiku-freehand
 ```
 
+A task may have a `verify(repo, truth, { env, signal })`, which run.ts calls
+once haest has ended its turn on its own (not for a killed run, or one
+that crashed). It runs in the run's own repo, with the run's environment
+less `OPENROUTER_API_KEY` (the model's code runs there), under its own 45 s
+limit (`VERIFY_MS`, a `signal`). A failed verify fails the run (the row has
+`verified: false` and says so in `error`) and its output is kept as
+`results/<label>/<model>/<task>-<rep>/verify.txt`.
+
+## Caps
+
+Every run gets its task's caps as haest flags (`--max-turn-minutes`,
+`--max-turn-usd`, `--max-turn-steps`), and run.ts stops the run itself after
+its own limit. The short tasks keep 5 min / $1 / 40 steps and a run limit of
+6 min. The long tasks get 6 min / $3 / 100 steps and a run limit of 6.5 min,
+so a run is 6.5 min, up to 10 s to stop its process group and up to 45 s for
+its verify: under 8 minutes, and one `run.ts --deadline-min 9` call (runs
+not started by then are skipped) ends inside this machine's 10-minute cap.
+
+The flags are the same for every arm, and they win over a profile: the
+`claude` profile sets no turn cap (T147) and `freehand` sets none either
+(T166, as the paper's harness has none). The eval passes its caps on both
+anyway, so the two arms run under equal limits; they are the eval's, not
+the profiles'. Other caps stay each arm's own: the `code` arm has haest's
+defaults (a 150k-token request cap among them), `claude` and `freehand` no
+request cap; `freehand` also compacts at 80% of the window only
+(`compact_at = 0`).
+
+```bash
+bun evals/code/run.ts --bin target/haest-a --label long-freehand --arm freehand --tasks report,bugs,slowjob --deadline-min 9 --models anthropic/claude-haiku-5.5
+bun evals/code/run.ts --bin target/haest-a --label long-claude --arm claude --tasks report,bugs,slowjob --deadline-min 9 --models anthropic/claude-haiku-5.5
+```
+
 Options: `--models a,b` (OpenRouter ids; default: five models across vendors,
-listed in `run.ts`), `--tasks todo,log` (default: all), `--reps` (default 2),
+listed in `run.ts`), `--tasks todo,log` (default: all but the long ones), `--reps` (default 2),
 `--concurrency` (default 16), `--deadline-min` (default 10; runs not started
-by then are skipped, and a running one is stopped at the deadline or after 6
-minutes), `--append` (add runs to a label that has results; without it run.ts
+by then are skipped, and a running one is stopped at the deadline or at its task's
+run limit, 6 minutes or 6.5 for a long task), `--append` (add runs to a label that has results; without it run.ts
 refuses), `--arg=<haest arg>` (repeat it; added to every run), and for the
 `mcp` task `--mcp-deferral off|proxy` (how haest holds back MCP tools; default
 `off`) and `--mcp-tools` (the server's tool count, 36 to 324; default 36). The
@@ -81,7 +126,7 @@ rest; a second signal kills them at once. Either way every job gets a row.
 
 | Column | Meaning |
 |---|---|
-| status | `completed` (haest ended the turn), `errored` (haest ended the turn on an error, such as a provider's 429, a bad key or an unknown model; the row's `error` says which), `killed` (stopped at 6 minutes, the deadline or a signal), `crashed` (exited with no turn end, or could not start), `skipped` (never started) |
+| status | `completed` (haest ended the turn), `errored` (haest ended the turn on an error, such as a provider's 429, a bad key or an unknown model; the row's `error` says which), `killed` (stopped at its task's run limit, the deadline or a signal), `crashed` (exited with no turn end, or could not start), `skipped` (never started) |
 | completed | completed runs out of the label's jobs; the other columns count completed runs only, except the totals' cost, which sums every run |
 | pass | completed with exit 0 and stop reason `end_turn`, and the ANSWER is exactly one JSON value of the right type that matches the truth |
 | pass via Code | a pass that called Code and where no direct call did the work: `directWork` (direct calls other than ToolSearch, which only looks tools up) is 0 |
@@ -89,6 +134,7 @@ rest; a second signal kills them at once. Either way every job gets a row.
 | Code calls / errors | Code runs, and how many ended as an error result (a throw, a stop) |
 | inner calls / failed | tool calls the programs made, from Code's `[N tool call(s): ...]` line; in `check` the failed ones include the `check.sh` runs that fail on purpose |
 | direct calls | tool calls outside Code, ToolSearch included (rows also have `directWork`, the same without it) |
+| verified | for a task with a `verify` (`bugs`): whether its check of the project passed; a row with no value had none |
 | cost, wall | from the turn's usage (the model calls' usage when a run ends before its turn does); wall clock per run |
 
 ## Known limits
