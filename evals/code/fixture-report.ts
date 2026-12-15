@@ -192,6 +192,9 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 	d.heading("4. Segment reviews", true);
 	for (const s of SEGMENTS) {
 		const fy = (y: number) => fin[s][y];
+		// Section 4's tables for FY2025 and FY2024 are on the basis the 2025 report gave (Note 3); only Notes 14 and 17 state them now.
+		const old = (y: number): Fin => (y === 2026 ? fin[s][y] : first[s][y]);
+		const published = (y: number) => (y === 2026 ? "" : ", as originally published");
 		const n = SEGMENTS.indexOf(s) + 1;
 		d.heading(`4.${n} ${s}`, true);
 		narrative(d, s, 7);
@@ -210,18 +213,18 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 		], ["As published in the 2025 report, before costs were reclassified between segments (Note 3); superseded by Note 14."]);
 		narrative(d, s, 4);
 		for (const y of cols) {
-			const q = split(fy(y).rev, 4);
-			const o = split(fy(y).oi, 4);
-			d.table(`Table 4.${n}c  ${s}: quarterly results, FY${y} (USD millions)`, ["Net sales", "Op. income"], [
+			const q = split(old(y).rev, 4);
+			const o = split(old(y).oi, 4);
+			d.table(`Table 4.${n}c  ${s}: quarterly results, FY${y} (USD millions${published(y)})`, ["Net sales", "Op. income"], [
 				...q.map((x, i): [string, ...string[]] => [`Quarter ${i + 1}`, m(x), m(o[i])]),
-				["Full year", m(fy(y).rev), m(fy(y).oi)],
+				["Full year", m(old(y).rev), m(old(y).oi)],
 			]);
 		}
 		narrative(d, s, 3);
-		const byLine = Object.fromEntries(YEARS.map((y) => [y, split(fy(y).rev, 4)]));
-		d.table(`Table 4.${n}d  ${s}: net sales by product line (USD millions)`, ["FY2026", "FY2025", "FY2024"], [
+		const byLine = Object.fromEntries(YEARS.map((y) => [y, split(old(y).rev, 4)]));
+		d.table(`Table 4.${n}d  ${s}: net sales by product line (USD millions; FY2025 and FY2024 as originally published)`, ["FY2026", "FY2025", "FY2024"], [
 			...LINES.map((l, i): [string, ...string[]] => [l, ...cols.map((y) => m(byLine[y][i]))]),
-			["Total", ...cols.map((y) => m(fy(y).rev))],
+			["Total", ...cols.map((y) => m(old(y).rev))],
 		]);
 		const byRegion = split(k(s, 2026, "rev"), 4);
 		d.table(`Table 4.${n}e  ${s}: net sales by region, FY2026 (USD thousands)`, ["FY2026"], [
@@ -235,10 +238,10 @@ export function generateReport(root: string, seed = 7): ReportTruth {
 			["Restructuring and other charges", m(add * 2)],
 			["Adjusted operating income (non-GAAP)", m(fy(2026).oi + add * 3)],
 		]);
-		d.table(`Table 4.${n}g  ${s}: pro forma net sales as if acquisitions closed January 1 (USD millions)`, ["FY2026", "FY2025"], [
-			["Net sales", m(fy(2026).rev), m(fy(2025).rev)],
+		d.table(`Table 4.${n}g  ${s}: pro forma net sales as if acquisitions closed January 1 (USD millions; FY2025 as originally published)`, ["FY2026", "FY2025"], [
+			["Net sales", m(fy(2026).rev), m(old(2025).rev)],
 			["Acquired businesses", m(int(200, 900)), m(int(200, 900))],
-			["Pro forma net sales (unaudited)", m(fy(2026).rev + int(200, 900)), m(fy(2025).rev + int(200, 900))],
+			["Pro forma net sales (unaudited)", m(fy(2026).rev + int(200, 900)), m(old(2025).rev + int(200, 900))],
 		]);
 		narrative(d, s, 3);
 	}

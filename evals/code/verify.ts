@@ -19,6 +19,8 @@ export interface VerifyContext {
 	signal: AbortSignal;
 	/** The model's ANSWER (undefined when it gave none). */
 	answer: unknown;
+	/** How long the run lasted, from haest's start to its exit, in milliseconds. */
+	wallMs: number;
 }
 
 /** Every file under `dir`, relative to it and sorted; none for a dir that is not there. */

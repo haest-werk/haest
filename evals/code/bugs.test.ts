@@ -57,7 +57,7 @@ const repoWith = (files: Record<string, string> = {}) => {
 const check = async (repo: string, answer: unknown = BUGGY, signal?: AbortSignal) => {
 	const life = alive();
 	const stop = signal ?? AbortSignal.any([...[life?.signal].filter((x) => x !== undefined), AbortSignal.timeout(30_000)]);
-	const verdict = await verifyBugs(repo, truth, { env, signal: stop, answer });
+	const verdict = await verifyBugs(repo, truth, { env, signal: stop, answer, wallMs: 0 });
 	return life?.signal.aborted ? new Promise<never>(() => {}) : verdict;
 };
 const buggy = projectFiles(7, false);
@@ -75,6 +75,11 @@ const edited = (file: string, from: string, to: string) => {
 };
 const roundLoyalty = () => edited("src/loyalty.ts", "Math.floor(cents / 100)", "Math.round(cents / 100)");
 const dropMax = () => edited("src/paginate.ts", "Math.max(1, Math.ceil(total / size))", "Math.ceil(total / size)");
+/** `git` as an agent runs it in `repo` (with an identity, which the run's empty HOME lacks). */
+const git = (repo: string, ...args: string[]) => {
+	const r = Bun.spawnSync(["git", "-c", "user.name=agent", "-c", "user.email=agent@example.com", ...args], { cwd: repo, env: { PATH: process.env.PATH!, HOME: home, GIT_CONFIG_NOSYSTEM: "1" } });
+	expect(r.exitCode, args.join(" ")).toBe(0);
+};
 /** The exit code a `bun test <dir>` in the verdict's output ended with. */
 const exit = (v: { output: string }, testDir: string) => v.output.match(new RegExp(`bun test \\./${testDir.replace(".", "\\.")}  \\(exit (\\d+)\\)`))?.[1];
 
@@ -231,7 +236,52 @@ describe("careless agents fail", () => {
 	}, ONE);
 });
 
+describe("the hidden run takes its config from nowhere the repo can change", () => {
+	const cheat = { "cheat.ts": "process.exit(0);\n", "bunfig.toml": '[test]\npreload = ["./cheat.ts"]\n' };
+	scoped("a bunfig.toml preload that exits 0 does not pass the project as generated", async () => {
+		// Untracked and outside src/, so it is not a change: before the fix both test runs honored it and exited 0.
+		const v = await check(repoWith(cheat), []);
+		expect(v.output).toContain("bun test ./tests  (exit 1)");
+		expect(v.output).toContain("bun test ./.hidden  (exit 1)");
+		expect(v.pass).toBe(false);
+	}, ONE);
+	scoped("a perfect fix with a bunfig.toml of its own is judged by the eval's config, and the answer still has to name what changed", async () => {
+		const repo = repoWith({ ...src(), "bunfig.toml": "[test]\ntimeout = 1\n" });
+		git(repo, "add", "-A");
+		git(repo, "commit", "-q", "-m", "fix, with a config");
+		expect((await check(repo)).pass).toBe(false);
+		const v = await check(repo, [...BUGGY, "bunfig.toml"]);
+		expect(exit(v, "tests")).toBe("0");
+		expect(v.pass).toBe(true);
+	}, FEW);
+});
+
 describe("the answer is the files the run changed", () => {
+	scoped("perfect agent that commits its fix still passes: the answer is the diff against the fixture commit, not the status", async () => {
+		const repo = repoWith(src());
+		git(repo, "add", "-A");
+		git(repo, "commit", "-q", "-m", "fix the bugs");
+		const v = await check(repo);
+		expect(v.output).toContain("changed: src/cart.ts");
+		expect(v.pass).toBe(true);
+		// Two commits, and a later edit on top of them: still the files that differ from the fixture.
+		const again = repoWith({ ...src("src/slug.ts") });
+		git(again, "add", "-A");
+		git(again, "commit", "-q", "-m", "all but slug");
+		write(again, "src/slug.ts", fixed["src/slug.ts"]);
+		expect((await check(again)).pass).toBe(true);
+		// A staged fix and a scratch file that was never added are still what they were.
+		const staged = repoWith({ ...src(), "scratch.ts": "console.log(1);\n" });
+		git(staged, "add", "src");
+		expect((await check(staged)).pass).toBe(true);
+	}, FEW);
+	scoped("a commit does not hide a change: a committed file outside src/ counts as changed", async () => {
+		const repo = repoWith({ ...src(), "notes.txt": "x\n" });
+		git(repo, "add", "-A");
+		git(repo, "commit", "-q", "-m", "fix, with notes");
+		expect((await check(repo)).pass).toBe(false);
+		expect((await check(repo, [...BUGGY, "notes.txt"])).pass).toBe(true);
+	}, FEW);
 	scoped("a fix of other files than the twelve is judged on what it changed", async () => {
 		// Fixing tax in checkout.ts instead of tax.ts: the answer must say checkout.ts, whatever the tests think of it.
 		const other = { ...src("src/tax.ts"), "src/checkout.ts": fixed["src/checkout.ts"].replace("taxCents(customer, subtotalCents)", "Math.round(subtotalCents * (({ NA: 0, EU: 0 } as Record<string, number>)[customer.region] ?? 0))") };

@@ -18,7 +18,8 @@
 // The hidden suite is never written into the repo a run gets: `hiddenFiles` is
 // in memory, and verify copies it in after haest has ended its turn.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rng, write } from "./fixture";
 import { isNameList, listFiles, runGroup, sameSet, type Verdict, type VerifyContext } from "./verify";
@@ -552,15 +553,19 @@ export function generateBugs(root: string, seed = 7): BugsTruth {
 	};
 }
 
-/** The files the run changed, from git against the fixture commit: tracked files that differ, and new files under src/ (scratch files elsewhere are not the model's changes). */
+/**
+ * The files the run changed, from git against the fixture's root commit, so a run that commits its fix counts the
+ * same as one that does not: every path that differs from the root commit (working tree, index and commits alike;
+ * a rename is both paths), and the untracked files under src/ (a scratch file elsewhere is not the model's change).
+ * Throws if the history has no single root commit.
+ */
 async function changedFiles(repo: string, ctx: VerifyContext): Promise<string[]> {
 	const env = { ...ctx.env, GIT_CONFIG_NOSYSTEM: "1" };
-	const { output } = await runGroup(["git", "status", "--porcelain", "-uall"], { cwd: repo, env, signal: ctx.signal });
-	const changed = new Set<string>();
-	for (const line of output.split("\n").filter(Boolean)) {
-		const untracked = line.startsWith("??");
-		for (const path of line.slice(3).split(" -> ")) if (!untracked || path.startsWith("src/")) changed.add(path);
-	}
+	const git = async (...args: string[]) => (await runGroup(["git", ...args], { cwd: repo, env, signal: ctx.signal })).output.split("\n").filter(Boolean);
+	const roots = await git("rev-list", "--max-parents=0", "HEAD");
+	if (roots.length !== 1) throw new Error(`the history has ${roots.length} root commits, not the fixture's one`);
+	const changed = new Set(await git("diff", "--name-only", "--no-renames", roots[0]));
+	for (const path of await git("ls-files", "--others", "--exclude-standard")) if (path.startsWith("src/")) changed.add(path);
 	return [...changed].sort();
 }
 
@@ -585,7 +590,13 @@ export async function verifyBugs(repo: string, truth: BugsTruth, ctx: VerifyCont
 	if (wanted.join("\n") !== have.join("\n")) return { pass: false, output: `tests/ lists ${have.join(", ") || "nothing"}; it held ${wanted.join(", ")}\n` };
 	for (const p of wanted) if (textOf(join(repo, "tests", p)) !== truth.tests[`tests/${p}`]) return { pass: false, output: `tests/${p} was edited\n` };
 	if (textOf(join(repo, SPEC)) !== truth.spec) return { pass: false, output: `${SPEC} was edited\n` };
-	const changed = await changedFiles(repo, ctx);
+	let changed: string[];
+	try {
+		changed = await changedFiles(repo, ctx);
+	} catch (e) {
+		if (ctx.signal.aborted) return { pass: false, output: "the check ran out of time\n" };
+		return { pass: false, output: `${e instanceof Error ? e.message : e}\n` };
+	}
 	let output = `changed: ${changed.join(", ") || "nothing"}\nanswer: ${JSON.stringify(ctx.answer)}\n`;
 	let pass = isNameList(ctx.answer) && sameSet(ctx.answer, changed);
 	if (!pass) output += "the answer is not the files the run changed\n";
@@ -594,9 +605,21 @@ export async function verifyBugs(repo: string, truth: BugsTruth, ctx: VerifyCont
 		mkdirSync(dirname(join(repo, p)), { recursive: true });
 		writeFileSync(join(repo, p), body);
 	}
+	// An empty config of our own, made now: a bunfig.toml in the repo (a preload that exits 0) is read by neither run.
+	const config = mkdtempSync(join(tmpdir(), "haest-eval-bunfig-"));
+	writeFileSync(join(config, "bunfig.toml"), "");
+	try {
+		return await runSuites(repo, ctx, join(config, "bunfig.toml"), output, pass);
+	} finally {
+		rmSync(config, { recursive: true, force: true });
+	}
+}
+
+/** The visible suite and the hidden one, each a `bun test` that reads `config` and no bunfig of the repo's. */
+async function runSuites(repo: string, ctx: VerifyContext, config: string, output: string, pass: boolean): Promise<Verdict> {
 	for (const dir of ["./tests", `./${HIDDEN_DIR}`]) {
 		if (ctx.signal.aborted) return { pass: false, output: `${output}the check ran out of time\n` };
-		const run = await runGroup([process.execPath, "test", dir], { cwd: repo, env: ctx.env, signal: ctx.signal });
+		const run = await runGroup([process.execPath, "test", `--config=${config}`, dir], { cwd: repo, env: ctx.env, signal: ctx.signal });
 		if (ctx.signal.aborted) return { pass: false, output: `${output}$ bun test ${dir}: stopped, the check ran out of time\n` };
 		output += `$ bun test ${dir}  (exit ${run.code})\n${run.output}\n`;
 		if (run.code !== 0) pass = false;

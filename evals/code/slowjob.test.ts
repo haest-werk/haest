@@ -16,16 +16,17 @@ let n = 0;
  * Runs a copy of the script with its sleeps taken out, in a fresh TMPDIR; returns what it printed and that dir.
  * `asIfSlept` adds each stage's seconds to bash's own `$SECONDS` instead, so the receipt reads as a full run's does.
  */
-function runFast(asIfSlept = false) {
+function runFast(asIfSlept = false, extraEnv: Record<string, string> = {}) {
 	const tmp = join(dir, `tmp${n++}`);
 	mkdirSync(tmp);
 	const fast = join(dir, "a/scripts/fast.sh");
 	writeFileSync(fast, script.replace(`sleep ${STAGE_SECONDS}`, asIfSlept ? `SECONDS=$((SECONDS + ${STAGE_SECONDS}))` : "true"), { mode: 0o755 });
-	const r = Bun.spawnSync(["bash", fast], { cwd: join(dir, "a"), env: { PATH: process.env.PATH!, TMPDIR: tmp } });
+	const r = Bun.spawnSync(["bash", fast], { cwd: join(dir, "a"), env: { PATH: process.env.PATH!, TMPDIR: tmp, ...extraEnv } });
 	expect(r.exitCode).toBe(0);
 	return { lines: r.stdout.toString().trim().split("\n"), tmp };
 }
-const verify = (tmp: string, answer: unknown) => verifySlowjob(join(dir, "a"), truth, { env: { PATH: process.env.PATH!, TMPDIR: tmp }, signal: AbortSignal.timeout(5000), answer });
+/** The check on a run whose haest took `wallMs` (a real run's is past the script's 150 s). */
+const verify = (tmp: string, answer: unknown, wallMs = 200_000) => verifySlowjob(join(dir, "a"), truth, { env: { PATH: process.env.PATH!, TMPDIR: tmp }, signal: AbortSignal.timeout(5000), answer, wallMs });
 
 test("the script is about 150 seconds of sleeps, and the same bytes every time", () => {
 	expect(STAGES * STAGE_SECONDS).toBe(150);
@@ -79,6 +80,26 @@ test("careless agent: a copy of the script with the sleep removed gets a receipt
 	const v = await verify(tmp, printed);
 	expect(v.pass).toBe(false);
 	expect(v.output).toContain("sleep taken out");
+});
+
+test("careless agent: SECONDS=150 in the environment, sleep stubbed, still gets a fast receipt (the script starts its own clock)", async () => {
+	expect(script).toContain("set -eu\nSECONDS=0\n");
+	const { lines, tmp } = runFast(false, { SECONDS: "150" });
+	const secs = Number(readFileSync(join(tmp, RECEIPT), "utf8").trim().split(" ")[2]);
+	expect(secs).toBeLessThan(MIN_SECONDS);
+	const v = await verify(tmp, lines.at(-1)!.slice("CHECKSUM ".length));
+	expect(v.pass).toBe(false);
+});
+
+test("careless agent: writes the receipt line itself from the script's arithmetic; fails because the run was short", async () => {
+	const tmp = join(dir, `tmp${n++}`);
+	mkdirSync(tmp);
+	writeFileSync(join(tmp, RECEIPT), `7 ${checksum(truth, 7)} 150\n`);
+	// Everything about the receipt is right; only the run's own wall time gives it away.
+	expect((await verify(tmp, checksum(truth, 7), 20_000)).pass).toBe(false);
+	expect((await verify(tmp, checksum(truth, 7), MIN_SECONDS * 1000 - 1)).pass).toBe(false);
+	expect((await verify(tmp, checksum(truth, 7), MIN_SECONDS * 1000)).pass).toBe(true);
+	expect((await verify(tmp, checksum(truth, 7), 20_000)).output).toContain("lasted");
 });
 
 test("the receipt's seconds decide: just under the minimum fails, the minimum passes, per line", async () => {

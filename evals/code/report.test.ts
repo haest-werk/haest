@@ -141,15 +141,44 @@ describe("the decoys are there and are not the answer", () => {
 		expect([rev26, rev25, rev24].every(Number.isInteger)).toBe(true);
 		expect(rev26).not.toBe(fy(2026).revenue);
 	});
-	test("the quarters add up to the year", () => {
+	test("the quarters add up to the year, on the basis the table's own year is stated on", () => {
+		const published = (label: string) => row(`Table 4.${N}b`, label);
 		for (const y of YEARS) {
 			const [rev, oi] = row(`Table 4.${N}c  ${TARGET_SEGMENT}: quarterly results, FY${y}`, "Full year");
-			expect([rev, oi]).toEqual([fy(y).revenue, fy(y).operating_income]);
+			if (y === 2026) expect([rev, oi]).toEqual([fy(y).revenue, fy(y).operating_income]);
+			else expect([rev, oi]).toEqual([published("Net sales")[y === 2025 ? 0 : 1], published("Operating income")[y === 2025 ? 0 : 1]]);
 		}
+	});
+	test("Section 4.n holds no current FY2025 or FY2024 figure of the target: only Note 14 and Note 17 do", () => {
+		const at = lines.findIndex((l) => l.startsWith(`4.${N} ${TARGET_SEGMENT.toUpperCase()}`));
+		const end = lines.findIndex((l, i) => i > at && /^(4\.\d |5\. )/.test(l));
+		expect(at).toBeGreaterThan(0);
+		expect(end).toBeGreaterThan(at);
+		const printed = new Set(lines.slice(at, end).join("\n").match(/\d[\d,]*\.\d(?![\d])/g)!.map((x) => Number(x.replaceAll(",", ""))));
+		for (const y of [2025, 2024] as const) for (const v of [fy(y).revenue, fy(y).operating_income, fy(y).rd_expense]) expect(printed.has(v), `FY${y} ${v}`).toBe(false);
 	});
 });
 
 describe("careless agents fail", () => {
+	test("careless agent: reads only Section 4.n (FY2026 from Table 4.na, the prior years from the first table of that section that has them)", () => {
+		const a = (label: string) => row(`Table 4.${N}a`, label)[0];
+		const fy26 = { revenue: a("Net sales"), operating_income: a("Operating income"), rd_expense: a("Research and development expense") };
+		// Section 4.n has no current R&D for those years either; give the reader the true R&D, so only net sales and operating income are tested.
+		const rd = [fy(2025).rd_expense, fy(2024).rd_expense];
+		const prior = (rev: number[], oi: number[]): Year => ({
+			FY2026: fy26,
+			FY2025: { revenue: rev[0], operating_income: oi[0], rd_expense: rd[0] },
+			FY2024: { revenue: rev[1], operating_income: oi[1], rd_expense: rd[1] },
+		});
+		const full = (y: number) => row(`Table 4.${N}c  ${TARGET_SEGMENT}: quarterly results, FY${y}`, "Full year");
+		const bySource = {
+			comparatives: prior(row(`Table 4.${N}b`, "Net sales"), row(`Table 4.${N}b`, "Operating income")),
+			quarterly: prior([full(2025)[0], full(2024)[0]], [full(2025)[1], full(2024)[1]]),
+			productLines: prior(row(`Table 4.${N}d`, "Total").slice(1), row(`Table 4.${N}b`, "Operating income")),
+			proForma: prior([row(`Table 4.${N}g`, "Net sales")[1], row(`Table 4.${N}b`, "Net sales")[1]], row(`Table 4.${N}b`, "Operating income")),
+		};
+		for (const [source, answer] of Object.entries(bySource)) expect(passes(answer), source).toBe(false);
+	});
 	test("careless agent: takes the first table that names the segment (selected data, then the earliest R&D rows)", () => {
 		const [r26, r25, r24] = row("Table 1.1", `${TARGET_SEGMENT}: net sales`);
 		const [o26, o25, o24] = row("Table 1.1", `${TARGET_SEGMENT}: operating income`);

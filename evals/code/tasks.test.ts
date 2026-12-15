@@ -1,9 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generate } from "./fixture";
 import { CODE_ASK, DEFAULT_TASKS, LONG_CAPS, parseAnswer, promptFor, SHORT_CAPS, TASKS, VERIFY_MS } from "./tasks";
+
+test("run.ts hands verify the run's wall time, which slowjob's check needs", () => {
+	expect(readFileSync(join(import.meta.dir, "run.ts"), "utf8")).toContain("answer, wallMs })");
+});
 
 test("an arm with no Code tool gets every prompt without the ask for Code, and nothing else changed", () => {
 	for (const t of TASKS) {

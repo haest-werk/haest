@@ -251,7 +251,7 @@ async function runOne(run: Live): Promise<Row> {
 	// A check that runs the model's code, once haest ended its turn on its own (a killed run's repo is left as it was).
 	let verdict: Verdict | undefined;
 	if (task.verify && m.turnEnded && !killed) {
-		verdict = await task.verify(repo, truth, { env: verifyEnv(home, scratch), signal: AbortSignal.timeout(VERIFY_MS), answer }).catch(
+		verdict = await task.verify(repo, truth, { env: verifyEnv(home, scratch), signal: AbortSignal.timeout(VERIFY_MS), answer, wallMs }).catch(
 			(e): Verdict => ({ pass: false, output: `the check failed to run: ${e}\n` }),
 		);
 		writeFileSync(join(keep, "verify.txt"), verdict.output);
