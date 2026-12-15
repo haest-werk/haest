@@ -7,6 +7,9 @@ import { generate, generateRepo } from "./fixture";
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "haest-eval-test-")));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+/** These tests make git repos (3 spawns each): 3x the worst time seen under load (0.9 s), and then some, as a load spike is 10x. */
+const REPO_MS = 15_000;
+
 /** The fixture's commit for seed 7: author, date, message and every file fixed. */
 const HASH = "b98d068f";
 
@@ -30,7 +33,7 @@ test("the fixture is a git repo of its own: one neutral commit, nothing ignored,
 	expect(git(a, home, "ls-files", "logs/app.log").out).toBe("logs/app.log");
 	expect(git(a, home, "rev-parse", "HEAD").out.slice(0, 8)).toBe(HASH);
 	expect(existsSync(join(a, ".git/hooks"))).toBe(false);
-});
+}, REPO_MS);
 
 test("the caller's git ignore files and config do not reach the fixture", () => {
 	// A HOME and an XDG_CONFIG_HOME whose git ignores *.log, the default excludes file and a configured one.
@@ -53,4 +56,4 @@ test("the caller's git ignore files and config do not reach the fixture", () => 
 	} finally {
 		for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
 	}
-});
+}, REPO_MS);
