@@ -202,6 +202,29 @@ async fn the_oldest_job_ending_last_still_gets_its_output_in_its_notice() {
     assert!(!notice.contains("It printed nothing"), "{notice}");
 }
 
+/// T169: where the host ends the run once nothing is due (`-p`), that end
+/// stops a job started with `run_in_background`, so its start message
+/// promises no exit notice and says how to wait for a result instead;
+/// where the host serves on, it promises one. The promise is what the
+/// model acts on: told it will hear of the exit, it ends its turn to wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_jobs_start_message_says_what_the_hosts_end_does_to_it() {
+    for settles in [false, true] {
+        let r = Rig::real();
+        r.hub.set_settles_when_idle(settles);
+        let tool = BashTool::new(BashOptions::default().with_jobs(r.hub.clone()));
+        let v = json!({"command": "sleep 30", "run_in_background": true});
+        let started = call(&tool, &r, v).await.unwrap().content;
+        assert_eq!(
+            started.contains("told when it exits"),
+            !settles,
+            "{started}"
+        );
+        assert_eq!(started.contains("foreground"), settles, "{started}");
+        r.hub.kill_all();
+    }
+}
+
 /// T168: the start message points at TaskStop only where the agent can
 /// call it; a model sent to a tool it does not have gives up.
 #[tokio::test(flavor = "multi_thread")]

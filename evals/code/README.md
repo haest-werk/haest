@@ -58,8 +58,9 @@ bun test ./evals/code/                               # the scorer's own tests
 
 `--arm` picks what haest hands the model: `code` (the default: the file
 tools, Bash and Code, as above), `claude` (haest's default profile, as a user
-runs it) or `freehand` (the built-in profile of that name: Bash alone, a
-short prompt with no workflow, a history file the model may edit and a meter
+runs it) or `freehand` (the built-in profile of that name: Bash, and TaskStop
+for its background jobs, a short prompt with no workflow, a history file the
+model may edit and a meter
 after each step, after arXiv 2612.02442). The two profile arms
 get each prompt without its ask for Code; `freehand` skips the `mcp` task,
 since it starts no MCP server. Compare arms on one binary, one label each:

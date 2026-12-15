@@ -22,6 +22,7 @@ use crate::{
 /// use haest_tools::BuiltinTool;
 ///
 /// assert_eq!(BuiltinTool::of("Monitor"), Some(BuiltinTool::Bash));
+/// assert_eq!(BuiltinTool::of("TaskStop"), Some(BuiltinTool::Bash));
 /// assert_eq!(BuiltinTool::of("TaskGet"), Some(BuiltinTool::Tasks));
 /// assert_eq!(BuiltinTool::of("GenerateImage"), None);
 /// assert_eq!(BuiltinTool::WebFetch.to_string(), "web_fetch");
@@ -37,7 +38,8 @@ pub enum BuiltinTool {
     Write,
     /// Edit.
     Edit,
-    /// Bash, and Monitor with a job hub.
+    /// Bash, and with a job hub Monitor and the TaskStop a host gives
+    /// ([`BuiltinOptions::with_task_stop`]).
     Bash,
     /// Grep.
     Grep,
@@ -87,7 +89,7 @@ impl BuiltinTool {
             "Read" => Self::Read,
             "Write" => Self::Write,
             "Edit" => Self::Edit,
-            "Bash" | "Monitor" => Self::Bash,
+            "Bash" | "Monitor" | "TaskStop" => Self::Bash,
             "Grep" => Self::Grep,
             "Glob" => Self::Glob,
             "WebFetch" => Self::WebFetch,
@@ -213,7 +215,8 @@ impl BuiltinOptions {
     /// The TaskStop to offer beside Bash's background switch: a host with
     /// jobs but no agent hub wires `task_stop_tool(None, jobs)` here (the
     /// runtime does so when subagents are off, where the hub's own
-    /// TaskStop never reaches main). None offers none.
+    /// TaskStop never reaches main). It comes with Bash's word, as Monitor
+    /// does. None offers none.
     #[must_use]
     pub fn with_task_stop(mut self, tool: Option<ToolRef>) -> Self {
         self.task_stop = tool;
@@ -258,8 +261,9 @@ impl BuiltinOptions {
 /// Every built-in tool `opts` makes possible, in the order the model sees
 /// them: Read, Write, Edit, Bash, then Monitor with a job hub
 /// ([`BashOptions::with_jobs`]) and it on
-/// ([`BashOptions::with_monitor`]), Grep, Glob, then WebFetch, the four task tools and
-/// Skill when their option is given.
+/// ([`BashOptions::with_monitor`]), TaskStop when given
+/// ([`BuiltinOptions::with_task_stop`]), Grep, Glob, then WebFetch, the
+/// four task tools and Skill when their option is given.
 ///
 /// The crate docs have an example; [`builtin_tools_where`] picks some.
 pub fn builtin_tools(opts: BuiltinOptions) -> Tools {

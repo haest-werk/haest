@@ -113,7 +113,7 @@ Each line is a message, so print only what matters: a monitor that prints more t
         let id = &job.id;
         Ok(ToolOutput::text(format!(
             "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it.{}",
-            told_while(ctx),
+            told_while(ctx.subagent()),
             self.jobs.how_to_stop(id)
         )))
     }

@@ -137,6 +137,7 @@ pub struct Settings {
     /// 3,000, haest-code's `CATALOG_TOKENS`.
     pub code_catalog_tokens: usize,
     /// Agent, SendMessage and TaskStop: the model may start subagents.
+    /// Off, TaskStop stays where Bash runs background jobs, to stop them.
     pub agents: bool,
     /// The Agent and Bash descriptions teach delegating and waiting: when to
     /// start a subagent, how to brief one, never another agent program

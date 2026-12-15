@@ -183,21 +183,35 @@ impl Tool for TaskStopTool {
         }
         out
     }
+    /// With jobs alone (a host with subagents off, T169) it names no
+    /// subagent: there is none to stop.
     fn description(&self) -> String {
-        "Stop a running subagent by name, or a background job by id. A stopped foreground agent returns what it had so far."
-            .into()
+        match self.hub {
+            Some(_) => "Stop a running subagent by name, or a background job by id. A stopped foreground agent returns what it had so far.",
+            None => "Stop a running background job by its id.",
+        }
+        .into()
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some(
-            "Use TaskStop to stop a subagent or a background job you no longer need, by its name or id."
-                .into(),
-        )
+        let guide = match self.hub {
+            Some(_) => {
+                "Use TaskStop to stop a subagent or a background job you no longer need, by its name or id."
+            }
+            None => "Use TaskStop to stop a background job you no longer need, by its id.",
+        };
+        Some(guide.into())
     }
     fn parameters(&self) -> Value {
+        let task_id = match self.hub {
+            Some(_) => {
+                "What to stop: a subagent's name or a background job's id (a subagent's name wins over a job id of the same name; a Monitor id prints as its job id)"
+            }
+            None => "The background job to stop, by its id (a Monitor id prints as its job id)",
+        };
         json!({
             "type": "object",
             "properties": {
-                "task_id": {"type": "string", "description": "What to stop: a subagent's name or a background job's id (a subagent's name wins over a job id of the same name; a Monitor id prints as its job id)"},
+                "task_id": {"type": "string", "description": task_id},
                 "shell_id": {"type": "string", "description": "Deprecated: a background job's id. task_id is preferred"}
             }
         })

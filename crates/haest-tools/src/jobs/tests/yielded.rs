@@ -243,6 +243,24 @@ async fn a_job_killed_before_its_call_unmutes_it_is_not_awaited() {
     assert!(!r.hub.awaiting(), "a job that ended is awaited for good");
 }
 
+/// T169: a yielded call's end is awaited, by a host that ends the run once
+/// nothing is due too, so its start message promises it there as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yielded_calls_start_message_promises_its_end_where_the_host_settles_too() {
+    let r = Rig::real();
+    r.hub.set_settles_when_idle(true);
+    let tool = bash_with_yield(&r, Duration::from_millis(200));
+    let out = call(&tool, &r, json!({"command": "sleep 30"}))
+        .await
+        .unwrap();
+    assert!(
+        out.content.contains("told when it exits"),
+        "{}",
+        out.content
+    );
+    r.hub.kill_all();
+}
+
 /// T168: a yielded call the model stops says nothing more, and is awaited
 /// no more.
 #[tokio::test(flavor = "multi_thread")]

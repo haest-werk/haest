@@ -349,6 +349,7 @@ mod lifecycle;
 mod lock;
 mod mods;
 mod nudge;
+mod plain_jobs;
 #[cfg(feature = "session")]
 mod queued_input;
 mod refused;

@@ -82,14 +82,17 @@ const FULL: RawEntries = &[
 /// `freehand`: one shell and a short prompt that sets no workflow, after
 /// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
 /// cost with only a shell than inside their own vendors' harnesses (and
-/// lower-tier models scored lower). Every way to another tool shut, whatever
-/// the user's file says (a profile wins over it): built-in tools, Monitor,
-/// Code, agents, web search, image generation, the project's MCP servers,
-/// mods; and no instruction files, skills, ANVIL or tool guidance. The real disk and shell, as
-/// under `claude`, and a Bash call runs in the foreground up to its
-/// timeout, as the paper's shell did: it never yields into a background
-/// job (`timeouts.bash_yield`; the user's other timeouts stay, a table
-/// merges key by key). The paper's history the model edits (`history_file`) and
+/// lower-tier models scored lower). The model gets Bash, and TaskStop for
+/// the jobs Bash starts with `run_in_background` (T169: it comes with
+/// Bash's word wherever the real disk gives Bash a job hub, as for any
+/// profile). Every way to another tool shut, whatever the user's file says
+/// (a profile wins over it): the other built-in tools, Monitor, Code,
+/// agents, web search, image generation, the project's MCP servers, mods;
+/// and no instruction files, skills, ANVIL or tool guidance. The real disk
+/// and shell, as under `claude`, and a Bash call runs in the foreground up
+/// to its timeout, as the paper's shell did: it never yields into a
+/// background job (`timeouts.bash_yield`; the user's other timeouts stay, a
+/// table merges key by key). The paper's history the model edits (`history_file`) and
 /// its meter of tokens, cost and time after each step (`meter`). The user's
 /// own choices still apply, since no profile sets them or they say what the
 /// model may do: `mcp_config`'s servers, approvals, hooks,
@@ -129,7 +132,7 @@ const FREEHAND: RawEntries = &[
 /// The `freehand` profile's identity: the task is the model's, and so is the
 /// way to it.
 const FREEHAND_IDENTITY: &str = concat!(
-    "You work on the user's task in a computer you reach through one tool, Bash: ",
+    "You work on the user's task in a computer you reach through Bash: ",
     "it runs a shell command and returns what it printed. There is no required workflow. ",
     "You decide how to explore, what to read, when to write code, when to test and when ",
     "the task is done. Use any program the machine has, write scripts when they save you ",

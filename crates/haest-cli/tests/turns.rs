@@ -66,6 +66,26 @@ fn json_mode_is_one_numbered_stream_of_the_whole_run() {
     assert!(stderr(&out).is_empty(), "{}", stderr(&out));
 }
 
+/// T169: the `freehand` profile hands the model Bash and TaskStop: Bash
+/// starts background jobs on the real disk, and TaskStop stops them with
+/// subagents off. Before, it got Bash alone, and a job it started could
+/// never be stopped.
+#[test]
+fn freehand_hands_the_model_bash_and_task_stop() {
+    let home = Home::new("freehand-tools");
+    let model = FakeModel::new([Reply::Text("done".into())]);
+    home.serve(&model);
+    let args = ["--profile", "freehand", "-p", "hi", "-m", "local:m"];
+    let out = home.haest(&args, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let sent = model.requests();
+    let tools = sent[0]["tools"].as_array().cloned().unwrap_or_default();
+    let names: Vec<&str> = (tools.iter())
+        .filter_map(|t| t["function"]["name"].as_str())
+        .collect();
+    assert_eq!(names, ["Bash", "TaskStop"], "{}", sent[0]["tools"]);
+}
+
 /// A print run ends with its answer, so nobody can answer an ANVIL block in
 /// it: `-p`, and a prompt read from a stdin that is not a terminal, teach
 /// the model none whatever `anvil` says. `--json` hands the frames to a

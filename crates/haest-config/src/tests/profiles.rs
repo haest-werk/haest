@@ -163,6 +163,10 @@ async fn a_files_full_table_wins_key_by_key_over_the_built_in() {
     assert_eq!(r.resolved.source("tools"), built_in);
 }
 
+/// Freehand's tools are Bash, and TaskStop for Bash's background jobs:
+/// both come with the `bash` word on the real disk, which gives Bash a job
+/// hub, with subagents off (T169; the tools the model is sent are
+/// haest-cli's `freehand_hands_the_model_bash_and_task_stop`).
 #[tokio::test]
 async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
     let file = r#"tools = ["read", "write", "bash"]
@@ -191,7 +195,8 @@ tool_guidance = true"#;
     );
     assert_eq!(s.tools.words(), ["bash"]);
     assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
-    // Monitor comes with Bash's word; the guide lines change the prompt.
+    // Monitor comes with Bash's word, and stays off; TaskStop comes with
+    // it too, for the jobs. The guide lines change the prompt.
     assert!(!s.monitor && !s.tool_guidance);
     assert!(!r.config.mcp);
     for (key, words) in [

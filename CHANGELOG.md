@@ -29,6 +29,11 @@ terminal's question apart from an approval (Fixes, below).
   messages, Monitor's description and the refusal of one job too many
   name TaskStop only then (Breaking changes, below). haest-runtime sets
   it from the tools main is offered.
+- haest-tools: `JobHub::set_settles_when_idle(bool)` (T169), whether the
+  host ends the run once nothing is due (print mode), which kills every
+  job still running. Bash's start message for a `run_in_background` job
+  then says so, never that its exit will be told (Fixes, below).
+  haest-runtime sets it from `BuildOptions::settles_when_idle`.
 - haest-tools: with `tool_guidance` on (the `claude` and `full`
   profiles), Bash's description asks for its optional `description` on
   every call, a few words of active voice on what the command does, as
@@ -406,8 +411,9 @@ terminal's question apart from an approval (Fixes, below).
   credential. The OAuth path is for a personal Claude.ai login: it relies on
   Claude Code's client identity, which Anthropic can change.
 - haest-config: a built-in `freehand` profile (`--profile freehand`), after
-  the Freehand paper (arXiv 2612.02442): Bash on the real disk is the only
-  tool, with no Code, agents, web search, image generation, project MCP
+  the Freehand paper (arXiv 2612.02442): Bash on the real disk, and
+  TaskStop for its background jobs (T169), with no other built-in tool and
+  no Monitor, Code, agents, web search, image generation, project MCP
   servers, mods, skills, instruction files or ANVIL, and a short identity that
   sets no workflow, with the paper's history the model edits and its meter
   of tokens, cost and time (`history_file` and `meter`, below). Your
@@ -1538,6 +1544,29 @@ terminal's question apart from an approval (Fixes, below).
   "off"` (T168): a Bash call runs in the foreground up to its timeout,
   as the paper's one shell did. The user's other `[timeouts]` keys
   stay.
+- haest-tools, haest-runtime: with `agents` off, Bash offered
+  `run_in_background` but no TaskStop (T169), so a job it started could
+  never be stopped, and once eight ran every later start was refused.
+  The runtime built a TaskStop over the jobs, and
+  `builtin_tools_where` dropped it: `BuiltinTool::of("TaskStop")`
+  answered `None`. It answers `BuiltinTool::Bash` now, as for Monitor,
+  so the TaskStop a host gives (`BuiltinOptions::with_task_stop`) comes
+  with Bash's word, wherever there is a job hub. The `freehand` profile
+  gets it too: its tools are Bash and TaskStop, and its identity no
+  longer says "one tool". A TaskStop over jobs alone names no subagent
+  in its description, guide line or `task_id`. With `agents` on nothing
+  changes: the subagent hub's TaskStop stops jobs and subagents.
+- haest-tools, haest-runtime: under `-p`, a job started with
+  `run_in_background` was told "You will be told when it exits", but
+  the run ends with the model's final answer and kills it (T169). Its
+  start message now says that: the job runs until the run ends, its
+  exit is told only if it comes first, and to wait for its result the
+  model waits in the foreground. New: `JobHub::set_settles_when_idle`
+  (off by default), which haest-runtime sets from
+  `BuildOptions::settles_when_idle`. A Bash call that yielded and a
+  Monitor are awaited, so theirs are unchanged, and so is every start
+  message where the host serves on (the REPL, `--stdio`, a background
+  session).
 - haest-runtime, haest-durable: a wake written but not read back was reported
   unwritten while the turn still waited, and the next input wrote a
   second wake record. The read-back is retried, then memory takes

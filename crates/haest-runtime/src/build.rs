@@ -401,9 +401,12 @@ where
     let tools = refused.deferred(main_tools, deferral.clone());
     // What the jobs tell the model names TaskStop only where main has it
     // (T168): read off main's tools as built, not guessed from a setting.
-    // A subagent has the hub's TaskStop whenever main does.
+    // A subagent has the hub's TaskStop whenever main does. And a job
+    // started with `run_in_background` promises no exit notice where the
+    // host's end of the run kills it (T169).
     if let Some(jobs) = &jobs {
         jobs.offer_task_stop(tools.callable().iter().any(|t| t.name() == "TaskStop"));
+        jobs.set_settles_when_idle(opts.settles_when_idle);
     }
     // Main's hooks also say whether the work it started can still wake the
     // conversation; the subagents' deps (cloned above) keep the hooks

@@ -81,6 +81,23 @@ async fn a_host_picks_built_ins_by_word_and_bash_brings_its_job_tools() {
     assert!(every.iter().all(|t| BuiltinTool::of(t.name()).is_some()));
 }
 
+/// T169: TaskStop comes with Bash's word, as Monitor does. A host that
+/// gives one beside a job hub and no subagents offers it wherever Bash is
+/// picked, so a job Bash starts can be stopped; without Bash it goes too.
+#[tokio::test]
+async fn task_stop_comes_with_bashs_word() {
+    let hub = JobHub::new(inbox::NoInbox);
+    let opts = || {
+        let stop = crate::task_stop_tool(None::<crate::AgentDirectoryRef>, Some(hub.clone()));
+        BuiltinOptions::new()
+            .with_bash(BashOptions::default().with_jobs(hub.clone()))
+            .with_task_stop(stop)
+    };
+    let pick = |word: BuiltinTool| names(&builtin_tools_where(|t| t == word, opts()).unwrap());
+    assert_eq!(pick(BuiltinTool::Bash), ["Bash", "TaskStop"]);
+    assert_eq!(pick(BuiltinTool::Read), ["Read"]);
+}
+
 #[test]
 fn a_word_that_is_on_is_never_silently_dropped() {
     let skills = haest_core::skills::InlineSkills::default();

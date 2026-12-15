@@ -64,6 +64,27 @@ impl JobHub {
         self.shared().task_stop.load(Ordering::Relaxed)
     }
 
+    /// Whether the host ends the run once its turn is over and nothing is
+    /// due (print mode), which kills every job still running (T169). Then
+    /// the start message of a job Bash starts with `run_in_background`,
+    /// whose end nothing waits for (a server may never end), says that the
+    /// run's end stops it and how to wait for a result instead, never that
+    /// its exit will be told. A Monitor's and a yielded Bash call's say the
+    /// same either way: their ends are awaited ([`awaiting`](Self::awaiting)).
+    /// Off until set; haest-runtime sets it from its `BuildOptions`'
+    /// `settles_when_idle`.
+    pub fn set_settles_when_idle(&self, settles: bool) {
+        self.shared()
+            .settles_when_idle
+            .store(settles, Ordering::Relaxed);
+    }
+
+    /// Whether the host ends the run once nothing is due
+    /// ([`set_settles_when_idle`](Self::set_settles_when_idle)).
+    pub(crate) fn settles_when_idle(&self) -> bool {
+        self.shared().settles_when_idle.load(Ordering::Relaxed)
+    }
+
     /// Start `job`'s command in the context's `cwd`, through its workspace
     /// ([`Workspace::shell_streaming`](haest_core::Workspace::shell_streaming));
     /// it runs until it exits or is killed. A job started here has no

@@ -56,15 +56,16 @@ use std::{
     sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
-use haest_core::{newest::Newest, run::RunKey, tool::ToolContext};
+use haest_core::{newest::Newest, run::RunKey};
 
 use crate::inbox::InboxRef;
 use task::Shared;
 
-/// What a job's starter is told of when it hears of the job: for a
-/// subagent, only while its turn runs ([`JobHub::set_subagents`]); main always.
-pub(crate) fn told_while(ctx: &ToolContext) -> &'static str {
-    match ctx.subagent() {
+/// What a job's starter is told of when it hears of the job: a `subagent`
+/// ([`ToolContext::subagent`](haest_core::tool::ToolContext::subagent)),
+/// only while its turn runs ([`JobHub::set_subagents`]); main always.
+pub(crate) fn told_while(subagent: Option<&str>) -> &'static str {
+    match subagent {
         Some(_) => ", while your turn runs (after your final answer, main is told instead)",
         None => "",
     }
@@ -144,9 +145,9 @@ impl Drop for Owner {
 }
 
 impl JobHub {
-    /// A hub with no jobs yet. Exit notices go to `inbox` (Bash tells the
-    /// model it will be told): the inbox itself, or an `Arc` of one the host
-    /// keeps too.
+    /// A hub with no jobs yet. Exit notices go to `inbox` (Bash's start
+    /// message says when the model is told): the inbox itself, or an `Arc`
+    /// of one the host keeps too.
     pub fn new(inbox: impl Into<InboxRef>) -> Self {
         Self(Arc::new(Owner(Arc::new(Shared {
             jobs: Mutex::default(),
@@ -158,6 +159,7 @@ impl JobHub {
             live: Arc::new(()),
             agents: Mutex::new(None),
             task_stop: AtomicBool::new(false),
+            settles_when_idle: AtomicBool::new(false),
         }))))
     }
 

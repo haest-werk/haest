@@ -59,6 +59,9 @@ pub(super) struct Shared {
     /// Whether the agents that start jobs can call TaskStop
     /// ([`JobHub::offer_task_stop`](super::JobHub::offer_task_stop)).
     pub(super) task_stop: AtomicBool,
+    /// Whether the host ends the run once nothing is due
+    /// ([`JobHub::set_settles_when_idle`](super::JobHub::set_settles_when_idle)).
+    pub(super) settles_when_idle: AtomicBool,
 }
 
 impl Shared {

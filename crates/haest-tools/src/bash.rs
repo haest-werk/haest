@@ -3,9 +3,11 @@
 //!
 //! With a job hub ([`BashOptions::with_jobs`]) it also takes `run_in_background`:
 //! the command keeps running and the call returns at once ([`crate::jobs`]);
-//! its end is told to the model with the end of what it printed, and TaskStop
-//! stops it where the host offers one.
+//! its end is told to the model with the end of what it printed (where the
+//! host ends the run once nothing is due, only if it comes before that
+//! end, which kills it), and TaskStop stops it where the host offers one.
 
+mod background;
 mod options;
 mod shell;
 mod wait;
@@ -20,15 +22,16 @@ use haest_core::{
     run::{RecordError, ToolRecord},
     tool::{
         JsonMap, ResumeCall, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool,
-        opt_count, opt_str, req_str,
+        opt_count, req_str,
     },
 };
 use serde_json::{Value, json};
 
 use crate::{
     canonical::{BASH_CANONICAL, pick},
-    jobs::{JobHub, JobRecord, NewJob, told_while},
+    jobs::JobHub,
 };
+use background::{Started, resumed_start, run_in_background, start_message};
 use shell::{run_now, shell_schema};
 
 const MIN_TIMEOUT: Duration = Duration::from_secs(1);
@@ -105,16 +108,6 @@ impl BashTool {
         }
     }
 
-    /// What the model is told of job `id` it started; `told_while` says
-    /// when it is told of its exit ([`told_while`]). TaskStop is named only
-    /// where the agent can call it ([`JobHub::offer_task_stop`]).
-    fn started(&self, id: &str, told_while: &str) -> String {
-        let stop = (self.jobs.as_ref()).map_or_else(String::new, |j| j.how_to_stop(id));
-        format!(
-            "Started background job {id}.{stop} You will be told when it exits{told_while} -- do not poll in a loop."
-        )
-    }
-
     /// The call's timeout: its own (in ms) or the default, always within 1 s..the max.
     fn timeout(&self, input: &JsonMap) -> Result<Duration, ToolError> {
         let asked =
@@ -127,55 +120,6 @@ impl Default for BashTool {
     fn default() -> Self {
         Self::new(BashOptions::default())
     }
-}
-
-/// Start the command as a background job and return at once (detached in a
-/// durable run: [`JobHub::set_durable`]); `started` is what the model is
-/// told of it.
-async fn run_in_background(
-    jobs: &JobHub,
-    command: &str,
-    input: &JsonMap,
-    ctx: &ToolContext,
-    started: impl FnOnce(&str) -> String,
-) -> Result<ToolOutput, ToolError> {
-    let mut job = NewJob::new(command);
-    if let Some(description) = opt_str(input, "description")? {
-        job = job.with_description(description);
-    }
-    let job = jobs.launch(job, ctx).await?;
-    Ok(ToolOutput::text(started(&job.id)))
-}
-
-/// A durable run's call that started a background job, resumed: what its
-/// records say it did. A job recorded started was started (the hub that
-/// [adopts](JobHub::adopt) it tells how it stands; `started` is what the
-/// model is told of it); one cut off while starting may or may not run;
-/// with no job record the call ran a command in the foreground, and is
-/// reported as interrupted.
-fn resumed_start(
-    records: &[ToolRecord],
-    started: impl FnOnce(&str) -> String,
-) -> Result<ResumeCall, RecordError> {
-    let mut start = None;
-    let mut running = false;
-    for r in records {
-        // One that does not read as a job's is skipped: another tool's, or
-        // a kind a newer haest adds, which `JobRecord`'s doc says is safe.
-        match r.read::<JobRecord>() {
-            Ok(JobRecord::Starting(s)) => start = Some(s.id),
-            Ok(JobRecord::Started { .. }) => running = true,
-            Ok(JobRecord::Ended { .. } | JobRecord::Read { .. } | JobRecord::Told) | Err(_) => {}
-        }
-    }
-    Ok(match (start, running) {
-        // An adopted job tells main (`docs/limitations.md`).
-        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id))),
-        (Some(id), false) => ResumeCall::Answer(ToolOutput::error(format!(
-            "Background job {id} was being started when this conversation stopped: whether it ran is not known. You will be told what is known of it."
-        ))),
-        (None, _) => ResumeCall::Report,
-    })
 }
 
 #[async_trait]
@@ -277,22 +221,21 @@ impl Tool for BashTool {
         _call: &ToolCall,
         records: &[ToolRecord],
     ) -> Result<ResumeCall, RecordError> {
-        resumed_start(records, |id| self.started(id, ""))
+        resumed_start(self.jobs.as_ref(), records)
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let command = req_str(&input, "command")?;
         let background = opt_bool(&input, "run_in_background")?;
-        let started = |id: &str| self.started(id, told_while(ctx));
         match &self.jobs {
-            Some(jobs) if background => {
-                run_in_background(jobs, command, &input, ctx, started).await
-            }
+            Some(jobs) if background => run_in_background(jobs, command, &input, ctx).await,
             // The yield (T93): a model's foreground call runs through the
             // hub and waits up to the yield; a program's call never
             // yields (it asked for data, with its own timeouts).
             Some(jobs) if self.yield_time > Duration::ZERO && !ctx.is_program() => {
                 let timeout = self.timeout(&input)?;
                 let yield_for = self.yield_time;
+                let started =
+                    |id: &str| start_message(Some(jobs), id, Started::Yielded, ctx.subagent());
                 shell::run_yielding(jobs, command, &input, timeout, yield_for, ctx, started).await
             }
             _ => run_now(command, self.timeout(&input)?, ctx).await,
