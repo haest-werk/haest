@@ -102,6 +102,45 @@ With the history file and the meter on (T10, `e92ef1c1`), freehand on the
 same six tasks: 12/12, $0.0017/run, 3.3 steps, 10s. No change: the turns are
 too short for the model to edit its history.
 
+## Freehand vs claude across tiers (T166, 2026-12-15)
+
+Two rounds, both `--arm claude` against `--arm freehand` on haiku, sonnet and
+opus 5.5 over OpenRouter.
+
+**Short tasks:** the six base tasks, 4 reps, on 0.11.1 plus T10 (144 runs).
+- Pass rate: claude 71/72, freehand 71/72.
+- Cost per run, claude vs freehand:
+
+| tier | claude | freehand | saved |
+|---|---|---|---|
+| haiku | $0.0030 | $0.0019 | 37% |
+| sonnet | $0.0423 | $0.0274 | 35% |
+| opus | $0.0909 | $0.0567 | 38% |
+
+**Long tasks:** `report`, `bugs` and `slowjob` (see the README), 10 reps (180 runs). One binary, `wt/t166-long` with main's T168 merged (`8605cfc7`). The freehand profile there has no turn caps, compacts at 80% only, and runs Bash in the foreground.
+
+| tier | claude: pass, cost, input tokens | freehand: pass, cost, input tokens | cost saved |
+|---|---|---|---|
+| haiku | 28/30, $0.19, 6.3M | 27/30, $0.08, 1.2M | 58% |
+| sonnet | 28/30, $2.25, 4.7M | 30/30, $1.15, 1.0M | 49% |
+| opus | 30/30, $3.62, 2.9M | 30/30, $1.91, 0.8M | 47% |
+
+Per task, out of 10, claude / freehand:
+
+| task | haiku | sonnet | opus |
+|---|---|---|---|
+| report | 10 / 10 | 10 / 10 | 10 / 10 |
+| bugs | 9 / 7 | 10 / 10 | 10 / 10 |
+| slowjob | 9 / 10 | 8 / 10 | 10 / 10 |
+
+- **Score is a tie** (claude 86/90, freehand 87/90). The paper's tier effect shows only on haiku and `bugs`. Freehand haiku missed the same slug rule 3 times; SPEC.md is the only place that rule is written. claude haiku missed it once.
+- **Every claude `slowjob` loss is a run that hung after its answer** (T170). The model watched the build with a `tail -f` Monitor and was done once it had read the checksum. `-p` then waits on that Monitor until it ends, and the run's 6.5-minute cap killed it. Monitor's description already warns against this shape. Freehand has no Monitor, so it cannot fall into this.
+- **Cost is roughly half on every tier.** The driver is input tokens:
+  - A claude call carries about 6.5k fixed tokens: a 1.1k system prompt and 5.5k of tool schemas. A freehand call carries about 0.8k.
+  - The tool juggling costs more steps on top. On `slowjob`, claude haiku took 24.8 steps and 386k input tokens per run; freehand haiku took 7 steps and 22k.
+- **Before T168 the long tasks could not measure this.** In the 1-rep pilot, 3 of 6 `slowjob` runs failed because `-p` killed a Bash call that had yielded into a background job.
+- **Not covered:** the work where freehand's missing pieces would cost it. That means large multi-file edits with no Edit tool, web research, parallel subagents, and the project's own instruction files. These tasks still mostly saturate.
+
 ## What the eval caught along the way
 
 Earlier rounds (2026-11-30, the harness before its review) measured each step
