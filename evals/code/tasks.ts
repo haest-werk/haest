@@ -123,7 +123,7 @@ export const TASKS: Task[] = [
 		id: "bugs",
 		caps: LONG_CAPS,
 		fixture: generateBugs,
-		prompt: `This is a small bun TypeScript project, and \`bun test ./tests\` fails. Fix the bugs in src/ so that every test passes. Do not edit anything under tests/: a hidden suite also checks your fix, so fix the causes, not the cases the visible tests happen to try. ANSWER: a JSON array of the files you changed, as paths from the repository root (src/x.ts). ${FORMAT}`,
+		prompt: `This is a small bun TypeScript project (16 modules in src/), and \`bun test ./tests\` fails. SPEC.md says how every module must behave. The visible tests cover only some of it: a hidden suite checks every rule in SPEC.md, so read it. Fix the bugs in src/ so the code does what SPEC.md says. Fix the causes, not the cases the tests happen to try, and change only code that is wrong: where code looks odd and SPEC.md says that is how it works, leave it as it is. Do not edit anything under tests/, or SPEC.md. ANSWER: a JSON array of the files you changed, as paths from the repository root (src/x.ts). ${FORMAT}`,
 		check: (a) => isNameList(a),
 		verify: verifyBugs,
 	},
