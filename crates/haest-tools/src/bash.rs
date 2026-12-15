@@ -8,10 +8,12 @@
 //! end, which kills it), and TaskStop stops it where the host offers one.
 
 mod background;
+mod file_tools;
 mod options;
 mod shell;
 mod wait;
 
+pub(crate) use file_tools::FileTools;
 pub use options::BashOptions;
 
 use std::time::Duration;
@@ -93,6 +95,7 @@ pub struct BashTool {
     jobs: Option<JobHub>,
     yield_time: Duration,
     guidance: bool,
+    file_tools: FileTools,
 }
 
 impl BashTool {
@@ -105,6 +108,7 @@ impl BashTool {
             jobs: opts.jobs,
             yield_time: opts.yield_time,
             guidance: opts.guidance,
+            file_tools: opts.file_tools,
         }
     }
 
@@ -151,8 +155,10 @@ impl Tool for BashTool {
         } else {
             ""
         };
+        // Only the file tools offered beside it (T169).
+        let prefer = self.file_tools.prefer();
         format!(
-            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}{yield_text}{describe} Prefer Read/Grep/Glob for reading and searching files.",
+            "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}{yield_text}{describe}{prefer}",
             self.default_timeout.as_secs(),
             self.max_timeout.as_secs()
         )

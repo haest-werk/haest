@@ -405,7 +405,7 @@ where
     // started with `run_in_background` promises no exit notice where the
     // host's end of the run kills it (T169).
     if let Some(jobs) = &jobs {
-        jobs.offer_task_stop(tools.callable().iter().any(|t| t.name() == "TaskStop"));
+        jobs.set_task_stop_offered(tools.callable().iter().any(|t| t.name() == "TaskStop"));
         jobs.set_settles_when_idle(opts.settles_when_idle);
     }
     // Main's hooks also say whether the work it started can still wake the

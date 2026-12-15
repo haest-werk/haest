@@ -32,13 +32,14 @@ impl JobHub {
     /// description and the refusal of one job too many name it: a model
     /// sent to a tool it does not have gives up (T168). Off until set;
     /// haest-runtime sets it from the tools main is offered.
-    pub fn offer_task_stop(&self, offered: bool) {
+    pub fn set_task_stop_offered(&self, offered: bool) {
         self.shared().task_stop.store(offered, Ordering::Relaxed);
     }
 
     /// How the model stops job `id`, to end its start message: TaskStop,
-    /// where it is offered ([`offer_task_stop`](Self::offer_task_stop));
-    /// else nothing.
+    /// where it is offered
+    /// ([`set_task_stop_offered`](Self::set_task_stop_offered)); else
+    /// nothing.
     pub(crate) fn how_to_stop(&self, id: &str) -> String {
         if self.task_stop_offered() {
             format!(" Stop it with TaskStop (task_id \"{id}\").")
@@ -59,7 +60,8 @@ impl JobHub {
         ToolError::Failed(format!("{e}{room}"))
     }
 
-    /// Whether TaskStop is offered ([`offer_task_stop`](Self::offer_task_stop)).
+    /// Whether TaskStop is offered
+    /// ([`set_task_stop_offered`](Self::set_task_stop_offered)).
     pub(crate) fn task_stop_offered(&self) -> bool {
         self.shared().task_stop.load(Ordering::Relaxed)
     }

@@ -24,8 +24,8 @@ terminal's question apart from an approval (Fixes, below).
   is still to come from a job: a Monitor's lines and end, or the end of
   a Bash call that yielded into a job. haest-runtime counts it as an
   answer due.
-- haest-tools: `JobHub::offer_task_stop(bool)` (T168), whether the agents
-  that start the hub's jobs can call TaskStop; Bash's and Monitor's start
+- haest-tools: `JobHub::set_task_stop_offered(bool)` (T168), whether the
+  agents that start the hub's jobs can call TaskStop; Bash's and Monitor's start
   messages, Monitor's description and the refusal of one job too many
   name TaskStop only then (Breaking changes, below). haest-runtime sets
   it from the tools main is offered.
@@ -1026,7 +1026,7 @@ terminal's question apart from an approval (Fixes, below).
 ### Breaking changes
 
 - haest-tools: what the jobs tell the model names TaskStop only after
-  `JobHub::offer_task_stop(true)` (T168, off by default): Bash's and
+  `JobHub::set_task_stop_offered(true)` (T168, off by default): Bash's and
   Monitor's start messages, Monitor's description, and the refusal of a
   job past `MAX_JOBS`, which says to wait for one to end instead.
   A host that offers TaskStop beside Bash calls it to keep the texts as
@@ -1567,6 +1567,14 @@ terminal's question apart from an approval (Fixes, below).
   Monitor are awaited, so theirs are unchanged, and so is every start
   message where the host serves on (the REPL, `--stdio`, a background
   session).
+- haest-tools: Bash's description said "Prefer Read/Grep/Glob for
+  reading and searching files" where none of them was offered (the
+  `freehand` profile), sending the model to tools it does not have
+  (T169). `builtin_tools_where` now hands Bash the ones it picks beside
+  it: the sentence names only those, and is left out with none. With
+  all three (every built-in profile but `freehand`, and
+  `builtin_tools`) it reads as in 0.8.0. A Bash a host builds itself
+  (`BashTool::new`) still names all three.
 - haest-runtime, haest-durable: a wake written but not read back was reported
   unwritten while the turn still waited, and the next input wrote a
   second wake record. The read-back is retried, then memory takes

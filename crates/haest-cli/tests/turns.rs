@@ -66,13 +66,9 @@ fn json_mode_is_one_numbered_stream_of_the_whole_run() {
     assert!(stderr(&out).is_empty(), "{}", stderr(&out));
 }
 
-/// T169: the `freehand` profile hands the model Bash and TaskStop: Bash
-/// starts background jobs on the real disk, and TaskStop stops them with
-/// subagents off. Before, it got Bash alone, and a job it started could
-/// never be stopped.
-#[test]
-fn freehand_hands_the_model_bash_and_task_stop() {
-    let home = Home::new("freehand-tools");
+/// The tools a `--profile freehand -p` run sends the model, as `home`
+/// runs it: each one's `function` object (name, description, parameters).
+fn freehand_tools(home: &Home) -> Vec<Value> {
     let model = FakeModel::new([Reply::Text("done".into())]);
     home.serve(&model);
     let args = ["--profile", "freehand", "-p", "hi", "-m", "local:m"];
@@ -80,10 +76,53 @@ fn freehand_hands_the_model_bash_and_task_stop() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let sent = model.requests();
     let tools = sent[0]["tools"].as_array().cloned().unwrap_or_default();
-    let names: Vec<&str> = (tools.iter())
-        .filter_map(|t| t["function"]["name"].as_str())
-        .collect();
-    assert_eq!(names, ["Bash", "TaskStop"], "{}", sent[0]["tools"]);
+    tools.into_iter().map(|t| t["function"].clone()).collect()
+}
+
+/// T169: the `freehand` profile hands the model Bash and TaskStop: Bash
+/// starts background jobs on the real disk, and TaskStop stops them with
+/// subagents off. Before, it got Bash alone, and a job it started could
+/// never be stopped.
+#[test]
+fn freehand_hands_the_model_bash_and_task_stop() {
+    let tools = freehand_tools(&Home::new("freehand-tools"));
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(names, ["Bash", "TaskStop"], "{tools:?}");
+}
+
+/// T169: freehand's Bash points the model at no tool it lacks. Before, its
+/// description said "Prefer Read/Grep/Glob" with none of them offered, and
+/// a model sent to a tool it does not have calls it anyway or gives up.
+#[test]
+fn freehand_s_bash_names_no_tool_it_lacks() {
+    // haest's other tools, every one of which freehand turns off.
+    const OTHERS: [&str; 18] = [
+        "Read",
+        "Write",
+        "Edit",
+        "Grep",
+        "Glob",
+        "WebFetch",
+        "WebSearch",
+        "Monitor",
+        "Agent",
+        "SendMessage",
+        "Code",
+        "Skill",
+        "ToolSearch",
+        "TaskCreate",
+        "TaskUpdate",
+        "TaskList",
+        "TaskGet",
+        "GenerateImage",
+    ];
+    let tools = freehand_tools(&Home::new("freehand-bash"));
+    let bash = tools.iter().find(|t| t["name"] == "Bash").expect("Bash");
+    let said = format!("{} {}", bash["description"], bash["parameters"]);
+    let words: Vec<&str> = said.split(|c: char| !c.is_alphanumeric()).collect();
+    for other in OTHERS {
+        assert!(!words.contains(&other), "Bash names {other}: {said}");
+    }
 }
 
 /// A print run ends with its answer, so nobody can answer an ANVIL block in

@@ -22,7 +22,7 @@ pub(super) enum Started {
 
 /// What the model is told of job `id` it started `how` (`subagent`: the
 /// subagent that did, [`ToolContext::subagent`]). TaskStop is named only
-/// where the agent can call it ([`JobHub::offer_task_stop`]). A yielded
+/// where the agent can call it ([`JobHub::set_task_stop_offered`]). A yielded
 /// call's exit is always told ([`JobHub::awaiting`]). So is a background
 /// one's, unless the host ends the run once nothing is due
 /// ([`JobHub::set_settles_when_idle`]): that end kills it, so the model is

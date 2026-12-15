@@ -98,6 +98,41 @@ async fn task_stop_comes_with_bashs_word() {
     assert_eq!(pick(BuiltinTool::Read), ["Read"]);
 }
 
+/// T169: Bash's description points the model at Read, Grep and Glob only
+/// where they are picked beside it, and drops the sentence with none of
+/// them; with all three it reads as in 0.8.0. A model sent to a tool it
+/// does not have calls it anyway or gives up.
+#[test]
+fn bash_names_only_the_file_tools_picked_beside_it() {
+    use BuiltinTool::{Bash, Glob, Grep, Read};
+    let bash = |words: &[BuiltinTool]| {
+        let opts = BuiltinOptions::new().without_web_fetch();
+        let tools = builtin_tools_where(|t| words.contains(&t), opts).unwrap();
+        let bash = tools.iter().find(|t| t.name() == "Bash").unwrap();
+        bash.description()
+    };
+    let names = |text: &str| {
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).collect();
+        ["Read", "Grep", "Glob"]
+            .into_iter()
+            .filter(|t| words.contains(t))
+            .collect::<Vec<_>>()
+    };
+    let all = bash(&[Bash, Read, Grep, Glob]);
+    assert_eq!(
+        all,
+        builtin_tools(BuiltinOptions::new())
+            .into_iter()
+            .find(|t| t.name() == "Bash")
+            .unwrap()
+            .description()
+    );
+    assert_eq!(names(&all), ["Read", "Grep", "Glob"]);
+    assert_eq!(names(&bash(&[Bash, Read])), ["Read"]);
+    assert_eq!(names(&bash(&[Bash, Grep, Glob])), ["Grep", "Glob"]);
+    assert!(names(&bash(&[Bash])).is_empty(), "{}", bash(&[Bash]));
+}
+
 #[test]
 fn a_word_that_is_on_is_never_silently_dropped() {
     let skills = haest_core::skills::InlineSkills::default();

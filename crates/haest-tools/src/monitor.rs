@@ -5,7 +5,7 @@
 //! Bash call that exits once it holds.
 //!
 //! A Monitor is a job of the conversation's [`JobHub`] ([`JobHub::monitor`]):
-//! TaskStop stops it where the host offers one ([`JobHub::offer_task_stop`]),
+//! TaskStop stops it where the host offers one ([`JobHub::set_task_stop_offered`]),
 //! and its messages go where its end goes ([`JobHub::set_subagents`]).
 
 use std::time::Duration;

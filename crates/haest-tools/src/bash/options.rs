@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::{BASH_MAX_TIMEOUT, BASH_TIMEOUT};
+use super::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, file_tools::FileTools};
 use crate::jobs::JobHub;
 
 /// What a host sets on the Bash tool.
@@ -32,6 +32,7 @@ pub struct BashOptions {
     pub(super) yield_time: Duration,
     pub(super) guidance: bool,
     pub(super) monitor: bool,
+    pub(super) file_tools: FileTools,
 }
 
 impl Default for BashOptions {
@@ -43,6 +44,7 @@ impl Default for BashOptions {
             yield_time: Duration::ZERO,
             guidance: false,
             monitor: false,
+            file_tools: FileTools::default(),
         }
     }
 }
@@ -66,7 +68,7 @@ impl BashOptions {
 
     /// Background jobs on `jobs`: Bash takes `run_in_background` (its end
     /// is told with the end of what it printed, and TaskStop stops it,
-    /// where the host offers one: [`JobHub::offer_task_stop`]).
+    /// where the host offers one: [`JobHub::set_task_stop_offered`]).
     /// Without one, Bash has no background switch.
     #[must_use]
     pub fn with_jobs(mut self, jobs: JobHub) -> Self {
@@ -112,6 +114,14 @@ impl BashOptions {
     #[must_use]
     pub fn with_monitor(mut self, on: bool) -> Self {
         self.monitor = on;
+        self
+    }
+
+    /// The file tools offered beside Bash, the only ones its description
+    /// points the model to (T169); all three by default.
+    #[must_use]
+    pub(crate) fn with_file_tools(mut self, tools: FileTools) -> Self {
+        self.file_tools = tools;
         self
     }
 

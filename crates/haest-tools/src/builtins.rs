@@ -8,8 +8,8 @@ use haest_core::{ToolRef, Tools, task_board::TaskBoard};
 
 use crate::{
     BashOptions, BashTool, EditTool, GlobTool, GrepTool, ReadInterceptRef, ReadTool, SkillTool,
-    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, monitor::MonitorTool,
-    task_tools,
+    SkillToolOptions, WebFetchModelRef, WebFetchNet, WebFetchTool, WriteTool, bash::FileTools,
+    monitor::MonitorTool, task_tools,
 };
 
 /// A built-in tool, by the word the `tools` setting picks it with: `read`,
@@ -302,7 +302,9 @@ pub struct MissingOption {
     pub tool: BuiltinTool,
 }
 
-/// The built-in tools `on` takes, in [`builtin_tools`]' order.
+/// The built-in tools `on` takes, in [`builtin_tools`]' order. Bash's
+/// description points the model only at those of Read, Grep and Glob that
+/// `on` takes too.
 ///
 /// # Errors
 ///
@@ -333,12 +335,14 @@ pub struct MissingOption {
 /// ```
 pub fn builtin_tools_where(
     on: impl Fn(BuiltinTool) -> bool,
-    opts: BuiltinOptions,
+    mut opts: BuiltinOptions,
 ) -> Result<Tools, MissingOption> {
     let missing = BuiltinTool::ALL.iter().copied();
     if let Some(tool) = missing.filter(|&t| on(t)).find(|&t| !opts.gives(t)) {
         return Err(MissingOption { tool });
     }
+    // Bash points the model only at the file tools picked beside it (T169).
+    opts.bash = opts.bash.with_file_tools(FileTools::picked(&on));
     Ok(builtin_tools(opts)
         .into_iter()
         .filter(|t| BuiltinTool::of(t.name()).is_some_and(&on))

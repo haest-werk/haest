@@ -22,7 +22,7 @@ use crate::{
 /// Bash over `r`'s jobs, with TaskStop beside it ([`task_stop`]): the hub
 /// says so in what it tells the model.
 fn bash(r: &Rig) -> BashTool {
-    r.hub.offer_task_stop(true);
+    r.hub.set_task_stop_offered(true);
     BashTool::new(BashOptions::default().with_jobs(r.hub.clone()))
 }
 
@@ -96,7 +96,7 @@ async fn a_background_job_past_the_cap_is_refused_for_the_model_to_act_on() {
     // agents can call it; elsewhere a job has to end first.
     for offered in [false, true] {
         let r = Rig::real();
-        r.hub.offer_task_stop(offered);
+        r.hub.set_task_stop_offered(offered);
         let tool = BashTool::new(BashOptions::default().with_jobs(r.hub.clone()));
         for _ in 0..MAX_JOBS {
             let v = json!({"command": "sleep 30", "run_in_background": true});
