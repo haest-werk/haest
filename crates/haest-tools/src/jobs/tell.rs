@@ -110,9 +110,9 @@ impl Shared {
         }
     }
 
-    /// Job `id` has said all it will: it is due no more, as a Monitor
-    /// ([`JobHub::monitoring`](super::JobHub::monitoring)) or as a yielded
-    /// call ([`JobHub::awaiting`](super::JobHub::awaiting)).
+    /// Job `id` has said all it will: it is due no more
+    /// ([`JobHub::awaiting`](super::JobHub::awaiting)), as a Monitor or as
+    /// a yielded call.
     pub(super) fn said_all(&self, id: &str) {
         if let Some(e) = self.lock_jobs().get_mut(id) {
             e.monitor = None;
