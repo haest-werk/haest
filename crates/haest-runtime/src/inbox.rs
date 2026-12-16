@@ -25,12 +25,12 @@ pub(crate) struct InboxSender {
 /// ANVIL answer ([`InboxQueue::agent_turn`]).
 const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from the human:]";
 
-/// What the human sees of an arrival: its first line, cut short.
+/// What the human sees of an arrival: the first line of a notice's summary
+/// (a job's command can run over lines), else its own first line; cut short.
 fn headline(text: &str) -> String {
     let summary = haest_core::__private::summary_of(text);
-    let line = summary
-        .as_deref()
-        .unwrap_or_else(|| text.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+    let text = summary.as_deref().unwrap_or(text);
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     let mut head: String = line.chars().take(120).collect();
     if head.len() < line.len() {
         head.push_str("...");

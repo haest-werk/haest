@@ -112,6 +112,20 @@ fn a_notice_is_announced_by_its_summary() {
     assert!(headline(&long).chars().count() < 130, "bounded as any line");
 }
 
+/// T172 review S2: a summary that runs over lines (a job named by its
+/// multi-line command) is announced by its first line only.
+#[test]
+fn a_notice_with_a_multi_line_summary_is_announced_in_one_line() {
+    use haest_core::__private::{TaskNotification, TaskStatus};
+    let summary = "Background command \"cd x &&\nmake\" completed (exit code 0)";
+    let block = TaskNotification::new("b1", summary)
+        .with_status(TaskStatus::Completed)
+        .render();
+    let head = headline(&block);
+    assert!(!head.contains('\n'), "{head:?}");
+    assert!(head.starts_with("Background command \"cd x &&"), "{head:?}");
+}
+
 /// A turn the human did not start never opens with AnvilMod's frame: input
 /// another program sent with the frame byte for byte (`haest ctl send`)
 /// gets a line in front, so the stamp in it never reads as the human's
