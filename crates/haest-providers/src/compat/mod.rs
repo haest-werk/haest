@@ -1,12 +1,14 @@
 //! OpenAI Chat Completions adapter -- OpenRouter and any compatible server
 //! (OpenAI itself goes through [`crate::responses`]).
-//! Message conversion lives in `convert`, chunk accumulation in `stream`;
-//! this file holds the provider, the request body ([`build_compat_body`]) and
-//! the fold that runs each SSE event through `stream` into the answer.
+//! Message conversion lives in `convert`, the prompt cache's breakpoints and
+//! keys in `cache`, chunk accumulation in `stream`; this file holds the
+//! provider, the request body ([`build_compat_body`]) and the fold that runs
+//! each SSE event through `stream` into the answer.
 //!
 //! [`CompatProvider`] is the provider, configured by [`CompatOptions`]; its
 //! [`CompatFlavor`] picks OpenRouter's extras, Mistral's narrower body or the plain body.
 
+mod cache;
 mod convert;
 mod options;
 mod stream;
@@ -39,10 +41,10 @@ use haest_http::Request;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use convert::{
+use cache::{
     caches_by_itself, key_extras, mark_last_tool, openrouter_anthropic, openrouter_budget_thinking,
-    reasoning_effort_extras,
 };
+use convert::reasoning_effort_extras;
 pub(crate) use convert::{flavor_extras, to_chat_messages, to_chat_tools};
 pub use options::CompatOptions;
 pub(crate) use stream::{StreamState, apply_chunk, finish_message};

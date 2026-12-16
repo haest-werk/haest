@@ -66,15 +66,12 @@ fn anthropic_sends_user_messages_in_a_row_as_one_turn_a_block_each() {
 
 // Mistral refuses two user messages in a row, and so does a server whose
 // chat template wants the roles to alternate: every Chat Completions
-// flavor sends them as one, two texts joined by a blank line (a server that
-// takes only string content still takes it).
+// flavor sends them as one. Mistral and a generic server get two texts
+// joined by a blank line (a server that takes only string content still
+// takes it).
 #[test]
 fn chat_completions_sends_user_messages_in_a_row_as_one_in_every_flavor() {
-    for flavor in [
-        CompatFlavor::OpenRouter,
-        CompatFlavor::Mistral,
-        CompatFlavor::Generic,
-    ] {
+    for flavor in [CompatFlavor::Mistral, CompatFlavor::Generic] {
         let out = chat(&three_senders(), flavor, CachePlan::none());
         assert_eq!(roles(&out), ["system", "user"], "{flavor:?}");
         assert_eq!(
@@ -86,6 +83,28 @@ fn chat_completions_sends_user_messages_in_a_row_as_one_in_every_flavor() {
             "{flavor:?}"
         );
     }
+}
+
+// OpenRouter gets them as one list of parts, a text part each: a cache
+// breakpoint on a text then stays on that text as messages are added
+// after it, where a joined string would move it into a longer block and
+// miss the cache.
+#[test]
+fn openrouter_sends_user_messages_in_a_row_as_one_list_of_text_parts() {
+    let out = chat(
+        &three_senders(),
+        CompatFlavor::OpenRouter,
+        CachePlan::none(),
+    );
+    assert_eq!(roles(&out), ["system", "user"]);
+    assert_eq!(
+        out[1]["content"],
+        json!([
+            {"type": "text", "text": "<task-notification>job b1 exited</task-notification>"},
+            {"type": "text", "text": "[haest guard] held for you"},
+            {"type": "text", "text": "what happened?"},
+        ])
+    );
 }
 
 // Media on either keeps every part: one list, each text a text part, in

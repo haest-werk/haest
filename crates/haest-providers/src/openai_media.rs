@@ -100,20 +100,30 @@ impl Parts {
         )
     }
 
-    /// Two user messages' contents as one, `next` after `first`, for a
-    /// format whose servers refuse two user messages in a row (Mistral's;
-    /// chat templates that want the roles to alternate). Two texts join
-    /// with a blank line between, so a server that takes only a string
-    /// still takes it; else one list of parts, a text as a text part.
-    pub(crate) fn joined_user(&self, first: Value, next: Value) -> Value {
-        if let (Value::String(first), Value::String(next)) = (&first, &next) {
-            return Value::String(format!("{first}\n\n{next}"));
+    /// A user message with `content` sent in Chat Completions: added to
+    /// the one `out` ends with, when it ends with one. A turn can read
+    /// several user messages in a row (each sender's input is its own, a
+    /// tool run's media rides one), and Mistral, and servers whose chat
+    /// template wants the roles to alternate, refuse two in a row. Joined,
+    /// the two are one list of parts, a text as a text part; two texts are
+    /// one string, a blank line between, unless `as_parts` (a server that
+    /// takes only a string still takes that, but a cached text then moves
+    /// into another block between requests).
+    pub(crate) fn push_user(&self, out: &mut Vec<Value>, content: Value, as_parts: bool) {
+        let Some(last) = out.last_mut().filter(|m| m["role"] == "user") else {
+            out.push(json!({"role": "user", "content": content}));
+            return;
+        };
+        let first = last["content"].take();
+        if let (false, Value::String(first), Value::String(next)) = (as_parts, &first, &content) {
+            last["content"] = Value::String(format!("{first}\n\n{next}"));
+            return;
         }
         let parts = |content: Value| match content {
             Value::Array(parts) => parts,
             text => vec![json!({"type": self.text, "text": text})],
         };
-        Value::Array(parts(first).into_iter().chain(parts(next)).collect())
+        last["content"] = Value::Array(parts(first).into_iter().chain(parts(content)).collect());
     }
 }
 
