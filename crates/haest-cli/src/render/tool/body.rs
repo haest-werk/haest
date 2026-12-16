@@ -259,7 +259,7 @@ fn found(data: &Value) -> Option<Vec<Span>> {
     Some(spans)
 }
 
-/// `Read 8 lines`: `lead`, then `n` of `what` as [`counted`] says it, the
+/// `Read 8 lines`: `lead`, then `n` of `what` as [`noun_for`] says it, the
 /// number in bold.
 fn said_counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
     vec![
