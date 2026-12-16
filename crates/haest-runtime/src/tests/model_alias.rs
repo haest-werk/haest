@@ -80,7 +80,8 @@ fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
     }
 }
 
-/// A registry with no keys, where only `providers` serve: each is `model`.
+/// A registry with no keys, where only `providers` serve: each is `model`;
+/// `/alias` saves in the user's config.toml.
 async fn built(
     settings: Settings,
     model: &Model,
@@ -102,9 +103,11 @@ async fn built_on(
         |r, name| r.with_provider(*name, model.clone()),
     );
     let world = World::files(fs);
+    let file = settings.config_dir.join("config.toml");
     let inputs = RuntimeInputs::new(settings, world)
         .with_models(registry)
-        .with_model_aliases(aliases);
+        .with_model_aliases(aliases)
+        .with_alias_file(file);
     build(inputs, Recorded::default(), Deny, BuildOptions::default()).await
 }
 
@@ -149,6 +152,41 @@ async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() 
         rt.agent().model_spec(),
         set,
         "a refused name changes nothing"
+    );
+    rt.shut_down().await;
+}
+
+/// With Anthropic's API and OpenRouter both here, main on OpenRouter: a
+/// name goes to OpenRouter's spec of it, at `/model` and in an Agent call,
+/// though haest's own order puts the direct API first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_goes_to_the_provider_main_is_on_first() {
+    let model = Model::new("haiku");
+    let on_openrouter = "openrouter:anthropic/claude-sonnet-5.5";
+    let mut rt = built(
+        settings(on_openrouter, None),
+        &model,
+        &["anthropic", "openrouter"],
+        ModelAliases::new(),
+    )
+    .await
+    .unwrap();
+    let end = rt.human_turn("go", &mut |_| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    let calls = model.calls.lock().unwrap().clone();
+    assert!(
+        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
+        "{calls:?}"
+    );
+    assert_eq!(
+        rt.set_model_spec("haiku").unwrap(),
+        "openrouter:anthropic/claude-haiku-5.5"
+    );
+    // From the direct API, the direct API's.
+    rt.set_model_spec("anthropic:claude-opus-5-5").unwrap();
+    assert_eq!(
+        rt.set_model_spec("haiku").unwrap(),
+        "anthropic:claude-haiku-5-5"
     );
     rt.shut_down().await;
 }
@@ -302,5 +340,30 @@ async fn slash_alias_sets_it_live_and_in_the_users_config() {
     ));
     let text = fs.read_to_string(&config).await.unwrap();
     assert!(!text.contains("fast"), "{text}");
+    rt.shut_down().await;
+}
+
+/// A host that names no file for them: `/alias` sets the alias for the
+/// conversation and writes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_an_alias_file_slash_alias_saves_nothing() {
+    let fs = Arc::new(MemFs::new());
+    let key = |name: &str| (name == "ANTHROPIC_API_KEY").then(|| "k".to_string());
+    let s = settings("anthropic:claude-opus-5-5", None);
+    let config = s.config_dir.join("config.toml");
+    let inputs = RuntimeInputs::new(s, World::files(fs.clone())).with_keys(key);
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    rt.slash(
+        "/alias fast anthropic:claude-haiku-5-5",
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(
+        rt.set_model_spec("fast").unwrap(),
+        "anthropic:claude-haiku-5-5"
+    );
+    assert!(fs.read_to_string(&config).await.is_err(), "nothing written");
     rt.shut_down().await;
 }

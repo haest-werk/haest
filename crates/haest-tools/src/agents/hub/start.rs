@@ -2,7 +2,7 @@
 //! and its run, in the foreground or the background; durable when its call
 //! is ([`Journal`]).
 
-use haest_core::Agent;
+use haest_core::{Agent, error::report};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -114,18 +114,32 @@ impl SubagentHub {
         }
         // The parent is asked with the table unlocked: it may call the hub back.
         let (main_spec, effort) = self.0.parent.default_model();
+        // A name the call gives (`haiku`) is the spec it stands for, on the
+        // provider the subagent would run on otherwise where that one serves
+        // it. One the resolver cannot use stays as given: the host's run may
+        // name its own spec for it (`MemberRun::model_spec`).
+        let (model_spec, unusable) = match input.model_spec.clone() {
+            None => (main_spec, None),
+            Some(name) => match deps.models().model_spec_for(&name, Some(&main_spec)) {
+                Ok(spec) => (spec, None),
+                Err(e) => (name, Some(e)),
+            },
+        };
         let start = MemberStart {
             name: run.me.name.clone(),
             id: run.id.clone(),
             parent: run.parent.clone(),
             depth: run.me.depth,
-            model_spec: input.model_spec.clone().unwrap_or(main_spec),
+            model_spec,
             caps: self.member_caps(budget.as_ref()),
             input: SpawnInput { budget, ..input },
         };
         // A refusal, a panic in the host's start or this future dropped while
         // it runs: the seat is forgotten, the name free again.
         let member = self.0.parent.start_member(&start, cancel).await?;
+        if let Some(e) = unusable.filter(|_| member.run().model_spec().is_none()) {
+            return Err(refuse(member, report(&e)).await);
+        }
         // A panic in the host's callbacks while its agent is built is the
         // caller's, as before; the host's run hears its end first.
         let built = self.build_or_end(&run, &start, effort, member, Vec::new());
@@ -155,15 +169,9 @@ impl SubagentHub {
                 let why = format!(
                     "agent \"{}\" could not be recorded before it started, so it did not: {}",
                     run.me.name,
-                    haest_core::error::report(&e)
+                    report(&e)
                 );
-                let end = MemberEnd {
-                    ending: Ending::failed(why.clone(), None),
-                    answer: String::new(),
-                    spend: Spend::default(),
-                };
-                member.into_run().end(end).await;
-                return Err(AgentError::Refused(why));
+                return Err(refuse(member, why).await);
             }
         }
         let durable = key.is_some();
@@ -259,4 +267,16 @@ impl SubagentHub {
         let end = BackgroundEnd::of(&out.ending);
         self.hand_back(&name, &parent, end, &out.text);
     }
+}
+
+/// A member started that does not run: its run hears it failed, `why`,
+/// and the call is refused with it.
+async fn refuse(member: Member, why: String) -> AgentError {
+    let end = MemberEnd {
+        ending: Ending::failed(why.clone(), None),
+        answer: String::new(),
+        spend: Spend::default(),
+    };
+    member.into_run().end(end).await;
+    AgentError::Refused(why)
 }

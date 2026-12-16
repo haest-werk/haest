@@ -20,6 +20,7 @@ mod built;
 mod builtin;
 mod custom;
 mod error;
+mod names;
 mod set;
 #[cfg(test)]
 mod tests;
@@ -71,12 +72,13 @@ pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
 
 use haest_http::HttpClientRef;
 
+#[cfg(doc)]
+use crate::Catalog;
 use crate::{
-    Catalog, ModelAliases, aliases,
+    ModelAliases,
     retry::RetryPolicy,
     routing::RoutingScopes,
     send::{HEADERS_TIMEOUT, STALL_TIMEOUT},
-    spelling,
 };
 
 const BUILTIN: [&str; 5] = [
@@ -315,7 +317,8 @@ impl ModelResolver for ProviderRegistry {
     /// spec the conversation is on, goes first where it serves the same
     /// model), that this registry can use: one
     /// [`resolve`](Self::resolve) answers. A spec whose provider has no key
-    /// ([`ModelError::MissingKey`]) or is not here
+    /// ([`ModelError::MissingKey`]: a built-in's, or the `apiKeyEnv` a
+    /// providers.json entry names) or is not here
     /// ([`ModelError::UnknownProvider`]: a providers.json entry this host
     /// lacks) is passed over. It may block as `resolve` does.
     ///
@@ -344,40 +347,6 @@ impl ModelResolver for ProviderRegistry {
     /// over, and any other error a spec's resolve fails with: a provider
     /// whose key the host failed to read is never passed over for the next.
     fn model_spec_for(&self, name: &str, current: Option<&str>) -> Result<String, ModelError> {
-        if name.contains(':') {
-            parse_model_spec(name)?;
-            return Ok(name.to_owned());
-        }
-        let known = self.setup.aliases.snapshot();
-        let catalog = Catalog::builtin();
-        let current = current
-            .and_then(|spec| parse_model_spec(spec).ok())
-            .map(|(p, _)| p);
-        let Some(specs) = aliases::candidates(catalog, &known, name, current) else {
-            let words = aliases::words(catalog, &known);
-            let close = spelling::nearest(name, words.iter().map(String::as_str), 2);
-            let suggestions = close.into_iter().take(3).map(str::to_owned).collect();
-            return Err(ModelError::UnknownModel {
-                name: name.to_owned(),
-                suggestions,
-            });
-        };
-        let mut tried = Vec::new();
-        for spec in specs {
-            match self.resolve(&spec) {
-                Ok(_) => return Ok(spec),
-                Err(ModelError::MissingKey { key, .. }) => {
-                    tried.push(format!("{spec}: needs {key}"))
-                }
-                Err(ModelError::UnknownProvider { provider, .. }) => {
-                    tried.push(format!("{spec}: no provider \"{provider}\" is configured"));
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        Err(ModelError::NoProvider {
-            name: name.to_owned(),
-            tried,
-        })
+        self.spec_for(name, current)
     }
 }

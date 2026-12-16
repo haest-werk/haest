@@ -22,31 +22,38 @@ terminal's question apart from an approval (Fixes, below).
   each name the newest model of a family and tier in the catalog, on
   every provider that serves it. A model id without its provider
   (`glm-5.4`, `claude-haiku-5-5`) is a name too. A name becomes the spec
-  of the first provider haest can use (it has a key, or a providers.json
-  entry): the newest generation first, then the provider the conversation
+  of the first provider haest can use (it has the key: a built-in's, or
+  the `apiKeyEnv` a providers.json entry names): the newest generation first, then the provider the conversation
   (or a subagent's parent) is on, then `provider_order`, then the direct
   APIs, then OpenRouter, then the rest. A provider without a key is
   passed over; one whose key command failed is an error, never passed
   over. The session records the spec, never the name.
   - haest-providers: `ModelAliases` (a cheap `Clone` whose clones are one
-    set), `Alias`, `AliasError`; `ProviderRegistry::with_aliases`, and
-    `ProviderRegistry`'s `ModelResolver::model_spec_for` resolves names.
+    set), `Alias`, `AliasError`, `ModelAliases::resolved` and
+    `ResolvedAliases` (every alias and what it runs on now, shown a line
+    each); `ProviderRegistry::with_aliases`, and `ProviderRegistry`'s
+    `ModelResolver::model_spec_for` resolves names, in any case (`Opus`).
   - haest-core: `ModelResolver::model_spec_for(name, current)`, a provided
-    method (a spec is itself; anything else is `BadSpec`, as before), and
-    `ModelError::UnknownModel` (with the names close to it) and
-    `ModelError::NoProvider` (with each spec tried and why).
+    method (the default turns nothing: `resolve` takes the name as it took
+    it before), and `ModelError::UnknownModel` (with the names close to
+    it) and `ModelError::NoProvider` (with each spec tried and its error).
+  - haest-config: `Resolved::user_file`, the user's config.toml the load
+    read from.
   - haest-config: the `model_aliases` setting (a table: a name to one
     spec or a list, best first; a later layer's alias replaces an
     earlier one's whole), `provider_order` (a list), `ModelAliasTable`
     and `Loaded::aliases`. An alias it refuses is a note.
-  - haest-runtime: `RuntimeInputs::with_model_aliases` and
-    `model_aliases`, `Runtime::model_aliases`; `/alias` (list them with
-    what each runs on now, show one, set one: for the whole conversation
-    at once, and saved in your `config.toml` with its comments kept) and
-    `/unalias`.
-  - haest-runtime: an Agent call's `model` may be a name; one that cannot
-    be used is refused with why. The Agent tool's `model` names the
-    aliases a subagent can run on now.
+  - haest-runtime: `RuntimeInputs::with_model_aliases`,
+    `model_aliases` and `with_alias_file`, `Runtime::model_aliases`;
+    `/alias` (list them with what each runs on now, show one, set one: for
+    the whole conversation at once, and saved with its comments kept in
+    the config.toml the host names, which haest's `runtime_inputs` sets to
+    the user's) and `/unalias`.
+  - haest-tools: an Agent call's `model` may be a name, resolved by the
+    hub before the host's `start_member`; one that cannot be used is
+    refused with why, unless the host's run names its own spec
+    (`MemberRun::model_spec`). haest-runtime: the Agent tool's `model`
+    names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
     now; `haest models --aliases` lists only them.
 

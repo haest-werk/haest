@@ -13,7 +13,10 @@ use std::{
     sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
-use haest_core::provider::parse_model_spec;
+use haest_core::{
+    error::report,
+    provider::{ModelError, ModelResolver, parse_model_spec},
+};
 
 pub(crate) use pick::{Aliases, candidates, words};
 
@@ -24,7 +27,9 @@ use crate::Catalog;
 ///
 /// Every alias names one model, on each provider that serves it, in an
 /// order of preference; the first of those providers the registry can use
-/// (it has a key, it is configured) is the one the alias stands for.
+/// (it has the key: a built-in's, or the `apiKeyEnv` a providers.json
+/// entry names; an entry that names none can always be used) is the one
+/// the alias stands for.
 ///
 /// - **haest's own** (`haiku`, `sonnet`, `opus`, `fable`, `sol`, `grok`,
 ///   `glm`, `kimi`, `ergo`, ... : [`ModelAliases::aliases`] lists them)
@@ -81,15 +86,14 @@ impl ModelAliases {
 
     /// These aliases, preferring `providers` in this order (best first)
     /// over haest's own; a provider not listed follows in haest's order.
-    /// The aliases it returns are a set of their own.
+    /// Like every change, it holds for every clone.
     #[must_use]
     pub fn with_provider_order(
         self,
         providers: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        let mut inner = self.read().clone();
-        inner.order = providers.into_iter().map(Into::into).collect();
-        Self(Arc::new(RwLock::new(inner)))
+        self.write().order = providers.into_iter().map(Into::into).collect();
+        self
     }
 
     /// Make `name` stand for `specs`, best first, on every clone; it
@@ -143,6 +147,22 @@ impl ModelAliases {
         // The names first, the lock let go: `alias` takes it again.
         let names = pick::names(&self.read());
         names.iter().filter_map(|name| self.alias(name)).collect()
+    }
+
+    /// Every alias with the spec it stands for now over `models` (or why
+    /// none can be used), on the provider of `current` (a spec) where that
+    /// one serves it.
+    pub fn resolved(
+        &self,
+        models: &(impl ModelResolver + ?Sized),
+        current: Option<&str>,
+    ) -> ResolvedAliases {
+        let aliases = self.aliases().into_iter();
+        let now = |a: Alias| {
+            let spec = models.model_spec_for(a.name(), current);
+            (a, spec)
+        };
+        ResolvedAliases(aliases.map(now).collect())
     }
 
     /// The providers listed to prefer, best first.
@@ -200,6 +220,46 @@ impl Alias {
     /// use is the one.
     pub fn specs(&self) -> &[String] {
         &self.specs
+    }
+}
+
+/// Every alias and what it stands for now, as [`ModelAliases::resolved`]
+/// found it. Shown, it is a line each: the name, the spec or why none can
+/// be used, and `(yours)` on the user's own.
+#[derive(Debug)]
+pub struct ResolvedAliases(Vec<(Alias, Result<String, ModelError>)>);
+
+impl ResolvedAliases {
+    /// Each alias with its spec, or why it cannot be used, by name.
+    pub fn iter(&self) -> impl Iterator<Item = (&Alias, &Result<String, ModelError>)> {
+        self.0.iter().map(|(a, now)| (a, now))
+    }
+
+    /// The names of the aliases that can be used now, by name.
+    pub fn usable(&self) -> impl Iterator<Item = &str> {
+        self.iter()
+            .filter(|(_, now)| now.is_ok())
+            .map(|(a, _)| a.name())
+    }
+}
+
+impl fmt::Display for ResolvedAliases {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let width = self
+            .0
+            .iter()
+            .map(|(a, _)| a.name().len())
+            .max()
+            .unwrap_or(0);
+        for (alias, now) in &self.0 {
+            let yours = if alias.is_user() { "  (yours)" } else { "" };
+            let now = match now {
+                Ok(spec) => spec.clone(),
+                Err(e) => format!("- {}", report(e)),
+            };
+            writeln!(f, "  {:<width$}  {now}{yours}", alias.name())?;
+        }
+        Ok(())
     }
 }
 

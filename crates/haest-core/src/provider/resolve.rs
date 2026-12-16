@@ -128,9 +128,11 @@ impl fmt::Debug for ResolvedModel {
 /// [`parse_model_spec`] refuse. The loop shows it to the human with its
 /// causes ([`report`](crate::error::report)).
 ///
-/// The variant says what to do: [`BadSpec`](Self::BadSpec) and
-/// [`UnknownProvider`](Self::UnknownProvider), pick another model;
+/// The variant says what to do: [`BadSpec`](Self::BadSpec),
+/// [`UnknownProvider`](Self::UnknownProvider) and
+/// [`UnknownModel`](Self::UnknownModel), pick another model;
 /// [`MissingKey`](Self::MissingKey), hand in that key;
+/// [`NoProvider`](Self::NoProvider), hand in a key of one it tried;
 /// [`Unavailable`](Self::Unavailable), fix the provider's configuration
 /// (its source says what is wrong).
 #[derive(Debug, thiserror::Error)]
@@ -186,14 +188,29 @@ pub enum ModelError {
     /// An alias or a model id that names a known model, but no provider
     /// that serves it can be used here: none has a key, or none is
     /// configured.
-    #[error("no provider you can use serves \"{name}\" (tried {})", tried.join("; "))]
+    #[error(
+        "no provider you can use serves \"{name}\" (tried {})",
+        tried_list(tried)
+    )]
     NoProvider {
         /// The name, as written.
         name: String,
-        /// Each spec tried, best first, with why it could not be used
-        /// (`openrouter:anthropic/claude-haiku-5.5: needs OPENROUTER_API_KEY`).
-        tried: Vec<String>,
+        /// Each spec tried, best first, with why it could not be used: a
+        /// [`MissingKey`](Self::MissingKey) or an
+        /// [`UnknownProvider`](Self::UnknownProvider).
+        tried: Vec<(String, ModelError)>,
     },
+}
+
+/// `openrouter:x: needs OPENROUTER_API_KEY; local:y: no provider "local"`.
+fn tried_list(tried: &[(String, ModelError)]) -> String {
+    let why = |e: &ModelError| match e {
+        ModelError::MissingKey { key, .. } => format!("needs {key}"),
+        ModelError::UnknownProvider { provider, .. } => format!("no provider \"{provider}\""),
+        other => other.to_string(),
+    };
+    let tried = tried.iter().map(|(spec, e)| format!("{spec}: {}", why(e)));
+    tried.collect::<Vec<_>>().join("; ")
 }
 
 /// `, did you mean haiku or sonnet?`, or nothing.
@@ -264,21 +281,22 @@ pub trait ModelResolver: Send + Sync {
     /// a human or a model names a model asks this first, and keeps the spec
     /// it gives: a session records the spec, never the alias.
     ///
-    /// The default knows no short names: a spec is itself, anything else is
-    /// [`ModelError::BadSpec`]. It may block as [`resolve`](Self::resolve)
-    /// does (a resolver tries a provider to see whether it can use it).
+    /// The default turns nothing: `name` is the spec, and
+    /// [`resolve`](Self::resolve) says whether it is one (a resolver that
+    /// serves every spec one model takes any name, as before). A resolver
+    /// that knows names may block as `resolve` does (it tries a provider to
+    /// see whether it can use it).
     ///
     /// # Errors
     ///
-    /// [`ModelError::BadSpec`] for a spec with nothing before its `:` or a
-    /// short name the resolver does not take; [`ModelError::UnknownModel`]
+    /// None from the default. A resolver that knows names:
+    /// [`ModelError::BadSpec`] for a spec with nothing before its `:`; [`ModelError::UnknownModel`]
     /// for a short name it does not know; [`ModelError::NoProvider`] when no
     /// provider that serves the model can be used; any other [`ModelError`]
     /// a provider it tried failed with for a reason other than a missing key
     /// or provider (a key command that failed is never skipped past).
     fn model_spec_for(&self, name: &str, current: Option<&str>) -> Result<String, ModelError> {
         let _ = current;
-        parse_model_spec(name)?;
         Ok(name.to_owned())
     }
 }

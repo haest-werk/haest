@@ -49,7 +49,8 @@
 //! (`glm-5.4`): the registry's
 //! [`model_spec_for`](haest_core::ModelResolver::model_spec_for) turns it into the spec
 //! of the first provider that serves the model and that the registry can
-//! use (it has the key, or the providers.json entry).
+//! use (it has the key: a built-in's, or the `apiKeyEnv` a providers.json
+//! entry names; an entry that names none can always be used).
 //!
 //! The built-in providers ask the host's [`KeySource`] for a key and an
 //! optional base URL, by these names:
@@ -262,7 +263,7 @@ mod stall_tests;
 #[cfg(test)]
 mod tool_changes_tests;
 
-pub use aliases::{Alias, AliasError, ModelAliases};
+pub use aliases::{Alias, AliasError, ModelAliases, ResolvedAliases};
 pub use anthropic::{AnthropicOptions, AnthropicProvider};
 pub use catalog::Catalog;
 pub use compat::{CompatFlavor, CompatOptions, CompatProvider};

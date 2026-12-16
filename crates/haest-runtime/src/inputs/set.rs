@@ -1,6 +1,8 @@
 //! A [`RuntimeInputs`] made: [`new`](RuntimeInputs::new) and a `with_*`
 //! setter for each part.
 
+use std::path::PathBuf;
+
 use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
@@ -34,6 +36,7 @@ impl RuntimeInputs {
             mcp_servers: Vec::new(),
             routing: None,
             aliases: ModelAliases::new(),
+            alias_file: None,
             http: HttpClientRef::default(),
             host_mods: Vec::new(),
             hook_settings: HookSettings::default(),
@@ -117,6 +120,16 @@ impl RuntimeInputs {
     #[must_use]
     pub fn with_model_aliases(mut self, aliases: ModelAliases) -> Self {
         self.aliases = aliases;
+        self
+    }
+
+    /// The config.toml `/alias` and `/unalias` save the user's aliases in
+    /// (its `[model_aliases]`, every other line kept): the user's own file
+    /// the host loaded (haest-config's `Resolved::user_file`). Without one
+    /// they change the aliases for the conversation only, and say so.
+    #[must_use]
+    pub fn with_alias_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.alias_file = Some(path.into());
         self
     }
 

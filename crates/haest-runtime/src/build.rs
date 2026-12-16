@@ -3,7 +3,10 @@
 //! included), mods, subagents, the inbox and the session file -- resumed or
 //! new -- and the agent over all of it ([`build`]).
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use haest_code::StopCodeTool;
 use haest_core::{
@@ -207,6 +210,7 @@ where
         mcp_servers,
         routing,
         aliases,
+        alias_file,
         http,
         host_mods,
         hook_settings,
@@ -407,6 +411,7 @@ where
         jobs: jobs.clone(),
         fs: fs.clone(),
         aliases: aliases.clone(),
+        usable: Mutex::default(),
     }
     .hub();
     // A subagent's background job tells that subagent of its end while it runs.
@@ -562,6 +567,7 @@ where
         gate,
         refused,
         aliases,
+        alias_file,
         inbox,
         subagents,
         jobs,

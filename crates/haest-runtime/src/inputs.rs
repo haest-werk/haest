@@ -5,6 +5,8 @@
 mod resume;
 mod set;
 
+use std::path::PathBuf;
+
 use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
@@ -48,6 +50,7 @@ pub struct RuntimeInputs {
     pub(crate) mcp_servers: Vec<McpServerConfig>,
     pub(crate) routing: Option<RoutingScopes>,
     pub(crate) aliases: ModelAliases,
+    pub(crate) alias_file: Option<PathBuf>,
     pub(crate) http: HttpClientRef,
     pub(crate) host_mods: Vec<ModRef>,
     pub(crate) hook_settings: HookSettings,

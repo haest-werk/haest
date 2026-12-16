@@ -5,7 +5,7 @@
 //! hooks' own setters are crate-private, so these are the only way to make
 //! one all three see.
 
-use std::{fmt, sync::Arc, time::Duration};
+use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
 
 use haest_code::BackgroundCode;
 use haest_core::{
@@ -83,6 +83,8 @@ pub struct Runtime<U> {
     /// The model aliases names resolve by (`/alias` changes them); the
     /// registry holds a clone of the same set.
     pub(crate) aliases: ModelAliases,
+    /// Where `/alias` saves the user's aliases; None: nowhere.
+    pub(crate) alias_file: Option<PathBuf>,
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,

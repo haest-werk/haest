@@ -501,7 +501,9 @@ pub use haest_workspace as workspace;
 /// What the loader read, as the runtime's inputs on the real disk: the
 /// settings, the child environment and the variables passed on purpose, the
 /// provider keys (the loader's environment), providers.json, the model
-/// aliases (`model_aliases`, `provider_order`), the trusted
+/// aliases (`model_aliases`, `provider_order`) and the user's config file
+/// `/alias` saves them in
+/// ([`Resolved::user_file`](config::Resolved::user_file)), the trusted
 /// `.mcp.json` servers, the OpenRouter routing and the `hooks` setting's
 /// commands and URLs, sent over the default reqwest client. A
 /// `thinking_display` whose winning value is a built-in profile's
@@ -531,6 +533,10 @@ pub fn runtime_inputs(loaded: config::Loaded) -> runtime::RuntimeInputs {
         .with_mcp_servers(loaded.mcp_servers)
         .with_hook_settings(loaded.hooks)
         .with_thinking_summary_warning(by_name);
+    let inputs = match loaded.resolved.user_file {
+        Some(file) => inputs.with_alias_file(file),
+        None => inputs,
+    };
     match loaded.routing {
         Some(routing) => inputs.with_routing(routing),
         None => inputs,

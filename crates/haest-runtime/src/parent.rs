@@ -6,20 +6,19 @@
 //! the conversation's effort unless the call names a model. Its life goes to
 //! the [`Ui`](crate::Ui).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use haest_core::{
     Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, caps::SubagentCaps,
-    deferred_tools::ToolDeferral, error::report, fs::FsRef, tool::ToolSource,
+    deferred_tools::ToolDeferral, fs::FsRef, tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
-use haest_providers::ModelAliases;
+use haest_providers::{Alias, ModelAliases};
 use haest_tools::{
-    AGENT_TOOLS, AgentError, AgentToolOptions, Inbox, InstructionFiles, JobHub, Member, MemberRun,
-    MemberStart, Sidechains, SubagentEvent, SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentToolOptions, Inbox, InstructionFiles, JobHub, Sidechains, SubagentEvent,
+    SubagentHub, SubagentParent,
 };
-use tokio_util::sync::CancellationToken;
 
 use crate::{
     RuntimeHooks,
@@ -61,20 +60,29 @@ pub(crate) struct RuntimeParent {
     /// The model aliases: the Agent tool's `model` names the ones a
     /// subagent can run on now.
     pub(crate) aliases: ModelAliases,
+    /// The usable aliases' names, and the aliases they were found for.
+    pub(crate) usable: Mutex<Option<(Vec<Alias>, Vec<String>)>>,
 }
 
 impl RuntimeParent {
-    /// The aliases a subagent can run on now: each one some provider with a
-    /// key serves, by name. Asked as the Agent tool is listed, so it shows
-    /// what holds then (an `/alias` changes it).
+    /// The aliases a subagent can run on now, by name: found once, and
+    /// again only after the aliases change (`/alias`). The Agent tool is
+    /// listed before every model call, and its text stays the same from
+    /// call to call: no resolving each time, and a key that fails for a
+    /// moment does not move the cached prompt.
     fn usable_aliases(&self) -> Vec<String> {
-        let (current, _) = self.default_model();
-        let models = self.deps.models();
         let aliases = self.aliases.aliases();
-        let usable = aliases.into_iter().map(|a| a.name().to_owned());
-        usable
-            .filter(|name| models.model_spec_for(name, Some(&current)).is_ok())
-            .collect()
+        let mut usable = self.usable.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((was, names)) = &*usable
+            && *was == aliases
+        {
+            return names.clone();
+        }
+        let (current, _) = self.default_model();
+        let resolved = (self.aliases).resolved(self.deps.models().as_ref(), Some(&current));
+        let names: Vec<String> = resolved.usable().map(str::to_owned).collect();
+        *usable = Some((aliases, names.clone()));
+        names
     }
 
     /// The hub, capped by the settings' `subagents` (how deep they nest, how
@@ -88,15 +96,6 @@ impl RuntimeParent {
             ..s.subagents
         };
         SubagentHub::new(self, caps)
-    }
-}
-
-/// A member that runs on the spec its call's model resolved to.
-struct OnSpec(String);
-
-impl MemberRun for OnSpec {
-    fn model_spec(&self) -> Option<String> {
-        Some(self.0.clone())
     }
 }
 
@@ -145,9 +144,6 @@ impl SubagentParent for RuntimeParent {
         (spec, self.hooks.effort())
     }
 
-    /// The Agent tool teaches delegating with `tool_guidance` on, and its
-    /// `model` parameter names the `subagent_model` setting's model when one
-    /// is set (haest's own text says a subagent gets the caller's).
     fn jobs(&self) -> Option<JobHub> {
         self.jobs.clone()
     }
@@ -159,14 +155,21 @@ impl SubagentParent for RuntimeParent {
         Some(Sidechains::new(self.fs.clone(), dir))
     }
 
+    /// The Agent tool teaches delegating with `tool_guidance` on. Its
+    /// `model` parameter names the `subagent_model` setting's model when
+    /// one is set, and the aliases a subagent can run on now; with neither
+    /// it reads as haest's own.
     fn agent_tool_options(&self) -> AgentToolOptions {
         let s = self.hooks.settings();
         let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
+        let usable = self.usable_aliases();
+        if usable.is_empty() && s.subagent_model_spec.is_none() {
+            return options;
+        }
         let default = match &s.subagent_model_spec {
             Some(spec) => format!("{spec}: name your own model for work that needs it"),
             None => "yours".into(),
         };
-        let usable = self.usable_aliases();
         let aliases = if usable.is_empty() {
             String::new()
         } else {
@@ -194,22 +197,6 @@ impl SubagentParent for RuntimeParent {
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
         let refused = &self.tools.refused;
         refused.deferred(tools, deferral)
-    }
-
-    /// The member runs on the spec its model stands for: a name the call
-    /// gives (`haiku`) is resolved here, on the provider the subagent would
-    /// run on otherwise where that one serves it. One that cannot be used
-    /// is refused, with why.
-    async fn start_member(
-        &self,
-        start: &MemberStart,
-        _cancel: &CancellationToken,
-    ) -> Result<Member, AgentError> {
-        let (current, _) = self.default_model();
-        let models = self.deps.models();
-        let spec = (models.model_spec_for(&start.model_spec, Some(&current)))
-            .map_err(|e| AgentError::Refused(report(&e)))?;
-        Ok(Member::new(OnSpec(spec)))
     }
 
     fn on_activity(&self, ids: &[String]) {

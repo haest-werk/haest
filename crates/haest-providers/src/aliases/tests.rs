@@ -225,6 +225,46 @@ fn a_providers_json_entry_serves_an_alias_when_no_built_in_can() {
     assert_eq!(preferred.model_spec_for("haiku", None).unwrap(), HAIKU_GO);
 }
 
+/// An entry that names its key (`apiKeyEnv`) is passed over while the host
+/// lacks that key, though it resolves without one: a providers.json synced
+/// from another machine never wins over a provider the host has a key for.
+#[test]
+fn a_providers_json_entry_without_its_named_key_is_passed_over() {
+    let named_key = || -> CustomProviders {
+        serde_json::from_str(r#"{"opencode-go": {"type": "openai", "baseURL": "https://opencode.ai/zen/go/v1", "apiKeyEnv": "OPENCODE_API_KEY"}}"#)
+            .unwrap()
+    };
+    let first = || ModelAliases::new().with_provider_order(["opencode-go"]);
+    let without = ProviderRegistry::new(keys(&["OPENROUTER_API_KEY"]))
+        .with_custom(named_key())
+        .with_aliases(first());
+    assert_eq!(without.model_spec_for("haiku", None).unwrap(), HAIKU_ROUTED);
+    let alone = ProviderRegistry::new(keys(&[])).with_custom(named_key());
+    match alone.model_spec_for("haiku", None) {
+        Err(ModelError::NoProvider { tried, .. }) => assert!(
+            tried.iter().any(|(spec, why)| spec == HAIKU_GO
+                && matches!(why, ModelError::MissingKey { key, .. } if key == "OPENCODE_API_KEY")),
+            "{tried:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    let with = ProviderRegistry::new(keys(&["OPENROUTER_API_KEY", "OPENCODE_API_KEY"]))
+        .with_custom(named_key())
+        .with_aliases(first());
+    assert_eq!(with.model_spec_for("haiku", None).unwrap(), HAIKU_GO);
+}
+
+/// A name is matched without regard to case, an alias as a model id is.
+#[test]
+fn a_name_in_another_case_is_the_same_alias() {
+    let reg = ProviderRegistry::new(keys(&["ANTHROPIC_API_KEY"]));
+    assert_eq!(reg.model_spec_for("Haiku", None).unwrap(), HAIKU_DIRECT);
+    let aliases = ModelAliases::new();
+    aliases.set_alias("fast", [HAIKU_DIRECT]).unwrap();
+    let reg = reg.with_aliases(aliases);
+    assert_eq!(reg.model_spec_for("FAST", None).unwrap(), HAIKU_DIRECT);
+}
+
 #[test]
 fn an_alias_no_provider_can_serve_names_each_one_tried() {
     let none = ProviderRegistry::new(keys(&[]));
@@ -232,8 +272,18 @@ fn an_alias_no_provider_can_serve_names_each_one_tried() {
         Err(ModelError::NoProvider { name, tried }) => {
             assert_eq!(name, "haiku");
             assert_eq!(tried.len(), 3, "{tried:?}");
-            assert!(tried[0].starts_with(HAIKU_DIRECT) && tried[0].contains("ANTHROPIC_API_KEY"));
-            assert!(tried[2].starts_with(HAIKU_GO) && tried[2].contains("opencode-go"));
+            let (spec, why) = &tried[0];
+            assert_eq!(spec, HAIKU_DIRECT);
+            assert!(
+                matches!(why, ModelError::MissingKey { key, .. } if key == "ANTHROPIC_API_KEY")
+            );
+            let (spec, why) = &tried[2];
+            assert_eq!(spec, HAIKU_GO);
+            assert!(
+                matches!(why, ModelError::UnknownProvider { provider, .. } if provider == "opencode-go")
+            );
+            let shown = ModelError::NoProvider { name, tried }.to_string();
+            assert!(shown.contains("needs ANTHROPIC_API_KEY"), "{shown}");
         }
         other => panic!("{other:?}"),
     }

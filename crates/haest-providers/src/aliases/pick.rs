@@ -50,13 +50,19 @@ pub(crate) fn alias_specs(
     name: &str,
     current: Option<&str>,
 ) -> Option<Vec<String>> {
-    if let Some(specs) = aliases.user.get(name) {
+    // A name is matched without regard to case (`Opus`), as a model id is;
+    // the user's own exactly first.
+    let user = (aliases.user.get(name)).or_else(|| {
+        let mut user = aliases.user.iter();
+        user.find_map(|(n, specs)| n.eq_ignore_ascii_case(name).then_some(specs))
+    });
+    if let Some(specs) = user {
         // The user's own order, after the provider the conversation is on.
         let mut specs = specs.clone();
         specs.sort_by_key(|s| Some(provider(s)) != current);
         return Some(specs);
     }
-    let selector = BUILTIN.get(name)?;
+    let selector = BUILTIN.get(&name.to_ascii_lowercase())?;
     let rows = catalog.models().filter(|r| selector.selects(r)).collect();
     Some(ordered(aliases, current, rows)).filter(|specs| !specs.is_empty())
 }
@@ -89,9 +95,11 @@ pub(crate) fn names(aliases: &Aliases) -> Vec<String> {
 }
 
 /// Every name a misspelling may have meant: the aliases, then the model ids
-/// (without their provider or vendor).
+/// (without their provider or vendor). An id with a `:` in it
+/// (`muse-ember-1.1:free`) is left out: typed, it reads as a spec.
 pub(crate) fn words(catalog: &Catalog, aliases: &Aliases) -> Vec<String> {
     let ids = catalog.models().map(|r| short_id(&r.spec).to_owned());
+    let ids = ids.filter(|id| !id.contains(':'));
     let ids: BTreeSet<String> = ids.collect();
     names(aliases).into_iter().chain(ids).collect()
 }
@@ -138,17 +146,12 @@ fn rank<'a>(
     current: Option<&str>,
     provider: &'a str,
 ) -> (bool, usize, usize, &'a str) {
-    let at = |order: &[&str]| {
-        order
-            .iter()
-            .position(|o| *o == provider)
-            .unwrap_or(usize::MAX)
-    };
-    let user: Vec<&str> = aliases.order.iter().map(String::as_str).collect();
+    let user = aliases.order.iter().position(|o| o == provider);
+    let haest = HAEST_ORDER.iter().position(|o| *o == provider);
     (
         Some(provider) != current,
-        at(&user),
-        at(&HAEST_ORDER),
+        user.unwrap_or(usize::MAX),
+        haest.unwrap_or(usize::MAX),
         provider,
     )
 }

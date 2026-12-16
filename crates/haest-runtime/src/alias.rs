@@ -35,7 +35,7 @@ pub(crate) async fn alias<U: Ui>(rt: &Runtime<U>, args: &str) {
     let saved = save(rt, name, Some(&specs)).await;
     let now = shown(rt, name);
     match saved {
-        Ok(path) => rt
+        Ok((path, _)) => rt
             .hooks()
             .info(&format!("{now}\nSaved in {}.", path.display())),
         Err(e) => rt
@@ -59,8 +59,12 @@ pub(crate) async fn unalias<U: Ui>(rt: &Runtime<U>, args: &str) {
             .error(&format!("No alias \"{name}\" of yours to take away."));
     }
     match save(rt, name, None).await {
-        Ok(path) => rt.hooks().info(&format!(
+        Ok((path, true)) => rt.hooks().info(&format!(
             "Alias \"{name}\" taken away, and from {}.",
+            path.display()
+        )),
+        Ok((path, false)) => rt.hooks().warn(&format!(
+            "Alias \"{name}\" taken away for this conversation; {} does not set it, so the config file that does (a project's .haest/config.toml) brings it back next run.",
             path.display()
         )),
         Err(e) => rt.hooks().warn(&format!(
@@ -81,15 +85,9 @@ fn now<U: Ui>(rt: &Runtime<U>, name: &str) -> String {
 /// Every alias, a line each: what it runs on now, `(yours)` for one the
 /// user set.
 fn listed<U: Ui>(rt: &Runtime<U>) -> String {
-    let aliases = rt.model_aliases().aliases();
-    let width = aliases.iter().map(|a| a.name().len()).max().unwrap_or(0);
-    let lines = aliases.iter().map(|a| {
-        let yours = if a.is_user() { "  (yours)" } else { "" };
-        format!("  {:<width$}  {}{yours}", a.name(), now(rt, a.name()))
-    });
-    let mut text = String::from("Model aliases, and what each runs on now:\n");
-    text.push_str(&lines.collect::<Vec<_>>().join("\n"));
-    text
+    let models = rt.agent().deps().shared().models();
+    let resolved = (rt.model_aliases()).resolved(models.as_ref(), Some(rt.agent().model_spec()));
+    format!("Model aliases, and what each runs on now:\n{resolved}")
 }
 
 /// One alias: what it runs on now, then every spec it may stand for.
@@ -105,22 +103,18 @@ fn shown<U: Ui>(rt: &Runtime<U>, name: &str) -> String {
     )
 }
 
-/// The user's config.toml.
-fn config_file<U: Ui>(rt: &Runtime<U>) -> PathBuf {
-    rt.hooks().settings().config_dir.join("config.toml")
-}
-
-/// `name` set to `specs` (None: taken away) in the user's config.toml,
-/// everything else in it kept as written; the file's path.
+/// `name` set to `specs` (None: taken away) in the user's config.toml
+/// the host named ([`with_alias_file`](crate::RuntimeInputs::with_alias_file)),
+/// everything else in it kept as written; the file's path, and whether it
+/// had `name` before.
 async fn save<U: Ui>(
     rt: &Runtime<U>,
     name: &str,
     specs: Option<&[String]>,
-) -> Result<PathBuf, String> {
-    let path = config_file(rt);
-    write_alias(rt.fs.as_ref(), &path, name, specs)
-        .await
-        .map(|()| path)
+) -> Result<(PathBuf, bool), String> {
+    let path = (rt.alias_file.clone()).ok_or("this host keeps no config file for them")?;
+    let had = write_alias(rt.fs.as_ref(), &path, name, specs).await?;
+    Ok((path, had))
 }
 
 async fn write_alias(
@@ -128,12 +122,12 @@ async fn write_alias(
     path: &Path,
     name: &str,
     specs: Option<&[String]>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let shown = path.display();
     let text = read_text_if_present(fs, path)
         .await
         .map_err(|e| format!("cannot read {shown}: {e}"))?;
-    let text = with_alias(text.as_deref().unwrap_or(""), name, specs)
+    let (text, had) = with_alias(text.as_deref().unwrap_or(""), name, specs)
         .map_err(|e| format!("{shown}: {e}"))?;
     if let Some(dir) = path.parent() {
         ensure_dir(fs, dir)
@@ -142,13 +136,19 @@ async fn write_alias(
     }
     fs.write_whole(path, text.as_bytes())
         .await
-        .map_err(|e| format!("cannot write {shown}: {e}"))
+        .map_err(|e| format!("cannot write {shown}: {e}"))?;
+    Ok(had)
 }
 
 /// `config` (a config.toml's text) with `[model_aliases]`'s `name` set to
 /// `specs` (one spec as a string, more as a list) or, for None, taken
-/// away; every other line kept as written.
-fn with_alias(config: &str, name: &str, specs: Option<&[String]>) -> Result<String, String> {
+/// away (with the table, when it was the last); every other line kept as
+/// written. Whether it had `name` before.
+fn with_alias(
+    config: &str,
+    name: &str,
+    specs: Option<&[String]>,
+) -> Result<(String, bool), String> {
     let mut doc: DocumentMut = config
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_owned())?;
@@ -157,28 +157,29 @@ fn with_alias(config: &str, name: &str, specs: Option<&[String]>) -> Result<Stri
         Some([one]) => Some(value(one.as_str())),
         Some(many) => Some(value(many.iter().map(String::as_str).collect::<Array>())),
     };
-    match (doc.get_mut("model_aliases"), entry) {
-        (None, None) => {}
+    let had = match (doc.get_mut("model_aliases"), entry) {
+        (None, None) => false,
         (None, Some(entry)) => {
             let mut table = Table::new();
             table.insert(name, entry);
             doc.insert("model_aliases", Item::Table(table));
+            false
         }
         (Some(item), entry) => {
             let table = item
                 .as_table_like_mut()
                 .ok_or("model_aliases is not a table")?;
-            match entry {
-                Some(entry) => {
-                    table.insert(name, entry);
-                }
-                None => {
-                    table.remove(name);
-                }
+            let had = match entry {
+                Some(entry) => table.insert(name, entry).is_some(),
+                None => table.remove(name).is_some(),
+            };
+            if table.is_empty() {
+                doc.remove("model_aliases");
             }
+            had
         }
-    }
-    Ok(doc.to_string())
+    };
+    Ok((doc.to_string(), had))
 }
 
 #[cfg(test)]
@@ -190,7 +191,8 @@ mod tests {
         let config =
             "# mine\nmodel = \"haiku\" # the cheap one\n\n[model_aliases]\nold = \"a:b\"\n";
         let one = ["anthropic:claude-haiku-5-5".to_string()];
-        let text = with_alias(config, "fast", Some(&one)).unwrap();
+        let (text, had) = with_alias(config, "fast", Some(&one)).unwrap();
+        assert!(!had);
         assert!(
             text.starts_with("# mine\nmodel = \"haiku\" # the cheap one\n"),
             "{text}"
@@ -200,26 +202,32 @@ mod tests {
         assert_eq!(aliases["fast"].as_str(), Some("anthropic:claude-haiku-5-5"));
         assert_eq!(aliases["old"].as_str(), Some("a:b"));
         let two = ["a:x".to_string(), "b:y".to_string()];
-        let text = with_alias(&text, "fast", Some(&two)).unwrap();
+        let (text, had) = with_alias(&text, "fast", Some(&two)).unwrap();
+        assert!(had);
         let table: DocumentMut = text.parse().unwrap();
         let list = table["model_aliases"]["fast"].as_array().unwrap();
         assert_eq!(list.len(), 2);
-        let text = with_alias(&text, "fast", None).unwrap();
+        let (text, had) = with_alias(&text, "fast", None).unwrap();
+        assert!(had);
         let table: DocumentMut = text.parse().unwrap();
         assert!(table["model_aliases"].get("fast").is_none());
         assert_eq!(table["model"].as_str(), Some("haiku"));
+        // The last one taken away takes its table with it.
+        let (text, _) = with_alias(&text, "old", None).unwrap();
+        assert!(!text.contains("model_aliases"), "{text}");
     }
 
     #[test]
     fn a_file_without_the_table_gets_one_and_an_inline_one_is_kept_inline() {
         let spec = ["a:b".to_string()];
-        let text = with_alias("", "fast", Some(&spec)).unwrap();
+        let (text, _) = with_alias("", "fast", Some(&spec)).unwrap();
         let table: DocumentMut = text.parse().unwrap();
         assert_eq!(table["model_aliases"]["fast"].as_str(), Some("a:b"));
-        let inline =
+        let (inline, _) =
             with_alias("model_aliases = { old = \"c:d\" }\n", "fast", Some(&spec)).unwrap();
         assert!(inline.starts_with("model_aliases = {"), "{inline}");
-        assert_eq!(with_alias("x = 1\n", "gone", None).unwrap(), "x = 1\n");
+        let gone = with_alias("x = 1\n", "gone", None).unwrap();
+        assert_eq!(gone, ("x = 1\n".to_string(), false));
         assert!(with_alias("model_aliases = 3\n", "fast", Some(&spec)).is_err());
         assert!(with_alias("not toml = = 1", "fast", Some(&spec)).is_err());
     }

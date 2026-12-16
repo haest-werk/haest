@@ -2,7 +2,7 @@
 //! key, a model alias).
 
 /// How many letters must be added, removed or changed to make `a` into `b`.
-pub(crate) fn edit_distance(a: &[u8], b: &[u8]) -> usize {
+fn edit_distance(a: &[u8], b: &[u8]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut diagonal = row[0];
@@ -18,7 +18,7 @@ pub(crate) fn edit_distance(a: &[u8], b: &[u8]) -> usize {
 
 /// `word` as compared: its letters and digits, lower case, so `baseUrl`,
 /// `base_url` and `BASEURL` are one spelling.
-pub(crate) fn plain(word: &str) -> Vec<u8> {
+fn plain(word: &str) -> Vec<u8> {
     word.bytes()
         .filter(u8::is_ascii_alphanumeric)
         .map(|b| b.to_ascii_lowercase())

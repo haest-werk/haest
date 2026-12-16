@@ -63,6 +63,12 @@ pub struct Resolved {
     pub project_file: ProjectFile,
     /// The working directory is inside a trusted dir.
     pub trusted: bool,
+    /// The user's own config.toml this load read from, or would have had
+    /// it been there ([`Loader::user_file`](crate::Loader::user_file): a
+    /// file it names, else `<config dir>/config.toml`); None for a loader
+    /// that reads no user file. Where a host saves the user's changes
+    /// (`/alias`).
+    pub user_file: Option<PathBuf>,
 }
 
 impl Resolved {

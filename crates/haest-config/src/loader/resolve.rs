@@ -31,9 +31,15 @@ pub(super) async fn resolve(
     let config_dir = stack
         .last("config_dir")
         .map_or_else(|| defaults.config_dir.clone(), at);
+    let mut user_file = None;
     for slot in &mut stack.0 {
         if let Slot::Pending(Pending::File(named)) = slot {
             let named = named.as_deref().map(|p| at(&p.to_string_lossy()));
+            user_file = Some(
+                named
+                    .clone()
+                    .unwrap_or_else(|| config_dir.join("config.toml")),
+            );
             let read = file::read_user_file(fs, named, &config_dir).await?;
             *slot = Slot::Read(read.unwrap_or_default());
         }
@@ -72,6 +78,7 @@ pub(super) async fn resolve(
         sources,
         project_file,
         trusted: trusted(&cwd),
+        user_file,
     };
     Ok((config, resolved, notes))
 }
