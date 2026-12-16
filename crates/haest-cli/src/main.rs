@@ -87,9 +87,15 @@ fn fail(code: u8, msg: impl std::fmt::Display) -> ExitCode {
 async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
     let s = &loaded.config.settings;
     match cmd {
-        Command::Models => {
-            let models = models::render(haest::providers::Catalog::builtin());
-            outln!("{}", models.trim_end_matches('\n'));
+        Command::Models { aliases } => {
+            let listed = models::render_aliases(&models::resolved(loaded));
+            let text = if aliases {
+                listed
+            } else {
+                let catalog = models::render(haest::providers::Catalog::builtin());
+                format!("{catalog}\n{listed}")
+            };
+            outln!("{}", render::inert(text.trim_end_matches('\n')));
         }
         Command::Sessions { here } => {
             let dir = sessions_dir(&s.data_dir);

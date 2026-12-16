@@ -34,6 +34,9 @@ serde_json = { workspace = true }
 futures = { workspace = true }
 # Session ids: random v4 UUIDs.
 uuid = { version = "1", features = ["v4"] }
+# `/alias`: one key of the user's config.toml changed, its comments and
+# layout kept.
+toml_edit = "0.25"
 haest-session = { workspace = true, optional = true, features = ["approvals"] }
 haest-wire = { workspace = true, optional = true }
 haest-prompt = { workspace = true, optional = true }

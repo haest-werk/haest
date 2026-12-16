@@ -72,9 +72,11 @@ pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
 use haest_http::HttpClientRef;
 
 use crate::{
+    Catalog, ModelAliases, aliases,
     retry::RetryPolicy,
     routing::RoutingScopes,
     send::{HEADERS_TIMEOUT, STALL_TIMEOUT},
+    spelling,
 };
 
 const BUILTIN: [&str; 5] = [
@@ -181,6 +183,7 @@ struct Setup {
     custom: CustomProviders,
     /// The host's own providers, built already, by name.
     providers: BTreeMap<String, ProviderRef>,
+    aliases: ModelAliases,
     shared: Shared,
 }
 
@@ -297,9 +300,84 @@ impl fmt::Debug for ProviderRegistry {
     }
 }
 
-/// [`ProviderRegistry::resolve`], for the agent loop.
+/// [`ProviderRegistry::resolve`], for the agent loop; and the names it
+/// resolves.
 impl ModelResolver for ProviderRegistry {
     fn resolve(&self, spec: &str) -> Result<ResolvedModel, ModelError> {
         ProviderRegistry::resolve(self, spec)
+    }
+
+    /// The `provider:model` spec `name` stands for
+    /// ([`ModelResolver::model_spec_for`]): a spec is itself; an alias
+    /// ([`with_aliases`](Self::with_aliases)) or a model id of the
+    /// [`Catalog`] (`glm-5.4`) is the first of its specs, best first
+    /// ([`ModelAliases`] says the order; the provider of `current`, the
+    /// spec the conversation is on, goes first where it serves the same
+    /// model), that this registry can use: one
+    /// [`resolve`](Self::resolve) answers. A spec whose provider has no key
+    /// ([`ModelError::MissingKey`]) or is not here
+    /// ([`ModelError::UnknownProvider`]: a providers.json entry this host
+    /// lacks) is passed over. It may block as `resolve` does.
+    ///
+    /// ```
+    /// use std::collections::HashMap;
+    ///
+    /// use haest_core::ModelError;
+    /// use haest_core::ModelResolver;
+    /// use haest_providers::ProviderRegistry;
+    ///
+    /// // Only an OpenRouter key: haiku is Haiku over OpenRouter.
+    /// let keys = HashMap::from([("OPENROUTER_API_KEY".to_string(), "sk-or-...".to_string())]);
+    /// let registry = ProviderRegistry::new(keys);
+    /// assert_eq!(registry.model_spec_for("haiku", None)?, "openrouter:anthropic/claude-haiku-5.5");
+    /// assert_eq!(registry.model_spec_for("anthropic:claude-haiku-5-5", None)?, "anthropic:claude-haiku-5-5");
+    /// assert!(matches!(registry.model_spec_for("hiaku", None), Err(ModelError::UnknownModel { .. })));
+    /// # Ok::<(), ModelError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::BadSpec`] for a spec with nothing before its `:`,
+    /// [`ModelError::UnknownModel`] for a name that is no alias and no
+    /// model id the catalog has (with the ones close to it),
+    /// [`ModelError::NoProvider`] when every spec it stands for is passed
+    /// over, and any other error a spec's resolve fails with: a provider
+    /// whose key the host failed to read is never passed over for the next.
+    fn model_spec_for(&self, name: &str, current: Option<&str>) -> Result<String, ModelError> {
+        if name.contains(':') {
+            parse_model_spec(name)?;
+            return Ok(name.to_owned());
+        }
+        let known = self.setup.aliases.snapshot();
+        let catalog = Catalog::builtin();
+        let current = current
+            .and_then(|spec| parse_model_spec(spec).ok())
+            .map(|(p, _)| p);
+        let Some(specs) = aliases::candidates(catalog, &known, name, current) else {
+            let words = aliases::words(catalog, &known);
+            let close = spelling::nearest(name, words.iter().map(String::as_str), 2);
+            let suggestions = close.into_iter().take(3).map(str::to_owned).collect();
+            return Err(ModelError::UnknownModel {
+                name: name.to_owned(),
+                suggestions,
+            });
+        };
+        let mut tried = Vec::new();
+        for spec in specs {
+            match self.resolve(&spec) {
+                Ok(_) => return Ok(spec),
+                Err(ModelError::MissingKey { key, .. }) => {
+                    tried.push(format!("{spec}: needs {key}"))
+                }
+                Err(ModelError::UnknownProvider { provider, .. }) => {
+                    tried.push(format!("{spec}: no provider \"{provider}\" is configured"));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ModelError::NoProvider {
+            name: name.to_owned(),
+            tried,
+        })
     }
 }

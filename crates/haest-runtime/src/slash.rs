@@ -8,7 +8,7 @@ use haest_core::{Effort, caps::ConversationCap, error::report};
 use haest_mods::CommandOutcome;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui, refused, sandbox};
+use crate::{Runtime, Ui, alias, refused, sandbox};
 
 /// What a line came to ([`Runtime::slash`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +50,17 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin(
         "model",
         "Show the model, or switch to another",
-        Some("provider:model"),
+        Some("provider:model | alias"),
+    ),
+    builtin(
+        "alias",
+        "List the model aliases and what each runs on now, show one, or set one (saved in your config.toml)",
+        Some("[name [provider:model ...]]"),
+    ),
+    builtin(
+        "unalias",
+        "Take away a model alias you set, here and in your config.toml",
+        Some("name"),
     ),
     builtin(
         "effort",
@@ -90,7 +100,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
@@ -124,6 +134,8 @@ impl<U: Ui + 'static> Runtime<U> {
         };
         match name {
             "model" => model(self, args),
+            "alias" => alias::alias(self, args).await,
+            "unalias" => alias::unalias(self, args).await,
             "effort" => effort(self, args),
             "budget" => budget(self, args),
             "compact" => {
@@ -185,7 +197,8 @@ fn model<U: Ui>(rt: &mut Runtime<U>, spec: &str) {
             .info(&format!("Model: {}", rt.agent().model_spec()));
     }
     match rt.set_model_spec(spec) {
-        Ok(()) => rt.hooks().info(&format!("Model set to {spec}")),
+        Ok(set) if set == spec => rt.hooks().info(&format!("Model set to {set}")),
+        Ok(set) => rt.hooks().info(&format!("Model set to {set} ({spec})")),
         Err(e) => rt
             .hooks()
             .error(&format!("Model not changed: {}", report(&e))),

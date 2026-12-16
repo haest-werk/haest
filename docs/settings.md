@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
+| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -155,6 +155,37 @@ OpenRouter's provider routing, as JSON: {"global": {"banned": [...], "favorites"
 config.toml   provider_routing = '{"global": {"banned": ["novita"]}}'
 variable      HAEST_PROVIDER_ROUTING='{"global": {"banned": ["novita"]}}'
 flag          --provider-routing '{"global": {"banned": ["novita"]}}'
+```
+
+### `model_aliases`
+
+Your model aliases, for -m, /model, subagent_model and a subagent's model: each a provider:model spec or a list of them, best first; the first whose provider you have a key for is the one. Yours replace haest's of the same name (haest models --aliases lists every alias and what it is now).
+haest has its own aliases, each the newest model of a family and tier in its catalog: `fable`, `opus`, `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`, `deepseek`, `qwen`, `ergo` and more (`haest models --aliases` lists them all), on every provider that serves it. A model id without its provider is a name too: `glm-5.4`, `claude-haiku-5-5`, `anthropic/claude-haiku-5.5`. A name resolves to the first of its specs whose provider haest can use (it has a key, or a providers.json entry for it): first the newest generation, then the provider the conversation is on (a subagent's parent's), then `provider_order`, then haest's order (`anthropic`, `openai`, `mistral`, `paperinstruments`, then `openrouter`, then the rest by name). Your alias keeps the order you wrote, after the provider the conversation is on. A provider without a key is passed over; one whose key you set and haest could not read (its command failed) is an error, never passed over. The session records the spec, never the name, so a resume runs the same model. An alias is one word without a `:` (a spec is never an alias), and each spec it names is `provider:model`; another alias is not one. A later layer's alias replaces an earlier one's of that name whole. `/alias` sets one in your config.toml and in the running conversation, `/unalias` takes it away.
+
+- Takes: a table: `[model_aliases]` in a file; in a variable or a flag, its keys as TOML (`key = value` lines, or `{ key = value }`), the flag repeated for more. Each layer merges into the ones before it, key by key
+- Default: every key at the default given above
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   [model_aliases]
+              big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"]
+              fast = "anthropic:claude-haiku-5-5"
+variable      HAEST_MODEL_ALIASES='{ fast = "anthropic:claude-haiku-5-5", big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"] }'
+flag          --model-aliases '{ fast = "anthropic:claude-haiku-5-5", big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"] }'
+```
+
+### `provider_order`
+
+The providers a model alias prefers, best first, when you can use several that serve its model; the rest follow in haest's order: anthropic, openai, mistral, paperinstruments, then openrouter, then the others by name.
+
+- Takes: a list: comma-separated, or a TOML array; `none` is empty
+- Default: none
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   provider_order = ["opencode-go", "openrouter"]
+variable      HAEST_PROVIDER_ORDER=opencode-go,openrouter
+flag          --provider-order opencode-go,openrouter
 ```
 
 ### `clamp_max_tokens`

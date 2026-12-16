@@ -86,6 +86,38 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
     })
 }
 
+/// The spec of `model` (the one the conversation starts on), which may be a
+/// name (`haiku`: an alias, a model id without its provider); the settings'
+/// `model` and `subagent_model` made specs too, where each is a name: what
+/// a /clear, a fetch's model and a subagent fall back on is then a spec,
+/// and a session never records a name. `subagent_model` prefers the
+/// provider main starts on. Only a name the run starts on fails the build
+/// (and `subagent_model`'s with subagents on, as [`start_models`] would): a
+/// resume on a saved spec runs whatever the settings' name says.
+fn named_models(
+    models: &ModelResolverRef,
+    model: &str,
+    s: &mut Settings,
+) -> Result<String, BuildError> {
+    let starts_on_settings = model == s.model_spec;
+    let model = models.model_spec_for(model, None)?;
+    if starts_on_settings {
+        s.model_spec.clone_from(&model);
+    } else if let Ok(spec) = models.model_spec_for(&s.model_spec, None) {
+        s.model_spec = spec;
+    }
+    if let Some(name) = s.subagent_model_spec.clone() {
+        match models.model_spec_for(&name, Some(&model)) {
+            Ok(spec) => s.subagent_model_spec = Some(spec),
+            Err(source) if s.agents => {
+                return Err(BuildError::SubagentModel { spec: name, source });
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(model)
+}
+
 /// `model`, the one the conversation starts on, resolved; with subagents on,
 /// the `subagent_model` setting's is resolved too. A provider haest does not
 /// know or a key it is not handed fails the build here, before anything
@@ -167,13 +199,14 @@ where
 {
     let ui = Arc::new(ui);
     let RuntimeInputs {
-        settings,
+        mut settings,
         world,
         passed_env,
         keys,
         providers,
         mcp_servers,
         routing,
+        aliases,
         http,
         host_mods,
         hook_settings,
@@ -196,6 +229,7 @@ where
     let models = models.unwrap_or_else(|| {
         let registry = ProviderRegistry::new(keys.clone())
             .with_custom(providers)
+            .with_aliases(aliases.clone())
             .with_http(http.clone())
             .with_headers_timeout(settings.timeouts.model_headers)
             .with_stall_timeout(settings.timeouts.model_stall)
@@ -206,6 +240,7 @@ where
             None => registry.into(),
         }
     });
+    let model = named_models(&models, &model, &mut settings)?;
     let resolved = start_models(&models, &model, &settings)?;
     // A summary asked for where the model shows none without an effort
     // (D81): said once, as the conversation starts, unless the host says
@@ -371,6 +406,7 @@ where
         inbox: sender,
         jobs: jobs.clone(),
         fs: fs.clone(),
+        aliases: aliases.clone(),
     }
     .hub();
     // A subagent's background job tells that subagent of its end while it runs.
@@ -525,6 +561,7 @@ where
         plan,
         gate,
         refused,
+        aliases,
         inbox,
         subagents,
         jobs,

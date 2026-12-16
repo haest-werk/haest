@@ -185,6 +185,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod alias;
 #[cfg(feature = "session")]
 mod aside;
 mod build;

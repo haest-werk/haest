@@ -311,7 +311,10 @@ pub trait Driven: Send + 'static {
     /// What it says about itself now.
     fn status(&self) -> DrivenStatus;
 
-    /// The model from the next turn on.
+    /// The model from the next turn on: `spec` is a `provider:model` spec
+    /// or a name the conversation's models resolve
+    /// ([`ModelResolver::model_spec_for`](haest_core::ModelResolver::model_spec_for):
+    /// an alias such as `haiku`).
     ///
     /// # Errors
     ///
@@ -448,8 +451,12 @@ impl Driven for Agent {
         }
     }
 
+    /// A name (`haiku`) is the spec the models make of it, on the provider
+    /// the agent is on where that one serves it.
     fn set_model_spec(&mut self, spec: &str) -> Result<(), BoxError> {
-        self.deps().shared().models().resolve(spec)?;
+        let models = self.deps().shared().models();
+        let spec = models.model_spec_for(spec, Some(self.model_spec()))?;
+        models.resolve(&spec)?;
         self.set_model_spec(spec);
         Ok(())
     }

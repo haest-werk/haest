@@ -345,6 +345,7 @@ mod kept_subagents;
 mod kept_warm;
 mod lifecycle;
 mod lock;
+mod model_alias;
 mod mods;
 mod nudge;
 mod plain_jobs;

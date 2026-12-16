@@ -180,6 +180,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod aliases;
 mod error;
 mod fields;
 mod file;
@@ -206,8 +207,9 @@ use haest_core::ChildEnv;
 #[cfg(feature = "mcp")]
 use haest_mcp::McpServerConfig;
 use haest_mods::HookSettings;
-use haest_providers::{CustomProviders, RoutingScopes};
+use haest_providers::{CustomProviders, ModelAliases, RoutingScopes};
 
+pub use aliases::ModelAliasTable;
 pub use error::{ConfigError, SetError};
 pub use fields::{
     BrokerAccess, CORE_VARS, Config, ControlSocket, EnvPassthrough, Markdown, Spinner, TermStatus,
@@ -233,6 +235,7 @@ pub use value::env_var;
 /// | `.with_providers(..)` | `providers` |
 /// | `.with_mcp_servers(..)` | `mcp_servers` (the `mcp` feature) |
 /// | `.with_routing(..)` | `routing` |
+/// | `.with_model_aliases(..)` | `aliases` |
 /// | `.with_hook_settings(..)` | `hooks` |
 /// | `.with_thinking_summary_warning(..)` | off when `resolved.source("thinking_display")` is [`Source::BuiltinProfile`]: nobody asked for the summary by name |
 /// | `.with_http(..)` | not loaded: the host's own client; by default the shared `ReqwestClient` |
@@ -264,6 +267,10 @@ pub struct Loaded {
     /// `provider_routing`, parsed. None: no routing goes out (it is unset, or
     /// malformed and a note says so).
     pub routing: Option<RoutingScopes>,
+    /// `model_aliases` and `provider_order`: the user's aliases (an alias
+    /// it refuses is a note, and left out) beside haest's own, and the
+    /// providers they prefer.
+    pub aliases: ModelAliases,
     /// `<config dir>/providers.json`'s entries; empty when there is no file.
     pub providers: CustomProviders,
     /// Each `mcp_config` file's servers, then a trusted project's `.mcp.json`
@@ -279,6 +286,7 @@ pub struct Loaded {
     /// What the host should tell the human: a setting asked for and not
     /// honoured (an untrusted project's file, mods or MCP servers skipped, a
     /// variable `env` or a hook's header names that has no value, a
-    /// malformed `provider_routing`, a profile named but not read).
+    /// malformed `provider_routing`, a model alias refused, a profile named
+    /// but not read).
     pub notes: Vec<String>,
 }

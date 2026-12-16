@@ -190,7 +190,8 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     fn set_model_spec(&mut self, spec: &str) -> Result<(), BoxError> {
-        Ok(Runtime::set_model_spec(self, spec)?)
+        Runtime::set_model_spec(self, spec)?;
+        Ok(())
     }
 
     /// The tools the model is offered now, the mods' commands, the skills

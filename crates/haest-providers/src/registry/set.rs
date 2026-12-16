@@ -9,6 +9,7 @@ use haest_core::{KeySourceRef, ProviderRef, remedy::Remedies};
 use haest_http::HttpClientRef;
 
 use super::{CustomProviderConfig, CustomProviders, ProviderRegistry, Setup, Shared};
+use crate::ModelAliases;
 #[cfg(doc)]
 use crate::{anthropic::AnthropicProvider, responses::ResponsesProvider};
 use crate::{retry::RetryPolicy, routing::RoutingScopes};
@@ -44,6 +45,7 @@ impl ProviderRegistry {
                 keys: keys.into(),
                 custom: CustomProviders::new(),
                 providers: BTreeMap::new(),
+                aliases: ModelAliases::new(),
                 shared: Shared::default(),
             }),
             cache: Arc::default(),
@@ -152,6 +154,16 @@ impl ProviderRegistry {
     #[must_use]
     pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
         self.shared_mut().remedies = remedies.into();
+        self
+    }
+
+    /// The model aliases [`model_spec_for`](haest_core::ModelResolver::model_spec_for)
+    /// resolves, and the order it prefers providers in (haest's own aliases
+    /// and order by default). The registry holds this handle: an alias set
+    /// on a clone of `aliases` later resolves here too.
+    #[must_use]
+    pub fn with_aliases(mut self, aliases: ModelAliases) -> Self {
+        self.setup_mut().aliases = aliases;
         self
     }
 

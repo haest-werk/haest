@@ -102,6 +102,21 @@ The default model is `openrouter:anthropic/claude-sonnet-5.5`. `-m` picks anothe
 (`-m anthropic:claude-haiku-5-5`), `-e` sets its reasoning effort (`-e low`), and
 `haest models` lists the models haest knows, with their windows and prices.
 
+`-m` also takes an alias: `-m haiku`, `-m opus`, `-m glm`, `-m ergo`. An alias is the
+newest model of its kind, on the first provider you have a key for: Anthropic's own
+API before OpenRouter, and before a providers.json entry such as `opencode-go`. A model
+id without its provider works the same way (`-m glm-5.4`). `haest models --aliases`
+lists every alias and what it runs on for you now. Add your own, or change which
+provider goes first:
+
+```toml
+provider_order = ["opencode-go"]          # before haest's own order
+
+[model_aliases]
+fast = "anthropic:claude-haiku-5-5"
+big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"]   # best first
+```
+
 The banner has haest's mascot beside it: a chestnut horse or a chess knight, picked
 at random each start. Now and then something else shows up.
 
@@ -140,7 +155,9 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | Command | What it does |
 |---|---|
 | `/help` | List the commands, your mods' and skills' included |
-| `/model [provider:model]` | Show the model, or switch to another |
+| `/model [provider:model \| alias]` | Show the model, or switch to another |
+| `/alias [name [provider:model ...]]` | List the model aliases and what each runs on now, show one, or set one (saved in your config.toml) |
+| `/unalias <name>` | Take away an alias you set, here and in your config.toml |
 | `/effort [level]` | Show the reasoning effort, or set it (`default`: the model's own) |
 | `/budget [usd]` | Show what you've spent and the limits, or set a dollar limit. `/budget tokens <n>` limits tokens for models with no price. `0` removes a limit |
 | `/compact` | Summarize the conversation so far, to free its context window |

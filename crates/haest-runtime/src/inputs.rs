@@ -8,7 +8,7 @@ mod set;
 use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
-use haest_providers::{CustomProviders, RoutingScopes, http::HttpClientRef};
+use haest_providers::{CustomProviders, ModelAliases, RoutingScopes, http::HttpClientRef};
 use haest_settings::Settings;
 
 use crate::world::World;
@@ -47,6 +47,7 @@ pub struct RuntimeInputs {
     pub(crate) providers: CustomProviders,
     pub(crate) mcp_servers: Vec<McpServerConfig>,
     pub(crate) routing: Option<RoutingScopes>,
+    pub(crate) aliases: ModelAliases,
     pub(crate) http: HttpClientRef,
     pub(crate) host_mods: Vec<ModRef>,
     pub(crate) hook_settings: HookSettings,
@@ -102,6 +103,11 @@ impl RuntimeInputs {
     /// OpenRouter's routing ([`with_routing`](Self::with_routing)).
     pub fn routing(&self) -> Option<&RoutingScopes> {
         self.routing.as_ref()
+    }
+
+    /// The model aliases ([`with_model_aliases`](Self::with_model_aliases)).
+    pub fn model_aliases(&self) -> &ModelAliases {
+        &self.aliases
     }
 
     /// The HTTP client the model calls go through ([`with_http`](Self::with_http)).

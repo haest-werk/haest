@@ -52,6 +52,11 @@ impl Loader {
             child_env: handed::child_env(config.env_passthrough, &env),
             passed_env: handed::passed_env(&config.env, &env, &mut notes),
             routing: handed::routing(routing, &resolved.source("provider_routing"), &mut notes),
+            aliases: crate::aliases::model_aliases(
+                &config.model_aliases,
+                &config.provider_order,
+                &mut notes,
+            ),
             keys: Keys::from(env).with_key_commands(key_commands),
             config,
             resolved,

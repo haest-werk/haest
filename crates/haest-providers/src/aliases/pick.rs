@@ -1,0 +1,163 @@
+//! Which specs a name may stand for, best first. Pure: the catalog's rows,
+//! the aliases and the provider the conversation is on go in, nothing is
+//! asked of a key source.
+
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
+
+use haest_core::catalog::ModelInfo;
+
+use super::builtin::BUILTIN;
+use crate::Catalog;
+
+/// haest's own order of providers, best first: the direct APIs, then
+/// OpenRouter. Every other provider follows them, by name.
+const HAEST_ORDER: [&str; 5] = [
+    "anthropic",
+    "openai",
+    "mistral",
+    "paperinstruments",
+    "openrouter",
+];
+
+/// What [`ModelAliases`](super::ModelAliases) holds: the user's aliases and
+/// the providers the user prefers, best first.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Aliases {
+    pub(crate) user: BTreeMap<String, Vec<String>>,
+    pub(crate) order: Vec<String>,
+}
+
+/// The specs `name` may stand for, best first: a user alias, else one of
+/// haest's, else a model id the catalog has. None when it is none of them.
+pub(crate) fn candidates(
+    catalog: &Catalog,
+    aliases: &Aliases,
+    name: &str,
+    current: Option<&str>,
+) -> Option<Vec<String>> {
+    alias_specs(catalog, aliases, name, current)
+        .or_else(|| model_specs(catalog, aliases, name, current))
+}
+
+/// The specs the alias `name` stands for, best first; None when there is
+/// no alias by that name (or haest's names no row of this catalog).
+pub(crate) fn alias_specs(
+    catalog: &Catalog,
+    aliases: &Aliases,
+    name: &str,
+    current: Option<&str>,
+) -> Option<Vec<String>> {
+    if let Some(specs) = aliases.user.get(name) {
+        // The user's own order, after the provider the conversation is on.
+        let mut specs = specs.clone();
+        specs.sort_by_key(|s| Some(provider(s)) != current);
+        return Some(specs);
+    }
+    let selector = BUILTIN.get(name)?;
+    let rows = catalog.models().filter(|r| selector.selects(r)).collect();
+    Some(ordered(aliases, current, rows)).filter(|specs| !specs.is_empty())
+}
+
+/// The specs of the model whose id (the spec without its provider, or the
+/// last part of it after a `/`) is `name`, on every provider the catalog
+/// has it on, best first. None when no row has that id.
+fn model_specs(
+    catalog: &Catalog,
+    aliases: &Aliases,
+    name: &str,
+    current: Option<&str>,
+) -> Option<Vec<String>> {
+    let named: Vec<&ModelInfo> = catalog.models().filter(|r| has_id(&r.spec, name)).collect();
+    if named.is_empty() {
+        return None;
+    }
+    let rows = catalog
+        .models()
+        .filter(|r| named.iter().any(|n| same_model(n, r)))
+        .collect();
+    Some(ordered(aliases, current, rows))
+}
+
+/// Every alias name, haest's and the user's, sorted.
+pub(crate) fn names(aliases: &Aliases) -> Vec<String> {
+    let builtin = BUILTIN.keys();
+    let names: BTreeSet<&String> = builtin.chain(aliases.user.keys()).collect();
+    names.into_iter().cloned().collect()
+}
+
+/// Every name a misspelling may have meant: the aliases, then the model ids
+/// (without their provider or vendor).
+pub(crate) fn words(catalog: &Catalog, aliases: &Aliases) -> Vec<String> {
+    let ids = catalog.models().map(|r| short_id(&r.spec).to_owned());
+    let ids: BTreeSet<String> = ids.collect();
+    names(aliases).into_iter().chain(ids).collect()
+}
+
+/// The provider of `spec` (before its first `:`).
+pub(crate) fn provider(spec: &str) -> &str {
+    spec.split_once(':').map_or(spec, |(p, _)| p)
+}
+
+/// The model id of `spec` without its provider or vendor (`glm-5.4` for
+/// `openrouter:z-ai/glm-5.4`).
+fn short_id(spec: &str) -> &str {
+    let id = spec.split_once(':').map_or(spec, |(_, id)| id);
+    id.rsplit_once('/').map_or(id, |(_, last)| last)
+}
+
+fn has_id(spec: &str, name: &str) -> bool {
+    let id = spec.split_once(':').map_or(spec, |(_, id)| id);
+    id.eq_ignore_ascii_case(name) || short_id(spec).eq_ignore_ascii_case(name)
+}
+
+/// Whether two rows are one model: one family, tier and generation (the
+/// catalog's tests hold each provider to one row of each).
+fn same_model(a: &ModelInfo, b: &ModelInfo) -> bool {
+    let bits = |r: &ModelInfo| r.generation.map(f64::to_bits);
+    a.family == b.family && a.tier == b.tier && bits(a) == bits(b)
+}
+
+/// `rows`' specs, best first: the newest generation (a row without one
+/// last), then the provider the conversation is on, then the user's
+/// provider order, then haest's, then by name.
+fn ordered(aliases: &Aliases, current: Option<&str>, mut rows: Vec<&ModelInfo>) -> Vec<String> {
+    rows.sort_by(|a, b| {
+        let (pa, pb) = (provider(&a.spec), provider(&b.spec));
+        newest(a, b).then_with(|| rank(aliases, current, pa).cmp(&rank(aliases, current, pb)))
+    });
+    rows.into_iter().map(|r| r.spec.clone()).collect()
+}
+
+/// Where `provider` sorts: the one the conversation is on first, then the
+/// user's order, then haest's, then by name.
+fn rank<'a>(
+    aliases: &Aliases,
+    current: Option<&str>,
+    provider: &'a str,
+) -> (bool, usize, usize, &'a str) {
+    let at = |order: &[&str]| {
+        order
+            .iter()
+            .position(|o| *o == provider)
+            .unwrap_or(usize::MAX)
+    };
+    let user: Vec<&str> = aliases.order.iter().map(String::as_str).collect();
+    (
+        Some(provider) != current,
+        at(&user),
+        at(&HAEST_ORDER),
+        provider,
+    )
+}
+
+fn newest(a: &ModelInfo, b: &ModelInfo) -> Ordering {
+    match (a.generation, b.generation) {
+        (Some(x), Some(y)) => y.total_cmp(&x),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}

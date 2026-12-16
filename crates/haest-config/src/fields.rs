@@ -19,7 +19,7 @@ pub use self::words::{
     WakeOnArrival,
 };
 use crate::{
-    SetError,
+    ModelAliasTable, SetError,
     registry::FIELDS,
     value::{var, var_parts},
 };
@@ -71,6 +71,12 @@ pub struct Config {
     /// OpenRouter's provider routing, the JSON as written: parsed into
     /// [`crate::Loaded::routing`].
     pub provider_routing: Option<String>,
+    /// `model_aliases`: the user's model aliases, as written; made into
+    /// [`crate::Loaded::aliases`]. Default none.
+    pub model_aliases: ModelAliasTable,
+    /// `provider_order`: the providers a model alias prefers, best first;
+    /// in [`crate::Loaded::aliases`]. Default none: haest's own order.
+    pub provider_order: Vec<String>,
     /// Frames a host's session keeps for a peer that catches up, besides the
     /// running turn (haest-session's `HubOptions::ring`). Default 1000.
     pub event_ring: usize,
@@ -222,6 +228,8 @@ impl From<Settings> for Config {
             mcp: false,
             mcp_config: Vec::new(),
             provider_routing: None,
+            model_aliases: ModelAliasTable::default(),
+            provider_order: Vec::new(),
             event_ring: 1000,
             stdio: false,
             background_session: false,
@@ -256,6 +264,8 @@ impl fmt::Debug for Config {
             mcp,
             mcp_config,
             provider_routing,
+            model_aliases,
+            provider_order,
             event_ring,
             stdio,
             background_session,
@@ -280,6 +290,8 @@ impl fmt::Debug for Config {
             .field("mcp", mcp)
             .field("mcp_config", mcp_config)
             .field("provider_routing", provider_routing)
+            .field("model_aliases", model_aliases)
+            .field("provider_order", provider_order)
             .field("event_ring", event_ring)
             .field("stdio", stdio)
             .field("background_session", background_session)

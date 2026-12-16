@@ -44,6 +44,13 @@
 //! id, sent as is. [`Catalog::builtin`] lists the models haest knows; a spec
 //! outside it works too, with nothing known about it.
 //!
+//! A name without a `:` is a model alias (`haiku`, `glm`, or one of the
+//! host's [`ModelAliases`]) or a catalog model id without its provider
+//! (`glm-5.4`): the registry's
+//! [`model_spec_for`](haest_core::ModelResolver::model_spec_for) turns it into the spec
+//! of the first provider that serves the model and that the registry can
+//! use (it has the key, or the providers.json entry).
+//!
 //! The built-in providers ask the host's [`KeySource`] for a key and an
 //! optional base URL, by these names:
 //!
@@ -215,6 +222,7 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod aliases;
 mod anthropic;
 mod cache;
 mod catalog;
@@ -228,6 +236,7 @@ mod responses;
 mod retry;
 mod routing;
 mod send;
+mod spelling;
 mod sse;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -253,6 +262,7 @@ mod stall_tests;
 #[cfg(test)]
 mod tool_changes_tests;
 
+pub use aliases::{Alias, AliasError, ModelAliases};
 pub use anthropic::{AnthropicOptions, AnthropicProvider};
 pub use catalog::Catalog;
 pub use compat::{CompatFlavor, CompatOptions, CompatProvider};

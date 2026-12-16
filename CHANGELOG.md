@@ -14,6 +14,42 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- Model aliases (T70). `-m haiku`, `--model glm`, `/model opus`, the
+  `subagent_model` setting and an Agent call's `model` take a short name
+  as well as a `provider:model` spec. haest's own aliases (`fable`, `opus`,
+  `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`,
+  `deepseek`, `qwen`, `ergo` and more, `crates/haest-providers/catalog/aliases.json`)
+  each name the newest model of a family and tier in the catalog, on
+  every provider that serves it. A model id without its provider
+  (`glm-5.4`, `claude-haiku-5-5`) is a name too. A name becomes the spec
+  of the first provider haest can use (it has a key, or a providers.json
+  entry): the newest generation first, then the provider the conversation
+  (or a subagent's parent) is on, then `provider_order`, then the direct
+  APIs, then OpenRouter, then the rest. A provider without a key is
+  passed over; one whose key command failed is an error, never passed
+  over. The session records the spec, never the name.
+  - haest-providers: `ModelAliases` (a cheap `Clone` whose clones are one
+    set), `Alias`, `AliasError`; `ProviderRegistry::with_aliases`, and
+    `ProviderRegistry`'s `ModelResolver::model_spec_for` resolves names.
+  - haest-core: `ModelResolver::model_spec_for(name, current)`, a provided
+    method (a spec is itself; anything else is `BadSpec`, as before), and
+    `ModelError::UnknownModel` (with the names close to it) and
+    `ModelError::NoProvider` (with each spec tried and why).
+  - haest-config: the `model_aliases` setting (a table: a name to one
+    spec or a list, best first; a later layer's alias replaces an
+    earlier one's whole), `provider_order` (a list), `ModelAliasTable`
+    and `Loaded::aliases`. An alias it refuses is a note.
+  - haest-runtime: `RuntimeInputs::with_model_aliases` and
+    `model_aliases`, `Runtime::model_aliases`; `/alias` (list them with
+    what each runs on now, show one, set one: for the whole conversation
+    at once, and saved in your `config.toml` with its comments kept) and
+    `/unalias`.
+  - haest-runtime: an Agent call's `model` may be a name; one that cannot
+    be used is refused with why. The Agent tool's `model` names the
+    aliases a subagent can run on now.
+  - haest-cli: `haest models` lists the aliases and what each runs on
+    now; `haest models --aliases` lists only them.
+
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
   job). Its end is told, as an exit is. An expired Monitor reads
@@ -1029,6 +1065,19 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-runtime: `Runtime::set_model_spec` takes a name too and returns
+  the spec it set (`Result<String, ModelError>`, was `Result<(),
+  ModelError>`) (T70).
+- haest-config: `Config` has two more fields, `model_aliases` and
+  `provider_order` (T70); `Config` is `#[non_exhaustive]`, so only a
+  destructuring pattern without `..` breaks.
+- haest-runtime: the Agent tool's `model` parameter reads otherwise when
+  a model alias can be used (T70, Jonas's ruling 2026-12-11): `provider:model
+  to run it on, or a model alias: fable, haiku, opus, sonnet (optional;
+  defaults to yours)` with only an Anthropic key, the aliases being the
+  ones some provider with a key serves (all 34 with an OpenRouter key).
+  With none it reads as before. The tool list moves when a
+  key or an alias does, so a cached prompt prefix does too.
 - haest-tools, haest-code: news that reaches the model as a user turn but
   did not come from the human is Claude Code's `<task-notification>`
   block now (T172), where it was a bare bracketed line (`[Background job

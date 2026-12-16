@@ -11,13 +11,15 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use haest_core::{
     Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, caps::SubagentCaps,
-    deferred_tools::ToolDeferral, fs::FsRef, tool::ToolSource,
+    deferred_tools::ToolDeferral, error::report, fs::FsRef, tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
+use haest_providers::ModelAliases;
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, Inbox, InstructionFiles, JobHub, Sidechains, SubagentEvent,
-    SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentError, AgentToolOptions, Inbox, InstructionFiles, JobHub, Member, MemberRun,
+    MemberStart, Sidechains, SubagentEvent, SubagentHub, SubagentParent,
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     RuntimeHooks,
@@ -56,9 +58,25 @@ pub(crate) struct RuntimeParent {
     /// Where the session's files are: the ended subagents' histories go
     /// beside the session's own ([`sidechains`](SubagentParent::sidechains)).
     pub(crate) fs: FsRef,
+    /// The model aliases: the Agent tool's `model` names the ones a
+    /// subagent can run on now.
+    pub(crate) aliases: ModelAliases,
 }
 
 impl RuntimeParent {
+    /// The aliases a subagent can run on now: each one some provider with a
+    /// key serves, by name. Asked as the Agent tool is listed, so it shows
+    /// what holds then (an `/alias` changes it).
+    fn usable_aliases(&self) -> Vec<String> {
+        let (current, _) = self.default_model();
+        let models = self.deps.models();
+        let aliases = self.aliases.aliases();
+        let usable = aliases.into_iter().map(|a| a.name().to_owned());
+        usable
+            .filter(|name| models.model_spec_for(name, Some(&current)).is_ok())
+            .collect()
+    }
+
     /// The hub, capped by the settings' `subagents` (how deep they nest, how
     /// many run at once, each one's spend, steps and time). The Agent tool
     /// offers `omit_context` only when `context` names instruction files:
@@ -70,6 +88,15 @@ impl RuntimeParent {
             ..s.subagents
         };
         SubagentHub::new(self, caps)
+    }
+}
+
+/// A member that runs on the spec its call's model resolved to.
+struct OnSpec(String);
+
+impl MemberRun for OnSpec {
+    fn model_spec(&self) -> Option<String> {
+        Some(self.0.clone())
     }
 }
 
@@ -135,12 +162,19 @@ impl SubagentParent for RuntimeParent {
     fn agent_tool_options(&self) -> AgentToolOptions {
         let s = self.hooks.settings();
         let options = AgentToolOptions::default().with_guidance(s.tool_guidance);
-        match &s.subagent_model_spec {
-            Some(spec) => options.with_model_description(format!(
-                "provider:model to run it on (optional; defaults to {spec}: name your own model for work that needs it)"
-            )),
-            None => options,
-        }
+        let default = match &s.subagent_model_spec {
+            Some(spec) => format!("{spec}: name your own model for work that needs it"),
+            None => "yours".into(),
+        };
+        let usable = self.usable_aliases();
+        let aliases = if usable.is_empty() {
+            String::new()
+        } else {
+            format!(", or a model alias: {}", usable.join(", "))
+        };
+        options.with_model_description(format!(
+            "provider:model to run it on{aliases} (optional; defaults to {default})"
+        ))
     }
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per
@@ -160,6 +194,22 @@ impl SubagentParent for RuntimeParent {
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
         let refused = &self.tools.refused;
         refused.deferred(tools, deferral)
+    }
+
+    /// The member runs on the spec its model stands for: a name the call
+    /// gives (`haiku`) is resolved here, on the provider the subagent would
+    /// run on otherwise where that one serves it. One that cannot be used
+    /// is refused, with why.
+    async fn start_member(
+        &self,
+        start: &MemberStart,
+        _cancel: &CancellationToken,
+    ) -> Result<Member, AgentError> {
+        let (current, _) = self.default_model();
+        let models = self.deps.models();
+        let spec = (models.model_spec_for(&start.model_spec, Some(&current)))
+            .map_err(|e| AgentError::Refused(report(&e)))?;
+        Ok(Member::new(OnSpec(spec)))
     }
 
     fn on_activity(&self, ids: &[String]) {

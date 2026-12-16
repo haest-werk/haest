@@ -1,0 +1,306 @@
+//! Model aliases (T70): `-m haiku`, `/model opus`, `subagent_model` and an
+//! Agent call's `model` resolve through the registry's aliases to the spec
+//! of a provider the conversation can use, and the session keeps the spec.
+
+use std::sync::{Arc, Mutex};
+
+use futures::stream;
+use haest_core::{
+    Message, ModelError, Provider, ProviderEvent, ProviderRequest, ProviderStream,
+    fs::{Fs, MemFs},
+    testing::{text_answer, tool_answer},
+};
+use haest_providers::{ModelAliases, ProviderRegistry};
+use haest_settings::{BuiltinTools, Settings};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    BuildError, BuildOptions, Runtime, RuntimeInputs, World, build,
+    testkit::{Deny, Recorded},
+};
+
+/// Every call's model id and whether a subagent made it; main's first
+/// answer starts a subagent on `asked`, then it answers "ok".
+#[derive(Clone)]
+struct Model {
+    calls: Arc<Mutex<Vec<(String, bool)>>>,
+    agent_model_text: Arc<Mutex<Option<String>>>,
+    asked: &'static str,
+}
+
+impl Model {
+    fn new(asked: &'static str) -> Self {
+        Self {
+            calls: Arc::default(),
+            agent_model_text: Arc::default(),
+            asked,
+        }
+    }
+}
+
+impl Provider for Model {
+    fn id(&self) -> &str {
+        "scripted"
+    }
+
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        let subagent = req.system.contains("# You are a subagent");
+        if !subagent {
+            let text = (req.tools.iter())
+                .find(|t| t.name == "Agent")
+                .and_then(|t| t.parameters.pointer("/properties/model/description"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            *self.agent_model_text.lock().unwrap() = text;
+        }
+        let answered = (req.messages.iter())
+            .filter(|m| matches!(m, Message::Assistant(_)))
+            .count();
+        let answer = if subagent || answered > 0 {
+            text_answer("ok")
+        } else {
+            let call = json!({"description": "scout", "name": "scout", "prompt": "look", "model": self.asked});
+            tool_answer(&[("c1", "Agent", call)])
+        };
+        self.calls.lock().unwrap().push((req.model, subagent));
+        Box::pin(stream::once(async move { ProviderEvent::Done(answer) }))
+    }
+}
+
+fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
+    Settings {
+        model_spec: model.into(),
+        subagent_model_spec: subagent_model.map(Into::into),
+        agents: true,
+        approvals: false,
+        tools: BuiltinTools::NONE,
+        data_dir: "/data".into(),
+        ..Settings::bare("/w", "/h")
+    }
+}
+
+/// A registry with no keys, where only `providers` serve: each is `model`.
+async fn built(
+    settings: Settings,
+    model: &Model,
+    providers: &[&str],
+    aliases: ModelAliases,
+) -> Result<Runtime<Recorded>, BuildError> {
+    built_on(Arc::new(MemFs::new()), settings, model, providers, aliases).await
+}
+
+async fn built_on(
+    fs: Arc<MemFs>,
+    settings: Settings,
+    model: &Model,
+    providers: &[&str],
+    aliases: ModelAliases,
+) -> Result<Runtime<Recorded>, BuildError> {
+    let registry = providers.iter().fold(
+        ProviderRegistry::new(|_: &str| None).with_aliases(aliases.clone()),
+        |r, name| r.with_provider(*name, model.clone()),
+    );
+    let world = World::files(fs);
+    let inputs = RuntimeInputs::new(settings, world)
+        .with_models(registry)
+        .with_model_aliases(aliases);
+    build(inputs, Recorded::default(), Deny, BuildOptions::default()).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() {
+    let model = Model::new("haiku");
+    let mut rt = built(
+        settings("sonnet", None),
+        &model,
+        &["openrouter"],
+        ModelAliases::new(),
+    )
+    .await
+    .unwrap();
+    // -m sonnet: only OpenRouter serves here.
+    assert_eq!(
+        rt.agent().model_spec(),
+        "openrouter:anthropic/claude-sonnet-5.5"
+    );
+    assert_eq!(rt.hooks().model_spec(), rt.agent().model_spec());
+    let end = rt.human_turn("go", &mut |_| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    let calls = model.calls.lock().unwrap().clone();
+    assert!(
+        calls.contains(&("anthropic/claude-sonnet-5.5".into(), false)),
+        "{calls:?}"
+    );
+    // The Agent call's "haiku", on the provider main is on.
+    assert!(
+        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
+        "{calls:?}"
+    );
+    // /model opus: the spec it stands for is what main runs on and records.
+    let set = rt.set_model_spec("opus").unwrap();
+    assert_eq!(set, "openrouter:anthropic/claude-opus-5.5");
+    assert_eq!(rt.agent().model_spec(), set);
+    assert!(matches!(
+        rt.set_model_spec("hiaku"),
+        Err(ModelError::UnknownModel { .. })
+    ));
+    assert_eq!(
+        rt.agent().model_spec(),
+        set,
+        "a refused name changes nothing"
+    );
+    rt.shut_down().await;
+}
+
+/// The Agent tool's `model` names the aliases a subagent can run on now:
+/// with only Anthropic's API here, Claude's and nobody else's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_agent_tool_names_the_aliases_that_resolve_now() {
+    let model = Model::new("haiku");
+    let mut rt = built(
+        settings("anthropic:claude-opus-5-5", None),
+        &model,
+        &["anthropic"],
+        ModelAliases::new(),
+    )
+    .await
+    .unwrap();
+    let end = rt.human_turn("go", &mut |_| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    let text = model.agent_model_text.lock().unwrap().clone().unwrap();
+    for alias in ["haiku", "sonnet", "opus", "fable"] {
+        assert!(text.contains(alias), "{text}");
+    }
+    assert!(!text.contains("grok") && !text.contains("glm"), "{text}");
+    let calls = model.calls.lock().unwrap().clone();
+    assert!(
+        calls.contains(&("claude-haiku-5-5".into(), true)),
+        "{calls:?}"
+    );
+    rt.shut_down().await;
+}
+
+/// A name no provider here can serve: an Agent call's comes back to the
+/// model as a refusal naming what was tried; the conversation goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_calls_name_no_provider_serves_is_refused_to_the_model() {
+    let model = Model::new("grok");
+    let mut rt = built(
+        settings("anthropic:claude-opus-5-5", None),
+        &model,
+        &["anthropic"],
+        ModelAliases::new(),
+    )
+    .await
+    .unwrap();
+    let end = rt.human_turn("go", &mut |_| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    let calls = model.calls.lock().unwrap().clone();
+    assert!(
+        calls.iter().all(|(_, sub)| !sub),
+        "no subagent ran: {calls:?}"
+    );
+    rt.shut_down().await;
+}
+
+/// `subagent_model = "haiku"` and a user alias for main: both specs at the
+/// build; the settings hold the specs, so nothing later sees a name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
+    let aliases = ModelAliases::new();
+    aliases
+        .set_alias("main", ["anthropic:claude-fable-5-2"])
+        .unwrap();
+    let model = Model::new("haiku");
+    let rt = built(
+        settings("main", Some("haiku")),
+        &model,
+        &["anthropic", "openrouter"],
+        aliases,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rt.agent().model_spec(), "anthropic:claude-fable-5-2");
+    let s = rt.hooks().settings();
+    assert_eq!(s.model_spec, "anthropic:claude-fable-5-2");
+    assert_eq!(
+        s.subagent_model_spec.as_deref(),
+        Some("anthropic:claude-haiku-5-5")
+    );
+    rt.shut_down().await;
+}
+
+#[tokio::test]
+async fn a_start_on_a_name_nothing_serves_fails_the_build() {
+    let model = Model::new("haiku");
+    let failed = built(
+        settings("hiaku", None),
+        &model,
+        &["anthropic"],
+        ModelAliases::new(),
+    )
+    .await;
+    assert!(matches!(
+        failed,
+        Err(BuildError::Model(ModelError::UnknownModel { .. }))
+    ));
+    let failed = built(
+        settings("grok", None),
+        &model,
+        &["anthropic"],
+        ModelAliases::new(),
+    )
+    .await;
+    assert!(matches!(
+        failed,
+        Err(BuildError::Model(ModelError::NoProvider { .. }))
+    ));
+}
+
+/// `/alias fast <spec>`: every agent resolves it at once, and the user's
+/// config.toml has it, beside what it had; `/unalias fast` takes it away
+/// from both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slash_alias_sets_it_live_and_in_the_users_config() {
+    let fs = Arc::new(MemFs::new());
+    let model = Model::new("haiku");
+    let s = settings("anthropic:claude-opus-5-5", None);
+    let mut rt = built_on(fs.clone(), s, &model, &["anthropic"], ModelAliases::new())
+        .await
+        .unwrap();
+    let config = rt.hooks().settings().config_dir.join("config.toml");
+    haest_core::fs::ensure_dir(&*fs, config.parent().unwrap())
+        .await
+        .unwrap();
+    fs.write(&config, b"# mine\nmodel = \"opus\"\n")
+        .await
+        .unwrap();
+    let cancel = CancellationToken::new();
+    rt.slash("/alias fast anthropic:claude-haiku-5-5", &cancel)
+        .await;
+    assert_eq!(
+        rt.set_model_spec("fast").unwrap(),
+        "anthropic:claude-haiku-5-5"
+    );
+    let text = fs.read_to_string(&config).await.unwrap();
+    assert!(text.starts_with("# mine\nmodel = \"opus\"\n"), "{text}");
+    assert!(
+        text.contains("fast = \"anthropic:claude-haiku-5-5\""),
+        "{text}"
+    );
+    // A bad one is refused and changes nothing.
+    rt.slash("/alias fast haiku", &cancel).await;
+    assert_eq!(
+        rt.model_aliases().alias("fast").unwrap().specs(),
+        ["anthropic:claude-haiku-5-5"]
+    );
+    rt.slash("/unalias fast", &cancel).await;
+    assert!(matches!(
+        rt.set_model_spec("fast"),
+        Err(ModelError::UnknownModel { .. })
+    ));
+    let text = fs.read_to_string(&config).await.unwrap();
+    assert!(!text.contains("fast"), "{text}");
+    rt.shut_down().await;
+}

@@ -4,7 +4,7 @@
 use haest_core::{ChildEnv, KeySourceRef, ModelResolverRef, remedy::Remedies};
 use haest_mcp::McpServerConfig;
 use haest_mods::{HookSettings, ModRef, PlanMod};
-use haest_providers::{CustomProviders, RoutingScopes, http::HttpClientRef};
+use haest_providers::{CustomProviders, ModelAliases, RoutingScopes, http::HttpClientRef};
 use haest_settings::Settings;
 
 use super::RuntimeInputs;
@@ -12,7 +12,8 @@ use crate::world::World;
 
 impl RuntimeInputs {
     /// The settings in this world, and nothing else: no variables passed, no
-    /// keys, no custom providers, no MCP servers, no routing, the default
+    /// keys, no custom providers, no MCP servers, no routing, haest's own
+    /// model aliases ([`ModelAliases::new`]), the default
     /// client ([`HttpClientRef::default`]: the shared `ReqwestClient`, built
     /// on the first request), no mods of the host's own, no hooks from a
     /// config, the built-in providers for the models, the start-up warning
@@ -32,6 +33,7 @@ impl RuntimeInputs {
             providers: CustomProviders::new(),
             mcp_servers: Vec::new(),
             routing: None,
+            aliases: ModelAliases::new(),
             http: HttpClientRef::default(),
             host_mods: Vec::new(),
             hook_settings: HookSettings::default(),
@@ -102,6 +104,19 @@ impl RuntimeInputs {
     #[must_use]
     pub fn with_routing(mut self, routing: RoutingScopes) -> Self {
         self.routing = Some(routing);
+        self
+    }
+
+    /// The model aliases a model name resolves by (`-m haiku`, `/model
+    /// glm`, a subagent's `model`), and the providers they prefer:
+    /// haest-config's `model_aliases` and `provider_order`. The runtime
+    /// keeps this handle, so `/alias` changes the aliases every agent of
+    /// the conversation resolves by. The built-in providers resolve by
+    /// them; a host's own [`models`](Self::with_models) resolve short names
+    /// by its own [`model_spec_for`](haest_core::ModelResolver::model_spec_for).
+    #[must_use]
+    pub fn with_model_aliases(mut self, aliases: ModelAliases) -> Self {
+        self.aliases = aliases;
         self
     }
 

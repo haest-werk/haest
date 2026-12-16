@@ -8,7 +8,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{CustomProviderConfig, Dialect};
-use crate::registry::{EntryProblem, UnknownKey};
+use crate::{
+    registry::{EntryProblem, UnknownKey},
+    spelling,
+};
 
 /// The keys a providers.json entry has, in the order its docs list them.
 pub(in crate::registry) const ENTRY_KEYS: [&str; 10] = [
@@ -28,34 +31,7 @@ pub(in crate::registry) const ENTRY_KEYS: [&str; 10] = [
 /// letters in another case or with `_` or `-` between them
 /// (`baseUrl`, `base_url`), or at most two letters off (`header`).
 fn meant(key: &str) -> Option<&'static str> {
-    let plain = |k: &str| -> Vec<u8> {
-        k.bytes()
-            .filter(u8::is_ascii_alphanumeric)
-            .map(|b| b.to_ascii_lowercase())
-            .collect()
-    };
-    let written = plain(key);
-    ENTRY_KEYS
-        .iter()
-        .map(|known| (edit_distance(&written, &plain(known)), *known))
-        .filter(|(distance, _)| *distance <= 2)
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, known)| known)
-}
-
-/// How many letters must be added, removed or changed to make `a` into `b`.
-fn edit_distance(a: &[u8], b: &[u8]) -> usize {
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut diagonal = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let changed = diagonal + usize::from(ca != cb);
-            diagonal = row[j + 1];
-            row[j + 1] = changed.min(row[j] + 1).min(diagonal + 1);
-        }
-    }
-    row[b.len()]
+    spelling::nearest(key, ENTRY_KEYS, 2).first().copied()
 }
 
 /// The string `key` holds, None when the entry has no `key`; any other value

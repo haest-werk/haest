@@ -19,6 +19,7 @@ use haest_core::{
 };
 use haest_mcp::McpHub;
 use haest_mods::{ApprovalGate, Mods, PlanMod};
+use haest_providers::ModelAliases;
 use haest_tools::{JobHub, SubagentHub};
 use tokio_util::sync::CancellationToken;
 
@@ -79,6 +80,9 @@ pub struct Runtime<U> {
     pub(crate) gate: ApprovalGate,
     /// The tools the human refused for the session (`/disable-tool`).
     pub(crate) refused: crate::refused::RefusedTools,
+    /// The model aliases names resolve by (`/alias` changes them); the
+    /// registry holds a clone of the same set.
+    pub(crate) aliases: ModelAliases,
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,
@@ -487,20 +491,36 @@ impl<U> Runtime<U> {
     /// `subagent_model` setting names one, what a subagent starts on from
     /// now. The session file records it, so a resume keeps it.
     ///
+    /// `name` is a spec, or a name the models resolve
+    /// ([`ModelResolver::model_spec_for`](haest_core::ModelResolver::model_spec_for):
+    /// an alias such as `haiku`, a model id without its provider), on the
+    /// provider main is on where that one serves it. It returns the spec
+    /// main runs on now, which is what the session records.
+    ///
     /// # Errors
     ///
-    /// When `spec` does not resolve (an unknown provider, no key for it):
-    /// then nothing changes.
-    pub fn set_model_spec(&mut self, spec: &str) -> Result<(), ModelError> {
-        self.agent.deps().shared().models().resolve(spec)?;
-        self.agent.set_model_spec(spec);
-        self.hooks.set_model_spec(spec);
+    /// When `name` does not resolve (an unknown provider or name, no key
+    /// for it): then nothing changes.
+    pub fn set_model_spec(&mut self, name: &str) -> Result<String, ModelError> {
+        let models = self.agent.deps().shared().models();
+        let spec = models.model_spec_for(name, Some(self.agent.model_spec()))?;
+        models.resolve(&spec)?;
+        self.agent.set_model_spec(&spec);
+        self.hooks.set_model_spec(&spec);
         self.hooks.append(&SessionRecord::Config {
             t: now_ms(),
-            model_spec: Some(spec.to_string()),
+            model_spec: Some(spec.clone()),
             effort: EffortChange::Unchanged,
         });
-        Ok(())
+        Ok(spec)
+    }
+
+    /// The model aliases names resolve by: haest's own and the user's
+    /// ([`RuntimeInputs::with_model_aliases`](crate::RuntimeInputs::with_model_aliases)).
+    /// An alias set or removed on it is set or removed for every agent of
+    /// the conversation.
+    pub fn model_aliases(&self) -> &ModelAliases {
+        &self.aliases
     }
 
     /// Main's effort from the next call on (None = the model's default), and

@@ -171,6 +171,38 @@ pub enum ModelError {
         #[source]
         source: BoxError,
     },
+    /// A name without a `:` that is no alias and no model id the resolver
+    /// knows ([`ModelResolver::model_spec_for`]).
+    #[error(
+        "unknown model \"{name}\": not an alias or a model haest knows{}; any other model is <provider>:<model>",
+        did_you_mean(suggestions)
+    )]
+    UnknownModel {
+        /// The name, as written.
+        name: String,
+        /// Aliases and model ids close to it, nearest first (may be empty).
+        suggestions: Vec<String>,
+    },
+    /// An alias or a model id that names a known model, but no provider
+    /// that serves it can be used here: none has a key, or none is
+    /// configured.
+    #[error("no provider you can use serves \"{name}\" (tried {})", tried.join("; "))]
+    NoProvider {
+        /// The name, as written.
+        name: String,
+        /// Each spec tried, best first, with why it could not be used
+        /// (`openrouter:anthropic/claude-haiku-5.5: needs OPENROUTER_API_KEY`).
+        tried: Vec<String>,
+    },
+}
+
+/// `, did you mean haiku or sonnet?`, or nothing.
+fn did_you_mean(suggestions: &[String]) -> String {
+    match suggestions {
+        [] => String::new(),
+        [one] => format!(" (did you mean {one}?)"),
+        [rest @ .., last] => format!(" (did you mean {} or {last}?)", rest.join(", ")),
+    }
 }
 
 /// Turns a `provider:model` spec into a live provider. The loop asks it before
@@ -223,6 +255,32 @@ pub trait ModelResolver: Send + Sync {
     /// [`ModelError`]: a bad spec, an unknown provider, a missing key, a
     /// provider that cannot be built.
     fn resolve(&self, spec: &str) -> Result<ResolvedModel, ModelError>;
+
+    /// The `provider:model` spec `name` stands for. A spec (it has a `:`)
+    /// is itself; a resolver with aliases (`haiku`) or a catalog
+    /// (`glm-5.4`) turns a short name into the spec of a provider it can
+    /// use, preferring the provider of `current` (the spec the conversation
+    /// or the subagent's parent is on) where it serves the same model. Every place
+    /// a human or a model names a model asks this first, and keeps the spec
+    /// it gives: a session records the spec, never the alias.
+    ///
+    /// The default knows no short names: a spec is itself, anything else is
+    /// [`ModelError::BadSpec`]. It may block as [`resolve`](Self::resolve)
+    /// does (a resolver tries a provider to see whether it can use it).
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::BadSpec`] for a spec with nothing before its `:` or a
+    /// short name the resolver does not take; [`ModelError::UnknownModel`]
+    /// for a short name it does not know; [`ModelError::NoProvider`] when no
+    /// provider that serves the model can be used; any other [`ModelError`]
+    /// a provider it tried failed with for a reason other than a missing key
+    /// or provider (a key command that failed is never skipped past).
+    fn model_spec_for(&self, name: &str, current: Option<&str>) -> Result<String, ModelError> {
+        let _ = current;
+        parse_model_spec(name)?;
+        Ok(name.to_owned())
+    }
 }
 
 impl<F> ModelResolver for F
