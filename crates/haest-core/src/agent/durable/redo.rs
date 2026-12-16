@@ -131,17 +131,23 @@ impl Agent {
 }
 
 /// The parts of `input` still to land when a run's `messages` are its
-/// first parts and nothing else (each part lands as one message, a
-/// sender's with no nudge, a note as the loop's guard): the rest, possibly
-/// none. None when the messages are anything more (the turn went on past
-/// its input).
+/// first parts and nothing else (each part lands as one message: a
+/// sender's with no nudge, its text then the host's notes a blank line
+/// apart ([`AgentHooks::attach_media`](crate::AgentHooks::attach_media));
+/// a note as the loop's guard): the rest, possibly none. None when every
+/// part landed, or when the messages are anything else: the turn went on
+/// past its input, and a compaction in the run may have left fewer
+/// messages than parts, none of them a part.
 fn unlanded(messages: &[Message], input: &TurnInput) -> Option<TurnInput> {
     let parts = input.parts();
-    if messages.len() >= parts.len() && !messages.is_empty() {
+    if messages.len() >= parts.len() {
         return None;
     }
     let is_part = |(m, part): (&Message, &InputPart)| match (m, part) {
-        (Message::User(u), InputPart::Message(text)) => u.nudge.is_none() && u.content == *text,
+        (Message::User(u), InputPart::Message(text)) => {
+            let noted = u.content.strip_prefix(text.as_str());
+            u.nudge.is_none() && noted.is_some_and(|n| n.is_empty() || n.starts_with("\n\n"))
+        }
         (Message::User(u), InputPart::Note(text)) => {
             u.nudge == Some(Nudge::Guard) && u.content == *text
         }

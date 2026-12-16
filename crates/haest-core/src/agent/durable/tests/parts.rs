@@ -163,6 +163,64 @@ async fn a_run_stopped_between_two_parts_lands_the_rest_on_the_same_input() {
     );
 }
 
+/// A host that says every message's link failed: its note follows the
+/// text ([`AgentHooks::attach_media`](crate::deps::AgentHooks::attach_media)).
+struct LinkFails;
+
+#[async_trait]
+impl crate::deps::AgentHooks for LinkFails {
+    async fn attach_media(
+        &self,
+        _: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> (Vec<crate::messages::MediaPart>, Vec<String>) {
+        (Vec::new(), vec!["[the link could not be fetched]".into()])
+    }
+}
+
+/// T177 R1: a part landed with the host's note after its text (a link
+/// that failed) is still that part: the rest of the input lands, not lost.
+#[tokio::test]
+async fn a_landed_part_with_the_hosts_note_after_it_still_lands_the_rest() {
+    let input = TurnInput::new().with_message("a").with_message("b");
+    let key = RunKey::new("job");
+    let host = Arc::new(LinkFails);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let landed = crate::media::user_message("a", host.as_ref(), &cancel).await;
+    assert_ne!(landed.content, "a", "the note follows the text");
+    let store = MemoryRunStore::new();
+    let sink = crate::run::RunStore::sink(&store, &key);
+    for record in [
+        SessionRecord::Run {
+            t: 1,
+            key: key.clone(),
+            input_hash: turn_input_hash(&input),
+            base: 0,
+        },
+        SessionRecord::Message {
+            t: 2,
+            n: None,
+            message: Message::User(landed),
+        },
+    ] {
+        sink.append(&record);
+    }
+
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    agent.map_deps(|d| d.with_hooks(host.clone()));
+    let run = (agent.run_durable(&key, input, &mut no_events()).await).unwrap();
+    assert_eq!(run.served, Served::Resumed);
+    let asked: Vec<_> = (p.requests()[0].messages.iter())
+        .filter_map(|m| match m {
+            Message::User(u) => Some(u.content.clone()),
+            _ => None,
+        })
+        .collect();
+    let note = "[the link could not be fetched]";
+    assert_eq!(asked, [format!("a\n\n{note}"), format!("b\n\n{note}")]);
+}
+
 /// A single sender's message hashes as its text did before inputs had
 /// parts, so a run an older haest started on a text still matches it.
 #[test]
