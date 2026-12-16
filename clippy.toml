@@ -8,6 +8,11 @@ allow-print-in-tests = true
 # it: Ctrl+C is lost. Make one `signal(SignalKind::interrupt())` before the
 # wait (before a read that drops typed-ahead keys, before a loop) and
 # `select!` on its `recv()`, which is cancel safe.
+#
+# Only haest-cli turns on tokio's `signal` feature. A crate built without it
+# (a per-crate gate run under CARGO_RESOLVER_FEATURE_UNIFICATION=selected,
+# or haest-gui) cannot resolve the path; `allow-invalid` keeps the entry
+# quiet there and still enforced where `ctrl_c` exists (T150).
 disallowed-methods = [
-    { path = "tokio::signal::ctrl_c", reason = "listens only once polled: make `tokio::signal::unix::signal(SignalKind::interrupt())` before the wait and select! on its recv()" },
+    { path = "tokio::signal::ctrl_c", allow-invalid = true, reason = "listens only once polled: make `tokio::signal::unix::signal(SignalKind::interrupt())` before the wait and select! on its recv()" },
 ]
