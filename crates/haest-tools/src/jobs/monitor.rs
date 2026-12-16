@@ -16,7 +16,7 @@ use haest_core::{
     tool::truncate_middle,
 };
 
-use super::{Job, JobStatus};
+use super::{Job, JobStatus, notice::status_of};
 use crate::agents::wall_clock;
 
 /// The most lines a Monitor tells in any minute; one more stops it.
@@ -108,18 +108,23 @@ pub(super) fn end_notice(job: &Job, monitor: &Monitor) -> String {
         n => format!("{n} lines told"),
     };
     let it = format!("Monitor \"{}\"", job.description);
-    let notice = if job.status == JobStatus::TimedOut {
-        // How long it ran: its timeout (the kill's milliseconds round away).
-        let ran = wall_clock(job.started.elapsed());
-        TaskNotification::new(&job.id, format!("{it} expired after {ran}"))
-            .with_status(TaskStatus::Killed)
-            .with_note(format!("{lines}. Start it again if you still need it."))
-    } else {
-        TaskNotification::new(&job.id, format!("{it} stream ended"))
-            .with_status(TaskStatus::Completed)
-            .with_note(format!("It {}, {lines}.", job.state()))
+    let note = match job.status {
+        JobStatus::TimedOut => format!("{lines}. Start it again if you still need it."),
+        // Their state reads "killed ...", which "It ..." would garble.
+        JobStatus::Expired => format!("Its lease ran out while no process held it, {lines}."),
+        JobStatus::Killed => format!("It was killed, {lines}."),
+        _ => format!("It {}, {lines}.", job.state()),
     };
-    notice.render()
+    let summary = if job.status == JobStatus::TimedOut {
+        // How long it ran: its timeout (the kill's milliseconds round away).
+        format!("{it} expired after {}", wall_clock(job.started.elapsed()))
+    } else {
+        format!("{it} stream ended")
+    };
+    TaskNotification::new(&job.id, summary)
+        .with_status(status_of(job))
+        .with_note(note)
+        .render()
 }
 
 /// What the agent is told when `job` was stopped for printing too much.

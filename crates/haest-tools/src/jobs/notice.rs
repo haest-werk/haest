@@ -42,33 +42,33 @@ fn named(job: &Job) -> String {
     format!("Background command \"{}\"", job.description)
 }
 
+/// How `job` ended, as the block's `<status>`: a background job's and a
+/// Monitor's alike.
+pub(super) fn status_of(job: &Job) -> TaskStatus {
+    match (job.status, job.exit_code) {
+        (JobStatus::Exited, Some(0)) => TaskStatus::Completed,
+        (JobStatus::TimedOut | JobStatus::Killed | JobStatus::Expired, _) => TaskStatus::Killed,
+        // A failing exit, an exit whose code nobody saw, or Lost (a running
+        // job is told no end).
+        (JobStatus::Exited | JobStatus::Lost | JobStatus::Running, _) => TaskStatus::Failed,
+    }
+}
+
 /// How `job` ended, in Claude Code's words; `away`: while this
 /// conversation was not running.
 fn ending(job: &Job, away: bool) -> TaskNotification {
     let it = named(job);
-    let (status, summary) = match (job.status, job.exit_code) {
-        (JobStatus::Exited, Some(0)) => (
-            TaskStatus::Completed,
-            format!("{it} completed (exit code 0)"),
-        ),
-        (JobStatus::Exited, Some(code)) => (
-            TaskStatus::Failed,
-            format!("{it} failed with exit code {code}"),
-        ),
-        (JobStatus::TimedOut, _) => (
-            TaskStatus::Killed,
-            format!("{it} was stopped after reaching its background time limit"),
-        ),
-        (JobStatus::Killed | JobStatus::Expired, _) => {
-            (TaskStatus::Killed, format!("{it} was killed"))
+    let summary = match (job.status, job.exit_code) {
+        (JobStatus::Exited, Some(0)) => format!("{it} completed (exit code 0)"),
+        (JobStatus::Exited, Some(code)) => format!("{it} failed with exit code {code}"),
+        (JobStatus::TimedOut, _) => {
+            format!("{it} was stopped after reaching its background time limit")
         }
+        (JobStatus::Killed | JobStatus::Expired, _) => format!("{it} was killed"),
         // Lost, or an exit whose code nobody saw.
-        _ => (
-            TaskStatus::Failed,
-            format!("{it} ended, and how is not known"),
-        ),
+        _ => format!("{it} ended, and how is not known"),
     };
-    let notice = TaskNotification::new(&job.id, summary).with_status(status);
+    let notice = TaskNotification::new(&job.id, summary).with_status(status_of(job));
     match (job.status, away) {
         (JobStatus::Expired, _) => notice.with_note(
             "Its lease ran out: no process held it while this conversation was not running.",

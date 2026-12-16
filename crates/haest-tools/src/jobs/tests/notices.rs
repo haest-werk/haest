@@ -158,6 +158,28 @@ fn a_monitor_s_end_completed_its_expiry_and_flood_killed_it() {
     assert!(flood.note.unwrap().contains("narrower filter"));
 }
 
+/// T172 review S3: a Monitor's end says how its job ended as a background
+/// job's end does: a failing exit failed, a kill or an expiry killed it.
+#[test]
+fn a_monitor_s_end_status_is_its_job_s() {
+    for (status, code) in [
+        (JobStatus::Exited, Some(0)),
+        (JobStatus::Exited, Some(3)),
+        (JobStatus::Killed, Some(137)),
+        (JobStatus::TimedOut, Some(137)),
+        (JobStatus::Expired, Some(137)),
+        (JobStatus::Lost, Some(-1)),
+    ] {
+        let j = job(status, code);
+        let ended = the_block(&end_notice(&j, &Monitor::default()));
+        let exited = the_block(&exit_notice(&j, "", 0).0);
+        assert_eq!(ended.status, exited.status, "{status:?} {code:?}");
+    }
+    let expired = job(JobStatus::Expired, Some(137));
+    let note = the_block(&end_notice(&expired, &Monitor::default())).note;
+    assert!(note.unwrap().contains("lease ran out"));
+}
+
 /// Two notices taken as one turn's input (the inbox joins them) read as
 /// two blocks.
 #[test]
