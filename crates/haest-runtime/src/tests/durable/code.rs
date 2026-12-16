@@ -17,7 +17,7 @@ use haest_core::{
     ResolvedModel, StopReason,
     fs::MemFs,
     provider::ModelError,
-    testing::{text_answer, tool_answer},
+    testing::{task_notifications, text_answer, tool_answer},
 };
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::{Value, json};
@@ -337,9 +337,17 @@ async fn a_killed_sessions_program_in_the_background_is_taken_on_and_main_hears_
     assert_eq!(turns, 1, "main hears it once");
     assert_eq!(second.asked(), ["slow"], "only the one cut off is asked");
     let saved = records(&disk, &session).await;
-    let heard = texts(&saved)
-        .into_iter()
-        .find(|t| t.contains("<summary>Code program c1 finished: three scouts</summary>"));
+    let heard = (texts(&saved).iter())
+        .flat_map(|t| task_notifications(t))
+        .find(|n| n.task_id == "c1" && n.status.as_deref() == Some("completed"));
+    // Its description survived the kill.
+    assert!(
+        heard
+            .as_ref()
+            .is_some_and(|n| n.summary.ends_with("three scouts")),
+        "{heard:?}"
+    );
+    let heard = heard.and_then(|n| n.result);
     let heard = heard.expect("main heard the program's result");
     for found in ["found alpha", "found beta", "found slow"] {
         assert!(heard.contains(found), "{found}: {heard}");

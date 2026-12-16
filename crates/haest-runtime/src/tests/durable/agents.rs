@@ -16,7 +16,7 @@ use haest_core::{
     ResolvedModel, StopReason,
     fs::{Fs, MemFs},
     provider::ModelError,
-    testing::{text_answer, tool_answer},
+    testing::{task_notifications, text_answer, tool_answer},
 };
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::{Value, json};
@@ -29,9 +29,15 @@ use crate::{
 
 type Script = Arc<Mutex<VecDeque<Option<AssistantMessage>>>>;
 
-/// The scout's answer as main hears it: Claude Code's block for it, as
-/// finished (T172).
-const SCOUT_FINISHED: &str = "<task-id>scout-1</task-id>\n<status>completed</status>";
+/// Whether `text` holds the scout's answer as main hears it: Claude Code's
+/// block for it, completed, its result "found it" (T172).
+fn scout_found_it(text: &str) -> bool {
+    task_notifications(text).iter().any(|n| {
+        n.task_id == "scout-1"
+            && n.status.as_deref() == Some("completed")
+            && n.result.as_deref() == Some("found it")
+    })
+}
 
 /// Main and its subagents answer from scripts of their own (a subagent's
 /// request says so in its system prompt); a `None` waits until its turn is
@@ -239,8 +245,7 @@ async fn a_suspended_turns_background_member_is_taken_on_by_the_resumed_session(
     let saved = records(&fs, &session).await;
     let told = |r: &Value| {
         let text = r["message"]["content"].as_str().unwrap_or_default();
-        text.starts_with(&format!("<task-notification>\n{SCOUT_FINISHED}"))
-            && text.contains("found it")
+        text.starts_with("<task-notification>\n") && scout_found_it(text)
     };
     assert_eq!(count(&saved, told), 1, "main hears the answer once");
     assert_eq!(count(&saved, handed), 1);
@@ -299,7 +304,7 @@ async fn a_background_answer_steered_into_a_turn_suspended_before_it_was_read_st
     let handed = |r: &Value| r["state"]["agent"] == "handed";
     let told = |r: &Value| {
         let text = r["message"]["content"].as_str().unwrap_or_default();
-        text.contains(SCOUT_FINISHED) && text.contains("found it")
+        scout_found_it(text)
     };
     let saved = records(&fs, &session).await;
     assert_eq!((count(&saved, handed), count(&saved, told)), (0, 0));

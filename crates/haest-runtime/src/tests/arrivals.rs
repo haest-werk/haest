@@ -15,7 +15,7 @@ use haest_core::{
     caps::SubagentCaps,
     fs::MemFs,
     provider::ModelError,
-    testing::{text_answer, tool_answer},
+    testing::{task_notifications, text_answer, tool_answer},
 };
 use haest_mods::{Mod, ModEnv, Step, TurnEnd};
 use haest_settings::{BuiltinTools, Settings};
@@ -28,9 +28,13 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
-/// The scout's answer, as Claude Code's block for it (T172): counted once
-/// per answer.
-const HEADER: &str = "<task-id>scout</task-id>\n<status>completed</status>";
+/// How many of the scout's answers `text` holds, each Claude Code's block
+/// for it (T172).
+fn scout_answers(text: &str) -> usize {
+    (task_notifications(text).iter())
+        .filter(|n| n.task_id == "scout" && n.status.as_deref() == Some("completed"))
+        .count()
+}
 
 /// Main's answer that would end its turn.
 const LAST: &str = "ok";
@@ -173,7 +177,7 @@ async fn built(path: Path, free: &Arc<Notify>) -> Runtime<Recorded> {
 /// How often main's history holds the scout's answer.
 fn in_history(rt: &Runtime<Recorded>) -> usize {
     (rt.agent().history().iter())
-        .filter(|m| matches!(m, Message::User(u) if u.content.contains(HEADER)))
+        .filter(|m| matches!(m, Message::User(u) if scout_answers(&u.content) > 0))
         .count()
 }
 
@@ -197,7 +201,7 @@ async fn a_background_answer_racing_the_end_of_mains_turn_reaches_main_once() {
             assert_eq!(next, None, "the turn read it");
         } else {
             let next = next.unwrap_or_default();
-            assert_eq!(next.matches(HEADER).count(), 1, "{path:?}: {next}");
+            assert_eq!(scout_answers(&next), 1, "{path:?}: {next}");
             let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
             assert_eq!(end.error, None, "{path:?}: {end:?}");
         }

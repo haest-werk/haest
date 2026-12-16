@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use super::{AgentDirectory, AgentError, Sender, SubagentCaps};
 use crate::jobs::tests::until;
 use fake::ActivityGate;
-use support::{ForMain, Rig, answered, call, now, say, spawns};
+use support::{ForMain, Rig, answer_of, answered, call, now, say, spawns};
 
 pub(super) fn caps() -> SubagentCaps {
     SubagentCaps::default()
@@ -300,7 +300,9 @@ async fn a_background_agent_answers_later_as_a_message_and_send_message_reaches_
         all.iter()
             .any(|t| t.contains(&Sender::Agent("scout".into()).frame("halfway there")))
     );
-    assert!(all.iter().any(|t| answered(t, "scout", "completed")));
+    let result = |t: &String| answer_of(t, "scout", "completed").and_then(|n| n.result);
+    let results: Vec<_> = all.iter().filter_map(result).collect();
+    assert_eq!(results, ["scout report: all clear"], "{all:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -340,7 +342,9 @@ async fn a_background_answer_whose_starter_already_finished_reaches_main_instead
     release.cancel();
     r.settle(|r| r.texts().iter().any(|t| answered(t, "leaf", "completed")))
         .await;
-    assert!(r.texts().iter().any(|t| t.contains("leaf result 42")));
+    let result = |t: &String| answer_of(t, "leaf", "completed").and_then(|n| n.result);
+    let results: Vec<_> = r.texts().iter().filter_map(result).collect();
+    assert_eq!(results, ["leaf result 42"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

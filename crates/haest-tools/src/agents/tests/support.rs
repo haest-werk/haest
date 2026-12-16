@@ -216,14 +216,15 @@ pub(super) fn agent(name: &str) -> Sender {
     Sender::Agent(name.into())
 }
 
-/// Subagent `name`'s answer in `text`, as Claude Code's
-/// `<task-notification>` block (T172), whose status is `status`:
-/// `completed` (it finished), `killed` (it stopped early) or `failed` (it
-/// could not go on, or could not be resumed).
+/// Subagent `name`'s answer, when `text` is it whole: Claude Code's
+/// `<task-notification>` block (T172) and nothing beside it, whose status
+/// is `status`: `completed` (it finished), `failed` (its turn failed, it
+/// could not go on, or could not be resumed) or `killed` (it was stopped).
 pub(super) fn answer_of(text: &str, name: &str, status: &str) -> Option<Notified> {
-    task_notifications(text)
-        .into_iter()
-        .rfind(|n| n.task_id == name && n.status.as_deref() == Some(status))
+    let whole =
+        text.starts_with("<task-notification>\n") && text.ends_with("\n</task-notification>");
+    let [n] = <[Notified; 1]>::try_from(task_notifications(text)).ok()?;
+    (whole && n.task_id == name && n.status.as_deref() == Some(status)).then_some(n)
 }
 
 /// Whether `text` holds `name`'s answer that ended `status` ([`answer_of`]).
