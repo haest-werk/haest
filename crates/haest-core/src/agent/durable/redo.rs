@@ -5,12 +5,12 @@
 
 use crate::{
     agent::{
-        Agent, TurnInput,
+        Agent, InputPart, TurnInput,
         turn::{QuietNudge, Turn, reprompted},
     },
     compaction::last_context_tokens,
     events::TurnOutcome,
-    messages::{Message, ToolCall},
+    messages::{Message, Nudge, ToolCall},
     run::{ReplayedRun, call_records, finished},
     session::INTERRUPTED,
     tool::ResumeCall,
@@ -35,14 +35,20 @@ impl Agent {
         t.empty_reprompted = reprompted(&run.messages);
         t.quiet_nudge = QuietNudge::resumed(&run.messages);
         self.history.truncate(run.base);
+        let unlanded = unlanded(&run.messages, input);
         let last = run.messages.last().cloned();
         self.history.extend(std::mem::take(&mut run.messages));
         // The guard was made before the run's messages came back, on a
         // history that may not hold them: its context is theirs.
         t.guard.set_context(last_context_tokens(&self.history));
+        if let Some(rest) = unlanded {
+            // The start landed and the input did not, or only its first
+            // parts did (a stop between two parts' records): the turn never
+            // reached the model. The rest lands now.
+            self.add_input(&rest, t).await;
+            return self.steps(t).await;
+        }
         let Some(last) = last else {
-            // The start landed and the input did not: the turn never began.
-            self.add_input(input, t).await;
             return self.steps(t).await;
         };
         // A resumed turn says nothing to the model about the stop. A note
@@ -122,4 +128,28 @@ impl Agent {
             .collect();
         (redo, pending[first..].to_vec())
     }
+}
+
+/// The parts of `input` still to land when a run's `messages` are its
+/// first parts and nothing else (each part lands as one message, a
+/// sender's with no nudge, a note as the loop's guard): the rest, possibly
+/// none. None when the messages are anything more (the turn went on past
+/// its input).
+fn unlanded(messages: &[Message], input: &TurnInput) -> Option<TurnInput> {
+    let parts = input.parts();
+    if messages.len() >= parts.len() && !messages.is_empty() {
+        return None;
+    }
+    let is_part = |(m, part): (&Message, &InputPart)| match (m, part) {
+        (Message::User(u), InputPart::Message(text)) => u.nudge.is_none() && u.content == *text,
+        (Message::User(u), InputPart::Note(text)) => {
+            u.nudge == Some(Nudge::Guard) && u.content == *text
+        }
+        _ => false,
+    };
+    messages
+        .iter()
+        .zip(parts)
+        .all(is_part)
+        .then(|| parts[messages.len()..].iter().cloned().collect())
 }

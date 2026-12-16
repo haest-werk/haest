@@ -112,6 +112,57 @@ async fn parts_in_another_order_or_of_another_kind_are_another_input() {
     assert_eq!(same.served, Served::Stored);
 }
 
+/// T177 B2: a process that stopped between two parts' records left a run
+/// whose messages are the input's first parts. Started again on the same
+/// input, the rest lands before the model is asked: the human's message,
+/// last in a held turn, is never lost.
+#[tokio::test]
+async fn a_run_stopped_between_two_parts_lands_the_rest_on_the_same_input() {
+    let input = held_then_typed();
+    let key = RunKey::new("job");
+    let note = Message::User(crate::messages::UserMessage::nudged(
+        "held for you:",
+        Nudge::Guard,
+    ));
+    let store = MemoryRunStore::new();
+    let sink = crate::run::RunStore::sink(&store, &key);
+    for record in [
+        SessionRecord::Run {
+            t: 1,
+            key: key.clone(),
+            input_hash: turn_input_hash(&input),
+            base: 0,
+        },
+        SessionRecord::Message {
+            t: 2,
+            n: None,
+            message: note,
+        },
+    ] {
+        sink.append(&record);
+    }
+
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let run = (agent.run_durable(&key, input, &mut no_events()).await).unwrap();
+    assert_eq!(run.served, Served::Resumed);
+    let asked = &p.requests()[0].messages;
+    let users: Vec<_> = (asked.iter())
+        .filter_map(|m| match m {
+            Message::User(u) => Some((u.content.as_str(), u.nudge)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        users,
+        [
+            ("held for you:", Some(Nudge::Guard)),
+            ("<task-notification>job 1 ended</task-notification>", None),
+            ("what happened?", None),
+        ]
+    );
+}
+
 /// A single sender's message hashes as its text did before inputs had
 /// parts, so a run an older haest started on a text still matches it.
 #[test]
