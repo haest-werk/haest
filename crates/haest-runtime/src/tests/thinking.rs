@@ -96,10 +96,9 @@ fn gateway() -> CustomProviders {
 /// What two turns at `effort = off` on `spec` send over the wire (each
 /// request's `thinking` and `output_config`), and how many lines the human
 /// heard: the provider is the one `spec` resolves to, with `providers` as
-/// providers.json, and only the HTTP client is a fake. Each turn ends on a
-/// text reply and gets the quiet nudge: two requests a turn.
+/// providers.json, and only the HTTP client is a fake.
 async fn off_on(spec: &str, providers: CustomProviders) -> (Vec<Value>, usize) {
-    let http = FakeHttp::new([answered(), answered(), answered(), answered()]);
+    let http = FakeHttp::new([answered(), answered()]);
     let settings = Settings {
         model_spec: spec.into(),
         effort: Some(Effort::Off),
@@ -142,7 +141,7 @@ async fn effort_off_on_a_claude_model_that_cannot_stop_thinking_sends_low_and_sa
         ("gateway:claude-opus-5-5", gateway()),
     ] {
         let (sent, told) = off_on(spec, providers).await;
-        if sent != vec![low.clone(); 4] || told != 1 {
+        if sent != [low.clone(), low.clone()] || told != 1 {
             wrong.push(format!("{spec}: sent {sent:?}, told {told} time(s)"));
         }
     }
@@ -162,7 +161,7 @@ async fn effort_off_still_turns_thinking_off_where_the_model_can() {
         ("gateway:claude-haiku-5-5", gateway()),
     ] {
         let (sent, told) = off_on(spec, providers).await;
-        if sent != vec![off.clone(); 4] || told != 0 {
+        if sent != [off.clone(), off.clone()] || told != 0 {
             wrong.push(format!("{spec}: sent {sent:?}, told {told} time(s)"));
         }
     }
@@ -184,8 +183,7 @@ async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_models_de
         (unknown, None, 32_000),
         (unknown, Some(0), 32_000),
     ] {
-        // The turn's answer, then the reply to its quiet nudge.
-        let http = FakeHttp::new([answered(), answered()]);
+        let http = FakeHttp::new([answered()]);
         let mut settings = Settings {
             model_spec: spec.into(),
             ..hardcoded()

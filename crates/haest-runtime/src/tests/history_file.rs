@@ -53,11 +53,7 @@ async fn on_disk_with(
     let path = std::env::var("PATH").unwrap_or_default();
     let world = World::disk(ChildEnv::new([("PATH", path)]));
     let model = ScriptedProvider::new([]);
-    let inputs = more(
-        RuntimeInputs::new(settings, world)
-            .with_providers(crate::testkit::unnudged())
-            .with_models(model.resolver()),
-    );
+    let inputs = more(RuntimeInputs::new(settings, world).with_models(model.resolver()));
     let rt = build(inputs, Recorded::default(), Deny, opts)
         .await
         .unwrap();

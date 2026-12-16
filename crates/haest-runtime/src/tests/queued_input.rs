@@ -130,12 +130,11 @@ async fn second_sent_mid_turn(queued_input: QueuedInput) -> (Vec<Message>, usize
     (history, model.calls.load(Ordering::SeqCst))
 }
 
-/// What the person's messages in the history say, in order (not the
-/// loop's own: each turn here ends on text and gets the quiet nudge).
+/// What the history's user messages say, in order.
 fn said(history: &[Message]) -> Vec<&str> {
     (history.iter())
         .filter_map(|m| match m {
-            Message::User(u) if u.nudge.is_none() => Some(u.content.as_str()),
+            Message::User(u) => Some(u.content.as_str()),
             _ => None,
         })
         .collect()
@@ -148,10 +147,7 @@ fn said(history: &[Message]) -> Vec<&str> {
 async fn steered_a_persons_input_sent_mid_turn_joins_it_through_the_mods() {
     let (history, calls) = second_sent_mid_turn(QueuedInput::Steer).await;
     assert_eq!(said(&history), ["[REWRITTEN] first", "[REWRITTEN] second"]);
-    assert_eq!(
-        calls, 3,
-        "one turn: the Read, the answer to both, the nudge's reply"
-    );
+    assert_eq!(calls, 2, "one turn: the Read, then the answer to both");
 }
 
 /// `after_turn`: the input waits for the turn to end and runs as a turn
@@ -160,10 +156,7 @@ async fn steered_a_persons_input_sent_mid_turn_joins_it_through_the_mods() {
 async fn after_turn_a_persons_input_sent_mid_turn_runs_as_its_own_turn() {
     let (history, calls) = second_sent_mid_turn(QueuedInput::AfterTurn).await;
     assert_eq!(said(&history), ["[REWRITTEN] first", "[REWRITTEN] second"]);
-    assert_eq!(
-        calls, 5,
-        "the first turn's three calls (its nudge's reply last), then the second's two"
-    );
+    assert_eq!(calls, 3, "the first turn's two calls, then the second's");
     let answered =
         (history.iter()).position(|m| matches!(m, Message::Assistant(a) if a.text() == "ok"));
     let second = (history.iter())

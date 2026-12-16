@@ -47,9 +47,8 @@ fn delegates() -> FakeReply {
     FakeReply::sse(chat_sse(&[chunk(call, Some("tool_calls"))]))
 }
 
-/// The Chat Completions turn: main delegates; the subagent answers (and
-/// its quiet nudge); main answers (and its quiet nudge). Spare replies
-/// answer any other call.
+/// The Chat Completions turn: main delegates; the subagent answers; main
+/// answers. Spare replies answer any other call.
 fn chat_turn() -> Vec<FakeReply> {
     [delegates()]
         .into_iter()

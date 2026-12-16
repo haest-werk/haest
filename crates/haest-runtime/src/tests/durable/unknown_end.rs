@@ -25,7 +25,6 @@ async fn a_stopped_turn_whose_end_cannot_be_read_is_kept_and_said() {
         let disk = Faulty::new();
         let model = ScriptedProvider::new([error_answer("the stream broke")]);
         let inputs = RuntimeInputs::new(waits::durable(), World::files(disk.clone()))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver());
         let built = build(inputs, Recorded::default(), Deny, BuildOptions::default());
         let mut rt = built.await.unwrap();

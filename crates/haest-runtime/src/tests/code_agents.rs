@@ -125,9 +125,7 @@ pub(super) fn settings(caps: SubagentCaps) -> Settings {
 
 pub(super) async fn built(settings: Settings, model: &Fan) -> Runtime<Recorded> {
     let fs = Arc::new(MemFs::new());
-    let inputs = RuntimeInputs::new(settings, World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(model.resolver());
     build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap()

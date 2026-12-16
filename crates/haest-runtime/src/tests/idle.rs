@@ -40,8 +40,6 @@ fn pinged(read: u64, wrote: u64) -> Value {
 async fn an_idle_session_keeps_mains_cache_warm_until_a_ping_writes() {
     let http = FakeHttp::new([
         FakeReply::sse(answered()),
-        // The reply to the turn's quiet nudge.
-        FakeReply::sse(answered()),
         FakeReply::json(&pinged(900, 0)),
         FakeReply::json(&pinged(0, 900)),
     ]);
@@ -76,12 +74,8 @@ async fn an_idle_session_keeps_mains_cache_warm_until_a_ping_writes() {
     let caps: Vec<Value> = (http.requests().iter())
         .map(|r| r.json_body()["max_tokens"].clone())
         .collect();
-    assert_eq!(
-        caps.len(),
-        4,
-        "the turn's two calls, then two pings: {caps:?}"
-    );
-    assert_eq!(caps[2..], [json!(0), json!(0)]);
+    assert_eq!(caps.len(), 3, "the turn, then two pings: {caps:?}");
+    assert_eq!(caps[1..], [json!(0), json!(0)]);
     let mut warnings = Vec::new();
     while let Some(frame) = sub.recv().await {
         if let Body::Wire(Outbound::Notice {

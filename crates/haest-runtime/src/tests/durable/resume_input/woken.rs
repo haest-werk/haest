@@ -112,7 +112,6 @@ async fn a_stop_while_the_waits_end_is_written_keeps_the_input_from_running() {
         let model =
             ScriptedProvider::new([tool_answer(&[("w1", "Wait", wait)]), text_answer("read it")]);
         let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver());
         let built = crate::build(
             inputs,
@@ -163,7 +162,6 @@ async fn what_the_gate_held_is_held_again_when_a_waiting_turn_is_stopped() {
             text_answer("answered again"),
         ]);
         let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver());
         let built = crate::build(
             inputs,

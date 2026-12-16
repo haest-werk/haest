@@ -108,7 +108,6 @@ pub(super) async fn built_over(
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let inputs = RuntimeInputs::new(settings(durable), World::files(fs))
-        .with_providers(crate::testkit::unnudged())
         .with_models(models)
         .with_mod(hang.clone());
     let opts = BuildOptions {

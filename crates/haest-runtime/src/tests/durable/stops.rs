@@ -194,7 +194,6 @@ async fn a_member_print_mode_stopped_is_counted_and_waited_for_at_the_quit() {
     let roles = Roles::new([spawn(true), say("carry on")], []);
     let model = Lagging(roles.clone());
     let inputs = RuntimeInputs::new(settings(), World::files(fs.clone()))
-        .with_providers(crate::testkit::unnudged())
         .with_models(move |_: &str| Ok(ResolvedModel::new(model.clone(), "m")));
     let ui = Arc::new(Recorded::default());
     let mut rt = build(inputs, ui, Deny, BuildOptions::default())
@@ -253,7 +252,6 @@ async fn with_durable_off_the_quit_does_not_wait_for_a_stopped_subagent() {
         ..settings()
     };
     let inputs = RuntimeInputs::new(settings, World::files(fs.clone()))
-        .with_providers(crate::testkit::unnudged())
         .with_models(move |_: &str| Ok(ResolvedModel::new(model.clone(), "m")));
     let ui = Arc::new(Recorded::default());
     let mut rt = build(inputs, ui, Deny, BuildOptions::default())

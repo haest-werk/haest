@@ -99,9 +99,7 @@ impl Home {
     }
 
     /// The provider `local` (an OpenAI-compatible server at `model`), its key
-    /// read from `LOCAL_KEY`: run with `-m local:m` and [`LOCAL_KEY`]. Its
-    /// `m` gets no quiet nudge (`nudgeTextEnd`), so a script needs no reply
-    /// to one.
+    /// read from `LOCAL_KEY`: run with `-m local:m` and [`LOCAL_KEY`].
     pub(crate) fn serve(&self, model: &FakeModel) {
         self.serve_at(&model.url());
     }
@@ -114,7 +112,6 @@ impl Home {
             "type": "openai",
             "baseURL": format!("{url}/v1"),
             "apiKeyEnv": "LOCAL_KEY",
-            "nudgeTextEnd": {"m": false},
         }});
         std::fs::write(dir.join("providers.json"), providers.to_string()).unwrap();
     }

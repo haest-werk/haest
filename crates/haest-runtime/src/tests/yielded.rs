@@ -19,8 +19,8 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
-/// A conversation in `dir` on `model`, nudged as every model is by
-/// default, with real Bash whose calls yield at 300 ms; `durable` turns or
+/// A conversation in `dir` on `model`, a Muse one (a model the quiet nudge
+/// is on for), with real Bash whose calls yield at 300 ms; `durable` turns or
 /// not. Built as print mode builds it: it settles once nothing is due.
 async fn print_mode(dir: &Path, model: &ScriptedProvider, durable: bool) -> Runtime<Arc<Recorded>> {
     let settings = Settings {

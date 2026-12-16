@@ -145,9 +145,7 @@ async fn without_the_settings_there_is_no_file_and_no_note() {
         ..Settings::bare("/w", "/h")
     };
     let fs = haest_core::fs::MemFs::from_files([("/w/a.txt", "hi")]);
-    let inputs = RuntimeInputs::new(settings, World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();

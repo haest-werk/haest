@@ -220,9 +220,8 @@ async fn mod_reload_auto_runs_a_changed_mod_file_from_the_next_model_call() {
         ..hardcoded()
     };
     let model = ScriptedProvider::new([text_answer("ok")]);
-    let inputs = RuntimeInputs::new(settings, World::files(files.clone()))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs =
+        RuntimeInputs::new(settings, World::files(files.clone())).with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
@@ -251,9 +250,8 @@ async fn a_conversation_on_the_hosts_own_models_needs_no_key_and_no_network() {
         model_spec: "anthropic:claude-opus-5-5".into(),
         ..hardcoded()
     };
-    let inputs = RuntimeInputs::new(settings, World::files(MemFs::new()))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs =
+        RuntimeInputs::new(settings, World::files(MemFs::new())).with_models(model.resolver());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .expect("no key is needed: the host's models serve the spec");

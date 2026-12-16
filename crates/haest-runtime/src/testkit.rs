@@ -17,33 +17,6 @@ pub(crate) fn settings() -> Settings {
     Settings::bare("/w", "/h")
 }
 
-/// The models these tests run on a host's own resolver
-/// ([`RuntimeInputs::with_models`](crate::RuntimeInputs::with_models)):
-/// the default, the scripted ones, and those a test switches to. A test on
-/// a model not listed here is nudged at its turn's end; with no reply
-/// scripted for that, the scripted provider answers "out of script on the
-/// quiet nudge": add the model here.
-const RUN_ON: [&str; 10] = [
-    haest_settings::DEFAULT_MODEL,
-    "scripted:m",
-    "scripted:other",
-    "scripted:cheap",
-    "scripted:named",
-    "scripted:main",
-    "anthropic:claude-opus-5-5",
-    "anthropic:claude-haiku-5-5",
-    "openai:gpt-5.5",
-    "openrouter:openai/gpt-5.5",
-];
-
-/// providers.json entries that turn the quiet nudge off for [`RUN_ON`]: a
-/// test on its own models that is not about how a turn ends scripts no
-/// reply to it. The nudge's own tests leave it on (tests/nudge.rs, and a
-/// model these do not name).
-pub(crate) fn unnudged() -> haest_providers::CustomProviders {
-    haest_providers::testing::unnudged(RUN_ON)
-}
-
 /// Keeps what the runtime warned about, what it told the human, each
 /// compaction it reported (manual, context before), and each time it said
 /// a compaction runs (true) or ended (false).
@@ -91,8 +64,7 @@ impl Ui for Recorded {
     }
 }
 
-/// A host on these settings; its session file is in memory, and the quiet
-/// nudge is off for [`RUN_ON`]. Needs a tokio runtime.
+/// A host on these settings; its session file is in memory. Needs a tokio runtime.
 pub(crate) fn hooks(settings: Settings) -> (RuntimeHooks, Arc<Recorded>) {
     hooks_on(settings, MemFs::new())
 }
@@ -109,7 +81,7 @@ pub(crate) fn hooks_on(
         ui.clone(),
         haest_core::remedy::Remedies::default(),
         store,
-        CatalogFacts::new(unnudged()),
+        CatalogFacts::default(),
         fs.into(),
     );
     (hooks, ui)

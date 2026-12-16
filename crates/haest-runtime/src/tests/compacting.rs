@@ -59,9 +59,7 @@ async fn one_turn_in(hub: &Hub) -> SessionHandle<Runtime<HubUi>> {
         Ok(ResolvedModel::new(model.clone(), "m"))
     };
     let world = World::files(Arc::new(MemFs::new()));
-    let inputs = RuntimeInputs::new(hardcoded(), world)
-        .with_providers(crate::testkit::unnudged())
-        .with_models(resolve);
+    let inputs = RuntimeInputs::new(hardcoded(), world).with_models(resolve);
     let rt = build(
         inputs,
         HubUi::new(hub.clone()),

@@ -91,9 +91,7 @@ async fn built(settings: Settings, model: &Model) -> Result<Runtime<Recorded>, B
         }),
     };
     let world = World::files(Arc::new(MemFs::new()));
-    let inputs = RuntimeInputs::new(settings, world)
-        .with_providers(crate::testkit::unnudged())
-        .with_models(resolve);
+    let inputs = RuntimeInputs::new(settings, world).with_models(resolve);
     build(inputs, Recorded::default(), Deny, BuildOptions::default()).await
 }
 

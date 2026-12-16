@@ -67,9 +67,7 @@ async fn built_over(fs: Arc<MemFs>, opts: BuildOptions) -> Runtime<Recorded> {
         ..Settings::bare("/w", "/h")
     };
     let resolve = move |_: &str| Ok::<_, ModelError>(ResolvedModel::new(Model, "m"));
-    let inputs = RuntimeInputs::new(settings, World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(resolve);
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(resolve);
     build(inputs, Recorded::default(), Deny, opts)
         .await
         .unwrap()

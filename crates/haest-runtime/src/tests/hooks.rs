@@ -102,7 +102,6 @@ async fn a_claude_code_hook_script_from_the_config_refuses_rm_rf() {
     ]);
     let witness = Witness::default();
     let inputs = RuntimeInputs::new(settings, world)
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_hook_settings(hooks)
         .with_mod(witness.clone());
@@ -158,7 +157,6 @@ async fn a_turn_end_command_from_the_config_keeps_the_turn_going_once() {
     let (settings, world) = on_disk(dir.path());
     let model = ScriptedProvider::new([text_answer("done"), text_answer("tests pass")]);
     let inputs = RuntimeInputs::new(settings, world)
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_hook_settings(setting(
             json!({ "turn.end": [{ "command": "sh once.sh" }] }),
@@ -184,7 +182,6 @@ async fn a_url_hook_from_the_config_is_posted_the_event() {
     }] }));
     let model = ScriptedProvider::new([text_answer("done")]);
     let inputs = RuntimeInputs::new(hardcoded(), World::files(Arc::new(MemFs::new())))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_hook_settings(hooks);
     let mut rt = built(inputs).await;
@@ -219,7 +216,6 @@ async fn a_url_hook_goes_through_the_hosts_client() {
     let hooks = setting(json!({ "prompt.submit": [{ "url": "https://review.example/prompt" }] }));
     let model = ScriptedProvider::new([text_answer("done")]);
     let inputs = RuntimeInputs::new(hardcoded(), World::files(Arc::new(MemFs::new())))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_http(client.clone())
         .with_hook_settings(hooks);
@@ -239,7 +235,6 @@ async fn a_command_hook_where_no_process_starts_is_left_out_and_said() {
     }));
     let model = ScriptedProvider::new([text_answer("done")]);
     let inputs = RuntimeInputs::new(hardcoded(), World::files(Arc::new(MemFs::new())))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_http(client.clone())
         .with_hook_settings(hooks);
@@ -281,7 +276,6 @@ async fn a_stop_while_prompt_submit_has_the_text_keeps_it_from_running() {
             setting(json!({ "prompt.submit": [{ "url": "https://review.example/prompt" }] }));
         let model = ScriptedProvider::new([text_answer("done")]);
         let inputs = RuntimeInputs::new(hardcoded(), World::files(Arc::new(MemFs::new())))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver())
             .with_http(client.clone())
             .with_hook_settings(hooks);

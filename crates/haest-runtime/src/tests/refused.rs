@@ -96,7 +96,6 @@ async fn conversation(
     resume: Resume,
 ) -> Runtime<Recorded> {
     let inputs = RuntimeInputs::new(settings, World::files(fs.clone()))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_mod(Watch(counts.clone()));
     let opts = BuildOptions {

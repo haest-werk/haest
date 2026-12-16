@@ -134,9 +134,8 @@ impl Conversations for FakeHost {
 /// `$/cancel_request` and verify the prompt ends promptly as `Cancelled`.
 async fn cancel_compact(cooperative: bool, use_request_cancel: bool) {
     let started = Arc::new(Notify::new());
-    // Each of the 4 turns: its answer, then the reply to its quiet nudge.
     let provider = Arc::new(BlockOnCompact {
-        quick: 8,
+        quick: 4,
         cooperative,
         calls: AtomicUsize::new(0),
         started: started.clone(),

@@ -117,9 +117,7 @@ async fn built(fs: Arc<MemFs>, opts: BuildOptions, model: &Model) -> Runtime<Rec
         Some(id) => Ok(ResolvedModel::new(model.clone(), id)),
         None => Err(ModelError::BadSpec { spec: spec.into() }),
     };
-    let inputs = RuntimeInputs::new(settings, World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(resolve);
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(resolve);
     build(inputs, Recorded::default(), Deny, opts)
         .await
         .unwrap()

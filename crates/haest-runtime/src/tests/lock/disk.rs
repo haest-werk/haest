@@ -35,7 +35,6 @@ impl Scratch {
         };
         let model = ScriptedProvider::new([]);
         let inputs = RuntimeInputs::new(settings, World::disk(ChildEnv::default()))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver());
         let opts = BuildOptions {
             resume,

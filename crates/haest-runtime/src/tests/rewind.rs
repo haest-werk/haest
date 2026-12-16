@@ -27,9 +27,7 @@ async fn built(
     model: &ScriptedProvider,
     resume: Resume,
 ) -> Runtime<Recorded> {
-    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs)).with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()

@@ -29,10 +29,6 @@
 //! # }
 //! ```
 
-mod unnudged;
-
-pub use unnudged::unnudged;
-
 use std::{
     collections::VecDeque,
     fmt,

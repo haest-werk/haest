@@ -46,7 +46,6 @@ async fn a_ring_before_its_time_arms_the_wait_again_until_the_wall_clock_gets_th
     ]);
     let early = Early(Arc::default(), wall);
     let inputs = RuntimeInputs::new(durable(), World::files(fs.clone()))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver())
         .with_waker(early.clone());
     let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
@@ -122,7 +121,6 @@ async fn a_conversation_that_ends_while_it_waits_disarms_its_alarm_once() {
         let model = waits(json!({"seconds": 3600, "reason": "an hour"}));
         let kept = Kept::default();
         let inputs = RuntimeInputs::new(durable(), World::files(fs.clone()))
-            .with_providers(crate::testkit::unnudged())
             .with_models(model.resolver())
             .with_waker(kept.clone());
         let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
@@ -158,7 +156,6 @@ async fn built_on_disk(
     resume: Resume,
 ) -> Result<Runtime<Recorded>, BuildError> {
     let inputs = RuntimeInputs::new(on_disk(dir), World::disk(ChildEnv::default()))
-        .with_providers(crate::testkit::unnudged())
         .with_models(model.resolver());
     let opts = BuildOptions {
         resume,

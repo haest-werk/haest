@@ -161,7 +161,6 @@ async fn built(path: Path, free: &Arc<Notify>) -> Runtime<Recorded> {
         path,
     };
     let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
-        .with_providers(crate::testkit::unnudged())
         .with_models(resolve)
         .with_mod(frees);
     build(inputs, Recorded::default(), Deny, BuildOptions::default())

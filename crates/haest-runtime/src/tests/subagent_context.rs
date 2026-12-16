@@ -108,9 +108,7 @@ async fn run(settings: Settings) -> Vec<Call> {
     };
     let files = MemFs::from_files([("/w/AGENTS.md", RULE)]);
     let world = World::files(Arc::new(files));
-    let inputs = RuntimeInputs::new(settings, world)
-        .with_providers(crate::testkit::unnudged())
-        .with_models(resolve);
+    let inputs = RuntimeInputs::new(settings, world).with_models(resolve);
     let mut rt: Runtime<Recorded> =
         build(inputs, Recorded::default(), Deny, BuildOptions::default())
             .await

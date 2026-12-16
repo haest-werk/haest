@@ -23,10 +23,7 @@ use haest_settings::{BuiltinTools, CacheSettings, Settings};
 use serde_json::json;
 use tokio::time::sleep;
 
-use crate::{
-    BuildOptions, HubUi, Runtime, RuntimeInputs, World, build,
-    testkit::{Deny, unnudged},
-};
+use crate::{BuildOptions, HubUi, Runtime, RuntimeInputs, World, build, testkit::Deny};
 
 /// What one pre-warm costs.
 const PING_USD: f64 = 0.01;
@@ -114,9 +111,8 @@ async fn runtime(model: &Model) -> Runtime<HubUi> {
         Some((_, id)) => Ok(ResolvedModel::new(served.clone(), id)),
         None => Err(ModelError::BadSpec { spec: spec.into() }),
     };
-    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
-        .with_providers(unnudged())
-        .with_models(resolve);
+    let inputs =
+        RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new()))).with_models(resolve);
     build(
         inputs,
         HubUi::new(Hub::new("s1")),

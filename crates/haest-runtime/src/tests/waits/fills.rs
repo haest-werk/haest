@@ -117,9 +117,7 @@ impl Fs for Fills {
 
 /// A durable conversation over `fs` whose model answers from `model`.
 pub(super) async fn over(fs: Fills, model: &ScriptedProvider) -> Runtime<Recorded> {
-    let inputs = RuntimeInputs::new(durable(), World::files(fs))
-        .with_providers(crate::testkit::unnudged())
-        .with_models(model.resolver());
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
     build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap()
