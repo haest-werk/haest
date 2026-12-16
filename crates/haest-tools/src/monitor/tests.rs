@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use haest_core::tool::Tool;
+use haest_core::{testing::task_notifications, tool::Tool};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -28,12 +28,13 @@ async fn monitor(r: &Rig, command: &str, timeout: u64) -> String {
     id
 }
 
-/// Every notice until one names `id` as ended (or HANG_MS pass).
+/// Every notice until one says `id` ended (or HANG_MS pass): its block has
+/// a status, which an event's has not.
 async fn notices_to_end(notices: &mut UnboundedReceiver<String>, id: &str) -> Vec<String> {
     let mut all = Vec::new();
     let wait = Duration::from_millis(HANG_MS);
     while let Ok(Some(n)) = tokio::time::timeout(wait, notices.recv()).await {
-        let ended = n.lines().count() == 1 && n.contains(id);
+        let ended = (task_notifications(&n).iter()).any(|b| b.task_id == id && b.status.is_some());
         all.push(n);
         if ended {
             break;
