@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     RuntimeHooks, SessionFileError,
     hooks::Compact,
-    inbox::{InboxQueue, says_whose},
+    inbox::{InboxQueue, whose_part},
     main_input::MainInput,
     mods,
     store::{new_session, record_start},
@@ -346,9 +346,7 @@ impl<U> Runtime<U> {
                 tokio::select! {
                     end = &mut run => break end,
                     Some(text) = inbox.arrival() => {
-                        for part in says_whose(text.into()) {
-                            control.steer(part);
-                        }
+                        control.steer(whose_part(text.into()));
                     }
                 }
             }

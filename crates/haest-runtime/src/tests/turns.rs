@@ -1,10 +1,12 @@
 //! A host's turns and its end, through the runtime's own methods: what the
 //! inbox's gate holds rides in with the human's next turn ([`held`]), a
 //! tool with side effects starts with its call in the session file
-//! ([`session_file`]), shut_down leaves nothing running, and the cache
-//! setting reaches the model call.
+//! ([`session_file`]), each message's event names its number in the file
+//! ([`numbered`]), shut_down leaves nothing running, and the cache setting
+//! reaches the model call.
 
 mod held;
+mod numbered;
 mod session_file;
 
 use std::sync::{Arc, Mutex};

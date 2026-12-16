@@ -317,9 +317,7 @@ pub mod __private {
     /// around a turn that carries a stamp, and tells a turn that reads like
     /// one.
     pub mod anvil {
-        pub use crate::anvil::stamp::{
-            NOT_THE_HUMANS, claims_an_answer, human_answers, split_frame, unframed,
-        };
+        pub use crate::anvil::stamp::{claims_an_answer, split_frame, unframed};
     }
 
     /// The part of [`approval_text`](crate::approval_text)'s escape that

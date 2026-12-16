@@ -14,9 +14,11 @@ use crate::RuntimeHooks;
 /// run's job's end told, only once main has it.
 ///
 /// An event whose message the session file holds names it by its number
-/// there ([`EventSink::emit_numbered`]): the loop writes a message, then
-/// emits its event, so the last one written is the event's when the two
-/// say the same (an answer that was never sent is emitted, never written).
+/// there ([`EventSink::emit_numbered`]): the loop writes messages, then
+/// emits their events in the same order (one step's input can be several
+/// messages written before the first event), so an event is the oldest
+/// waiting message that says the same (an answer that was never sent is
+/// emitted, never written).
 pub(super) struct TakenIn<'a> {
     pub(super) hooks: &'a RuntimeHooks,
     pub(super) subagents: &'a SubagentHub,
@@ -39,8 +41,8 @@ impl TakenIn<'_> {
         if !holds_message {
             return None;
         }
-        let (number, message) = self.hooks.take_numbered()?;
-        says_the_same(ev, &message).then_some(number)
+        self.hooks
+            .take_numbered(|message| says_the_same(ev, message))
     }
 }
 

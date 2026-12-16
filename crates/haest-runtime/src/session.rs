@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    AgentControl, Effort, EventSink, Message, TurnInput, TurnOutcome, compaction::CompactionResult,
-    error::BoxError, session::RewindError, task_board::Task,
+    AgentControl, Effort, EventSink, InputPart, Message, TurnInput, TurnOutcome,
+    compaction::CompactionResult, error::BoxError, session::RewindError, task_board::Task,
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
@@ -26,7 +26,7 @@ use haest_wire::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui, ui::compacted_line};
+use crate::{Runtime, Ui, inbox::whose_part, ui::compacted_line};
 
 /// The mods' `prompt.submit`, as the session driver's rewriter.
 struct ModsPrompt(Mods);
@@ -127,6 +127,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// The inbox's gate (the `max_agent_turns` setting).
     fn gate_agent(&mut self, input: TurnInput) -> Option<TurnInput> {
         self.inbox.agent_turn(input)
+    }
+
+    /// As between turns: a message that reads like the human's ANVIL
+    /// answer opens with a line that says it is not theirs.
+    fn steered_agent(text: String) -> InputPart {
+        whose_part(text.into())
     }
 
     /// The next arrival in the inbox, or (feature `durable`) the alarm of a

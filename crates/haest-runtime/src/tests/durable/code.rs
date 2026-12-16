@@ -207,7 +207,7 @@ async fn a_killed_turns_program_asks_no_subagent_that_answered_again() {
     let second = Briefs::new([text_answer("thanks")], false);
     let (mut rt, _) = built(&disk, &second, false, Resume::Id(id.clone())).await;
     let input = rt.next_agent_turn().expect("the killed turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     rt.shut_down().await;
     assert_eq!(second.asked(), ["slow"], "only the one cut off is asked");
@@ -255,7 +255,7 @@ async fn a_suspended_turns_program_asks_no_subagent_that_answered_again() {
     let second = Briefs::new([text_answer("thanks")], false);
     let (mut rt, _) = built(&fs, &second, false, Resume::Id(id.clone())).await;
     let input = rt.next_agent_turn().expect("the suspended turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     rt.shut_down().await;
     assert_eq!(second.asked(), ["slow"], "only the one cut off is asked");
@@ -329,7 +329,7 @@ async fn a_killed_sessions_program_in_the_background_is_taken_on_and_main_hears_
         .expect("the program ends");
     let mut turns = 0;
     while let Some(input) = rt.next_agent_turn() {
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.stop_reason, StopReason::EndTurn);
         turns += 1;
     }

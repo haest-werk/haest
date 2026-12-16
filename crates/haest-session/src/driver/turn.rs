@@ -266,7 +266,7 @@ impl<D: Driven> Driver<D> {
                 // did no longer waits (the turn's own prompt changes nothing).
                 () = entered.notified() => say!(),
                 Some((input, done)) = steering.next(), if !steering.is_empty() => {
-                    steered.push(steer(control, input, done));
+                    steered.push(steer::<D>(control, input, done));
                     // Its text waits in the control now (Snapshot::waiting):
                     // the count did not change, so say!() would not send it.
                     let now = now!();
@@ -330,7 +330,7 @@ impl<D: Driven> Driver<D> {
             tokio::select! {
                 biased;
                 Some((input, done)) = steering.next() => {
-                    left.steers.push(steer(control, input, done));
+                    left.steers.push(steer::<D>(control, input, done));
                 }
                 cmd = self.rx.recv() => match cmd {
                     Some(Command::Control { control: Control::Interrupt, reply }) => {

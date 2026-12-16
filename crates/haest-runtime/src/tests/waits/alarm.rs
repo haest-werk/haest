@@ -60,7 +60,7 @@ async fn a_ring_before_its_time_arms_the_wait_again_until_the_wall_clock_gets_th
     // The turn's end armed it; each of the two early rings armed it again.
     assert_eq!(*early.0.lock().unwrap(), 3);
     let input = rt.next_agent_turn().expect("the turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
 }
 

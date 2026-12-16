@@ -10,8 +10,6 @@
 //! function, so the event and its tests share it, and [`unframed`] reads it
 //! back, for a host that counts the stamps the human sent.
 
-use haest_core::Message;
-
 /// What the model reads before the fence, around the fence's width.
 const LEAD: [&str; 2] = [
     "The human answered an ANVIL block. Everything between the two lines of ",
@@ -40,27 +38,6 @@ pub(super) fn carries_stamp(text: &str) -> bool {
 /// whose it is before the model reads it.
 pub fn claims_an_answer(text: &str) -> bool {
     carries_stamp(text) || text.contains(LEAD[0])
-}
-
-/// haest's note right ahead of a message in a turn the human did not start
-/// that reads like their answer ([`claims_an_answer`]): a message of its
-/// own (the loop's, `Nudge::Guard`), never a line inside the one it is
-/// about, and the message after it is another program's, whatever its
-/// frame says.
-pub const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from the human:]";
-
-/// The text inside the frame of each user message in `history` that
-/// carries the human's ANVIL answer, oldest first ([`unframed`]): never the
-/// loop's own message, nor one right after haest's [`NOT_THE_HUMANS`] note.
-pub fn human_answers(history: &[Message]) -> impl Iterator<Item = &str> {
-    let before = std::iter::once(None).chain(history.iter().map(Some));
-    before.zip(history).filter_map(|(before, message)| {
-        let theirs = matches!(before, Some(Message::User(u)) if u.nudge.is_some() && u.content == NOT_THE_HUMANS);
-        match message {
-            Message::User(user) if !theirs && !message.from_loop() => unframed(&user.content),
-            _ => None,
-        }
-    })
 }
 
 /// `text` inside a backtick fence longer than any run of backticks in it, so

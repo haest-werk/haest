@@ -233,7 +233,10 @@ pub enum SessionRecord {
         t: u64,
         /// The run's key.
         key: RunKey,
-        /// The input's hash ([`input_hash`](crate::run::input_hash)).
+        /// The input's hash: an input of one sender's message hashes as
+        /// its text ([`input_hash`](crate::run::input_hash)); an input of
+        /// several parts, or of a note, hashes each part's kind and text,
+        /// in order, and matches no text's hash.
         input_hash: String,
         /// How many messages the history held when the run started.
         #[serde(default)]

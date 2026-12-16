@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use anvil_md::{Block, Fence, Kind, parse, read_turn};
 use haest::{
-    Message, StopReason, core::messages::last_answer, mods::__private::anvil::human_answers,
+    Message, StopReason, core::messages::last_answer, mods::__private::anvil::unframed,
     settings::AnvilKinds,
 };
 
@@ -196,11 +196,14 @@ impl LastAnswer {
 }
 
 /// The block ids the human answered in `history`: the `block=` of each
-/// stamp inside the frame of a user turn the human sent
-/// ([`human_answers`]: never another program's that haest's note marks),
-/// read as the crate writes one ([`read_turn`]).
+/// stamp inside the frame of a user turn, read as the crate writes one
+/// ([`read_turn`]).
 fn stamped(history: &[Message]) -> impl Iterator<Item = String> {
-    human_answers(history).flat_map(|text| {
+    let sent = history.iter().filter_map(|m| match m {
+        Message::User(user) => unframed(&user.content),
+        _ => None,
+    });
+    sent.flat_map(|text| {
         let turn = read_turn(text);
         let ids = turn.stamps().iter().map(|tag| tag.block().to_owned());
         ids.collect::<Vec<_>>()

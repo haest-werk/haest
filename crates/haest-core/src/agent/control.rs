@@ -233,16 +233,19 @@ impl AgentControl {
         self.inner.turn().cancel.is_some()
     }
 
-    /// How many inputs are queued ([`steer`](Self::steer)) and not yet read:
-    /// what [`take_queued`](Self::take_queued) would take.
+    /// How many senders' inputs are queued ([`steer`](Self::steer)) and not
+    /// yet read: the [`InputPart::Message`]s
+    /// [`take_queued`](Self::take_queued) would take. haest's notes about
+    /// them ([`InputPart::Note`]) wait with them, uncounted.
     pub fn queued(&self) -> usize {
         self.inner.queue().len()
     }
 
-    /// The texts of the inputs queued ([`steer`](Self::steer)) and not yet
-    /// read, oldest first: what a host lists as waiting to be read. An
-    /// input the loop took and has not landed yet is not among them (it
-    /// is out of the queue until it lands or goes back).
+    /// The texts of the senders' inputs queued ([`steer`](Self::steer))
+    /// and not yet read, oldest first: what a host lists as waiting to be
+    /// read, haest's notes left out. An input the loop took and has not
+    /// landed yet is not among them (it is out of the queue until it lands
+    /// or goes back).
     pub fn queued_texts(&self) -> Vec<String> {
         self.inner.queue().texts()
     }

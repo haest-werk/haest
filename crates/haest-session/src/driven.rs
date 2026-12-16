@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, AgentView, Effort, EventSink, Message, TurnInput, TurnOutcome,
+    Agent, AgentControl, AgentView, Effort, EventSink, InputPart, Message, TurnInput, TurnOutcome,
     error::BoxError, ledger::Ledger, session::RewindError,
 };
 use tokio_util::sync::CancellationToken;
@@ -237,13 +237,24 @@ pub trait Driven: Send + 'static {
 
     /// The gate another program's input passes: the input to run it with
     /// (a gate's own words ahead of it as haest's notes,
-    /// [`InputPart::Note`](haest_core::InputPart::Note), never inside its
+    /// [`InputPart::Note`], never inside its
     /// messages), or None when it is held until a person writes. A gate
     /// that holds input reports it in [`waiting`](Self::waiting) and in
     /// [`held`](Self::held), so every snapshot counts it. Default: never
     /// held.
     fn gate_agent(&mut self, input: TurnInput) -> Option<TurnInput> {
         Some(input)
+    }
+
+    /// Another program's `text` as it is steered into a running turn: the
+    /// input the turn reads at its next step. Such input passes no gate, so
+    /// this is where a host marks it as it would between turns
+    /// ([`gate_agent`](Self::gate_agent)). Default: `text` as it is.
+    fn steered_agent(text: String) -> InputPart
+    where
+        Self: Sized,
+    {
+        text.into()
     }
 
     /// Resolves when something arrives for a turn (a job ended, an agent

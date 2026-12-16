@@ -307,7 +307,7 @@ async fn a_suspended_turns_job_runs_on_and_the_resumed_session_takes_it_on() {
     assert!(jobs.kill("b1"));
     assert!(gone(pid).await, "the job runs on");
     let input = rt.next_agent_turn().expect("the suspended turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     let stopped = rt.shut_down().await;
     assert_eq!((stopped.jobs, stopped.released), (0, 0));
@@ -357,7 +357,7 @@ async fn a_job_that_ended_while_haest_was_gone_reaches_the_model_on_resume() {
     let second = ScriptedProvider::new([text_answer("on it"), text_answer("noted")]);
     let (mut rt, ui) = built(&dir, second.resolver(), Resume::Id(id)).await;
     while let Some(input) = rt.next_agent_turn() {
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.error, None, "{end:?}");
     }
     let told = notices(&second.requests());
@@ -413,7 +413,7 @@ async fn a_jobs_end_main_took_in_is_not_told_again_by_the_resume() {
     // Its end reaches main: steered into the turn, or a turn of its own.
     tokio::time::sleep(Duration::from_millis(200)).await;
     while let Some(input) = rt.next_agent_turn() {
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.error, None, "{end:?}");
     }
     let told = notices(&first.requests());
@@ -489,7 +489,7 @@ async fn a_subagents_job_runs_on_and_the_resumed_session_takes_it_on() {
     assert!(jobs.kill("b1"));
     assert!(gone(pid).await, "the job runs on");
     while let Some(input) = rt.next_agent_turn() {
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.stop_reason, StopReason::EndTurn);
     }
     rt.shut_down().await;
@@ -531,7 +531,7 @@ async fn a_resumed_turns_own_job_still_running_keeps_the_nudge_away() {
     let input = rt.next_agent_turn().expect("the suspended turn goes on");
     let mut guards = Vec::new();
     let end = rt
-        .run(&input, &mut |ev: LoopEvent| {
+        .run(input.clone(), &mut |ev: LoopEvent| {
             if let LoopEvent::Guard { text } = ev {
                 guards.push(text);
             }

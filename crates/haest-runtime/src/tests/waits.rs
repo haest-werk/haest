@@ -155,7 +155,7 @@ async fn a_wait_survives_a_restart_and_goes_on_once_its_time_comes() {
         .await
         .expect("the alarm rings once its time comes");
     let input = rt.next_agent_turn().expect("the turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     let asked = second.requests();
     assert_eq!(asked.len(), 1);
@@ -182,7 +182,7 @@ async fn a_wait_whose_time_passed_while_nothing_ran_goes_on_at_once() {
         .await
         .expect("an overdue alarm rings at once");
     let input = rt.next_agent_turn().expect("it goes on at once");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     wait_result(&second.requests()[0]);
 }
@@ -208,7 +208,7 @@ async fn an_event_wakes_its_wait_with_its_payload_kept_across_a_restart() {
     let second = ScriptedProvider::new([text_answer("deployed")]);
     let mut rt = built(&fs, durable(), &second, Resume::Id(id)).await;
     let input = rt.next_agent_turn().expect("the woken turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     let read = wait_result(&second.requests()[0]);
     assert!(

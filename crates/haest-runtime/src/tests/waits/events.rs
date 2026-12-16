@@ -25,7 +25,7 @@ async fn a_second_wait_under_a_repeated_call_id_waits_for_its_own_event() {
     assert_eq!(end.stop_reason, StopReason::Waiting);
     rt.wake("go", json!({"n": 1})).await.unwrap();
     let input = rt.next_agent_turn().expect("the first wait is over");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(
         end.stop_reason,
         StopReason::Waiting,
@@ -35,7 +35,7 @@ async fn a_second_wait_under_a_repeated_call_id_waits_for_its_own_event() {
     assert_eq!(rt.next_agent_turn(), None, "no second event, no turn");
     rt.wake("go", json!({"n": 2})).await.unwrap();
     let input = rt.next_agent_turn().expect("the second wait is over");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     let Some(Message::Tool(r)) = model.requests()[2].messages.last().cloned() else {
         panic!("the second Wait's result last");
@@ -54,7 +54,7 @@ async fn an_event_sent_again_before_the_turn_goes_on_is_refused_not_lost() {
     let again = rt.wake("deploy", json!({"build": 2})).await;
     assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
     let input = rt.next_agent_turn().expect("goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     let read = wait_result(&model.requests()[1]);
     assert!(
@@ -113,7 +113,7 @@ async fn a_payload_too_big_for_the_models_context_is_refused_and_the_turn_still_
         .await
         .unwrap();
     let input = rt.next_agent_turn().expect("goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("deploy.log"));
 }
@@ -146,7 +146,7 @@ async fn a_wait_after_a_compaction_is_not_woken_by_an_earlier_waits_event() {
     for n in 1..=7 {
         rt.wake("go", json!({ "n": n })).await.unwrap();
         let input = rt.next_agent_turn().expect("the wait is over");
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.stop_reason, StopReason::Waiting, "wait {n}");
         assert!(rt.waiting().is_some_and(|w| !w.woken), "wait {n} not woken");
     }
@@ -156,7 +156,7 @@ async fn a_wait_after_a_compaction_is_not_woken_by_an_earlier_waits_event() {
     rt.hooks().flush().await;
     rt.wake("go", json!({"n": 8})).await.unwrap();
     let input = rt.next_agent_turn().expect("the eighth wait is over");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::Waiting, "the ninth wait");
     let waiting = rt.waiting().cloned().expect("it waits");
     assert!(!waiting.woken, "no ninth event was sent");

@@ -29,13 +29,6 @@ impl InputPart {
             Self::Message(text) | Self::Note(text) => text,
         }
     }
-
-    /// The part's text, the part consumed.
-    pub fn into_text(self) -> String {
-        match self {
-            Self::Message(text) | Self::Note(text) => text,
-        }
-    }
 }
 
 impl From<String> for InputPart {
@@ -136,14 +129,6 @@ impl From<&str> for TurnInput {
 impl From<&String> for TurnInput {
     fn from(text: &String) -> Self {
         InputPart::from(text).into()
-    }
-}
-
-/// A copy, as `String` takes a `&String`: a host that keeps its input
-/// (to run again if no turn read it) hands in a reference.
-impl From<&TurnInput> for TurnInput {
-    fn from(input: &TurnInput) -> Self {
-        input.clone()
     }
 }
 

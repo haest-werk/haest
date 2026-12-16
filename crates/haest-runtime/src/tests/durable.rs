@@ -164,7 +164,7 @@ async fn a_durable_turn_stopped_after_a_side_effect_goes_on_without_running_it_a
     let input = rt
         .next_agent_turn()
         .expect("the stopped turn goes on first");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     assert_eq!(writes.count(), 1, "the Write that ran does not run again");
     let asked = second.requests();

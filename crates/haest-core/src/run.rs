@@ -187,9 +187,11 @@ impl fmt::Display for EffectKey {
     }
 }
 
-/// The hash a `run` record keeps of the run's input: 32 hex digits, the same
-/// in every process and every build. A second start whose input hashes
-/// differently is refused.
+/// The hash a `run` record keeps of a run whose input is one sender's
+/// message, `input`: 32 hex digits, the same in every process and every
+/// build. A second start whose input hashes differently is refused. An
+/// input of several parts, or of a haest note, is kept under a hash of
+/// each part's kind and text, which this never returns.
 pub fn input_hash(input: &str) -> String {
     hex128(&[b"input", input.as_bytes()])
 }

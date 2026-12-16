@@ -37,7 +37,7 @@ async fn a_wait_a_newer_haest_ended_goes_on_at_once() {
     let gone = rt.wake("deploy", Value::Null).await;
     assert!(matches!(gone, Err(WakeError::Woken)), "{gone:?}");
     let input = rt.next_agent_turn().expect("it goes on at once");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     let read = wait_result(&second.requests()[0]);
     assert!(

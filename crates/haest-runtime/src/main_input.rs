@@ -34,8 +34,8 @@ impl MainInput {
     }
 
     /// The human's `text` with what the gate `held` for it ahead of it,
-    /// each held message that reads like an ANVIL answer under haest's note
-    /// that it is not the human's ([`says_whose`]). The human's message
+    /// each held message that reads like an ANVIL answer opening with
+    /// haest's line that it is not the human's ([`says_whose`]). The human's message
     /// holds `text` alone, ANVIL-framed or not: the frame says the human
     /// entered what is inside it (the spec's section 8.1).
     pub(crate) fn human(text: &str, held: Held) -> Self {
@@ -48,6 +48,11 @@ impl MainInput {
     /// The whole of it, each part its own message.
     pub(crate) fn input(&self) -> &TurnInput {
         &self.input
+    }
+
+    /// The whole of it, consumed: for a caller that keeps no part of it.
+    pub(crate) fn into_input(self) -> TurnInput {
+        self.input
     }
 
     /// Nothing in it says anything: no part, or only empty ones.

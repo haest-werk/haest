@@ -27,7 +27,7 @@ async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits(
     full.store(false, Ordering::SeqCst);
     rt.wake("go", json!({"build": 8})).await.unwrap();
     let input = rt.next_agent_turn().expect("goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("\"build\":8"));
 }

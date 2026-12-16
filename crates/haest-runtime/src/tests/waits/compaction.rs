@@ -53,7 +53,7 @@ async fn a_compaction_while_a_turn_waits_leaves_its_call_open_and_the_event_reac
 
     rt.wake("go", json!({"build": 7})).await.unwrap();
     let input = rt.next_agent_turn().expect("the woken turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     assert!(wait_result(&model.requests()[3]).contains("\"build\":7"));
 }
@@ -77,7 +77,7 @@ async fn after_a_compaction_while_a_turn_waits_a_restart_still_finds_it_waiting(
     assert!(open(rt.agent().history()));
     rt.wake("go", json!({"build": 8})).await.unwrap();
     let input = rt.next_agent_turn().expect("the woken turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     let asked = second.requests();
     assert!(wait_result(asked.last().unwrap()).contains("\"build\":8"));
@@ -117,6 +117,6 @@ async fn a_wait_after_compacting_a_resumed_cut_off_call_goes_on() {
     turn_that_waits(&mut rt).await;
     rt.wake("go", json!({"build": 7})).await.unwrap();
     let input = rt.next_agent_turn().expect("the woken turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
 }

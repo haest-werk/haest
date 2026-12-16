@@ -4,7 +4,7 @@
 use std::{collections::VecDeque, fmt};
 
 use haest_core::{AgentControl, InputPart, TurnInput};
-use haest_mods::__private::anvil::{NOT_THE_HUMANS, claims_an_answer};
+use haest_mods::__private::anvil::claims_an_answer;
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -21,19 +21,33 @@ pub(crate) struct InboxSender {
     hooks: RuntimeHooks,
 }
 
-/// `input`, from someone other than the human, with haest's note that
-/// says whose it is right ahead of each message that reads like the
-/// human's ANVIL answer (another program sent the mod's frame, or a stamp,
-/// anywhere in it): the frame tells the model the human entered what is
-/// inside. The note is a message of its own, never a line inside the one
-/// it is about.
+/// The first line of a message from someone other than the human that
+/// reads like their ANVIL answer ([`says_whose`]).
+pub(crate) const NOT_THE_HUMANS: &str =
+    "[A message from another program or agent, not from the human:]";
+
+/// `input`, from someone other than the human, each message that reads
+/// like the human's ANVIL answer (another program sent the mod's frame, or
+/// a stamp, anywhere in it) opening with a line that says whose it is: the
+/// frame tells the model the human entered what is inside. The line is in
+/// the message, so nothing (a compaction, a rewind) parts it from what it
+/// is about, and a frame it opens with is no answer of the human's
+/// (`unframed` reads only a frame a message opens with). A message that
+/// opens with the line already keeps it once.
 pub(crate) fn says_whose(input: TurnInput) -> TurnInput {
-    let noted = input.into_iter().flat_map(|part| {
-        let claims = matches!(&part, InputPart::Message(text) if claims_an_answer(text));
-        let note = claims.then(|| InputPart::Note(NOT_THE_HUMANS.into()));
-        note.into_iter().chain([part])
-    });
-    noted.collect()
+    input.into_iter().map(whose_part).collect()
+}
+
+/// [`says_whose`] for one part.
+pub(crate) fn whose_part(part: InputPart) -> InputPart {
+    match part {
+        InputPart::Message(text)
+            if claims_an_answer(&text) && !text.starts_with(NOT_THE_HUMANS) =>
+        {
+            InputPart::Message(format!("{NOT_THE_HUMANS}\n\n{text}"))
+        }
+        part => part,
+    }
 }
 
 /// What the human sees of an arrival: the first line of a notice's summary
@@ -135,7 +149,7 @@ impl InboxQueue {
     /// message too: its frame holds the human's text alone, since it tells
     /// the model that is what they entered (the spec's section 8.1).
     pub fn human(&mut self, text: &str) -> TurnInput {
-        self.human_input(text).input().clone()
+        self.human_input(text).into_input()
     }
 
     /// [`human`](Self::human), keeping what the gate held: a turn that
@@ -157,10 +171,9 @@ impl InboxQueue {
     /// opens with haest's note on how many such turns ran in a row.
     ///
     /// A message that reads like the human's ANVIL answer (another program
-    /// sent the mod's frame, or a stamp, anywhere in it) gets haest's note
-    /// that says whose it is right ahead of it ([`NOT_THE_HUMANS`]): the
-    /// frame tells the model the human entered what is inside. Each note is
-    /// a message of its own, never a line inside the one it is about.
+    /// sent the mod's frame, or a stamp, anywhere in it) opens with a line
+    /// that says it is not the human's: the frame tells the model the human
+    /// entered what is inside.
     pub fn agent_turn(&mut self, input: impl Into<TurnInput>) -> Option<TurnInput> {
         Some(says_whose(self.gate.agent_turn(input)?))
     }

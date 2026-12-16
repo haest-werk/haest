@@ -181,7 +181,7 @@ async fn a_durable_turn_after_an_earlier_killed_plain_turn_resumes() {
     let (mut rt, ui) = built(&fs, true, m3.resolver(), &hang, Resume::Id(id.clone())).await;
     assert!(rt.unfinished_turn().is_some(), "the durable turn stopped");
     let input = rt.next_agent_turn().expect("it goes on first");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     rt.hooks().flush().await;
     assert_eq!(
         (end.stop_reason, end.error.clone()),
@@ -213,7 +213,7 @@ async fn a_turn_the_human_interrupted_is_not_gone_on_with_on_resume() {
     let (mut rt, _) = built(&fs, true, second.resolver(), &hang, Resume::Id(id)).await;
     let goes_on = rt.next_agent_turn();
     if let Some(input) = &goes_on {
-        let _ = rt.run(input, &mut |_: LoopEvent| {}).await;
+        let _ = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     }
     assert_eq!(
         (goes_on, second.requests().len()),
@@ -252,7 +252,7 @@ async fn a_turn_its_session_closed_on_is_gone_on_with_on_resume() {
     let second = ScriptedProvider::new([text_answer("went on")]);
     let (mut rt, _) = built(&fs, true, second.resolver(), &hang, Resume::Id(id)).await;
     let input = rt.next_agent_turn().expect("the closed-on turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert_eq!(
         second.requests().len(),
@@ -314,7 +314,7 @@ async fn a_run_whose_input_never_landed_is_not_a_turn_to_go_on_with() {
     let (mut rt, ui) = built(&fs, true, m2.resolver(), &hang, Resume::Id(id)).await;
     let goes_on = rt.next_agent_turn();
     let end = match &goes_on {
-        Some(input) => Some(rt.run(input, &mut |_: LoopEvent| {}).await),
+        Some(input) => Some(rt.run(input.clone(), &mut |_: LoopEvent| {}).await),
         None => None,
     };
     assert!(

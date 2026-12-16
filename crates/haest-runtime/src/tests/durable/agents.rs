@@ -195,7 +195,7 @@ async fn a_suspended_turns_foreground_member_goes_on_from_its_own_run() {
     let second = Roles::new([say("thanks")], [say("found it")]);
     let (mut rt, _) = built(&fs, &second, Resume::Id(id.clone())).await;
     let input = rt.next_agent_turn().expect("the suspended turn goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     rt.shut_down().await;
     let session = records(&fs, &format!("/data/sessions/{id}.jsonl")).await;
@@ -237,7 +237,7 @@ async fn a_suspended_turns_background_member_is_taken_on_by_the_resumed_session(
             .await
     );
     while let Some(input) = rt.next_agent_turn() {
-        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         assert_eq!(end.stop_reason, StopReason::EndTurn);
     }
     rt.shut_down().await;
@@ -315,7 +315,7 @@ async fn a_background_answer_steered_into_a_turn_suspended_before_it_was_read_st
         .settled(std::time::Duration::from_secs(5))
         .await;
     while let Some(input) = rt.next_agent_turn() {
-        let _ = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let _ = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     }
     rt.shut_down().await;
     let saved = records(&fs, &session).await;
@@ -350,7 +350,7 @@ async fn a_member_stopped_at_the_quit_after_an_ended_turn_is_not_taken_on_again(
         .await;
     let mut turns = 0;
     while let Some(input) = rt.next_agent_turn() {
-        let _ = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        let _ = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
         turns += 1;
     }
     rt.shut_down().await;

@@ -221,3 +221,10 @@ pub use web_fetch::{
     WebFetchNet, WebFetchTool, markdown_of,
 };
 pub use web_search::{WEB_SEARCH_TIMEOUT, WebSearchTool};
+
+/// What the other haest crates share, and nothing a host needs: not part of
+/// the API, and not covered by semver. It changes in any release.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::turn_gate::HELD_LABEL;
+}

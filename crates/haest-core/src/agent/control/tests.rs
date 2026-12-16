@@ -60,13 +60,16 @@ fn queued_texts_are_the_queued_inputs_oldest_first() {
 
 /// T177: haest's own note steered in stays a note, beside a sender's
 /// message: taken as the next turn's input, each is its own part, of its
-/// own kind; withdrawn, a note comes back as one.
+/// own kind; withdrawn, a note comes back as one. A note is no input
+/// anyone waits on: never counted or listed as queued.
 #[test]
 fn a_steered_note_stays_a_note() {
     let control = AgentControl::new();
     control.steer(InputPart::Note("haest's own".into()));
     let theirs = control.steer("a job ended");
     let note = control.steer(InputPart::Note("another".into()));
+    assert_eq!(control.queued(), 1);
+    assert_eq!(control.queued_texts(), ["a job ended"]);
     assert_eq!(
         control.withdraw(note),
         Some(InputPart::Note("another".into()))

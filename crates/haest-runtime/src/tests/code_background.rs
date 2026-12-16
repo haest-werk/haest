@@ -110,7 +110,7 @@ async fn a_programs_printout_arrives_as_a_turn_of_its_own() {
     assert_eq!(told.summary, "Code program c1 finished: look around");
     let result = told.result.unwrap_or_default();
     assert!(result.contains("→ together | together"), "{text}");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input.clone(), &mut |_: LoopEvent| {}).await;
     assert!(end.error.is_none(), "{:?}", end.error);
     assert!(rt.background_code().unwrap().idle());
     let stopped = rt.shut_down().await;

@@ -2,6 +2,8 @@
 //! main's events names its message by, and what each message of a history
 //! is numbered.
 
+use std::collections::VecDeque;
+
 use haest_core::{
     Message,
     session::{MessageNumbers, ReplayedSession, SessionRecord, SessionSink},
@@ -17,9 +19,11 @@ use super::{RuntimeHooks, held};
 pub(super) struct Numbering {
     /// The highest number taken: the next message takes this plus 1.
     count: u64,
-    /// Main's last message and its number, until its event takes it
-    /// ([`RuntimeHooks::take_numbered`]).
-    last: Option<(u64, Message)>,
+    /// Main's messages written and their numbers, oldest first, until
+    /// their events take them ([`RuntimeHooks::take_numbered`]): the loop
+    /// can write several before it emits the first (the input of one step,
+    /// each sender's its own message).
+    written: VecDeque<(u64, Message)>,
     /// The session's messages still in force, by number.
     live: MessageNumbers,
 }
@@ -42,7 +46,7 @@ impl RuntimeHooks {
         };
         self.store().append(&record);
         if main && let SessionRecord::Message { message, .. } = record {
-            numbering.last = Some((n, message));
+            numbering.written.push_back((n, message));
         }
     }
 
@@ -77,10 +81,17 @@ impl RuntimeHooks {
         held(&self.0.numbering).live.of(history)
     }
 
-    /// Main's last message and its number in the session file, taken: its
-    /// event names it ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
-    /// None once taken, until main writes another.
-    pub(crate) fn take_numbered(&self) -> Option<(u64, Message)> {
-        held(&self.0.numbering).last.take()
+    /// The number in the session file of the oldest message main wrote
+    /// that `is_its` says is an event's, taken: the event names it
+    /// ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
+    /// The ones written before it were never emitted (a quiet nudge), and
+    /// go; the ones after it wait for their events. None when no message
+    /// waiting is the event's (an answer that was emitted, never written):
+    /// all keep waiting.
+    pub(crate) fn take_numbered(&self, is_its: impl Fn(&Message) -> bool) -> Option<u64> {
+        let mut numbering = held(&self.0.numbering);
+        let at = numbering.written.iter().position(|(_, m)| is_its(m))?;
+        numbering.written.drain(..at);
+        numbering.written.pop_front().map(|(n, _)| n)
     }
 }

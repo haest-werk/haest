@@ -205,7 +205,7 @@ async fn a_background_answer_racing_the_end_of_mains_turn_reaches_main_once() {
             let next = next.unwrap_or_default();
             let answers = next.parts().iter().map(|p| scout_answers(p.text()));
             assert_eq!(answers.sum::<usize>(), 1, "{path:?}: {next:?}");
-            let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
+            let end = rt.run(next.clone(), &mut |_: LoopEvent| {}).await;
             assert_eq!(end.error, None, "{path:?}: {end:?}");
         }
         assert!(rt.subagents().idle(), "{path:?}");
@@ -232,7 +232,7 @@ async fn a_background_subagent_running_can_wake_main() {
     let wait = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait());
     assert_eq!(wait.await, Ok(true), "the answer arrives");
     let next = rt.next_agent_turn().unwrap_or_default();
-    let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(next.clone(), &mut |_: LoopEvent| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     assert!(!hooks.can_wake(), "nothing is out");
     rt.shut_down().await;

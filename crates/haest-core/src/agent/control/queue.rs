@@ -40,14 +40,21 @@ impl Queue {
         id
     }
 
+    /// The senders' messages queued, oldest first: haest's notes about them
+    /// are no input anyone waits on.
+    fn messages(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().filter_map(|q| match &q.part {
+            InputPart::Message(text) => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.messages().count()
     }
 
     pub(super) fn texts(&self) -> Vec<String> {
-        (self.entries.iter())
-            .map(|q| q.part.text().to_string())
-            .collect()
+        self.messages().map(str::to_string).collect()
     }
 
     pub(super) fn contains(&self, id: SteerId) -> bool {

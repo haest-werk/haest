@@ -13,7 +13,7 @@ use haest_core::{AgentControl, SteerId};
 use haest_wire::Origin;
 
 use super::{Waiter, give_back::unread};
-use crate::{BoxFuture, Input, RewritePromptRef};
+use crate::{BoxFuture, Driven, Input, RewritePromptRef};
 
 /// Input steered into the running turn, under the receipt the control gave
 /// it: once the turn returned, it was read if the control no longer holds
@@ -40,7 +40,7 @@ pub(super) struct Steering {
     /// Each one's sender, in the same order.
     entries: VecDeque<Entry>,
     /// The conversation takes input sent during the turn into it
-    /// ([`Driven::steers_input`](crate::Driven::steers_input)), as it said
+    /// ([`Driven::steers_input`]), as it said
     /// when the turn began; else that input waits for the turn's end.
     on: bool,
 }
@@ -130,11 +130,21 @@ impl Steering {
     }
 }
 
-/// Steer `input` in, and keep its receipt.
-pub(super) fn steer(control: &AgentControl, input: Input, done: Option<Waiter>) -> Steer {
+/// Steer `input` in, and keep its receipt. Another program's goes in as
+/// `D` marks it ([`Driven::steered_agent`]).
+pub(super) fn steer<D: Driven>(
+    control: &AgentControl,
+    input: Input,
+    done: Option<Waiter>,
+) -> Steer {
     let human = input.origin == Origin::Human;
+    let part = if human {
+        input.text.into()
+    } else {
+        D::steered_agent(input.text)
+    };
     Steer {
-        id: control.steer(input.text),
+        id: control.steer(part),
         human,
         again: false,
         done: done.into_iter().collect(),
