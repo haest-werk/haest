@@ -3,9 +3,10 @@
 //! enters the conversation, not as it was typed, so the transcript shows
 //! it where the model read it. The stream does not say whose input a
 //! `user` frame carries; a line this terminal sent is in it as typed,
-//! unless a mod's `prompt.submit` rewrote it, and lines that landed at one
-//! step are one message (joined by blank lines). A line no input showed
-//! is drawn once the turn that read it ended.
+//! unless a mod's `prompt.submit` rewrote it. Each line is a message of its
+//! own, but lines no turn read run as the human's next message, joined by
+//! blank lines. A line no input showed is drawn once the turn that read it
+//! ended.
 
 use std::io::Write;
 
@@ -57,8 +58,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 }
 
-/// The `segments` of `input` (split by the blank line the conversation
-/// joins steering with) whose join is `line`, if it holds it as whole
+/// The `segments` of `input` (split by the blank line the human's unread
+/// lines are joined with) whose join is `line`, if it holds it as whole
 /// inputs: never as a piece of another's words.
 fn span(segments: &[&str], line: &str) -> Option<std::ops::Range<usize>> {
     for start in 0..segments.len() {

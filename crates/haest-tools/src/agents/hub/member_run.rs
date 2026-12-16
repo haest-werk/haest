@@ -8,7 +8,7 @@ use std::{
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message, Agent, AgentDeps, AgentOptions, Message, Tools,
+    __private::panic_message, Agent, AgentDeps, AgentOptions, InputPart, Message, Tools,
     caps::SubagentBudgets, provider::Effort,
 };
 use tokio_util::sync::CancellationToken;
@@ -211,7 +211,11 @@ impl SubagentHub {
         // Leave first: from here a message for it is refused, not lost. It
         // is kept to be reopened only once the host heard its end, below.
         seat.leave();
-        let late = agent.control().take_queued();
+        // Told in its answer's text, each message a paragraph of it.
+        let late = agent.control().take_queued().map(|late| {
+            let texts: Vec<&str> = late.parts().iter().map(InputPart::text).collect();
+            texts.join("\n\n")
+        });
         self.report_activity();
         let unread = match &late {
             Some(late) if !suspended => format!(

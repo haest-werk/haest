@@ -2,10 +2,10 @@
 //! ([`Leftover`]) first, then a turn nobody asked for, then the queued
 //! inputs in order.
 
-use haest_core::{AgentControl, TurnOutcome};
+use haest_core::{AgentControl, InputPart, TurnInput, TurnOutcome};
 use haest_wire::Origin;
 
-use super::{Driver, TurnInput, Waiter, answer, fail, steering::Steer};
+use super::{Driver, NextInput, Waiter, answer, fail, steering::Steer};
 use crate::{Driven, SessionError};
 
 /// Input steered into the last turn and not read by its end, each under
@@ -20,7 +20,7 @@ pub(super) struct Leftover {
 /// The next turn: its input, who waits for it, and what the last turn
 /// left that rides along unread on the control (see [`Driver::next_turn`]).
 pub(super) struct Next {
-    pub(super) input: TurnInput,
+    pub(super) input: NextInput,
     pub(super) waiters: Vec<Waiter>,
     pub(super) carried: Vec<Steer>,
     /// Its input runs again: a turn left it unread with no stop.
@@ -28,7 +28,7 @@ pub(super) struct Next {
 }
 
 impl Next {
-    fn new(input: TurnInput, waiters: Vec<Waiter>) -> Self {
+    fn new(input: NextInput, waiters: Vec<Waiter>) -> Self {
         Self {
             input,
             waiters,
@@ -50,14 +50,14 @@ impl<D: Driven> Driver<D> {
         {
             return Some(next);
         }
-        if let Some(text) = self.driven.next_agent_turn() {
-            return Some(Next::new(TurnInput::Ready(text), Vec::new()));
+        if let Some(input) = self.driven.next_agent_turn() {
+            return Some(Next::new(NextInput::Ready(input), Vec::new()));
         }
         while let Some((input, waiters)) = self.queue.pop_front() {
             match input.origin {
-                Origin::Human => return Some(Next::new(TurnInput::Human(input.text), waiters)),
-                Origin::Agent => match self.driven.gate_agent(input.text) {
-                    Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
+                Origin::Human => return Some(Next::new(NextInput::Human(input.text), waiters)),
+                Origin::Agent => match self.driven.gate_agent(input.text.into()) {
+                    Some(input) => return Some(Next::new(NextInput::Ready(input), waiters)),
                     None => fail(waiters, || SessionError::Held),
                 },
             }
@@ -68,20 +68,23 @@ impl<D: Driven> Driver<D> {
     /// The turn what the last turn `left` runs as, if any.
     ///
     /// With a person's in it, it runs as the person's turn, on their texts
-    /// alone, taken off the control by receipt; the rest stays queued
+    /// alone (one message: they are all one sender's), taken off the
+    /// control by receipt; the rest stays queued
     /// there, carried into that turn as steered into it, so a stop in it
     /// gives back only the person's. What is carried lands at the turn's
     /// first step, after the person's text, though it may have been sent
     /// before it. (What the gate held for the person rides in ahead of
     /// their text again: the turn that left it unread gave it back to the
     /// gate.) With none of theirs, a turn's own input that passed the gate
-    /// runs the same way, as it is. With neither, what was left runs with
+    /// runs the same way, as it is, each part its own message. With
+    /// neither, what was left runs with
     /// what arrived since ([`Driven::take_unread`]), through the gate.
     fn left_turn(&mut self, left: Leftover) -> Option<Next> {
         let control = self.driven.control();
         let (humans, rest): (Vec<_>, Vec<_>) = left.steers.into_iter().partition(|s| s.human);
-        if let Some((text, waiters, again)) = withdrawn(&control, humans, &left.outcome) {
-            let input = TurnInput::HumanRewritten(text);
+        if let Some((input, waiters, again)) = withdrawn(&control, humans, &left.outcome) {
+            let texts: Vec<&str> = input.parts().iter().map(InputPart::text).collect();
+            let input = NextInput::HumanRewritten(texts.join("\n\n"));
             let carried = rest;
             return Some(Next {
                 input,
@@ -92,8 +95,8 @@ impl<D: Driven> Driver<D> {
         }
         // Another program's own input its turn left unread passed the gate.
         let (ready, carried): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.again);
-        if let Some((text, waiters, again)) = withdrawn(&control, ready, &left.outcome) {
-            let input = TurnInput::Ready(text);
+        if let Some((input, waiters, again)) = withdrawn(&control, ready, &left.outcome) {
+            let input = NextInput::Ready(input);
             return Some(Next {
                 input,
                 waiters,
@@ -103,8 +106,8 @@ impl<D: Driven> Driver<D> {
         }
         let waiters: Vec<Waiter> = carried.into_iter().flat_map(|s| s.done).collect();
         match self.driven.take_unread() {
-            Some(text) => match self.driven.gate_agent(text) {
-                Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
+            Some(input) => match self.driven.gate_agent(input) {
+                Some(input) => return Some(Next::new(NextInput::Ready(input), waiters)),
                 None => fail(waiters, || SessionError::Held),
             },
             None => answer(waiters, &left.outcome),
@@ -113,28 +116,28 @@ impl<D: Driven> Driver<D> {
     }
 }
 
-/// `steers` taken off `control` by receipt: their texts as one input, who
-/// waits for them, and whether it runs `again` (every text that came back
-/// does: one that has not had its second try yet gets it); None when no
-/// text was still there. One a request between turns took went with that
-/// turn: its callers hear `outcome`.
+/// `steers` taken off `control` by receipt: one input, each its own part,
+/// who waits for them, and whether it runs `again` (every text that came
+/// back does: one that has not had its second try yet gets it); None when
+/// no text was still there. One a request between turns took went with
+/// that turn: its callers hear `outcome`.
 fn withdrawn(
     control: &AgentControl,
     steers: Vec<Steer>,
     outcome: &TurnOutcome,
-) -> Option<(String, Vec<Waiter>, bool)> {
-    let (mut texts, mut waiters, mut again) = (Vec::new(), Vec::new(), true);
+) -> Option<(TurnInput, Vec<Waiter>, bool)> {
+    let (mut input, mut waiters, mut again) = (TurnInput::new(), Vec::new(), true);
     for steer in steers {
         match control.withdraw(steer.id) {
-            Some(text) => {
-                texts.push(text);
+            Some(part) => {
+                input.extend([part]);
                 waiters.extend(steer.done);
                 again &= steer.again;
             }
             None => answer(steer.done, outcome),
         }
     }
-    (!texts.is_empty()).then(|| (texts.join("\n\n"), waiters, again))
+    (!input.is_empty()).then_some((input, waiters, again))
 }
 
 #[cfg(test)]

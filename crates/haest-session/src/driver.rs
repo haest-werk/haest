@@ -14,7 +14,7 @@ mod waits;
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
-use haest_core::TurnOutcome;
+use haest_core::{TurnInput, TurnOutcome};
 use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -90,15 +90,23 @@ pub(crate) struct Driver<D> {
 }
 
 /// A turn's input, and how it runs.
-pub(super) enum TurnInput {
+pub(super) enum NextInput {
     /// A person's text as they sent it: through the [`Driven::rewriter`],
     /// then [`Driven::human_turn`].
     Human(String),
     /// A person's text the rewriter already ran on (steered into the last
     /// turn and left unread, with what arrived since): [`Driven::human_turn`].
     HumanRewritten(String),
-    /// Ready as it is (through the gate already): [`Driven::run`].
-    Ready(String),
+    /// Ready as it is (through the gate already), each part its own
+    /// message: [`Driven::run`].
+    Ready(TurnInput),
+}
+
+impl NextInput {
+    /// A person's.
+    pub(super) fn human(&self) -> bool {
+        !matches!(self, Self::Ready(_))
+    }
 }
 
 /// Whether the driver goes on after a request.

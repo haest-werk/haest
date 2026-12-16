@@ -5,9 +5,9 @@
 //! ([`AgentControl::is_queued`]): once the turn returned, a steer it no
 //! longer holds was read.
 
-use haest_core::{AgentControl, StopReason, TurnOutcome};
+use haest_core::{AgentControl, InputPart, StopReason, TurnOutcome};
 
-use super::{Leftover, Waiter, fail, steering::Steer};
+use super::{Leftover, NextInput, Waiter, fail, steering::Steer};
 use crate::SessionError;
 
 /// How a turn ran: its outcome, and the input steered into it.
@@ -29,9 +29,10 @@ impl Ran {
     }
 }
 
-/// The turn's own input: what it was handed, whose, and who waits for it.
+/// The turn's own input: what it was handed (never a text still to
+/// rewrite), whose, and who waits for it.
 pub(super) struct Own {
-    pub(super) text: Option<String>,
+    pub(super) input: Option<NextInput>,
     pub(super) human: bool,
     /// It runs again, left unread by the turn before with no stop.
     pub(super) again: bool,
@@ -59,7 +60,8 @@ pub(super) struct Settled {
 /// otherwise (another program's, or nobody stopped it: a durable turn that
 /// went on with a resumed one that failed before reading it) it is steered
 /// again, to run next, the person's as theirs, another program's as it is
-/// (it passed the gate); once only: one that runs `again` and is left
+/// (it passed the gate), each of its parts on its own, who waits for it on
+/// the first; once only: one that runs `again` and is left
 /// unread once more (the turn cannot read it: a wait whose end cannot be
 /// written) goes back to the person unread (as unreadable, not stopped),
 /// and another program's callers
@@ -93,21 +95,33 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
         }
     }
     let Own {
-        text,
+        input,
         human,
         again,
         mut waiters,
     } = own;
-    match (ran.outcome.input_unread, text) {
+    match (ran.outcome.input_unread, input) {
         (true, _) if stopped && human => settled.given.append(&mut waiters),
         (true, Some(_)) if again && human => settled.unreadable.append(&mut waiters),
         (true, Some(_)) if again && !stopped => settled.read.append(&mut waiters),
-        (true, Some(text)) => settled.left.steers.push(Steer {
-            id: control.steer(text),
-            human,
-            again: true,
-            done: waiters,
-        }),
+        (true, Some(input)) => {
+            let parts = match input {
+                NextInput::Ready(input) => input.into_iter().collect(),
+                NextInput::Human(text) | NextInput::HumanRewritten(text) => {
+                    vec![InputPart::Message(text)]
+                }
+            };
+            for part in parts {
+                settled.left.steers.push(Steer {
+                    id: control.steer(part),
+                    human,
+                    again: true,
+                    done: std::mem::take(&mut waiters),
+                });
+            }
+            // An input of no part had nothing to read.
+            settled.read.append(&mut waiters);
+        }
         (true, None) => fail(waiters, || SessionError::Closed),
         (false, _) => settled.read.append(&mut waiters),
     }

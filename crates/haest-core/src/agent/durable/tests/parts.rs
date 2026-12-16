@@ -1,0 +1,123 @@
+//! T177: a durable run's input of several parts lands each as a user
+//! message of its own, as a plain run does; and when a second start's
+//! input is the same.
+
+use super::*;
+use crate::{
+    agent::{InputPart, TurnInput},
+    messages::{Nudge, StopReason},
+    run::{RunError, Served, turn_input_hash},
+    testing::text_answer,
+};
+
+fn held_then_typed() -> TurnInput {
+    TurnInput::new()
+        .with_note("held for you:")
+        .with_message("<task-notification>job 1 ended</task-notification>")
+        .with_message("what happened?")
+}
+
+/// Each part is its own message in history and in the run's records, the
+/// note the loop's own, told as a notice; a second start with the same
+/// parts returns the stored result.
+#[tokio::test]
+async fn each_part_of_a_durable_runs_input_is_its_own_message() {
+    let store = MemoryRunStore::new();
+    let key = RunKey::new("job");
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let mut events = no_events();
+    let first = (agent
+        .run_durable(&key, held_then_typed(), &mut events)
+        .await)
+        .unwrap();
+    assert_eq!(first.stop_reason, StopReason::EndTurn);
+    let told: Vec<_> = (events.iter())
+        .filter_map(|e| match e {
+            LoopEvent::User { message } => Some(("user", message.content.as_str())),
+            LoopEvent::Guard { text } => Some(("guard", text.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("guard", "held for you:"),
+            ("user", "<task-notification>job 1 ended</task-notification>"),
+            ("user", "what happened?"),
+        ]
+    );
+    let users: Vec<_> = (agent.history().iter())
+        .filter_map(|m| match m {
+            Message::User(u) => Some((u.content.as_str(), u.nudge)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        users,
+        [
+            ("held for you:", Some(Nudge::Guard)),
+            ("<task-notification>job 1 ended</task-notification>", None),
+            ("what happened?", None),
+        ]
+    );
+    let recorded = (store.lines(&key).iter())
+        .filter_map(|l| serde_json::from_str::<SessionRecord>(l).ok())
+        .filter(|r| {
+            matches!(
+                r,
+                SessionRecord::Message {
+                    message: Message::User(_),
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(recorded, 3, "one record per part");
+
+    let again = (agent
+        .run_durable(&key, held_then_typed(), &mut no_events())
+        .await)
+        .unwrap();
+    assert_eq!(again.served, Served::Stored);
+    assert_eq!(p.requests().len(), 1);
+}
+
+/// The same input is the same parts, of the same kinds, in the same
+/// order: another order, or a note where a message was, is refused.
+#[tokio::test]
+async fn parts_in_another_order_or_of_another_kind_are_another_input() {
+    let store = MemoryRunStore::new();
+    let key = RunKey::new("job");
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let input = TurnInput::new().with_message("a").with_message("b");
+    (agent
+        .run_durable(&key, input.clone(), &mut no_events())
+        .await)
+        .unwrap();
+    let swapped = TurnInput::new().with_message("b").with_message("a");
+    let noted = TurnInput::new().with_note("a").with_message("b");
+    let joined = TurnInput::from("a\n\nb");
+    for other in [swapped, noted, joined] {
+        let refused = agent
+            .run_durable(&key, other.clone(), &mut no_events())
+            .await;
+        assert!(
+            matches!(refused, Err(RunError::InputMismatch { .. })),
+            "{other:?}: {refused:?}"
+        );
+    }
+    let same = (agent.run_durable(&key, input, &mut no_events()).await).unwrap();
+    assert_eq!(same.served, Served::Stored);
+}
+
+/// A single sender's message hashes as its text did before inputs had
+/// parts, so a run an older haest started on a text still matches it.
+#[test]
+fn one_message_hashes_as_its_text() {
+    assert_eq!(turn_input_hash(&"go".into()), input_hash("go"));
+    let note = TurnInput::from(InputPart::Note("go".into()));
+    assert_ne!(turn_input_hash(&note), input_hash("go"));
+    assert_ne!(turn_input_hash(&TurnInput::new()), input_hash(""));
+}

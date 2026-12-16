@@ -10,19 +10,47 @@ fn gate(cap: u32) -> (AgentTurnGate, Arc<Mutex<Vec<String>>>) {
     (g, notices)
 }
 
+/// Each part of `input`: whose (`note` for haest's own) and its text.
+fn parts(input: &TurnInput) -> Vec<(&'static str, &str)> {
+    let kind = |p: &InputPart| match p {
+        InputPart::Note(_) => "note",
+        _ => "message",
+    };
+    input.parts().iter().map(|p| (kind(p), p.text())).collect()
+}
+
+/// T177: from half the cap the reminder is haest's own note ahead of the
+/// turn's input, never a prefix inside it: the arrival's message stays
+/// exactly what it was.
 #[test]
-fn agent_turns_run_carry_a_nudge_from_half_the_cap_and_are_held_at_the_cap() {
+fn agent_turns_run_carry_a_note_from_half_the_cap_and_are_held_at_the_cap() {
     let (mut g, notices) = gate(4);
-    assert_eq!(g.agent_turn("m1").as_deref(), Some("m1"));
+    assert_eq!(parts(&g.agent_turn("m1").unwrap()), [("message", "m1")]);
     let nudged = g.agent_turn("m2").unwrap();
-    assert!(nudged != "m2" && nudged.ends_with("m2"));
-    assert!(nudged.contains("This is turn 2 in a row"), "{nudged}");
-    assert!(nudged.contains("At 4 haest holds"), "{nudged}");
+    let [("note", note), ("message", "m2")] = parts(&nudged)[..] else {
+        panic!("not a note, then the message: {nudged:?}");
+    };
+    assert!(note.contains("This is turn 2 in a row"), "{note}");
+    assert!(note.contains("At 4 haest holds"), "{note}");
     assert!(g.agent_turn("m3").is_some());
     assert!(g.agent_turn("m4").is_some());
     assert_eq!(g.agent_turn("m5"), None);
     assert_eq!(g.agent_turn("m6"), None);
     assert_eq!(notices.lock().unwrap().len(), 1);
+}
+
+/// A turn of several arrivals keeps them apart, behind the note.
+#[test]
+fn a_turn_of_several_arrivals_keeps_each_its_own_message() {
+    let (mut g, _) = gate(2);
+    let two = TurnInput::new()
+        .with_message("a job ended")
+        .with_message("a reply");
+    let ran = g.agent_turn(two).unwrap();
+    assert_eq!(
+        parts(&ran)[1..],
+        [("message", "a job ended"), ("message", "a reply")]
+    );
 }
 
 /// At a cap of one the hold notice counts one turn, not "1 turns" (T66).
@@ -47,6 +75,9 @@ fn the_hold_notice_ends_with_the_hosts_remedy_for_the_cap() {
     assert!(notices.lock().unwrap()[0].ends_with(" RAISE-IT"));
 }
 
+/// T177 bug 1: what was held rides in ahead of the human's message, each
+/// held arrival its own message under haest's note, and the human's
+/// message holds only their text; the streak starts over.
 #[test]
 fn the_human_posting_delivers_what_was_held_and_the_streak_starts_over() {
     let (mut g, _) = gate(1);
@@ -54,35 +85,40 @@ fn the_human_posting_delivers_what_was_held_and_the_streak_starts_over() {
     assert_eq!(g.agent_turn("held-a"), None);
     assert_eq!(g.agent_turn("held-b"), None);
     let delivered = g.human("hello");
-    for part in ["held-a", "held-b", "hello"] {
-        assert!(delivered.contains(part));
-    }
+    assert_eq!(
+        parts(&delivered),
+        [
+            ("note", HELD_LABEL),
+            ("message", "held-a"),
+            ("message", "held-b"),
+            ("message", "hello")
+        ]
+    );
     assert!(g.agent_turn("m2").is_some());
-    assert_eq!(g.human("again"), "again");
+    assert_eq!(parts(&g.human("again")), [("message", "again")]);
 }
 
-/// What `human` puts ahead of the text, on its own: the same message
-/// once the text follows, a blank line between; the streak starts over
-/// as `human` starts it.
+/// What `human` puts ahead of the human's message, on its own: the same
+/// parts; the streak starts over as `human` starts it.
 #[test]
-fn what_rides_ahead_of_the_human_is_humans_message_in_parts() {
+fn take_for_human_gives_what_human_puts_ahead_of_their_message() {
     let (mut g, _) = gate(1);
     let (mut whole, _) = gate(1);
     for g in [&mut g, &mut whole] {
         g.agent_turn("m1");
         assert_eq!(g.agent_turn("held-a"), None);
     }
-    let held = g.take_for_human();
-    let ahead = held.ahead_of_human().expect("held-a rides ahead");
-    assert_eq!(format!("{ahead}\n\nhello"), whole.human("hello"));
+    let ahead = g.take_for_human().to_input();
+    assert_eq!(ahead.with_message("hello"), whole.human("hello"));
     assert!(g.agent_turn("m2").is_some(), "the streak started over");
     assert!(g.take_for_human().is_empty(), "nothing held");
+    assert!(g.take_for_human().to_input().is_empty());
 }
 
 /// Round 3 C2: a human's message no turn read hands back what it took:
 /// held again, ahead of what was held since, and the streak as it was,
 /// so the next arrival is held too and the next message carries all of
-/// it under one label.
+/// it under one note.
 #[test]
 fn what_a_message_no_turn_read_took_goes_back_as_it_was() {
     let (mut g, notices) = gate(1);
@@ -93,26 +129,15 @@ fn what_a_message_no_turn_read_took_goes_back_as_it_was() {
     assert_eq!(g.held(), 1);
     assert_eq!(g.agent_turn("held-b"), None, "the streak is back");
     assert_eq!(notices.lock().unwrap().len(), 1, "one notice per hold");
-    let delivered = g.human("hello");
-    let label = "haest held until the human posted";
-    assert_eq!(delivered.matches(label).count(), 1, "{delivered}");
-    let at = |t| delivered.find(t).unwrap();
-    assert!(at("held-a") < at("held-b") && at("held-b") < at("hello"));
-}
-
-/// What was held, on its own, for a host that passes the human's text
-/// on as it is: the streak starts over as `human` starts it.
-#[test]
-fn taking_what_was_held_ends_the_streak_and_leaves_nothing_held() {
-    let (mut g, _) = gate(1);
-    assert_eq!(g.take_held(), None);
-    g.agent_turn("m1");
-    assert_eq!(g.agent_turn("held-a"), None);
-    let held = g.take_held().unwrap();
-    assert!(held.ends_with("\n\nheld-a"), "{held}");
-    assert!(!held.contains("human's message"), "{held}");
-    assert_eq!(g.take_held(), None);
-    assert!(g.agent_turn("m2").is_some());
+    assert_eq!(
+        parts(&g.human("hello")),
+        [
+            ("note", HELD_LABEL),
+            ("message", "held-a"),
+            ("message", "held-b"),
+            ("message", "hello")
+        ]
+    );
 }
 
 /// A cap of 0 is no cap (the `claude` profile's `max_agent_turns`, T147):
@@ -122,7 +147,7 @@ fn cap_zero_never_holds() {
     let (mut g, notices) = gate(0);
     for i in 0..100 {
         let m = format!("m{i}");
-        assert_eq!(g.agent_turn(&m), Some(m.clone()));
+        assert_eq!(g.agent_turn(&m), Some(TurnInput::from(&m)));
     }
     assert!(notices.lock().unwrap().is_empty());
 }

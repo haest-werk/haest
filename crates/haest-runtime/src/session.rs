@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    AgentControl, Effort, EventSink, Message, TurnOutcome, compaction::CompactionResult,
+    AgentControl, Effort, EventSink, Message, TurnInput, TurnOutcome, compaction::CompactionResult,
     error::BoxError, session::RewindError, task_board::Task,
 };
 use haest_mods::Mods;
@@ -68,7 +68,7 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     /// [`Runtime::run`]: what reaches the inbox meanwhile is steered in, and
     /// the session file is flushed when it ends.
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         Runtime::run(self, input, sink).await
     }
 
@@ -89,14 +89,14 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     /// [`Runtime::next_agent_turn`].
-    fn next_agent_turn(&mut self) -> Option<String> {
+    fn next_agent_turn(&mut self) -> Option<TurnInput> {
         Runtime::next_agent_turn(self)
     }
 
     /// What the last turn left unread, and what reached the inbox since;
     /// None after a durable turn this process suspended, as
     /// [`Runtime::next_agent_turn`]: it rides in with the human's next turn.
-    fn take_unread(&mut self) -> Option<String> {
+    fn take_unread(&mut self) -> Option<TurnInput> {
         if self.turn_suspended() {
             return None;
         }
@@ -125,8 +125,8 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     /// The inbox's gate (the `max_agent_turns` setting).
-    fn gate_agent(&mut self, text: String) -> Option<String> {
-        self.inbox.agent_turn(&text)
+    fn gate_agent(&mut self, input: TurnInput) -> Option<TurnInput> {
+        self.inbox.agent_turn(input)
     }
 
     /// The next arrival in the inbox, or (feature `durable`) the alarm of a

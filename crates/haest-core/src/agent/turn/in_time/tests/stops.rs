@@ -105,7 +105,7 @@ async fn steering_a_cut_step_was_landing_stays_queued_when_the_step_is_dropped()
     assert_eq!(start.elapsed(), CAP + CUT_GRACE);
     assert!(capped_on_time(&end), "{end:?}");
     check_pairs(agent.history().to_vec()).unwrap();
-    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+    assert_eq!(agent.control().take_queued(), Some("more".into()));
 }
 
 /// A host whose media for "more" loads until its cancel fires.
@@ -150,5 +150,5 @@ async fn steering_whose_media_loads_across_the_cap_at_a_text_end_stays_queued() 
         .filter(|m| matches!(m, Message::User(_)))
         .count();
     assert_eq!(users, 1, "only the input: the steering did not land");
-    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+    assert_eq!(agent.control().take_queued(), Some("more".into()));
 }

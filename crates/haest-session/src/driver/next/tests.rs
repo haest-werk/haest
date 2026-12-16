@@ -32,14 +32,17 @@ fn it_runs_again_only_when_every_text_that_came_back_had_a_try() {
     let control = control();
     let end = TurnOutcome::new(StopReason::EndTurn);
     let merged = vec![steer(&control, "h1", true), steer(&control, "h2", false)];
-    let (text, _, again) = withdrawn(&control, merged, &end).unwrap();
-    assert_eq!(text, "h1\n\nh2");
+    let (input, _, again) = withdrawn(&control, merged, &end).unwrap();
+    assert_eq!(
+        input,
+        TurnInput::new().with_message("h1").with_message("h2")
+    );
     assert!(!again, "h2 has had no second try");
 
     let taken = steer(&control, "h3", false);
     control.withdraw(taken.id);
     let left = vec![steer(&control, "h4", true), taken];
-    let (text, _, again) = withdrawn(&control, left, &end).unwrap();
-    assert_eq!(text, "h4");
+    let (input, _, again) = withdrawn(&control, left, &end).unwrap();
+    assert_eq!(input, TurnInput::from("h4"));
     assert!(again, "only the texts that came back count");
 }

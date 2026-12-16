@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Turn, append};
 use crate::{
-    agent::{Agent, control::Unread, delivery::suspended},
+    agent::{Agent, InputPart, TurnInput, control::Unread, delivery::suspended},
     events::{LoopEvent, TurnOutcome},
     media::user_message,
     messages::{Message, Nudge, StopReason, ToolCall, UserMessage},
@@ -14,29 +14,44 @@ use crate::{
     tool_batch::Redo,
 };
 
-/// Queued steering taken to land, its user message built
+/// Queued steering taken to land, its user messages built
 /// ([`Agent::take_steering`]).
 pub(in crate::agent) struct Landing {
-    user: UserMessage,
+    users: Vec<UserMessage>,
     unread: Unread,
 }
 
 impl Agent {
-    /// `text` as a user message, its media attached: in history, then shown.
-    pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        let user = self.user_input(text, &t.cut).await;
-        self.land_user(user, None, t);
+    /// `input` as user messages, each part its own, every message's media
+    /// loaded before any lands: in history, then shown.
+    pub(in crate::agent) async fn add_input(&mut self, input: &TurnInput, t: &mut Turn<'_>) {
+        let users = self.user_inputs(input.parts(), &t.cut).await;
+        self.land_users(users, None, t);
     }
 
-    /// `text` as the user message it lands as, its media attached under the
-    /// step's `cut`; not in history yet. Takes the token, not the turn: a
-    /// `&Turn` is not `Send`, and a turn's future must be.
-    pub(super) async fn user_input(&self, text: &str, cut: &CancellationToken) -> UserMessage {
-        user_message(text, self.deps.shared().hooks().as_ref(), cut).await
+    /// `parts` as the user messages they land as, in order: a sender's
+    /// message with its media attached under the step's `cut`, haest's own
+    /// note as the loop's own message ([`Nudge::Guard`]); not in history
+    /// yet. Takes the token, not the turn: a `&Turn` is not `Send`, and a
+    /// turn's future must be.
+    async fn user_inputs(
+        &self,
+        parts: impl IntoIterator<Item = &InputPart>,
+        cut: &CancellationToken,
+    ) -> Vec<UserMessage> {
+        let hooks = self.deps.shared().hooks();
+        let mut users = Vec::new();
+        for part in parts {
+            users.push(match part {
+                InputPart::Message(text) => user_message(text, hooks.as_ref(), cut).await,
+                InputPart::Note(text) => UserMessage::nudged(text.clone(), Nudge::Guard),
+            });
+        }
+        users
     }
 
-    /// Queued steering input becomes a user message now; false when none
-    /// was taken ([`take_steering`](Self::take_steering)).
+    /// Queued steering input lands now, each input its own user message;
+    /// false when none was taken ([`take_steering`](Self::take_steering)).
     pub(in crate::agent) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
         let Some(steering) = self.take_steering(t).await else {
             return false;
@@ -45,21 +60,21 @@ impl Agent {
         true
     }
 
-    /// Queued steering, taken once, its media attached, to land with no
-    /// await between it and what lands before it. None when nothing is
-    /// queued, the person stopped the turn, or the turn is out of time (it
-    /// ends on the cap): the input stays queued for the caller, each input
-    /// under its own receipt (the session driver gives it back), as it does
-    /// when the step is dropped while the media loads.
+    /// Queued steering, taken once, every input's media attached, to land
+    /// with no await between it and what lands before it. None when nothing
+    /// is queued, the person stopped the turn, or the turn is out of time
+    /// (it ends on the cap): the input stays queued for the caller, each
+    /// input under its own receipt (the session driver gives it back), as
+    /// it does when the step is dropped while the media loads.
     pub(in crate::agent) async fn take_steering(&mut self, t: &mut Turn<'_>) -> Option<Landing> {
         if self.reads_no_steering(t) {
             return None;
         }
         let unread = self.control.take_unread()?;
-        let user = self.user_input(&unread.text(), &t.cut).await;
+        let users = self.user_inputs(unread.parts(), &t.cut).await;
         // A stop or the cap that came while the media loaded: `unread`
         // goes back to the queue.
-        (!self.reads_no_steering(t)).then_some(Landing { user, unread })
+        (!self.reads_no_steering(t)).then_some(Landing { users, unread })
     }
 
     /// The person's stop, or the time cap: the turn reads no more steering.
@@ -73,35 +88,40 @@ impl Agent {
 
     /// `steering` from [`take_steering`](Self::take_steering) in history.
     pub(in crate::agent) fn land_steering(&mut self, steering: Landing, t: &mut Turn<'_>) {
-        self.land_user(steering.user, Some(steering.unread), t);
+        self.land_users(steering.users, Some(steering.unread), t);
     }
 
-    /// `user` in history, then shown. The `steering` it came from is marked
-    /// landed in between, so a sink that panics on the event cannot queue it
-    /// again.
-    pub(super) fn land_user(
-        &mut self,
-        user: UserMessage,
-        steering: Option<Unread>,
-        t: &mut Turn<'_>,
-    ) {
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::User(user.clone()),
-        );
+    /// `users` in history, in order, then each told: a sender's message as
+    /// [`LoopEvent::User`], the loop's own as its notice
+    /// ([`LoopEvent::Guard`]). The quiet nudge's notice waits for its reply
+    /// instead, and is told with it only if the reply calls a tool
+    /// (ending.rs). The `steering` they came from is marked landed once all
+    /// are in history, before any is told, so a sink that panics on an
+    /// event cannot queue it again.
+    fn land_users(&mut self, users: Vec<UserMessage>, steering: Option<Unread>, t: &mut Turn<'_>) {
+        for user in &users {
+            append(
+                &mut self.history,
+                self.deps.shared().hooks().as_ref(),
+                t.journal.as_ref(),
+                Message::User(user.clone()),
+            );
+        }
         if let Some(steering) = steering {
             steering.landed();
         }
-        t.sink.emit(LoopEvent::User { message: user });
+        for user in users {
+            match user.nudge {
+                None => t.sink.emit(LoopEvent::User { message: user }),
+                Some(Nudge::Quiet) => {}
+                Some(_) => t.sink.emit(LoopEvent::Guard { text: user.content }),
+            }
+        }
     }
 
     /// The loop's own nudge (`kind`) goes to the model as input, marked as
     /// the loop's ([`UserMessage::nudge`]); the human sees it as a notice,
-    /// not as their own message. The quiet nudge's notice waits for its
-    /// reply instead, and is told with it only if the reply calls a tool
-    /// (ending.rs).
+    /// not as their own message ([`land_users`](Self::land_users)).
     pub(in crate::agent) fn inject_nudge(
         &mut self,
         text: Option<String>,
@@ -109,15 +129,7 @@ impl Agent {
         t: &mut Turn<'_>,
     ) {
         let Some(text) = text else { return };
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::User(UserMessage::nudged(text.clone(), kind)),
-        );
-        if kind != Nudge::Quiet {
-            t.sink.emit(LoopEvent::Guard { text });
-        }
+        self.land_users(vec![UserMessage::nudged(text, kind)], None, t);
     }
 
     /// The turn's thresholds at a step boundary: the reminders (the guard's

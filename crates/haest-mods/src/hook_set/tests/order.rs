@@ -134,8 +134,9 @@ async fn in_a_loop_event_steers_are_kept_and_the_first_stop_or_continue_wins() {
         let log = log.clone();
         move |p: TurnEndPayload, _: CancellationToken| {
             note(&log, format!("{tag} {}", p.agent.history_length));
-            // go, a, the steers, b: the turn's first end; then c.
-            let first = p.agent.history_length < 5;
+            // go, a, the two steers (a message each), b: the turn's first
+            // end; then c.
+            let first = p.agent.history_length < 6;
             async move {
                 let go_on = TurnEndDecision::default().with_continue(format!("go on, {tag}"));
                 Ok::<_, BoxError>(if first {

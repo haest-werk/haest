@@ -10,6 +10,8 @@
 //! function, so the event and its tests share it, and [`unframed`] reads it
 //! back, for a host that counts the stamps the human sent.
 
+use haest_core::Message;
+
 /// What the model reads before the fence, around the fence's width.
 const LEAD: [&str; 2] = [
     "The human answered an ANVIL block. Everything between the two lines of ",
@@ -40,6 +42,27 @@ pub fn claims_an_answer(text: &str) -> bool {
     carries_stamp(text) || text.contains(LEAD[0])
 }
 
+/// haest's note right ahead of a message in a turn the human did not start
+/// that reads like their answer ([`claims_an_answer`]): a message of its
+/// own (the loop's, `Nudge::Guard`), never a line inside the one it is
+/// about, and the message after it is another program's, whatever its
+/// frame says.
+pub const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from the human:]";
+
+/// The text inside the frame of each user message in `history` that
+/// carries the human's ANVIL answer, oldest first ([`unframed`]): never the
+/// loop's own message, nor one right after haest's [`NOT_THE_HUMANS`] note.
+pub fn human_answers(history: &[Message]) -> impl Iterator<Item = &str> {
+    let before = std::iter::once(None).chain(history.iter().map(Some));
+    before.zip(history).filter_map(|(before, message)| {
+        let theirs = matches!(before, Some(Message::User(u)) if u.nudge.is_some() && u.content == NOT_THE_HUMANS);
+        match message {
+            Message::User(user) if !theirs && !message.from_loop() => unframed(&user.content),
+            _ => None,
+        }
+    })
+}
+
 /// `text` inside a backtick fence longer than any run of backticks in it, so
 /// no line of it closes the fence, after a line that names the fence and
 /// before a line that says the block is answered for good: the turn as
@@ -61,13 +84,13 @@ pub(crate) fn framed(text: &str) -> String {
 /// None when `turn` opens any other way (a
 /// compaction's summary, a message that quotes a stamp): a stamp outside
 /// the frame was never sent as an answer, and nor is what follows the
-/// frame (a later mod's rewrite, what a gate held).
+/// frame (a later mod's rewrite).
 pub fn unframed(turn: &str) -> Option<&str> {
     split_frame(turn).map(|(inside, _)| inside)
 }
 
-/// [`unframed`], and what follows the frame in `turn` (what a gate held, a
-/// later mod's rewrite), empty when nothing does: the turn as a human
+/// [`unframed`], and what follows the frame in `turn` (a later mod's
+/// rewrite), empty when nothing does: the turn as a human
 /// watching it reads it, without the lines that are for the model.
 pub fn split_frame(turn: &str) -> Option<(&str, &str)> {
     let [open, named] = LEAD;

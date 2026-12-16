@@ -237,8 +237,8 @@ async fn held_again<U: crate::Ui>(rt: &mut Runtime<U>, model: &ScriptedProvider)
     let control = rt.agent().control();
     let left = control.take_queued().unwrap_or_default();
     assert!(
-        !left.contains(ARRIVAL),
-        "nothing goes on the control: {left}"
+        !left.parts().iter().any(|p| p.text().contains(ARRIVAL)),
+        "nothing goes on the control: {left:?}"
     );
     assert_eq!(rt.inbox().held(), 1, "held again");
     assert!(

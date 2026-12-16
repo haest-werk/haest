@@ -13,7 +13,7 @@ use haest_wire::{Origin, Outbound, Path, Snapshot, State};
 use tokio::sync::Notify;
 
 use super::{
-    Command, Driver, Leftover, Next, TurnInput, answer, fail,
+    Command, Driver, Leftover, Next, NextInput, answer, fail,
     give_back::{give_back_left, give_back_waiting, unread},
     running,
     settle::{Own, Ran, Settled, settle},
@@ -81,17 +81,18 @@ impl<D: Driven> Driver<D> {
         let _busy = control.busy();
         let rewriter = self.driven.rewriter();
         let mut steering = Steering::new(self.driven.steers_input());
-        let human = matches!(input, TurnInput::Human(_) | TurnInput::HumanRewritten(_));
-        let text = match input {
-            TurnInput::Human(text) => match &rewriter {
-                Some(rewriter) => self.rewrite(rewriter, &text, &mut steering).await,
-                None => Some(text),
+        let human = input.human();
+        let input = match input {
+            NextInput::Human(text) => match &rewriter {
+                Some(rewriter) => (self.rewrite(rewriter, &text, &mut steering).await)
+                    .map(NextInput::HumanRewritten),
+                None => Some(NextInput::HumanRewritten(text)),
             },
-            TurnInput::HumanRewritten(text) | TurnInput::Ready(text) => Some(text),
+            ready => Some(ready),
         };
-        let mut ran = match &text {
-            Some(text) => {
-                self.run_turn(text, human, &control, rewriter, &mut steering)
+        let mut ran = match &input {
+            Some(input) => {
+                self.run_turn(input, &control, rewriter, &mut steering)
                     .await
             }
             None => Ran::stopped(),
@@ -102,7 +103,7 @@ impl<D: Driven> Driver<D> {
         let stopped = self.stopped || control.interrupted();
         let outcome = ran.outcome.clone();
         let own = Own {
-            text,
+            input,
             human,
             again,
             waiters,
@@ -207,15 +208,14 @@ impl<D: Driven> Driver<D> {
         }
     }
 
-    /// The turn itself, on `text`: a person's through
+    /// The turn itself, on `input`: a person's through
     /// [`Driven::human_turn`], another program's through [`Driven::run`].
     /// Input that arrives meanwhile is steered into it, in order, once
     /// through `rewriter`; once the person stopped it, theirs waits for a
     /// turn of its own instead.
     async fn run_turn(
         &mut self,
-        text: &str,
-        human: bool,
+        input: &NextInput,
         control: &AgentControl,
         rewriter: Option<RewritePromptRef>,
         steering: &mut Steering,
@@ -226,10 +226,11 @@ impl<D: Driven> Driver<D> {
             hub: self.hub.clone(),
             entered: entered.clone(),
         };
-        let run = if human {
-            self.driven.human_turn(text, &mut sink)
-        } else {
-            self.driven.run(text, &mut sink)
+        let run = match input {
+            NextInput::Human(text) | NextInput::HumanRewritten(text) => {
+                self.driven.human_turn(text, &mut sink)
+            }
+            NextInput::Ready(input) => self.driven.run(input.clone(), &mut sink),
         };
         tokio::pin!(run);
         // What waits as it is now: steering lands at the turn's next step.

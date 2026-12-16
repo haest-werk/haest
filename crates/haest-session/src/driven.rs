@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, AgentView, Effort, EventSink, Message, TurnOutcome, error::BoxError,
-    ledger::Ledger, session::RewindError,
+    Agent, AgentControl, AgentView, Effort, EventSink, Message, TurnInput, TurnOutcome,
+    error::BoxError, ledger::Ledger, session::RewindError,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -95,7 +95,7 @@ haest_core::plug_ref! {
 /// ```
 /// use haest_core::{
 ///     Agent, AgentControl, AgentDeps, AgentOptions, BoxError, Effort, EventSink, Message,
-///     SharedDeps, ShutWorkspace, Tools, TurnOutcome,
+///     SharedDeps, ShutWorkspace, Tools, TurnInput, TurnOutcome,
 ///     testing::{ScriptedProvider, text_answer},
 /// };
 /// use haest_session::{Driven, DrivenStatus, Hub, Input, RewritePrompt, RewritePromptRef, start};
@@ -116,7 +116,7 @@ haest_core::plug_ref! {
 ///     fn control(&self) -> AgentControl {
 ///         self.0.control()
 ///     }
-///     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+///     async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
 ///         self.0.run(input, sink).await
 ///     }
 ///     fn rewriter(&self) -> Option<RewritePromptRef> {
@@ -159,8 +159,9 @@ pub trait Driven: Send + 'static {
     /// The handle the driver steers and stops the running turn through.
     fn control(&self) -> AgentControl;
 
-    /// One turn on `input` as it is, every event to `sink` in order; what
-    /// it holds is saved when the turn ends.
+    /// One turn on `input` as it is (each part its own user message,
+    /// [`Agent::run`]), every event to `sink` in order; what it holds is
+    /// saved when the turn ends.
     ///
     /// An ending that says [`input_unread`](TurnOutcome::input_unread)
     /// hands `input` back: the turn never read it, and nothing of the
@@ -173,7 +174,7 @@ pub trait Driven: Send + 'static {
     /// unread a second time, a person's goes back to its sender
     /// ([`SessionError::Unreadable`](crate::SessionError::Unreadable)), and
     /// another program's callers hear that turn's end.
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome;
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome;
 
     /// What every person's input goes through before the model reads it,
     /// or None to take it as it is. The driver asks before each turn, and
@@ -184,24 +185,25 @@ pub trait Driven: Send + 'static {
     }
 
     /// A turn a person started, on `text` the [`rewriter`](Self::rewriter)
-    /// already ran on: made ready (held turns ride in ahead of it), then
+    /// already ran on: made ready (held turns ride in ahead of it, each its
+    /// own message, the person's message holding `text` alone), then
     /// [`run`](Self::run). An ending that says `text` went unread hands it
     /// back as [`run`](Self::run)'s does. Default: run as it is.
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        self.run(text, sink).await
+        self.run(text.into(), sink).await
     }
 
-    /// The input of the next turn nobody asked for, through the gate: None
-    /// when nothing waits, or when the gate holds what does. Default: the
-    /// control's unread steering, never held.
-    fn next_agent_turn(&mut self) -> Option<String> {
+    /// The input of the next turn nobody asked for, through the gate, each
+    /// arrival its own part: None when nothing waits, or when the gate
+    /// holds what does. Default: the control's unread steering, never held.
+    fn next_agent_turn(&mut self) -> Option<TurnInput> {
         self.control().take_queued()
     }
 
-    /// What the last turn left unread, and what arrived since, as one input,
-    /// not yet through the gate. None when nothing waits. Default: the
-    /// control's unread steering.
-    fn take_unread(&mut self) -> Option<String> {
+    /// What the last turn left unread, and what arrived since, as one
+    /// turn's input, each its own part, not yet through the gate. None when
+    /// nothing waits. Default: the control's unread steering.
+    fn take_unread(&mut self) -> Option<TurnInput> {
         self.control().take_queued()
     }
 
@@ -233,13 +235,15 @@ pub trait Driven: Send + 'static {
         true
     }
 
-    /// The gate another program's input passes: the text to run it with, or
-    /// None when it is held until a person writes. A gate that holds texts
-    /// reports them in [`waiting`](Self::waiting) and in
-    /// [`held`](Self::held), so every snapshot counts them. Default: never
+    /// The gate another program's input passes: the input to run it with
+    /// (a gate's own words ahead of it as haest's notes,
+    /// [`InputPart::Note`](haest_core::InputPart::Note), never inside its
+    /// messages), or None when it is held until a person writes. A gate
+    /// that holds input reports it in [`waiting`](Self::waiting) and in
+    /// [`held`](Self::held), so every snapshot counts it. Default: never
     /// held.
-    fn gate_agent(&mut self, text: String) -> Option<String> {
-        Some(text)
+    fn gate_agent(&mut self, input: TurnInput) -> Option<TurnInput> {
+        Some(input)
     }
 
     /// Resolves when something arrives for a turn (a job ended, an agent
@@ -404,7 +408,7 @@ impl Driven for Agent {
         Agent::control(self)
     }
 
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         Agent::run(self, input, sink).await
     }
 

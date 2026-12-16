@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use self::queue::Queue;
 pub use self::queue::SteerId;
 pub(crate) use self::queue::Unread;
+use super::{InputPart, TurnInput};
 
 mod queue;
 
@@ -55,7 +56,7 @@ mod queue;
 ///
 /// // What arrives after a turn's last step boundary waits for the caller.
 /// while let Some(next) = agent.control().take_queued() {
-///     let end = agent.run(&next, &mut Vec::<LoopEvent>::new()).await;
+///     let end = agent.run(next, &mut Vec::<LoopEvent>::new()).await;
 ///     assert!(end.error.is_none(), "{end:?}");
 /// }
 /// # Ok(())
@@ -119,19 +120,21 @@ impl AgentControl {
         }
     }
 
-    /// Queue input for the running turn; it lands at the next step boundary.
-    /// Returns its receipt, for [`withdraw`](Self::withdraw) and
-    /// [`is_queued`](Self::is_queued).
+    /// Queue input for the running turn; it lands at the next step boundary,
+    /// as a user message of its own: a plain text as a sender's message,
+    /// an [`InputPart::Note`] as haest's own note. Returns its receipt, for
+    /// [`withdraw`](Self::withdraw) and [`is_queued`](Self::is_queued).
     ///
     /// The boundary comes after the tool results of the current model call,
     /// or after an answer that would end the turn, which then does not: an
-    /// answer without tools. A turn
+    /// answer without tools. Every input queued by then lands there, in the
+    /// order queued, each its own message. A turn
     /// the person stopped ([`abort`](Self::abort)) or that reached its time
     /// cap reads none. Input left queued, or queued while no turn runs,
     /// waits for [`take_queued`](Self::take_queued) or the next turn's first
     /// boundary.
-    pub fn steer(&self, text: impl Into<String>) -> SteerId {
-        self.inner.queue().push(text.into())
+    pub fn steer(&self, input: impl Into<InputPart>) -> SteerId {
+        self.inner.queue().push(input.into())
     }
 
     /// The human's stop: cancel the running turn, if any. Between turns it
@@ -244,14 +247,15 @@ impl AgentControl {
         self.inner.queue().texts()
     }
 
-    /// Drain queued steering input, joined by blank lines; the caller runs it
-    /// as the next turn. None when nothing is queued.
-    pub fn take_queued(&self) -> Option<String> {
-        self.inner.queue().take_joined()
+    /// Drain queued steering input as one turn's input, each input its own
+    /// part, in the order queued; the caller runs it as the next turn
+    /// ([`Agent::run`](crate::Agent::run)). None when nothing is queued.
+    pub fn take_queued(&self) -> Option<TurnInput> {
+        self.inner.queue().take_all()
     }
 
     /// Take back the input `id` names ([`steer`](Self::steer)'s receipt):
-    /// its text when it was still queued, so no turn read it; None once a
+    /// the input when it was still queued, so no turn read it; None once a
     /// turn read it, or a host took it ([`take_queued`](Self::take_queued)).
     /// A host takes back input whose sender wants it back unread (the human
     /// stopped the turn it was steered into), or to run it as a turn of its
@@ -260,7 +264,7 @@ impl AgentControl {
     /// Steering a turn is landing is out of the queue until it lands or
     /// goes back, so a host asks once the turn returned: then each input is
     /// either read or queued.
-    pub fn withdraw(&self, id: SteerId) -> Option<String> {
+    pub fn withdraw(&self, id: SteerId) -> Option<InputPart> {
         self.inner.queue().remove(id)
     }
 
@@ -271,9 +275,9 @@ impl AgentControl {
         self.inner.queue().contains(id)
     }
 
-    /// Every input queued, for the loop to land as one user message: put
-    /// back at the front of the queue as the inputs it was if it is
-    /// dropped before it landed ([`Unread::landed`]).
+    /// Every input queued, for the loop to land, each as a user message of
+    /// its own: put back at the front of the queue as the inputs it was if
+    /// it is dropped before it landed ([`Unread::landed`]).
     pub(crate) fn take_unread(&self) -> Option<Unread> {
         self.inner.queue().take_unread(self)
     }

@@ -3,8 +3,8 @@
 
 use std::{collections::VecDeque, fmt};
 
-use haest_core::AgentControl;
-use haest_mods::__private::anvil::{claims_an_answer, unframed};
+use haest_core::{AgentControl, InputPart, TurnInput};
+use haest_mods::__private::anvil::{NOT_THE_HUMANS, claims_an_answer};
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -21,9 +21,20 @@ pub(crate) struct InboxSender {
     hooks: RuntimeHooks,
 }
 
-/// The first line of a turn the human did not start that reads like their
-/// ANVIL answer ([`InboxQueue::agent_turn`]).
-const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from the human:]";
+/// `input`, from someone other than the human, with haest's note that
+/// says whose it is right ahead of each message that reads like the
+/// human's ANVIL answer (another program sent the mod's frame, or a stamp,
+/// anywhere in it): the frame tells the model the human entered what is
+/// inside. The note is a message of its own, never a line inside the one
+/// it is about.
+pub(crate) fn says_whose(input: TurnInput) -> TurnInput {
+    let noted = input.into_iter().flat_map(|part| {
+        let claims = matches!(&part, InputPart::Message(text) if claims_an_answer(text));
+        let note = claims.then(|| InputPart::Note(NOT_THE_HUMANS.into()));
+        note.into_iter().chain([part])
+    });
+    noted.collect()
+}
 
 /// What the human sees of an arrival: the first line of a notice's summary
 /// (a job's command can run over lines), else its own first line; cut short.
@@ -53,9 +64,9 @@ impl Inbox for InboxSender {
 /// terminal:
 ///   - while a turn runs, what arrives is steered into it (read at its next step);
 ///   - what that turn left unread, and what arrived after it, run as the NEXT
-///     turn -- one at a time, never two at once -- through the ping-pong gate
-///     (the `max_agent_turns` setting); held items ride in with the human's
-///     next message;
+///     turn -- one at a time, never two at once, each arrival its own message
+///     -- through the ping-pong gate (the `max_agent_turns` setting); held
+///     items ride in ahead of the human's next message, each its own;
 ///   - nothing is dropped: an item waits here until a turn takes it.
 ///
 /// A host decides whether one runs while its prompt is open: haest-cli's
@@ -68,8 +79,8 @@ impl Inbox for InboxSender {
 /// that runs its own loop reads it two ways: while a turn runs,
 /// [`arrival`](Self::arrival) gives each item as it comes, to steer into the
 /// turn; between turns, [`take`](Self::take) gives everything waiting as one
-/// input, to run through [`agent_turn`](Self::agent_turn). The human's own
-/// text goes through [`human`](Self::human), which ends the gate's count.
+/// turn's input, to run through [`agent_turn`](Self::agent_turn). The human's
+/// own text goes through [`human`](Self::human), which ends the gate's count.
 pub struct InboxQueue {
     rx: UnboundedReceiver<String>,
     /// Received while no turn ran, not yet taken (print mode's wait).
@@ -116,23 +127,22 @@ impl InboxQueue {
     }
 
     /// The human posted: the gate's count starts over, and anything it held
-    /// rides in ahead of their text. Returns the text to run the turn with.
+    /// rides in ahead of their message, each held arrival its own message
+    /// under haest's note that says what it is. Returns the input to run
+    /// the turn with: the human's message last, holding `text` alone.
     ///
-    /// A turn the ANVIL mod framed (it carries a stamp) still opens with
-    /// its frame, which holds the human's text alone, since it tells the
-    /// model that is what they entered: what was held follows the frame,
-    /// under its own label (the spec's section 8.1).
-    pub fn human(&mut self, text: &str) -> String {
-        self.human_input(text).text()
+    /// A turn the ANVIL mod framed (it carries a stamp) is the human's
+    /// message too: its frame holds the human's text alone, since it tells
+    /// the model that is what they entered (the spec's section 8.1).
+    pub fn human(&mut self, text: &str) -> TurnInput {
+        self.human_input(text).input().clone()
     }
 
-    /// [`human`](Self::human) as its parts: `text`, the human's own, and
-    /// what the gate held under its label, each on its own. A turn that
-    /// does not read it hands what was held back ([`give_back`](Self::give_back))
+    /// [`human`](Self::human), keeping what the gate held: a turn that
+    /// does not read it hands that back ([`give_back`](Self::give_back))
     /// and leaves the human's text to the caller.
     pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
-        let framed = unframed(text).is_some();
-        MainInput::human(text, self.gate.take_for_human(), framed)
+        MainInput::human(text, self.gate.take_for_human())
     }
 
     /// What the gate held for a human's turn that never read its input,
@@ -142,21 +152,17 @@ impl InboxQueue {
         self.gate.give_back(input.held());
     }
 
-    /// A turn the human did not start: the text to run it with, or None
-    /// (held until the human posts). From half the cap on, the text carries a
-    /// note on how many such turns ran in a row.
+    /// A turn the human did not start, on `input`: the input to run it
+    /// with, or None (held until the human posts). From half the cap on, it
+    /// opens with haest's note on how many such turns ran in a row.
     ///
-    /// Text that reads like the human's ANVIL answer (another program sent
-    /// the mod's frame, or a stamp, anywhere in it) gets a line that says
-    /// whose it is as its first, ahead of the gate's own note: the frame
-    /// tells the model the human entered what is inside.
-    pub fn agent_turn(&mut self, text: &str) -> Option<String> {
-        let claims = claims_an_answer(text);
-        let text = self.gate.agent_turn(text)?;
-        if !claims {
-            return Some(text);
-        }
-        Some(format!("{NOT_THE_HUMANS}\n\n{text}"))
+    /// A message that reads like the human's ANVIL answer (another program
+    /// sent the mod's frame, or a stamp, anywhere in it) gets haest's note
+    /// that says whose it is right ahead of it ([`NOT_THE_HUMANS`]): the
+    /// frame tells the model the human entered what is inside. Each note is
+    /// a message of its own, never a line inside the one it is about.
+    pub fn agent_turn(&mut self, input: impl Into<TurnInput>) -> Option<TurnInput> {
+        Some(says_whose(self.gate.agent_turn(input)?))
     }
 
     /// The next arrival (a turn running steers it in): what [`wait`](Self::wait)
@@ -192,19 +198,20 @@ impl InboxQueue {
         }
     }
 
-    /// Everything waiting, oldest first, as one turn's input: what the last
-    /// turn left unread, then what arrived since. None when nothing waits.
+    /// Everything waiting, oldest first, as one turn's input, each item
+    /// its own message: what the last turn left unread, then what arrived
+    /// since. None when nothing waits.
     ///
     /// `control` is the main agent's ([`Agent::control`](haest_core::Agent::control)):
     /// its queue holds what was steered into the last turn and not read. Run
-    /// the text through [`agent_turn`](Self::agent_turn) before the turn.
-    pub fn take(&mut self, control: &AgentControl) -> Option<String> {
-        let mut parts: Vec<String> = control.take_queued().into_iter().collect();
-        parts.extend(self.ready.drain(..));
+    /// the input through [`agent_turn`](Self::agent_turn) before the turn.
+    pub fn take(&mut self, control: &AgentControl) -> Option<TurnInput> {
+        let mut input = control.take_queued().unwrap_or_default();
+        input.extend(self.ready.drain(..).map(InputPart::Message));
         while let Ok(text) = self.rx.try_recv() {
-            parts.push(text);
+            input.extend([InputPart::Message(text)]);
         }
-        (!parts.is_empty()).then(|| parts.join("\n\n"))
+        (!input.is_empty()).then_some(input)
     }
 
     /// Items that arrived and wait for a turn (not counting a turn's unread steers).

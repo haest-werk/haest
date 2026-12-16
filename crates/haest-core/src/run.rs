@@ -86,7 +86,11 @@ pub use replay::{ReplayedRun, replay_run};
 pub use store::{MemoryRunStore, RunStore, RunStoreRef};
 pub use wake::{Alarm, Waker, WakerRef};
 
-use crate::{messages::Usage, stable_hash::hex128};
+use crate::{
+    agent::{InputPart, TurnInput},
+    messages::Usage,
+    stable_hash::hex128,
+};
 
 /// The name of one durable run, chosen by the host: a job id, a request id,
 /// a message id. Starting a run under a key the store already has resumes it
@@ -188,6 +192,26 @@ impl fmt::Display for EffectKey {
 /// differently is refused.
 pub fn input_hash(input: &str) -> String {
     hex128(&[b"input", input.as_bytes()])
+}
+
+/// The hash a `run` record keeps of a turn's input: one sender's message
+/// alone hashes as its text ([`input_hash`]), so a run a plain text started
+/// matches that text whatever haest wrote it; any other input hashes each
+/// part's kind and text, in order. Two inputs hash alike only when they
+/// hold the same parts, of the same kinds, in the same order.
+pub(crate) fn turn_input_hash(input: &TurnInput) -> String {
+    if let [InputPart::Message(text)] = input.parts() {
+        return input_hash(text);
+    }
+    let mut laid: Vec<&[u8]> = vec![b"input-parts"];
+    for part in input.parts() {
+        let kind: &[u8] = match part {
+            InputPart::Message(_) => b"message",
+            InputPart::Note(_) => b"note",
+        };
+        laid.extend([kind, part.text().as_bytes()]);
+    }
+    hex128(&laid)
 }
 
 /// [`input_hash`] of a call's JSON input, its keys sorted at every depth

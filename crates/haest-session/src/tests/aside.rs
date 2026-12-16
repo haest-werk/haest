@@ -8,7 +8,7 @@ use std::sync::{
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, Effort, EventSink, Message, Tools, TurnOutcome, error::BoxError,
+    Agent, AgentControl, Effort, EventSink, Message, Tools, TurnInput, TurnOutcome, error::BoxError,
 };
 
 use super::{
@@ -39,7 +39,7 @@ impl Driven for WithAside {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         self.agent.run(input, sink).await
     }
     fn history(&self) -> Vec<Message> {

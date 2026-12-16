@@ -180,8 +180,8 @@ fn a_monitor_s_end_status_is_its_job_s() {
     assert!(note.unwrap().contains("lease ran out"));
 }
 
-/// Two notices taken as one turn's input (the inbox joins them) read as
-/// two blocks.
+/// Two notices in one text (a host that joins them, as haest did before
+/// each became a message of its own) read as two blocks.
 #[test]
 fn two_notices_joined_read_as_two_blocks() {
     let first = exit_notice(&job(JobStatus::Exited, Some(0)), "a", 0).0;

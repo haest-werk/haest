@@ -66,7 +66,7 @@ async fn a_stop_after_the_cap_broke_the_batch_lands_nothing_after_the_call_it_le
     agent.control().abort();
     assert!(agent.tools_then_boundary(&[], &[], &mut t).await.is_none());
     assert_eq!(agent.history(), &c2_left_open()[..], "nothing landed");
-    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+    assert_eq!(agent.control().take_queued(), Some("more".into()));
 }
 
 #[tokio::test(start_paused = true)]

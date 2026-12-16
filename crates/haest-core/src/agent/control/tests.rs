@@ -5,6 +5,7 @@
 use super::*;
 use crate::{
     agent::test_support::*,
+    agent::{InputPart, TurnInput},
     events::LoopEvent,
     messages::{Message, StopReason},
     testing::{ScriptedProvider, text_answer, tool_answer},
@@ -19,6 +20,8 @@ fn busy_and_steer_ids_cross_threads_and_unwinding() {
     shareable::<Busy>();
     shareable::<SteerId>();
     shareable::<AgentControl>();
+    shareable::<TurnInput>();
+    shareable::<InputPart>();
 }
 
 /// Steering still queued comes back out by its receipt, one entry at a
@@ -29,10 +32,10 @@ fn withdraw_takes_back_one_unread_steer() {
     let control = AgentControl::new();
     let first = control.steer("first");
     let second = control.steer("second");
-    assert_eq!(control.withdraw(first).as_deref(), Some("first"));
+    assert_eq!(control.withdraw(first), Some("first".into()));
     assert_eq!(control.withdraw(first), None, "taken already");
     assert!(control.is_queued(second));
-    assert_eq!(control.take_queued().as_deref(), Some("second"));
+    assert_eq!(control.take_queued(), Some("second".into()));
     assert!(!control.is_queued(second), "a host took it");
     assert_eq!(control.withdraw(second), None, "a host took it");
 }
@@ -48,10 +51,31 @@ fn queued_texts_are_the_queued_inputs_oldest_first() {
     control.steer("again");
     control.steer("again");
     assert_eq!(control.queued_texts(), ["first", "again", "again"]);
-    assert_eq!(control.withdraw(first).as_deref(), Some("first"));
+    assert_eq!(control.withdraw(first), Some("first".into()));
     assert_eq!(control.queued_texts(), ["again", "again"]);
-    assert_eq!(control.take_queued().as_deref(), Some("again\n\nagain"));
+    let both = TurnInput::new().with_message("again").with_message("again");
+    assert_eq!(control.take_queued(), Some(both), "each its own part");
     assert!(control.queued_texts().is_empty());
+}
+
+/// T177: haest's own note steered in stays a note, beside a sender's
+/// message: taken as the next turn's input, each is its own part, of its
+/// own kind; withdrawn, a note comes back as one.
+#[test]
+fn a_steered_note_stays_a_note() {
+    let control = AgentControl::new();
+    control.steer(InputPart::Note("haest's own".into()));
+    let theirs = control.steer("a job ended");
+    let note = control.steer(InputPart::Note("another".into()));
+    assert_eq!(
+        control.withdraw(note),
+        Some(InputPart::Note("another".into()))
+    );
+    assert!(control.is_queued(theirs));
+    let next = TurnInput::new()
+        .with_note("haest's own")
+        .with_message("a job ended");
+    assert_eq!(control.take_queued(), Some(next));
 }
 
 /// T57 round 2 N1: receipts are unique in the process, so one control's
@@ -64,8 +88,8 @@ fn a_receipt_names_its_own_controls_input_only() {
     assert_ne!(ones, twos);
     assert_eq!(two.withdraw(ones), None, "not two's input");
     assert!(!two.is_queued(ones));
-    assert_eq!(two.withdraw(twos).as_deref(), Some("two's"));
-    assert_eq!(one.withdraw(ones).as_deref(), Some("one's"));
+    assert_eq!(two.withdraw(twos), Some("two's".into()));
+    assert_eq!(one.withdraw(ones), Some("one's".into()));
 }
 
 /// T57 B1: two inputs with the same text (a person's and another
@@ -83,8 +107,8 @@ fn equal_texts_are_told_apart_by_their_receipts() {
             (control.steer("yes"), t)
         };
         assert_eq!(
-            control.withdraw(persons).as_deref(),
-            Some("yes"),
+            control.withdraw(persons),
+            Some("yes".into()),
             "persons_first: {persons_first}"
         );
         assert!(control.is_queued(theirs), "persons_first: {persons_first}");
@@ -106,16 +130,21 @@ fn steering_dropped_before_it_landed_keeps_its_receipts() {
     let arrival = control.steer("an arrival");
     let persons = control.steer("the human's");
     let unread = control.take_unread().expect("two steered");
-    assert_eq!(unread.text(), "an arrival\n\nthe human's");
+    let parts: Vec<&str> = unread.parts().map(InputPart::text).collect();
+    assert_eq!(parts, ["an arrival", "the human's"]);
     assert!(!control.is_queued(persons), "out while it lands");
     let later = control.steer("later");
     drop(unread);
-    assert_eq!(control.withdraw(persons).as_deref(), Some("the human's"));
+    assert_eq!(control.withdraw(persons), Some("the human's".into()));
     assert!(control.is_queued(arrival));
     assert!(control.is_queued(later));
     assert_eq!(
-        control.take_queued().as_deref(),
-        Some("an arrival\n\nlater"),
+        control.take_queued(),
+        Some(
+            TurnInput::new()
+                .with_message("an arrival")
+                .with_message("later")
+        ),
         "what went back comes first"
     );
 }

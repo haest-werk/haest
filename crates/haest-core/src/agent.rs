@@ -22,6 +22,7 @@ mod control;
 mod delivery;
 mod durable;
 mod hooks;
+mod input;
 mod prefix;
 mod request;
 #[cfg(test)]
@@ -53,6 +54,7 @@ use control::Running;
 pub use control::{AgentControl, Busy, SteerId};
 pub(crate) use delivery::Delivery;
 pub(crate) use durable::open_calls_answered;
+pub use input::{InputPart, TurnInput};
 pub(crate) use prefix::PrefixSize;
 pub use prefix::PrefixTokens;
 use turn::{Turn, stopped_before_input};
@@ -398,9 +400,14 @@ impl Agent {
     /// answered at the start of the next turn or compaction, as interrupted, the way
     /// [`replay`](crate::session::replay) answers one in a log.
     ///
-    /// `input` becomes a user message, with whatever
-    /// [`attach_media`](crate::AgentHooks::attach_media) finds in it. The turn
-    /// then makes model calls until one answers without tools and neither
+    /// Each part of `input` becomes a user message of its own, in order
+    /// ([`TurnInput`]; a plain text is one part): a sender's message with
+    /// whatever [`attach_media`](crate::AgentHooks::attach_media) finds in
+    /// it, told as [`LoopEvent::User`](crate::LoopEvent::User); haest's own
+    /// note ([`InputPart::Note`]) as the loop's own message, told as
+    /// [`LoopEvent::Guard`](crate::LoopEvent::Guard). Every part's media is
+    /// loaded before the first lands. An input with no part lands nothing.
+    /// The turn then makes model calls until one answers without tools and neither
     /// steering input nor [`before_turn_end`](crate::AgentHooks::before_turn_end)
     /// keeps it going (its stop reason, [`StopReason::MaxTokens`] when the
     /// model's output limit cut it), a cap or the conversation budget stops it
@@ -417,12 +424,16 @@ impl Agent {
     ///
     /// `sink` is any [`EventSink`]: a `Vec<LoopEvent>`, a closure, a channel,
     /// the host's own type, or a `&mut dyn EventSink` it was handed.
-    pub async fn run(&mut self, input: &str, sink: &mut (impl EventSink + ?Sized)) -> TurnOutcome {
-        self.run_on(input, &mut Forward(sink)).await
+    pub async fn run(
+        &mut self,
+        input: impl Into<TurnInput>,
+        sink: &mut (impl EventSink + ?Sized),
+    ) -> TurnOutcome {
+        self.run_on(input.into(), &mut Forward(sink)).await
     }
 
     /// [`run`](Self::run), compiled once.
-    async fn run_on(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run_on(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         let started = Instant::now();
         let cancel = match self.control.begin() {
             Ok(c) => c,
@@ -441,7 +452,7 @@ impl Agent {
         // Spent between turns (a compaction the human asked for) belongs to no turn.
         self.take_side_spend();
         let mut turn = Turn::new(cancel, self.guard(), sink);
-        self.add_user(input, &mut turn).await;
+        self.add_input(&input, &mut turn).await;
         let end = self.steps(&mut turn).await;
         self.end_turn(end, &mut turn, started).0
     }

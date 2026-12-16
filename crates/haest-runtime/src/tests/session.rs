@@ -263,10 +263,7 @@ async fn an_arrival_already_waiting_wakes_the_driver() {
     let woke = tokio::time::timeout(Duration::from_secs(2), Driven::arrival(&mut rt)).await;
     assert!(woke.is_ok(), "the arrival never resolved");
     let control = rt.agent().control();
-    assert_eq!(
-        rt.inbox_mut().take(&control).as_deref(),
-        Some("job b1 exited")
-    );
+    assert_eq!(rt.inbox_mut().take(&control), Some("job b1 exited".into()));
 }
 
 #[tokio::test]

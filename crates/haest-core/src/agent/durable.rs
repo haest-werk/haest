@@ -5,13 +5,13 @@ use std::time::Instant;
 
 use crate::{
     agent::{
-        Agent,
+        Agent, TurnInput,
         control::Running,
         turn::{Turn, stopped_before_input},
     },
     events::{EventSink, Forward},
     messages::{StopReason, Usage, last_shown_text},
-    run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, input_hash},
+    run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, turn_input_hash},
 };
 
 impl Agent {
@@ -57,7 +57,10 @@ impl Agent {
     ///
     /// Nothing is written and no event emitted on an error:
     /// [`RunError::NoStore`] with no run store, [`RunError::InputMismatch`]
-    /// when `key` was started with another input, [`RunError::HistoryMismatch`]
+    /// when `key` was started with another input (the same input holds the
+    /// same parts, each of the same kind, in the same order; a plain text
+    /// matches a run started on that text by an older haest),
+    /// [`RunError::HistoryMismatch`]
     /// when the agent's history does not begin with the one the run started
     /// on, [`RunError::TurnRunning`] from inside a running turn, and
     /// [`RunError::Store`] when the store cannot load the run.
@@ -100,10 +103,10 @@ impl Agent {
     pub async fn run_durable(
         &mut self,
         key: &RunKey,
-        input: &str,
+        input: impl Into<TurnInput>,
         sink: &mut (impl EventSink + ?Sized),
     ) -> Result<RunOutcome, RunError> {
-        self.run_durable_on(key, Some(input), &mut Forward(sink))
+        self.run_durable_on(key, Some(input.into()), &mut Forward(sink))
             .await
     }
 
@@ -163,7 +166,7 @@ impl Agent {
     async fn run_durable_on(
         &mut self,
         key: &RunKey,
-        input: Option<&str>,
+        input: Option<TurnInput>,
         sink: &mut dyn EventSink,
     ) -> Result<RunOutcome, RunError> {
         let store = self
@@ -185,9 +188,9 @@ impl Agent {
         let nothing = || RunError::NothingToResume { key: key.clone() };
         let (stored, input) = match (stored, input) {
             (None, None) => return Err(nothing()),
-            (None, Some(input)) => (None, input.to_string()),
+            (None, Some(input)) => (None, input),
             (Some(run), given) => {
-                if let Some(given) = given.map(input_hash)
+                if let Some(given) = given.as_ref().map(turn_input_hash)
                     && run.input_hash != given
                 {
                     return Err(RunError::InputMismatch {
@@ -201,9 +204,9 @@ impl Agent {
                 }
                 // With no input, a run whose input never landed has no turn to go on with.
                 let input = match given {
-                    Some(input) => input.to_string(),
+                    Some(input) => input,
                     None if run.messages.is_empty() => return Err(nothing()),
-                    None => String::new(),
+                    None => TurnInput::new(),
                 };
                 self.check_base(&run)?;
                 (Some(run), input)
@@ -221,7 +224,6 @@ impl Agent {
             run.input_unread = true;
             return Ok(run);
         }
-        let input = input.as_str();
         // The run answers its open calls now, or a fresh one starts after them.
         self.holds_open = false;
         // Spent between turns (a compaction the human asked for) belongs to no turn.
@@ -247,14 +249,14 @@ impl Agent {
                 // a fresh one starts on a history every provider takes.
                 self.answer_dropped_calls();
                 let base = self.history.len();
-                journal.started(&input_hash(input), base);
-                self.add_user(input, &mut turn).await;
+                journal.started(&turn_input_hash(&input), base);
+                self.add_input(&input, &mut turn).await;
                 (base, Served::Fresh, self.steps(&mut turn).await)
             }
             Some(run) => (
                 run.base,
                 Served::Resumed,
-                self.resume(run, input, &mut turn).await,
+                self.resume(run, &input, &mut turn).await,
             ),
         };
         // The human's interrupt ends the run too; a run suspended, like

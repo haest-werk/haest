@@ -189,11 +189,18 @@ async fn what_the_gate_held_is_held_again_when_a_waiting_turn_is_stopped() {
         assert_eq!(reached(&model, ARRIVAL), !stopped, "stopped {stopped}");
         if stopped {
             let left = control.take_queued().unwrap_or_default();
-            assert_eq!(left, "came later", "only what came later stays queued");
+            assert_eq!(
+                left,
+                "came later".into(),
+                "only what came later stays queued"
+            );
             held_again(&mut rt, &model).await;
         } else {
             let left = control.take_queued().unwrap_or_default();
-            assert!(!left.contains(INPUT), "{left}");
+            assert!(
+                !left.parts().iter().any(|p| p.text().contains(INPUT)),
+                "{left:?}"
+            );
         }
     }
 }

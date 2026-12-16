@@ -72,7 +72,7 @@ impl Durable {
             Ok(()) | Err(WakeError::Woken) => {}
             Err(WakeError::NotWaiting) => {
                 self.disarm();
-                return self.new_turn(agent, &input.text(), jobs, sink).await;
+                return self.new_turn(agent, input.input(), jobs, sink).await;
             }
             Err(error) => {
                 // One string for the human here and the turn's end, which is
@@ -107,8 +107,8 @@ impl Durable {
         begin_turn(jobs, Some(&waiting.run));
         let run = agent.resume_durable(&waiting.run, sink).await;
         let mut end = self.ended(&waiting.run, run, &control, true).await;
-        // A turn takes what is queued at its next step, all of it as one
-        // message: still queued, none of it was read.
+        // A turn takes what is queued at its next step, all of it at once:
+        // still queued, none of it was read.
         if steered.withdraw(&control) {
             end.input_unread = true;
         }

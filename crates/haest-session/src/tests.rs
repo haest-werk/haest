@@ -272,7 +272,8 @@ async fn a_persons_input_goes_through_the_rewriter_once_steered_or_not() {
             _ => None,
         })
         .collect();
-    assert_eq!(said, ["[R] first", "[R] second\n\nfrom a peer"]);
+    // Each sender's input is a message of its own (T177).
+    assert_eq!(said, ["[R] first", "[R] second", "from a peer"]);
     session.close().await;
 }
 

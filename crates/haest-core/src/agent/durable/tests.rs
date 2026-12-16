@@ -12,6 +12,7 @@ mod effects;
 mod hooks;
 mod ids;
 mod inner;
+mod parts;
 mod quiet_nudge;
 mod records;
 mod resume;

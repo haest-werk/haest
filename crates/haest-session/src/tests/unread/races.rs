@@ -113,11 +113,14 @@ async fn equal_texts_from_two_senders_are_told_apart() {
     let theirs = within(theirs).await.unwrap();
     assert_eq!(theirs.stop_reason, StopReason::EndTurn, "it ran next");
     let last = r.model.requests().last().cloned().expect("the next turn");
-    let ran = last.messages.iter().rev().find_map(|m| match m {
-        Message::User(u) => Some(u.content.clone()),
-        _ => None,
-    });
-    assert_eq!(ran.as_deref(), Some("same\n\nbetween"));
+    let ran: Vec<&str> = (last.messages.iter())
+        .filter_map(|m| match m {
+            Message::User(u) => Some(u.content.as_str()),
+            _ => None,
+        })
+        .collect();
+    // A message each (T177): the program's, then the arrival.
+    assert!(ran.ends_with(&["same", "between"]), "{ran:?}");
     r.session.close().await;
 }
 

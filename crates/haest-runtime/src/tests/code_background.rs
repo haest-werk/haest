@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use haest_core::{
-    AssistantMessage, LoopEvent, Message, ToolRef,
+    AssistantMessage, InputPart, LoopEvent, Message, ToolRef,
     caps::SubagentCaps,
     testing::{task_notifications, text_answer, tool_answer},
 };
@@ -97,8 +97,11 @@ async fn a_programs_printout_arrives_as_a_turn_of_its_own() {
 
     let arrived = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait()).await;
     assert_eq!(arrived, Ok(true), "the program's result arrives");
-    let text = rt.next_agent_turn().expect("a turn for it");
-    let [told] = task_notifications(&text).try_into().expect("one block");
+    let input = rt.next_agent_turn().expect("a turn for it");
+    let [InputPart::Message(text)] = input.parts() else {
+        panic!("one message: {input:?}");
+    };
+    let [told] = task_notifications(text).try_into().expect("one block");
     assert_eq!(
         (told.task_id.as_str(), told.status.as_deref()),
         ("c1", Some("completed")),
@@ -107,7 +110,7 @@ async fn a_programs_printout_arrives_as_a_turn_of_its_own() {
     assert_eq!(told.summary, "Code program c1 finished: look around");
     let result = told.result.unwrap_or_default();
     assert!(result.contains("→ together | together"), "{text}");
-    let end = rt.run(&text, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert!(end.error.is_none(), "{:?}", end.error);
     assert!(rt.background_code().unwrap().idle());
     let stopped = rt.shut_down().await;

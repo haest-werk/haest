@@ -13,8 +13,8 @@ use std::{
 use async_trait::async_trait;
 
 use haest_core::{
-    Agent, AgentControl, AgentView, Effort, EventSink, Message, ModelError, Tools, TurnOutcome,
-    Usage,
+    Agent, AgentControl, AgentView, Effort, EventSink, Message, ModelError, Tools, TurnInput,
+    TurnOutcome, Usage,
     caps::ConversationCaps,
     error::BoxError,
     ledger::{Ledger, NoLedgerHooks},
@@ -101,7 +101,7 @@ impl Driven for SlowClose {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         self.agent.run(input, sink).await
     }
     fn view(&self) -> Option<AgentView> {

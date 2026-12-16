@@ -142,14 +142,15 @@
 //!         return Some(text.to_string());
 //!     }
 //!     // None: nothing waits, or the gate holds it until the human writes again.
-//!     while let Some(text) = rt.next_agent_turn() {
-//!         let mut end = rt.run(&text, &mut show).await;
+//!     // Each arrival, and each of haest's notes, is a message of its own.
+//!     while let Some(input) = rt.next_agent_turn() {
+//!         let mut end = rt.run(input.clone(), &mut show).await;
 //!         if end.input_unread && !rt.agent().control().interrupted() {
-//!             end = rt.run(&text, &mut show).await;
+//!             end = rt.run(input.clone(), &mut show).await;
 //!         }
 //!         say_why(&end);
 //!         if end.input_unread {
-//!             eprintln!("not run: {text}");
+//!             eprintln!("not run: {input:?}");
 //!             break;
 //!         }
 //!     }

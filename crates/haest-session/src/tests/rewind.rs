@@ -4,7 +4,10 @@
 //! its number in its frame and in the history.
 
 use async_trait::async_trait;
-use haest_core::{AgentControl, EventSink, TurnOutcome, error::BoxError, session::RewindError};
+use haest_core::{
+    AgentControl, EventSink, InputPart, TurnInput, TurnOutcome, error::BoxError,
+    session::RewindError,
+};
 use haest_wire::{OTHER_SESSION, TURN_OPEN, UNKNOWN_MESSAGE};
 
 use super::*;
@@ -60,8 +63,12 @@ impl Driven for Numbers {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        self.log.lock().unwrap().push(format!("turn {input}"));
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
+        let text: Vec<&str> = input.parts().iter().map(InputPart::text).collect();
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("turn {}", text.join("\n\n")));
         let mut numbering = Numbering {
             numbered: &mut self.numbered,
             sink,

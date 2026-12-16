@@ -24,5 +24,5 @@ pub(super) async fn main_turn(
         return durable.turn(agent, input, jobs, sink).await;
     }
     begin_turn(jobs, None);
-    agent.run(&input.text(), sink).await
+    agent.run(input.input().clone(), sink).await
 }

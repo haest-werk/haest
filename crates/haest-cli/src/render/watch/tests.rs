@@ -35,7 +35,7 @@ fn a_watcher_does_not_echo_its_own_line_but_shows_anothers() {
     assert_eq!(shown, "❯ theirs\n❯ mine\n");
 }
 
-/// A line that came back changed (what the gate held rode in with it) is
+/// A line that came back changed (a mod's `prompt.submit` rewrote it) is
 /// written as it entered; the lines typed after it are not, whether they
 /// enter before its request is answered (steered into its turn) or after.
 /// Once answered it claims nothing: another terminal's same words show.

@@ -64,10 +64,11 @@ async fn a_mod_files_handlers_chain_and_none_is_asked_after_the_first_deny_or_st
     );
     assert!(echo.ran().is_empty());
 
-    // The steers queued between two calls go in as one message, in order,
+    // The steers queued between two calls go in a message each, in order,
     // and the stop after the second answer ends the turn.
     let (users, calls, error) = turn(&mods).await;
-    assert_eq!((users, calls), (vec!["go".into(), "one\n\ntwo".into()], 2));
+    let users_were = vec!["go".to_string(), "one".into(), "two".into()];
+    assert_eq!((users, calls), (users_were, 2));
     assert!(error.is_some_and(|e| e.contains("enough")));
     assert!(ui.infos().is_empty(), "{:?}", ui.infos());
 }

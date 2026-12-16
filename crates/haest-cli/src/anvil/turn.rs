@@ -9,7 +9,7 @@ use haest::mods::__private::anvil::split_frame;
 /// A framed one: the words the human typed, then a line per block its
 /// stamps answered (its id, and the sentence the stamp says), so a turn of
 /// stamps only is the blocks it answered (§6.3); what followed the frame
-/// (what a gate held) after that. Any other input as it is.
+/// (a later mod's rewrite) after that. Any other input as it is.
 pub(crate) fn as_sent(input: &str) -> String {
     let Some((sent, after)) = split_frame(input) else {
         return input.to_owned();

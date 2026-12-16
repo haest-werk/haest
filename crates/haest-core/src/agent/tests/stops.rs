@@ -105,7 +105,7 @@ async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
     assert_eq!(returned.stop_reason, StopReason::Aborted);
     assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
     assert_eq!(p.requests().len(), 1, "no model call after the stop");
-    assert_eq!(control.take_queued().as_deref(), Some("late"));
+    assert_eq!(control.take_queued(), Some("late".into()));
     let loaded = loaded.lock().unwrap().clone();
     assert!(!loaded.iter().any(|t| t == "late"), "{loaded:?}");
 }

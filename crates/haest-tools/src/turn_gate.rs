@@ -3,9 +3,9 @@
 //! that answer each other start turns forever, each one under the turn caps,
 //! and so does a model that keeps starting jobs whose exit wakes it again -- so
 //! the host counts the turns in a row with no human message between them. From
-//! half the cap each turn's input carries a nudge with the count; at the cap
-//! further messages are HELD -- kept, never dropped -- and ride in with the
-//! human's next message.
+//! half the cap each turn's input opens with haest's note of the count; at the
+//! cap further messages are HELD -- kept, never dropped -- and ride in ahead of
+//! the human's next message, each its own message, never inside theirs.
 //!
 //! The host runs what reaches its [`crate::Inbox`] through [`AgentTurnGate::agent_turn`],
 //! and the human's own messages through [`AgentTurnGate::human`].
@@ -17,6 +17,7 @@ use std::fmt;
 
 use haest_core::{
     __private::counted,
+    InputPart, TurnInput,
     remedy::{Limit, Remedies},
     threshold::{
         Action, Crossing, Mark, Meter, NUDGE_SHARE, Reading, Rearm, Site, Threshold, ThresholdRef,
@@ -26,8 +27,8 @@ use haest_core::{
 
 /// Checked by an [`AgentTurnGate`] at every turn no human started: reads
 /// [`Meter::Turns`] (the turns in a row so far, this one included, against
-/// the gate's cap), and reminds the model (in front of the turn's text) or
-/// warns the human (the gate's notice).
+/// the gate's cap), and reminds the model (haest's note ahead of the turn's
+/// input) or warns the human (the gate's notice).
 ///
 /// Its default is the gate's nudge: from half the cap ([`NUDGE_SHARE`]) every
 /// such turn carries the count.
@@ -80,23 +81,29 @@ impl Threshold for StreakNudge {
 /// # Examples
 ///
 /// ```
+/// use haest_core::{InputPart, TurnInput};
 /// use haest_tools::AgentTurnGate;
 ///
 /// let mut gate = AgentTurnGate::new(4, |notice| eprintln!("{notice}"));
-/// assert_eq!(gate.agent_turn("m1").as_deref(), Some("m1"));
-/// // From half the cap a turn runs with a nudge in front of its text.
+/// assert_eq!(gate.agent_turn("m1"), Some(TurnInput::from("m1")));
+/// // From half the cap a turn runs with haest's note ahead of its message.
 /// for m in ["m2", "m3", "m4"] {
-///     let text = gate.agent_turn(m).ok_or("held too soon")?;
-///     assert!(text != m && text.ends_with(m));
+///     let input = gate.agent_turn(m).ok_or("held too soon")?;
+///     assert!(matches!(input.parts(), [InputPart::Note(_), InputPart::Message(t)] if t == m));
 /// }
 /// // At the cap it is held (and the human hears why, once).
 /// assert_eq!(gate.agent_turn("m5"), None);
 /// assert_eq!(gate.held(), 1);
-/// // The human's next message carries what was held, and the count starts over.
-/// let text = gate.human("what happened?");
-/// assert!(text.contains("m5") && text.ends_with("what happened?"));
+/// // The human's next turn carries what was held ahead of their message,
+/// // each its own message, and the count starts over.
+/// let input = gate.human("what happened?");
+/// let [InputPart::Note(_), InputPart::Message(held), InputPart::Message(typed)] = input.parts()
+/// else {
+///     return Err("not the held note, the held message, the human's");
+/// };
+/// assert_eq!((held.as_str(), typed.as_str()), ("m5", "what happened?"));
 /// assert_eq!(gate.held(), 0);
-/// assert_eq!(gate.agent_turn("m6").as_deref(), Some("m6"));
+/// assert_eq!(gate.agent_turn("m6"), Some(TurnInput::from("m6")));
 /// # Ok::<(), &str>(())
 /// ```
 pub struct AgentTurnGate {
@@ -106,7 +113,7 @@ pub struct AgentTurnGate {
     notice: Box<dyn Fn(&str) + Send + Sync>,
     remedies: Remedies,
     streak: u32,
-    held: Vec<String>,
+    held: Vec<TurnInput>,
     thresholds: Watch<AgentTurnSite>,
 }
 
@@ -153,21 +160,10 @@ impl AgentTurnGate {
     }
 
     /// The human posted `text`: the streak ends, and anything held rides in
-    /// ahead of their text. Returns the message to run.
-    pub fn human(&mut self, text: &str) -> String {
-        match self.take_for_human().ahead_of_human() {
-            Some(ahead) => format!("{ahead}\n\n{text}"),
-            None => text.to_string(),
-        }
-    }
-
-    /// The human posted a message the host must pass on as it is (one it
-    /// framed as data): the streak ends, as with [`human`](Self::human),
-    /// and what was held comes back on its own, under the line that says
-    /// what it is, for the host to put after that message. None when
-    /// nothing was held.
-    pub fn take_held(&mut self) -> Option<String> {
-        self.take_for_human().after_human()
+    /// ahead of their message ([`Held::to_input`]). Returns the input to
+    /// run: the human's message last, holding `text` alone.
+    pub fn human(&mut self, text: &str) -> TurnInput {
+        self.take_for_human().to_input().with_message(text)
     }
 
     /// The human posted, for a host that may not get their message to the
@@ -177,33 +173,35 @@ impl AgentTurnGate {
     /// ([`give_back`](Self::give_back)); one that read it is done with them.
     pub fn take_for_human(&mut self) -> Held {
         Held {
-            texts: std::mem::take(&mut self.held),
+            turns: std::mem::take(&mut self.held),
             streak: std::mem::take(&mut self.streak),
         }
     }
 
-    /// `held` again, taken for a human's message no turn read: its texts
+    /// `held` again, taken for a human's message no turn read: its turns
     /// held again, ahead of what was held since, and its streak back, with
     /// the turns counted since added: no human message came between them.
     pub fn give_back(&mut self, held: Held) {
-        let Held { mut texts, streak } = held;
-        texts.append(&mut self.held);
-        self.held = texts;
+        let Held { mut turns, streak } = held;
+        turns.append(&mut self.held);
+        self.held = turns;
         self.streak = self.streak.saturating_add(streak);
     }
 
-    /// How many turns' texts it holds until the human posts: what closing
-    /// the conversation now would drop. One text may carry several
+    /// How many turns' inputs it holds until the human posts: what closing
+    /// the conversation now would drop. One turn's input may carry several
     /// arrivals, as the host took them for one turn.
     #[must_use]
     pub fn held(&self) -> usize {
         self.held.len()
     }
 
-    /// A turn the human did not start. The text to run it with (from half the
-    /// cap, with a nudge that counts the streak in front: the reminders due),
-    /// or None: held until the human posts. A warning due goes to the notice.
-    pub fn agent_turn(&mut self, text: &str) -> Option<String> {
+    /// A turn the human did not start, on `input`. The input to run it with
+    /// (from half the cap, haest's note that counts the streak ahead of it:
+    /// the reminders due), or None: held until the human posts. A warning
+    /// due goes to the notice.
+    pub fn agent_turn(&mut self, input: impl Into<TurnInput>) -> Option<TurnInput> {
+        let input = input.into();
         if self.cap > 0 && self.streak >= self.cap {
             if self.held.is_empty() {
                 let text = format!(
@@ -213,7 +211,7 @@ impl AgentTurnGate {
                 );
                 (self.notice)(&self.remedies.add_to(text, Limit::AgentTurns(self.cap)));
             }
-            self.held.push(text.to_string());
+            self.held.push(input);
             return None;
         }
         self.streak += 1;
@@ -227,22 +225,23 @@ impl AgentTurnGate {
         }
         let reminders = self.thresholds.check(read, Action::Remind);
         if reminders.is_empty() {
-            return Some(text.to_string());
+            return Some(input);
         }
         let said: Vec<String> = reminders.iter().map(Crossing::text).collect();
-        Some(format!("[haest guard] {}\n\n{text}", said.join(" ")))
+        let note = InputPart::Note(format!("[haest guard] {}", said.join(" ")));
+        Some(std::iter::once(note).chain(input).collect())
     }
 }
 
 /// What a human's message took off an [`AgentTurnGate`]
-/// ([`AgentTurnGate::take_for_human`]): the texts it held, and the count of
+/// ([`AgentTurnGate::take_for_human`]): the turns it held, and the count of
 /// turns in a row the message ended. A host whose turn never read the
 /// message hands it back ([`AgentTurnGate::give_back`]), once: it is not
 /// `Clone`, so what it holds cannot be held twice.
 #[derive(Debug, Default)]
 #[must_use = "a message no turn read hands it back to the gate"]
 pub struct Held {
-    texts: Vec<String>,
+    turns: Vec<TurnInput>,
     streak: u32,
 }
 
@@ -254,28 +253,21 @@ impl Held {
     /// Nothing was held.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.texts.is_empty()
+        self.turns.is_empty()
     }
 
-    /// What rides in ahead of the human's text: what was held under its
-    /// label, then the line that says the human's message follows, for the
-    /// host to put before that text, a blank line between
-    /// ([`AgentTurnGate::human`]). None when nothing was held.
+    /// What rides in ahead of the human's message: haest's note that says
+    /// what follows, then each held part as it was held, each its own
+    /// message. Empty when nothing was held.
     #[must_use]
-    pub fn ahead_of_human(&self) -> Option<String> {
-        let held = self.after_human()?;
-        Some(format!("{held}\n\n[The human's message:]"))
-    }
-
-    /// What follows a human's message passed on as it is: what was held,
-    /// under its label ([`AgentTurnGate::take_held`]). None when nothing
-    /// was held.
-    #[must_use]
-    pub fn after_human(&self) -> Option<String> {
+    pub fn to_input(&self) -> TurnInput {
         if self.is_empty() {
-            return None;
+            return TurnInput::new();
         }
-        Some(format!("{HELD_LABEL}\n\n{}", self.texts.join("\n\n")))
+        let held = self.turns.iter().flat_map(|t| t.parts().iter().cloned());
+        std::iter::once(InputPart::Note(HELD_LABEL.into()))
+            .chain(held)
+            .collect()
     }
 }
 

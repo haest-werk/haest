@@ -105,7 +105,9 @@ impl Frees {
             loop {
                 // Nothing peeks at the queue: taken, then put back as it was.
                 if let Some(queued) = control.take_queued() {
-                    control.steer(queued);
+                    for part in queued {
+                        control.steer(part);
+                    }
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(1)).await;
@@ -201,7 +203,8 @@ async fn a_background_answer_racing_the_end_of_mains_turn_reaches_main_once() {
             assert_eq!(next, None, "the turn read it");
         } else {
             let next = next.unwrap_or_default();
-            assert_eq!(scout_answers(&next), 1, "{path:?}: {next}");
+            let answers = next.parts().iter().map(|p| scout_answers(p.text()));
+            assert_eq!(answers.sum::<usize>(), 1, "{path:?}: {next:?}");
             let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
             assert_eq!(end.error, None, "{path:?}: {end:?}");
         }

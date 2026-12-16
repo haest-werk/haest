@@ -73,7 +73,7 @@ impl Agent {
             Err(end) => Some(end),
             Ok(None) => Some(outcome),
             Ok(Some(text)) => {
-                self.add_user(&text, t).await;
+                self.add_input(&text.into(), t).await;
                 None
             }
         }

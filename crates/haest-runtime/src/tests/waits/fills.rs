@@ -150,7 +150,7 @@ pub(super) async fn one_wake(rt: &Runtime<Recorded>, mem: &MemFs, n: u32) {
 /// The woken turn goes on, and its Wait call's result holds `{"build": n}`.
 pub(super) async fn goes_on_with(rt: &mut Runtime<Recorded>, model: &ScriptedProvider, n: u32) {
     let input = rt.next_agent_turn().expect("goes on");
-    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    let end = rt.run(input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains(&format!("\"build\":{n}")));
 }

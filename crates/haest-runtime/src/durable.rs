@@ -8,7 +8,7 @@
 
 use haest_code::{BackgroundCode, CodeTool};
 use haest_core::{
-    Agent, AgentControl, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
+    Agent, AgentControl, EventSink, Message, StopReason, TurnInput, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
     run::{RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
@@ -281,14 +281,14 @@ impl Durable {
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
-        let text = input.text();
+        let empty = input.is_empty();
         let unread = |mut end: TurnOutcome| {
-            end.input_unread = !text.is_empty();
+            end.input_unread = !empty;
             end
         };
         let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
-            if !due && text.is_empty() {
+            if !due && empty {
                 return TurnOutcome::new(StopReason::Waiting);
             }
             if !due {
@@ -310,7 +310,7 @@ impl Durable {
             // then would go on and wait again, each turn, for good.
             if resumed.stop_reason == StopReason::Waiting
                 && !control.interrupted()
-                && !text.is_empty()
+                && !empty
                 && let Some(waiting) = self.session.waiting().cloned()
             {
                 return self.ends_the_wait(agent, input, &waiting, jobs, sink).await;
@@ -322,18 +322,18 @@ impl Durable {
                 resumed.stop_reason,
                 StopReason::Aborted | StopReason::Waiting
             );
-            if control.interrupted() || text.is_empty() || stops {
+            if control.interrupted() || empty || stops {
                 return unread(resumed);
             }
         }
-        self.new_turn(agent, &text, jobs, sink).await
+        self.new_turn(agent, input.input(), jobs, sink).await
     }
 
-    /// `text` as a turn of its own, under the next key.
+    /// `input` as a turn of its own, under the next key.
     async fn new_turn(
         &mut self,
         agent: &mut Agent,
-        text: &str,
+        input: &TurnInput,
         jobs: Option<&JobHub>,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
@@ -343,7 +343,7 @@ impl Durable {
         // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
         begin_turn(jobs, Some(&key));
-        let run = agent.run_durable(&key, text, sink).await;
+        let run = agent.run_durable(&key, input.clone(), sink).await;
         self.ended(&key, run, &control, true).await
     }
 

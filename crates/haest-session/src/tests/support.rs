@@ -13,9 +13,10 @@ use std::{
 use async_trait::async_trait;
 use futures::{StreamExt as _, stream};
 use haest_core::{
-    Agent, AgentControl, AgentDeps, AgentOptions, AssistantMessage, Effort, EventSink, JsonMap,
-    LoopEvent, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
-    ShutWorkspace, StopReason, Tool, ToolContext, ToolError, ToolOutput, Tools, TurnOutcome,
+    Agent, AgentControl, AgentDeps, AgentOptions, AssistantMessage, Effort, EventSink, InputPart,
+    JsonMap, LoopEvent, Message, ModelError, Provider, ProviderEvent, ProviderRequest,
+    ResolvedModel, ShutWorkspace, StopReason, Tool, ToolContext, ToolError, ToolOutput, Tools,
+    TurnInput, TurnOutcome,
     error::BoxError,
     ledger::Ledger,
     provider::ProviderStream,
@@ -160,10 +161,19 @@ pub(super) fn answers(texts: &[&str]) -> ScriptedProvider {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Asked {
     Human(String),
+    /// What the gate was asked about, its parts' texts a blank line apart
+    /// ([`logged`]).
     Gate(String),
+    /// What a turn ran on, as [`Gate`](Self::Gate) logs it.
     Run(String),
     Wake(String),
     Close,
+}
+
+/// `input`'s parts' texts, a blank line apart: what [`Asked`] logs.
+fn logged(input: &TurnInput) -> String {
+    let texts: Vec<&str> = input.parts().iter().map(InputPart::text).collect();
+    texts.join("\n\n")
 }
 
 /// A rewriter that puts `[R] ` in front of a person's text.
@@ -241,11 +251,18 @@ impl Recorded {
         }
     }
 
-    /// The control's unread steering, then what arrived, as one input.
-    fn waiting(&self) -> Option<String> {
-        let mut parts: Vec<String> = self.agent.control().take_queued().into_iter().collect();
-        parts.append(&mut self.arrived.lock().unwrap());
-        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    /// The control's unread steering, then what arrived, as one turn's
+    /// input, each its own part.
+    fn waiting(&self) -> Option<TurnInput> {
+        let mut input = self.agent.control().take_queued().unwrap_or_default();
+        input.extend(
+            self.arrived
+                .lock()
+                .unwrap()
+                .drain(..)
+                .map(InputPart::Message),
+        );
+        (!input.is_empty()).then_some(input)
     }
 
     /// One of [`leaves_unread`](Self::leaves_unread)'s turns, when one is
@@ -270,8 +287,8 @@ impl Driven for Recorded {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        self.note(Asked::Run(input.to_string()));
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
+        self.note(Asked::Run(logged(&input)));
         if let Some(end) = self.left_unread(sink).await {
             return end;
         }
@@ -295,21 +312,21 @@ impl Driven for Recorded {
                 return resumed;
             }
         }
-        self.run(text, sink).await
+        self.run(text.into(), sink).await
     }
-    fn next_agent_turn(&mut self) -> Option<String> {
-        let text = self.waiting()?;
-        self.gate_agent(text)
+    fn next_agent_turn(&mut self) -> Option<TurnInput> {
+        let input = self.waiting()?;
+        self.gate_agent(input)
     }
-    fn take_unread(&mut self) -> Option<String> {
+    fn take_unread(&mut self) -> Option<TurnInput> {
         self.waiting()
     }
-    fn gate_agent(&mut self, text: String) -> Option<String> {
-        self.note(Asked::Gate(text.clone()));
+    fn gate_agent(&mut self, input: TurnInput) -> Option<TurnInput> {
+        self.note(Asked::Gate(logged(&input)));
         let passed = (self.log.lock().unwrap().iter())
             .filter(|a| matches!(a, Asked::Gate(_)))
             .count();
-        (passed <= self.gate_passes).then_some(text)
+        (passed <= self.gate_passes).then_some(input)
     }
     fn history(&self) -> Vec<Message> {
         self.agent.history().to_vec()
@@ -350,7 +367,7 @@ impl Driven for CountsArrival {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         self.agent.run(input, sink).await
     }
     fn arrival<'l0, 'at>(&'l0 mut self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'at>>
@@ -389,7 +406,7 @@ impl Driven for MarksItsClose {
     fn control(&self) -> AgentControl {
         self.agent.control()
     }
-    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+    async fn run(&mut self, input: TurnInput, sink: &mut dyn EventSink) -> TurnOutcome {
         self.agent.run(input, sink).await
     }
     fn history(&self) -> Vec<Message> {

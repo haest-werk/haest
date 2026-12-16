@@ -1,49 +1,59 @@
-//! One turn of main's input ([`MainInput`]): the caller's own text, and
-//! what rides in with it.
+//! One turn of main's input ([`MainInput`]): the caller's own, and what
+//! rides in with it.
 
+use haest_core::TurnInput;
 #[cfg(feature = "durable")]
 use haest_core::{AgentControl, SteerId};
 use haest_tools::Held;
 
-/// One turn of main's input, in the order the model reads it: the caller's
-/// own text (the human's, or the input a host handed in), and what rides in
-/// with it (what the gate held for the human's next turn, under its label).
-/// A turn that never reads it says so ([`TurnOutcome::input_unread`](haest_core::TurnOutcome::input_unread)):
-/// the caller's own text is the caller's again, and what the gate held is
-/// the gate's again as it was ([`held`](Self::held)), never a turn of its
-/// own.
+use crate::inbox::says_whose;
+
+/// One turn of main's input, in the order the model reads it, each part its
+/// own user message: what the gate held for the human's next turn (under
+/// haest's note that says what it is), then the caller's own (the human's
+/// message, holding their text alone, or the input a host handed in). A
+/// turn that never reads it says so
+/// ([`TurnOutcome::input_unread`](haest_core::TurnOutcome::input_unread)):
+/// the caller's own is the caller's again, and what the gate held is the
+/// gate's again as it was ([`held`](Self::held)), never a turn of its own.
 #[derive(Debug)]
 pub(crate) struct MainInput {
-    parts: Vec<String>,
-    /// What the gate held, as it took it: what rides in with the caller's
-    /// text, labeled, is made from it.
+    input: TurnInput,
+    /// What the gate held, as it took it: what rides in ahead of the
+    /// human's message is made from it.
     held: Held,
 }
 
 impl MainInput {
-    /// The caller's `text`, nothing riding in with it.
-    pub(crate) fn own(text: impl Into<String>) -> Self {
+    /// The caller's `input`, nothing riding in with it.
+    pub(crate) fn own(input: TurnInput) -> Self {
         Self {
-            parts: vec![text.into()],
+            input,
             held: Held::default(),
         }
     }
 
-    /// The human's `text` with what the gate `held` for it: ahead of it,
-    /// or after it when the host passes the text on as it is (`framed`).
-    pub(crate) fn human(text: impl Into<String>, held: Held, framed: bool) -> Self {
-        let text = text.into();
-        let parts = match (framed, held.ahead_of_human(), held.after_human()) {
-            (false, Some(ahead), _) => vec![ahead, text],
-            (true, _, Some(after)) => vec![text, after],
-            _ => vec![text],
-        };
-        Self { parts, held }
+    /// The human's `text` with what the gate `held` for it ahead of it,
+    /// each held message that reads like an ANVIL answer under haest's note
+    /// that it is not the human's ([`says_whose`]). The human's message
+    /// holds `text` alone, ANVIL-framed or not: the frame says the human
+    /// entered what is inside it (the spec's section 8.1).
+    pub(crate) fn human(text: &str, held: Held) -> Self {
+        Self {
+            input: says_whose(held.to_input()).with_message(text),
+            held,
+        }
     }
 
-    /// The whole of it as one text, its parts joined by blank lines.
-    pub(crate) fn text(&self) -> String {
-        self.parts.join("\n\n")
+    /// The whole of it, each part its own message.
+    pub(crate) fn input(&self) -> &TurnInput {
+        &self.input
+    }
+
+    /// Nothing in it says anything: no part, or only empty ones.
+    #[cfg(feature = "durable")]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.input.parts().iter().all(|p| p.text().is_empty())
     }
 
     /// What the gate held for it, to give back when no turn read it.
@@ -51,12 +61,12 @@ impl MainInput {
         self.held
     }
 
-    /// Each non-empty part steered into `control` (a turn that waits reads
-    /// it as its next input): their receipts.
+    /// Each non-empty part steered into `control`, each its own input (a
+    /// turn that waits reads them as its next input): their receipts.
     #[cfg(feature = "durable")]
     pub(crate) fn steer(&self, control: &AgentControl) -> Steered {
-        let parts = self.parts.iter().filter(|p| !p.is_empty());
-        Steered(parts.map(|p| control.steer(p.as_str())).collect())
+        let parts = self.input.parts().iter().filter(|p| !p.text().is_empty());
+        Steered(parts.map(|p| control.steer(p.clone())).collect())
     }
 }
 

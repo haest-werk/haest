@@ -9,7 +9,7 @@ use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
 
 use haest_code::BackgroundCode;
 use haest_core::{
-    Agent, Effort, EventSink, ModelError, TurnOutcome,
+    Agent, Effort, EventSink, ModelError, TurnInput, TurnOutcome,
     compaction::CompactionError,
     fs::FsRef,
     now_ms,
@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     RuntimeHooks, SessionFileError,
     hooks::Compact,
-    inbox::InboxQueue,
+    inbox::{InboxQueue, says_whose},
     main_input::MainInput,
     mods,
     store::{new_session, record_start},
@@ -208,7 +208,8 @@ impl<U> Runtime<U> {
 
     /// A turn the human started: `text` through the mods' prompt rewrite
     /// (`prompt.submit`), with what the inbox's gate held riding in ahead of
-    /// it ([`InboxQueue::human`]), then [`run`](Self::run). The rewrite is
+    /// it, each its own message ([`InboxQueue::human`]), then
+    /// [`run`](Self::run). The rewrite is
     /// in the busy period too: a stop while a hook has the text keeps it
     /// from running. With durable turns on, such a stop also ends for good
     /// the turn it would have gone on with first (one a resumed session
@@ -223,9 +224,10 @@ impl<U> Runtime<U> {
     }
 
     /// The input of the next turn the human did not start (a background job
-    /// that exited, a subagent's message for main, and first of all, with
-    /// feature `durable`, a durable turn a resumed session stopped part way
-    /// in: an empty input, past the gate), through the gate. None
+    /// that exited, a subagent's message for main, each its own message;
+    /// and first of all, with feature `durable`, a durable turn a resumed
+    /// session stopped part way in: an input with no part, past the gate),
+    /// through the gate. None
     /// when nothing waits, or when the gate holds what does: it then rides in
     /// with the human's next turn. Run each with [`run`](Self::run) until
     /// this is None.
@@ -234,7 +236,7 @@ impl<U> Runtime<U> {
     /// process suspended ([`AgentControl::suspend`](haest_core::AgentControl::suspend)):
     /// it stays the conversation's last turn, so a resume goes on with it,
     /// and what waits rides in with the human's next turn.
-    pub fn next_agent_turn(&mut self) -> Option<String> {
+    pub fn next_agent_turn(&mut self) -> Option<TurnInput> {
         if self.turn_suspended() {
             return None;
         }
@@ -246,13 +248,13 @@ impl<U> Runtime<U> {
             .as_ref()
             .is_some_and(crate::durable::Durable::has_unfinished)
         {
-            return Some(String::new());
+            return Some(TurnInput::new());
         }
         let control = self.agent.control();
         loop {
             let waiting = self.inbox.take(&control)?;
-            if let Some(text) = self.inbox.agent_turn(&waiting) {
-                return Some(text);
+            if let Some(input) = self.inbox.agent_turn(waiting) {
+                return Some(input);
             }
         }
     }
@@ -290,8 +292,12 @@ impl<U> Runtime<U> {
             "/haest_runtime/struct.Runtime.html#method.unfinished_turn"
         )
     )]
-    pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        self.run_input(MainInput::own(input), sink).await
+    pub async fn run(
+        &mut self,
+        input: impl Into<TurnInput>,
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
+        self.run_input(MainInput::own(input.into()), sink).await
     }
 
     /// [`run`](Self::run) on `input`: what the gate held for it is the
@@ -340,7 +346,9 @@ impl<U> Runtime<U> {
                 tokio::select! {
                     end = &mut run => break end,
                     Some(text) = inbox.arrival() => {
-                        control.steer(text);
+                        for part in says_whose(text.into()) {
+                            control.steer(part);
+                        }
                     }
                 }
             }

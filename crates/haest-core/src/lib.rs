@@ -293,7 +293,8 @@ pub use prelude::*;
 /// prelude has both.
 pub mod prelude {
     pub use crate::agent::{
-        Agent, AgentControl, AgentOptions, AgentView, Busy, PrefixTokens, SteerId,
+        Agent, AgentControl, AgentOptions, AgentView, Busy, InputPart, PrefixTokens, SteerId,
+        TurnInput,
     };
     pub use crate::cache::{
         CachePlan, CachePolicy, CachePolicyRef, CacheTtl, IdleAction, IdleState, PrewarmRefused,

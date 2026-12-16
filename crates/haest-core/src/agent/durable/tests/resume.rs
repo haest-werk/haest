@@ -293,7 +293,7 @@ async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to
         ("Look:ok", false)
     );
     assert_eq!(runs(&log), [run("Look", "c2", true)]);
-    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+    assert_eq!(agent.control().take_queued(), Some("more".into()));
 }
 
 /// The run's own messages say whether its turn spent the empty-reply

@@ -52,7 +52,8 @@ fn person() -> Sender {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_as_from_a_person() {
     let (arrived, release) = (CancellationToken::new(), CancellationToken::new());
-    // Its first call waits until the messages are in; its next answers with them.
+    // Its first call waits until the messages are in; its next answers with
+    // them, each a message of its own (T177).
     let sub: Script = {
         let (arrived, release) = (arrived.clone(), release.clone());
         Box::new(move |req, n| {
@@ -63,7 +64,8 @@ async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_a
                     release.cancelled().await;
                     return say("looking");
                 }
-                say(&format!("read: {}", user_texts(&req).last().unwrap()))
+                let after_the_task = &user_texts(&req)[1..];
+                say(&format!("read: {}", after_the_task.join(" | ")))
             })
         })
     };
@@ -104,6 +106,10 @@ async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_a
     let result = result.unwrap_or_else(|| panic!("{answer}"));
     let from_person = "[Message from owner, the person you work for]\n\nonly the docs";
     assert!(result.contains(from_person), "{answer}");
+    assert!(
+        result.contains("only the docs | "),
+        "a message each: {answer}"
+    );
     assert!(
         result.contains(&Sender::Agent("main".into()).frame("also the tests")),
         "{answer}"

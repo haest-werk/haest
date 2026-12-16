@@ -23,16 +23,17 @@ fn a_turn_of_stamps_only_is_the_blocks_it_answered() {
     );
 }
 
-/// Words the human typed with a stamp come first, as typed; what a gate
-/// held after the frame follows, as it is; nothing for the model shows.
+/// Words the human typed with a stamp come first, as typed; what a later
+/// mod added after the frame follows, as it is; nothing for the model
+/// shows.
 #[test]
-fn words_and_what_was_held_are_shown_as_they_are() {
-    let held = "\n\n[Messages from other conversations that haest held until the human posted:]\n\nfrom a peer: hi";
-    let turn = sent(&format!("Go with this.\n{}", stamp("env", "prod"))) + held;
+fn words_and_what_follows_the_frame_are_shown_as_they_are() {
+    let added = "\n\n[a later mod's note]";
+    let turn = sent(&format!("Go with this.\n{}", stamp("env", "prod"))) + added;
     let shown = as_sent(&turn);
     assert_eq!(
         shown,
-        format!("Go with this.\nanswered env: I picked Row prod.{held}")
+        format!("Go with this.\nanswered env: I picked Row prod.{added}")
     );
 }
 

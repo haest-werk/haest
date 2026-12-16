@@ -5,7 +5,7 @@
 
 use crate::{
     agent::{
-        Agent,
+        Agent, TurnInput,
         turn::{QuietNudge, Turn, reprompted},
     },
     compaction::last_context_tokens,
@@ -24,7 +24,7 @@ impl Agent {
     pub(super) async fn resume(
         &mut self,
         mut run: ReplayedRun,
-        input: &str,
+        input: &TurnInput,
         t: &mut Turn<'_>,
     ) -> TurnOutcome {
         // The turn's one empty-reply re-prompt and one quiet nudge stay
@@ -42,7 +42,7 @@ impl Agent {
         t.guard.set_context(last_context_tokens(&self.history));
         let Some(last) = last else {
             // The start landed and the input did not: the turn never began.
-            self.add_user(input, t).await;
+            self.add_input(input, t).await;
             return self.steps(t).await;
         };
         // A resumed turn says nothing to the model about the stop. A note
