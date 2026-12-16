@@ -6,9 +6,12 @@
 //! block, as it does Claude Code's.
 //!
 //! One element per line, in a fixed order; an optional element that is
-//! absent is left out. Every element's text is escaped (`&`, `<`, `>`), so
-//! the inside is well-formed XML and nothing a job printed can close the
-//! block or open another.
+//! absent is left out. Every element's text is escaped (`&`, `<`, `>` as
+//! entities), and each character XML 1.0 cannot hold (a control character
+//! other than tab, newline and carriage return; U+FFFE; U+FFFF) becomes
+//! U+FFFD, so the block is a well-formed XML 1.0 element and nothing a job
+//! printed can close it or open another. A carriage return stays as it
+//! was printed, which an XML parser reads back as a newline.
 
 use std::fmt::Write as _;
 
@@ -130,7 +133,10 @@ pub(crate) fn unescaped(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// `text` as XML element text: `&`, `<` and `>` as entities.
+/// `text` as XML 1.0 element text: `&`, `<` and `>` as entities, and each
+/// character XML 1.0 cannot hold (a control character other than tab,
+/// newline and carriage return, such as the ESC of colored output; U+FFFE;
+/// U+FFFF) as U+FFFD.
 fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -138,6 +144,8 @@ fn escaped(text: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => out.push(char::REPLACEMENT_CHARACTER),
             c => out.push(c),
         }
     }

@@ -68,6 +68,29 @@ fn every_text_is_escaped_so_nothing_inside_closes_the_block() {
     assert_eq!(read.event.as_deref(), Some("</event>"));
 }
 
+/// T172 review N1: a character XML 1.0 cannot hold (cargo's colored output
+/// prints ESC) stands as U+FFFD, so an XML parser takes the block; tab,
+/// newline and carriage return stay.
+#[test]
+fn a_character_xml_cannot_hold_is_replaced() {
+    let printed = "\x1b[31merror\x1b[0m\tat\r\nline \u{0}\u{8}\u{b}\u{c}\u{1f}\u{fffe}\u{ffff}";
+    let block = TaskNotification::new("b1", "s")
+        .with_result(printed)
+        .render();
+    let xml_char = |c: char| {
+        matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}')
+            || c >= '\u{10000}'
+    };
+    assert!(block.chars().all(xml_char), "{block:?}");
+    let [read] = task_notifications(&block).try_into().unwrap();
+    assert_eq!(
+        read.result.as_deref(),
+        Some(
+            "\u{fffd}[31merror\u{fffd}[0m\tat\r\nline \u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}"
+        )
+    );
+}
+
 #[test]
 fn an_entity_in_a_text_reads_back_as_written() {
     let block = TaskNotification::new("b1", "&lt; is how < is written").render();
