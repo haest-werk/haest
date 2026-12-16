@@ -13,7 +13,7 @@ use haest_core::{
 };
 use haest_mods::__private::anvil::unframed;
 use haest_settings::{AnvilKinds, Settings};
-use haest_tools::{__private::HELD_LABEL, Inbox};
+use haest_tools::Inbox;
 
 use super::Refusing;
 use crate::{
@@ -42,10 +42,6 @@ fn said(into: &mut Vec<Said>) -> impl FnMut(LoopEvent) + Send + '_ {
 
 fn user(text: &str) -> Said {
     Said::User(text.into())
-}
-
-fn guard(text: &str) -> Said {
-    Said::Guard(text.into())
 }
 
 /// A runtime on `settings` whose model refuses every call (what was sent is
@@ -93,14 +89,12 @@ async fn what_the_gate_holds_rides_in_ahead_of_the_humans_message_as_its_own() {
         let _ = rt
             .human_turn("what happened?", &mut said(&mut landed))
             .await;
+        let [Said::Guard(_), theirs, human] = &landed[..] else {
+            panic!("haest's note, then two messages: {landed:?}, durable: {durable}");
+        };
         assert_eq!(
-            landed,
-            [
-                guard(HELD_LABEL),
-                user("job 2 exited"),
-                user("what happened?")
-            ],
-            "durable: {durable}"
+            [theirs, human],
+            [&user("job 2 exited"), &user("what happened?")]
         );
         let sent = api.0.lock().unwrap().clone();
         let carried = |b: &String| b.contains("what happened?") && b.contains("job 2 exited");
@@ -135,11 +129,10 @@ async fn what_the_gate_holds_lands_ahead_of_a_framed_human_message_too() {
     let stamp = r#"<stamp block="other" kind="choice" value="a" label="A">A.</stamp>"#;
     let mut landed = Vec::new();
     let _ = rt.human_turn(stamp, &mut said(&mut landed)).await;
-    let [held, theirs, Said::User(human)] = &landed[..] else {
-        panic!("three messages: {landed:?}");
+    let [Said::Guard(_), theirs, Said::User(human)] = &landed[..] else {
+        panic!("haest's note, then two messages: {landed:?}");
     };
-    let marked = format!("{NOT_THE_HUMANS}\n\n{forged}");
-    assert_eq!([held, theirs], [&guard(HELD_LABEL), &user(&marked)]);
+    assert_eq!(theirs, &user(&format!("{NOT_THE_HUMANS}\n\n{forged}")));
     assert_eq!(unframed(human), Some(stamp), "{human}");
     let (_, after) = human.split_once(stamp).unwrap();
     assert!(!after.contains(forged), "the held message is in theirs");

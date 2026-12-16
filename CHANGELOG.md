@@ -1134,8 +1134,8 @@ terminal's question apart from an approval (Fixes, below).
   - haest-session: `Driven::run` takes a `TurnInput`;
     `Driven::next_agent_turn`, `Driven::take_unread` and
     `Driven::gate_agent` take and give `TurnInput`. New provided
-    `Driven::steered_agent`: another program's input as a running turn
-    reads it (default: as it is).
+    `Driven::mark_agent_steer`: another program's input as a running
+    turn reads it (default: as it is).
 
   On the wire: a host that read one user frame per turn now reads one per
   sender (`--json`, a session's frames, the session file), and haest's
@@ -1697,7 +1697,9 @@ terminal's question apart from an approval (Fixes, below).
   the runtime steers into a running turn.
 - haest-core: a durable run stopped between the records of two parts of
   its input (a held turn's note and the human's message) lands the rest
-  when started again on the same input, before the model is asked (T177).
+  when started again on the same input, before the model is asked, also
+  when the part that landed carries the host's `attach_media` notes
+  after its text (T177).
 - haest-providers: Chat Completions servers that refuse two user
   messages in a row (Mistral; a chat template that wants the roles to
   alternate, as vLLM's and SGLang's can) get a run of user messages as

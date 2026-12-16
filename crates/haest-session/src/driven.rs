@@ -80,8 +80,9 @@ haest_core::plug_ref! {
 ///
 /// Every method but [`control`](Self::control), [`run`](Self::run),
 /// [`history`](Self::history), [`status`](Self::status) and the three changes
-/// has a default: no rewrite, no gate, no inbox, no idle tick, nothing to
-/// close. haest-runtime's `Runtime` implements all of it with its
+/// has a default: no rewrite, no gate, another program's input steered in
+/// unmarked ([`mark_agent_steer`](Self::mark_agent_steer)), no inbox, no idle
+/// tick, nothing to close. haest-runtime's `Runtime` implements all of it with its
 /// own methods (its `next_agent_turn`, `run` and `shut_down`; its mods as the
 /// [`rewriter`](Self::rewriter)), so the turn loop it documents is the one
 /// the driver runs.
@@ -250,7 +251,7 @@ pub trait Driven: Send + 'static {
     /// input the turn reads at its next step. Such input passes no gate, so
     /// this is where a host marks it as it would between turns
     /// ([`gate_agent`](Self::gate_agent)). Default: `text` as it is.
-    fn steered_agent(text: String) -> InputPart
+    fn mark_agent_steer(text: String) -> InputPart
     where
         Self: Sized,
     {

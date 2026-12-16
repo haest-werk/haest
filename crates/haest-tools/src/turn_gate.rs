@@ -247,7 +247,7 @@ pub struct Held {
 
 /// The label over what the gate held, as the model reads it: haest's note
 /// ahead of the held messages.
-pub const HELD_LABEL: &str =
+const HELD_LABEL: &str =
     "[Messages from other conversations that haest held until the human posted:]";
 
 impl Held {

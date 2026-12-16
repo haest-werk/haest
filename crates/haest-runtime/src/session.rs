@@ -131,7 +131,7 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     /// As between turns: a message that reads like the human's ANVIL
     /// answer opens with a line that says it is not theirs.
-    fn steered_agent(text: String) -> InputPart {
+    fn mark_agent_steer(text: String) -> InputPart {
         whose_part(text.into())
     }
 

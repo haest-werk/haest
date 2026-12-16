@@ -95,3 +95,30 @@ impl RuntimeHooks {
         numbering.written.pop_front().map(|(n, _)| n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use haest_core::Message;
+    use haest_settings::Settings;
+
+    use super::held;
+    use crate::testkit::hooks;
+
+    /// A quiet nudge is written and never emitted; then B twice. B's event
+    /// takes B's first number and drops the nudge, B's next event the
+    /// second, and nothing is left waiting.
+    #[tokio::test]
+    async fn each_event_takes_the_oldest_message_that_is_its_own() {
+        let (hooks, _) = hooks(Settings::bare(PathBuf::from("/w"), PathBuf::from("/h")));
+        for text in ["keep going", "b", "b"] {
+            hooks.write_message(1, Message::user(text), true);
+        }
+        let is_b = |m: &Message| matches!(m, Message::User(u) if u.content == "b");
+        assert_eq!(hooks.take_numbered(is_b), Some(2));
+        assert_eq!(hooks.take_numbered(is_b), Some(3));
+        assert_eq!(hooks.take_numbered(is_b), None);
+        assert!(held(&hooks.0.numbering).written.is_empty());
+    }
+}

@@ -131,7 +131,7 @@ impl Steering {
 }
 
 /// Steer `input` in, and keep its receipt. Another program's goes in as
-/// `D` marks it ([`Driven::steered_agent`]).
+/// `D` marks it ([`Driven::mark_agent_steer`]).
 pub(super) fn steer<D: Driven>(
     control: &AgentControl,
     input: Input,
@@ -141,7 +141,7 @@ pub(super) fn steer<D: Driven>(
     let part = if human {
         input.text.into()
     } else {
-        D::steered_agent(input.text)
+        D::mark_agent_steer(input.text)
     };
     Steer {
         id: control.steer(part),
