@@ -747,8 +747,8 @@ and the places it does not reach:
   call. A stop that came before then gives it back; one after, not.
 - With durable turns on, a resumed turn the human stopped gives back their
   line, and what the `max_agent_turns` gate held for it stays and runs
-  next: it keeps the "[The human's message:]" label that introduced the
-  line, though the line is gone.
+  next: it keeps haest's note that it was held until the human posted,
+  though the human's line is gone.
 - A line also comes back with no stop when a durable turn whose wait's
   end cannot be written to the session file (a full disk) leaves it
   unread twice: the second try ends before reading it too.

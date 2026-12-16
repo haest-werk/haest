@@ -1094,6 +1094,46 @@ terminal's question apart from an approval (Fixes, below).
   ones some provider with a key serves (all 37 with an OpenRouter key).
   With none it reads as before. The tool list moves when a
   key or an alias does, so a cached prompt prefix does too.
+- haest-core, haest-tools, haest-runtime, haest-session: each sender's
+  input is a user message of its own, and haest's own words about it are
+  a note the loop marks as its own (T177, PLAN D105). A turn reads a
+  `TurnInput` (new, re-exported at the crate root and in the prelude):
+  its parts in order, each an `InputPart::Message` (a sender's input,
+  told as `LoopEvent::User`) or an `InputPart::Note` (haest's own, told
+  as `LoopEvent::Guard`, a `Nudge::Guard` message in history). A plain
+  text converts to one message, so `agent.run("text", sink)` reads as
+  before. Changed signatures:
+  - haest-core: `Agent::run` and `Agent::run_durable` take
+    `impl Into<TurnInput>`; `AgentControl::steer` takes
+    `impl Into<InputPart>` (a `&str` or `String` still works);
+    `AgentControl::take_queued` returns `Option<TurnInput>` and
+    `AgentControl::withdraw` returns `Option<InputPart>`, never text
+    joined by blank lines. Inputs steered in at one step land a message
+    each, where they landed as one joined message.
+  - haest-tools: `AgentTurnGate::human` returns a `TurnInput` (what was
+    held, under haest's note, then the human's message holding their
+    text alone); `AgentTurnGate::agent_turn` takes
+    `impl Into<TurnInput>` and returns `Option<TurnInput>` (the
+    `[haest guard]` reminder a note ahead of the input). `Held` holds
+    turns' inputs: `Held::to_input` replaces `Held::ahead_of_human` and
+    `Held::after_human`, and `AgentTurnGate::take_held` is gone (what
+    the gate held always lands ahead of the human's message now).
+  - haest-runtime: `Runtime::run` takes `impl Into<TurnInput>`,
+    `Runtime::next_agent_turn` returns `Option<TurnInput>`,
+    `InboxQueue::human`, `InboxQueue::agent_turn` and `InboxQueue::take`
+    give `TurnInput`. The note that a message is not the human's
+    (`NOT_THE_HUMANS`) is a message of its own ahead of it, never a
+    line inside it.
+  - haest-session: `Driven::run` takes a `TurnInput`;
+    `Driven::next_agent_turn`, `Driven::take_unread` and
+    `Driven::gate_agent` take and give `TurnInput`.
+
+  On the wire: a host that read one user frame per turn now reads one per
+  sender (`--json`, a session's frames, the session file), and haest's
+  notes (what was held, a reminder, whose a message is) come as `guard`
+  events, as the other nudges do. The session file keeps its format.
+  Chat Completions servers (OpenRouter, Mistral, a generic one) get a run
+  of user messages as one (Fixes, below).
 - haest-tools, haest-code: news that reaches the model as a user turn but
   did not come from the human is Claude Code's `<task-notification>`
   block now (T172), where it was a bare bracketed line (`[Background job
@@ -1626,6 +1666,27 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-core, haest-runtime, haest-tools: the human's message no longer
+  disappears into another sender's (T177). A background job's notice
+  that arrived in the same step as the human's steered line, or that the
+  `max_agent_turns` gate held for the human's next turn, was joined into
+  one user message with the human's text, so a host that files a user
+  message by how it opens (claudewerk's panel, which reads a
+  `<task-notification>` row) filed the human's prompt as the notice and
+  it was gone from the panel. Now each sender's input is its own message,
+  and haest's words about it (what was held, the streak's reminder,
+  whose a message is) are `guard` events ahead of it (Breaking changes,
+  above). The "[The human's message:]" label is gone; with an ANVIL
+  stamp the human's message is the frame alone, what was held ahead of
+  it as with no stamp.
+- haest-providers: Chat Completions servers that refuse two user
+  messages in a row (Mistral; a chat template that wants the roles to
+  alternate, as vLLM's and SGLang's can) get a run of user messages as
+  one (T177): two texts joined by a blank line, so a server that takes
+  only string content still takes it, else one list of parts. That
+  covers input after a tool run's media too, which rides a user message
+  of its own. Anthropic already sent such a run as one turn, and the
+  Responses API takes user items in a row, so neither changed.
 - haest-cli: a subagent's "started" line is one row of the terminal
   (T138). The model writes the subagent's description, and text in it
   could start a row at column 0, where the human answers approvals: after
