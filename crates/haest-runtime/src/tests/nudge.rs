@@ -68,22 +68,26 @@ async fn a_plain_turns_job_still_running_keeps_the_nudge_away() {
     rt.shut_down().await;
 }
 
-/// The user's own switch (`[quiet_nudge]`, T142): by default every model
-/// is nudged (PLAN D102); `include` nudges only the models it matches; a
-/// model `exclude` matches is not nudged, whatever `include` says.
+/// The user's own opt-in and opt-out (`[quiet_nudge]`, PLAN D103) over
+/// the model's: by default an opted-in model (Muse) is nudged and any
+/// other is not (T171); `include` opts a model in; `exclude` opts one out,
+/// whatever `include` or the model says.
 #[tokio::test]
 async fn the_quiet_nudge_table_says_which_models_are_nudged() {
     use haest_settings::QuietNudge;
 
-    let anthropic = || QuietNudge::default().with_include(["anthropic:*"]);
+    let muse = "openrouter:meta/muse-ember";
+    let claude = "anthropic:claude-haiku-5-5";
+    let none = QuietNudge::default;
     let cases = [
-        ("default", QuietNudge::default(), "openai:gpt-5.5", 2),
-        ("included", anthropic(), "anthropic:claude-haiku-5-5", 2),
-        ("not included", anthropic(), "openai:gpt-5.5", 1),
+        ("default, the model opts in", none(), muse, 2),
+        ("default, the model does not", none(), claude, 1),
+        ("included", none().with_include(["anthropic:*"]), claude, 2),
+        ("excluded", none().with_exclude([muse]), muse, 1),
         (
-            "excluded",
-            anthropic().with_exclude(["anthropic:claude-haiku-5-5"]),
-            "anthropic:claude-haiku-5-5",
+            "included and excluded",
+            none().with_include([claude]).with_exclude(["anthropic:*"]),
+            claude,
             1,
         ),
     ];

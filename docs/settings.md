@@ -174,8 +174,8 @@ flag          --clamp-max-tokens
 
 ### `quiet_nudge`
 
-Which models get the quiet nudge: those `include` matches (default every model) and `exclude` does not (default none; exclude wins), each an exact spec or a prefix ending in `*`. When a reply with text and no tool call would end a turn, haest asks such a model once to take a step it only described or to reply with nothing.
-The quiet nudge is on for every model: a model that ends its turn on a progress note ("Now I'll run the tests.") is asked once, as a user message, to take the step it described with a tool call, or to reply with nothing when it asked you something, waits on you, or is done. A reply that calls a tool is shown, after a notice that says why work started again; a reply with no call is kept from you, so a finished answer shows nothing more. It costs one more model call at the end of such a turn. It is not sent while something the agent started can still wake it, while the turn winds down, right after a tool that asked you (an MCP server's `interactiveTools`), or more than once a turn. `include = ["anthropic:*"]` nudges Anthropic's models only; `exclude` turns models off whatever `include` says; a model whose catalog row or providers.json entry says `"nudgeTextEnd": false` gets none either way. A pattern is a model spec or a prefix ending in `*` (`openrouter:openai/gpt-6.*` too: a spec holds dots), as a `[cache.models]` key is; one that is neither (a regular expression, a `*` inside) would match no model, and is refused. Subagents are nudged too, on the same models.
+Your opt-in and opt-out of the quiet nudge, over each model's own: `include` opts models in (default none), `exclude` opts them out (default none; exclude wins), each an exact spec or a prefix ending in `*`. A model is nudged when exclude misses it and include matches it or it opts in itself (Meta's Muse models do). When a reply with text and no tool call would end a turn, haest asks such a model once to take a step it only described or to reply with nothing.
+Off for every model unless something opts it in, at every level: a catalog row or a providers.json entry's `"nudgeTextEnd": {"<model id>": true}` (Meta's Muse models opt in, measured in T135: they end turns on a progress note such as "Running the gates." and never act), or this table's `include`. No profile opts any model in. On a model that does not need it the nudge does harm (T171): Claude re-checked finished answers and its meta text replaced them, other models loop on a no-op tool call. A nudged model is asked once, as a user message, to take the step it described with a tool call, or to reply with nothing when it asked you something, waits on you, or is done. A reply that calls a tool is shown, after a notice that says why work started again; a reply with no call is kept from you, so a finished answer shows nothing more. It costs one more model call at the end of such a turn. It is not sent while something the agent started can still wake it, while the turn winds down, right after a tool that asked you (an MCP server's `interactiveTools`), or more than once a turn. A pattern is a model spec or a prefix ending in `*` (`openrouter:openai/gpt-6.*` too: a spec holds dots), as a `[cache.models]` key is; one that is neither (a regular expression, a `*` inside) would match no model, and is refused. Subagents are nudged too, on the same models.
 
 - Takes: a table: `[quiet_nudge]` in a file; in a variable or a flag, its keys as TOML (`key = value` lines, or `{ key = value }`), the flag repeated for more. Each layer merges into the ones before it, key by key
 - Default: none
@@ -183,9 +183,10 @@ The quiet nudge is on for every model: a model that ends its turn on a progress 
 
 ```text
 config.toml   [quiet_nudge]
-              exclude = ["local:qwen3-coder", "openrouter:mistralai/*"]
-variable      HAEST_QUIET_NUDGE='{ exclude = ["local:qwen3-coder", "openrouter:mistralai/*"] }'
-flag          --quiet-nudge '{ exclude = ["local:qwen3-coder", "openrouter:mistralai/*"] }'
+              exclude = ["opencode-go:muse-ember-1.1-free"]
+              include = ["openrouter:z-ai/*"]
+variable      HAEST_QUIET_NUDGE='{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1-free"] }'
+flag          --quiet-nudge '{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1-free"] }'
 ```
 
 ## Context

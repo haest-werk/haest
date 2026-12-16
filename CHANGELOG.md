@@ -181,9 +181,10 @@ terminal's question apart from an approval (Fixes, below).
   of the same answer goes without its phase: those models refuse a
   commentary replayed while a call waits for its output.
 - haest-core, haest-providers and haest-runtime: the quiet nudge (T135,
-  PLAN D101; every model and subagents too since T142, PLAN D102, Jonas
-  2026-12-12). Every model (a catalog row or a providers.json entry
-  turns one off with `"nudgeTextEnd": false`; no row does today) gets
+  PLAN D101; subagents too since T142, PLAN D102; opt-in at every level
+  since T171, PLAN D103, Jonas 2026-12-16). A model that opts in (its
+  catalog row: the built-in Muse rows do, no other; a providers.json
+  entry; the `[quiet_nudge]` table's `include`) gets
   one user message when a reply with visible text and no tool call
   would end its turn at a real end, asking it to take a step it only
   described or to reply with nothing. A real end: no steering landed, the
@@ -214,10 +215,10 @@ terminal's question apart from an approval (Fixes, below).
   loop's own messages, as the turn went by (`messages::went_by`): a
   nudge is drawn as its notice, a quiet nudge only before a reply that
   showed, a hidden reply not at all. New: `ModelInfo::nudge_text_end` (absent
-  from a row: true; `ModelInfo::new` sets it) and `with_nudge_text_end`,
+  from a row: false) and `with_nudge_text_end`,
   `ModelFacts::nudge_text_end` (default: the row's, and false for a spec
   with no row, as every answer of a host that knows nothing of a model
-  leaves the loop as it is; haest's `CatalogFacts` answers true for one),
+  leaves the loop as it is; so does haest's `CatalogFacts`),
   `AgentHooks::can_wake` (default false; the runtime's main hooks answer
   it, and a subagent's own hooks answer for its run),
   `messages::went_by` (the messages a history drawn again draws),
@@ -235,17 +236,20 @@ terminal's question apart from an approval (Fixes, below).
   `messages::last_answer` (the answer that ended
   the turn, past the loop's own messages), a providers.json key
   `nudgeTextEnd: {"<model id>": bool}` that stands in place of the row's
-  for the entry's models (`false` turns one off; a model it does not
-  name keeps the row's say, and one with no row is on)
+  for the entry's models (`true` opts one in, `false` out; a model it
+  does not name keeps the row's say, and one with no row gets none)
   (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
   `EntryProblem::NudgeTextEnd`), and the setting `[quiet_nudge]`
   (`HAEST_QUIET_NUDGE`, `--quiet-nudge`; haest-settings' `QuietNudge`,
-  `Settings::quiet_nudge`): `include` (default `["*"]`) and `exclude`
-  (default none; exclude wins), model-spec patterns checked as
-  `[cache.models]` keys are (an exact spec, or a prefix ending in `*`).
-  A model is nudged when it is included, not excluded, and its facts
-  allow it: the user's switch for any model, a built-in provider's
-  included (T142, PLAN D102). No profile sets either key.
+  `Settings::quiet_nudge`): `include` opts models in and `exclude` opts
+  them out (both default none; exclude wins), model-spec patterns checked
+  as `[cache.models]` keys are (an exact spec, or a prefix ending in
+  `*`). A model is nudged when `exclude` misses it and `include` or its
+  own facts opt it in: the user's switch for any model, a built-in
+  provider's included (PLAN D103). No profile sets either key. On a model
+  nothing opts in, a text reply ends the turn as in Claude Code: on Claude
+  and ergo the nudge did harm (T171). docs/turn-end.md has every switch
+  and why.
   haest-core's scripted provider says "out of script on the quiet nudge"
   when its script runs out on one.
 - haest-transport: `TransportError::HelloTimeout`, new: a dial that
@@ -1126,7 +1130,7 @@ terminal's question apart from an approval (Fixes, below).
   D102). A host with none passes `&BTreeSet::new()`.
 - haest-settings' `Settings` gains the field `quiet_nudge`, the
   `[quiet_nudge]` table (`QuietNudge::default()` in `Settings::bare`:
-  include every model, exclude none; T142): a struct literal without `..`
+  no model opted in or out; T142, T171): a struct literal without `..`
   names it.
 - haest-runtime: `BuildOptions` gains `settles_when_idle` (T135) and is
   `#[non_exhaustive]` now, so a field it gains later breaks no host

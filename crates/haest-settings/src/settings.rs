@@ -93,10 +93,10 @@ pub struct Settings {
     /// once more with its output cap lowered to N, and the human is told.
     /// Off by default: such a 402 ends the call.
     pub clamp_max_tokens: bool,
-    /// Which models get the quiet nudge (`[quiet_nudge]`, PLAN D102):
-    /// those `include` matches and `exclude` does not. Bare: every model,
-    /// so every model the catalog or providers.json does not turn off is
-    /// nudged.
+    /// The user's opt-in (`include`) and opt-out (`exclude`) of the quiet
+    /// nudge (`[quiet_nudge]`, PLAN D103), over each model's own
+    /// (`nudgeTextEnd`). Bare: neither, so only a model that opts in
+    /// itself is nudged.
     pub quiet_nudge: QuietNudge,
     /// Where skills are found (`~/.agents/skills`, `.claude/skills`, plugins).
     pub skills: SkillSources,

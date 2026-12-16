@@ -1,80 +1,76 @@
-//! The `[quiet_nudge]` setting (T142, PLAN D102): which models get the
-//! quiet nudge, by model-spec pattern. A model is nudged when it matches
-//! `include` and not `exclude` (`exclude` wins), and the model's facts
-//! allow it (a catalog row or providers.json entry's `nudgeTextEnd`).
+//! The `[quiet_nudge]` setting (T142, PLAN D103): the user's opt-in and
+//! opt-out of the quiet nudge, by model-spec pattern, over the model's own
+//! (a catalog row or providers.json entry's `nudgeTextEnd`: Muse models
+//! only, T171). A model is nudged when `exclude` does not match it and
+//! either `include` matches it or its facts opt it in.
 
 use haest_core::__private::{BadPattern, PatternOf, check_pattern, name_matches};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeMap};
 
-/// Which models the quiet nudge is for: `include` (default `["*"]`, every
-/// model) less `exclude` (default none). Each pattern is a model spec or a
-/// prefix ending in `*` (`openrouter:openai/gpt-6.*` too: a spec holds
-/// dots), as a `[cache.models."<pattern>"]` key is.
+/// The user's say on the quiet nudge, over the model's: `include` opts
+/// models in (default none), `exclude` opts them out (default none; it
+/// wins). Every other model keeps its own say (`nudgeTextEnd`). Each
+/// pattern is a model spec or a prefix ending in `*`
+/// (`openrouter:openai/gpt-6.*` too: a spec holds dots), as a
+/// `[cache.models."<pattern>"]` key is.
 ///
 /// ```
 /// use haest_settings::QuietNudge;
 ///
-/// assert!(QuietNudge::default().nudges("anthropic:claude-opus-5-5"));
-/// let only = QuietNudge::default()
+/// let muse = "openrouter:meta/muse-ember";
+/// let claude = "anthropic:claude-opus-5-5";
+/// // By default each model has its own say: Muse opts in, Claude does not.
+/// assert!(QuietNudge::default().nudges(muse, true));
+/// assert!(!QuietNudge::default().nudges(claude, false));
+/// let mine = QuietNudge::default()
 ///     .with_include(["anthropic:*"])
-///     .with_exclude(["anthropic:claude-opus-5-5"]);
-/// assert!(only.nudges("anthropic:claude-sonnet-5-5"));
-/// assert!(!only.nudges("anthropic:claude-opus-5-5"), "exclude wins");
-/// assert!(!only.nudges("openai:gpt-5.5"), "not included");
+///     .with_exclude(["openrouter:meta/*"]);
+/// assert!(mine.nudges(claude, false), "opted in");
+/// assert!(!mine.nudges(muse, true), "opted out: exclude wins");
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct QuietNudge {
-    /// The models it is for. Default `["*"]`.
+    /// The models the user opts in, whatever their own say. Default none.
     pub include: Vec<String>,
-    /// The models it is not for, whatever `include` says. Default none.
+    /// The models the user opts out, whatever `include` or their own say.
+    /// Default none.
     pub exclude: Vec<String>,
 }
 
-impl Default for QuietNudge {
-    fn default() -> Self {
-        Self {
-            include: vec!["*".into()],
-            exclude: Vec::new(),
-        }
-    }
-}
-
 impl QuietNudge {
-    /// The same, for the models `patterns` match only.
+    /// The same, opting in the models `patterns` match.
     #[must_use]
     pub fn with_include<S: Into<String>>(mut self, patterns: impl IntoIterator<Item = S>) -> Self {
         self.include = patterns.into_iter().map(Into::into).collect();
         self
     }
 
-    /// The same, never for the models `patterns` match.
+    /// The same, opting out the models `patterns` match.
     #[must_use]
     pub fn with_exclude<S: Into<String>>(mut self, patterns: impl IntoIterator<Item = S>) -> Self {
         self.exclude = patterns.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Whether the setting lets the nudge reach `spec`: `include` matches it
-    /// and `exclude` does not. The model's facts have their say besides.
-    pub fn nudges(&self, spec: &str) -> bool {
+    /// Whether `spec` gets the quiet nudge, its own say (`nudgeTextEnd`)
+    /// being `opted_in`: never when `exclude` matches it, else when
+    /// `include` matches it or it opted in.
+    pub fn nudges(&self, spec: &str, opted_in: bool) -> bool {
         let matches = |patterns: &[String]| patterns.iter().any(|p| name_matches(spec, p));
-        matches(&self.include) && !matches(&self.exclude)
+        !matches(&self.exclude) && (opted_in || matches(&self.include))
     }
 }
 
-/// Every key that differs from the default, so an untouched table writes
-/// nothing and a layer's `include` replaces the default rather than adding
-/// to it.
+/// Every key that is not empty (the default), so an untouched table writes
+/// nothing.
 impl Serialize for QuietNudge {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let default = Self::default();
         let mut map = s.serialize_map(None)?;
-        if self.include != default.include {
-            map.serialize_entry("include", &self.include)?;
-        }
-        if self.exclude != default.exclude {
-            map.serialize_entry("exclude", &self.exclude)?;
+        for (key, patterns) in [("include", &self.include), ("exclude", &self.exclude)] {
+            if !patterns.is_empty() {
+                map.serialize_entry(key, patterns)?;
+            }
         }
         map.end()
     }
@@ -83,17 +79,11 @@ impl Serialize for QuietNudge {
 /// The table as a file writes it, each pattern checked.
 impl<'de> Deserialize<'de> for QuietNudge {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
+        #[derive(Deserialize, Default)]
         #[serde(default, deny_unknown_fields)]
         struct Raw {
             include: Vec<String>,
             exclude: Vec<String>,
-        }
-        impl Default for Raw {
-            fn default() -> Self {
-                let QuietNudge { include, exclude } = QuietNudge::default();
-                Self { include, exclude }
-            }
         }
         let Raw { include, exclude } = Raw::deserialize(d)?;
         for (key, patterns) in [("include", &include), ("exclude", &exclude)] {

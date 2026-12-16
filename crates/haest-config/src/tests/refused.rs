@@ -198,8 +198,7 @@ async fn a_pattern_that_would_match_nothing_is_refused_naming_the_setting() {
 }
 
 /// `[quiet_nudge]` holds model-spec patterns (T142): a prefix ending in
-/// `.*` is a spec's prefix (specs hold dots), read as written; a file's
-/// `include` takes the default's place, not a place beside it; a regular
+/// `.*` is a spec's prefix (specs hold dots), read as written; a regular
 /// expression, a `*` inside, or a key the table does not have is refused,
 /// naming the setting.
 #[tokio::test]
@@ -208,8 +207,9 @@ async fn quiet_nudge_takes_model_spec_patterns() {
     assert_eq!(
         s.quiet_nudge,
         QuietNudge::default(),
-        "include all, exclude none"
+        "the user opts nothing in or out (PLAN D103)"
     );
+    assert!(s.quiet_nudge.include.is_empty() && s.quiet_nudge.exclude.is_empty());
     let good = [(
         USER_FILE,
         "[quiet_nudge]\ninclude = [\"anthropic:*\"]\nexclude = [\"openrouter:openai/gpt-6.*\", \"local:*\"]",

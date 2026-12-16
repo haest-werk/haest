@@ -491,17 +491,17 @@ More providers go in `<config dir>/providers.json`
 `~/.local/share/haest/sessions` (`data_dir`). In a conversation, `/help` lists the
 commands ([Slash commands](#slash-commands)).
 
-When a reply with text and no tool call would end a turn, haest asks the
-model once to take the step it only described, or to reply with nothing
-(the quiet nudge). Every model gets it, subagents too. A reply that acts is
+A reply with text and no tool call ends the turn, as in Claude Code. A model
+measured to end turns on a progress note without acting (Meta's Muse models)
+is asked once, at such an end, to take the step it only described or to
+reply with nothing (the quiet nudge), subagents too. A reply that acts is
 shown after a notice that says why work started again; a reply that does
 not is kept from you, so a finished answer shows nothing more. It costs one
-more model call at such an end. Say which models get it in the
-`[quiet_nudge]` table: `include` (default `["*"]`, every model) and
-`exclude` (default none; it wins over `include`), each an exact spec or a
-prefix ending in `*`, as in `exclude = ["local:qwen3-coder"]`. A
-providers.json entry's model can also be turned off with
-`"nudgeTextEnd": {"<model>": false}`.
+more model call at such an end. It is opt-in at every level: a catalog row,
+a providers.json entry (`"nudgeTextEnd": {"<model>": true}`), or your
+`[quiet_nudge]` table (`include` opts models in, `exclude` opts them out and
+wins). No profile turns it on. Why, and every switch:
+[docs/turn-end.md](docs/turn-end.md).
 An MCP tool that asks you something and returns before you answer (a
 dialog) belongs in its server's `interactiveTools` in `.mcp.json`
 ([an example](https://github.com/haest-werk/haest/blob/main/docs/examples/mcp.json)):
