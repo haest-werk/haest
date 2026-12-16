@@ -33,7 +33,7 @@ use crate::Catalog;
 ///
 /// - **haest's own** (`haiku`, `sonnet`, `opus`, `fable`, `sol`, `grok`,
 ///   `glm`, `kimi`, `ergo`, ... : [`ModelAliases::aliases`] lists them)
-///   each name a family and a tier of the [`Catalog`](crate::Catalog): the
+///   each name a family and a tier of the [`Catalog`]: the
 ///   newest generation of it, so an alias follows a new model the day its
 ///   row lands. Its specs are every catalog row of that model, best first:
 ///   the newest generation, then the provider the conversation is on, then

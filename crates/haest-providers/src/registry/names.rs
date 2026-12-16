@@ -1,6 +1,6 @@
 //! A name (`haiku`, `glm-5.4`) turned into the spec of a provider this
 //! registry can use
-//! ([`ModelResolver::model_spec_for`](haest_core::ModelResolver::model_spec_for)).
+//! ([`ModelResolver::model_spec_for`]).
 
 use haest_core::provider::{ModelError, ModelResolver, ResolvedModel, parse_model_spec};
 
