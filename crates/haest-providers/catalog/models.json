@@ -694,7 +694,7 @@
           "spec": "openrouter:meta/muse-ember-1.1:free",
           "label": "Muse Ember 1.1 (free)",
           "family": "meta",
-          "tier": "ember",
+          "tier": "ember-free",
           "generation": 1.1,
           "input": [
             "text",
@@ -1737,7 +1737,7 @@
           "spec": "opencode-go:muse-ember-1.1-free",
           "label": "Muse Ember 1.1 (free)",
           "family": "meta",
-          "tier": "ember",
+          "tier": "ember-free",
           "generation": 1.1,
           "input": [
             "text",

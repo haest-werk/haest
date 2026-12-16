@@ -18,7 +18,7 @@ terminal's question apart from an approval (Fixes, below).
   `subagent_model` setting and an Agent call's `model` take a short name
   as well as a `provider:model` spec. haest's own aliases (`fable`, `opus`,
   `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`,
-  `deepseek`, `qwen`, `ergo` and more, `crates/haest-providers/catalog/aliases.json`)
+  `deepseek`, `qwen`, `ergo`, `ember` and more, `crates/haest-providers/catalog/aliases.json`)
   each name the newest model of a family and tier in the catalog, on
   every provider that serves it. A model id without its provider
   (`glm-5.4`, `claude-haiku-5-5`) is a name too. A name becomes the spec
@@ -60,6 +60,11 @@ terminal's question apart from an approval (Fixes, below).
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
     now; `haest models --aliases` lists only them.
+  - Meta's Muse (T179): `ember` is paid Muse Ember, `ember-free` the free
+    1.1 endpoints (OpenRouter's `:free`, opencode-go's `-free`; their
+    catalog rows are tier `ember-free` now, so the newer generation no
+    longer makes `ember` pick a rate-limited free endpoint), `spark` is
+    Muse Spark Open.
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
@@ -1086,7 +1091,7 @@ terminal's question apart from an approval (Fixes, below).
   a model alias can be used (T70, Jonas's ruling 2026-12-11): `provider:model
   to run it on, or a model alias: fable, haiku, opus, sonnet (optional;
   defaults to yours)` with only an Anthropic key, the aliases being the
-  ones some provider with a key serves (all 34 with an OpenRouter key).
+  ones some provider with a key serves (all 37 with an OpenRouter key).
   With none it reads as before. The tool list moves when a
   key or an alias does, so a cached prompt prefix does too.
 - haest-tools, haest-code: news that reaches the model as a user turn but
