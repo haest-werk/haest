@@ -69,7 +69,8 @@ pub(crate) fn model_aliases(
     order: &[String],
     notes: &mut Vec<String>,
 ) -> ModelAliases {
-    let aliases = ModelAliases::new().with_provider_order(order.iter().cloned());
+    let aliases = ModelAliases::new();
+    aliases.set_provider_order(order.iter().cloned());
     for (name, specs) in table.iter() {
         if let Err(e) = aliases.set_alias(name, specs.iter().cloned()) {
             notes.push(format!("model_aliases: {e}, ignoring it"));

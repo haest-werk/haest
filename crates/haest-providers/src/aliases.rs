@@ -45,7 +45,7 @@ use crate::Catalog;
 ///   `anthropic/claude-haiku-5.5`), without its provider, is a name too:
 ///   that model on each provider that serves it.
 ///
-/// The provider order ([`with_provider_order`](Self::with_provider_order))
+/// The provider order ([`set_provider_order`](Self::set_provider_order))
 /// lists the providers to prefer, best first; the rest follow in haest's
 /// own order: the direct APIs (`anthropic`, `openai`, `mistral`,
 /// `paperinstruments`), then `openrouter`, then every other one by name.
@@ -60,7 +60,8 @@ use crate::Catalog;
 /// use haest_providers::ModelAliases;
 ///
 /// # fn main() -> Result<(), BoxError> {
-/// let aliases = ModelAliases::new().with_provider_order(["openrouter"]);
+/// let aliases = ModelAliases::new();
+/// aliases.set_provider_order(["openrouter"]);
 /// aliases.set_alias("fast", ["anthropic:claude-haiku-5-5", "openrouter:anthropic/claude-haiku-5.5"])?;
 /// let fast = aliases.alias("fast").ok_or("no fast")?;
 /// assert_eq!(fast.specs()[0], "anthropic:claude-haiku-5-5");
@@ -84,16 +85,10 @@ impl ModelAliases {
         Self::default()
     }
 
-    /// These aliases, preferring `providers` in this order (best first)
-    /// over haest's own; a provider not listed follows in haest's order.
-    /// Like every change, it holds for every clone.
-    #[must_use]
-    pub fn with_provider_order(
-        self,
-        providers: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
+    /// Prefer `providers` in this order (best first) over haest's own, on
+    /// every clone; a provider not listed follows in haest's order.
+    pub fn set_provider_order(&self, providers: impl IntoIterator<Item = impl Into<String>>) {
         self.write().order = providers.into_iter().map(Into::into).collect();
-        self
     }
 
     /// Make `name` stand for `specs`, best first, on every clone; it
@@ -120,24 +115,35 @@ impl ModelAliases {
             let spec = spec.clone();
             return Err(AliasError::BadSpec { name, spec });
         }
-        self.write().user.insert(name, specs);
+        let mut inner = self.write();
+        // One alias a name, whatever its case: `FAST` replaces `fast`.
+        if let Some(was) = pick::user_name(&inner, &name).cloned() {
+            inner.user.remove(&was);
+        }
+        inner.user.insert(name, specs);
         Ok(())
     }
 
     /// Take the user's alias `name` away on every clone (one of haest's of
     /// that name shows again). False when the user has none by that name.
     pub fn remove_alias(&self, name: &str) -> bool {
-        self.write().user.remove(name).is_some()
+        let mut inner = self.write();
+        let Some(name) = pick::user_name(&inner, name).cloned() else {
+            return false;
+        };
+        inner.user.remove(&name).is_some()
     }
 
-    /// The alias `name` as it stands, its specs in the order of preference
-    /// for a conversation on no provider yet; None when there is none.
+    /// The alias `name` (in any case) as it stands, its specs in the order
+    /// of preference for a conversation on no provider yet; None when there
+    /// is none.
     pub fn alias(&self, name: &str) -> Option<Alias> {
         let inner = self.read();
         let specs = pick::alias_specs(Catalog::builtin(), &inner, name, None)?;
+        let user = pick::user_name(&inner, name);
         Some(Alias {
-            name: name.to_owned(),
-            user: inner.user.contains_key(name),
+            name: user.map_or_else(|| name.to_ascii_lowercase(), Clone::clone),
+            user: user.is_some(),
             specs,
         })
     }
@@ -151,7 +157,9 @@ impl ModelAliases {
 
     /// Every alias with the spec it stands for now over `models` (or why
     /// none can be used), on the provider of `current` (a spec) where that
-    /// one serves it.
+    /// one serves it. A spec counts only where `models` also resolves it: a
+    /// resolver that knows no names hands each one back as it is, and
+    /// serves none of them.
     pub fn resolved(
         &self,
         models: &(impl ModelResolver + ?Sized),
@@ -159,7 +167,8 @@ impl ModelAliases {
     ) -> ResolvedAliases {
         let aliases = self.aliases().into_iter();
         let now = |a: Alias| {
-            let spec = models.model_spec_for(a.name(), current);
+            let spec = (models.model_spec_for(a.name(), current))
+                .and_then(|spec| models.resolve(&spec).map(|_| spec));
             (a, spec)
         };
         ResolvedAliases(aliases.map(now).collect())

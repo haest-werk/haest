@@ -65,7 +65,12 @@ pub struct MemberStart {
     /// The Agent call: description, prompt, model spec, kind, background, budget.
     pub input: SpawnInput,
     /// The model spec it runs on unless its run names another: the call's,
-    /// else the parent's default.
+    /// else the parent's default. A name the call gives (`haiku`) is the
+    /// spec the parent's resolver turned it into
+    /// ([`model_spec_for`](haest_core::ModelResolver::model_spec_for)); one
+    /// it could not use is here as given, and the call is refused once the
+    /// member is built unless its run names a spec of its own
+    /// ([`MemberRun::model_spec`]).
     pub model_spec: String,
     /// The caps it runs under unless its run names others: the hub's, or the
     /// call's budget within them.

@@ -75,7 +75,8 @@ fn the_provider_the_conversation_is_on_goes_first() {
 
 #[test]
 fn the_users_provider_order_goes_before_haests() {
-    let aliases = ModelAliases::new().with_provider_order(["opencode-go", "openrouter"]);
+    let aliases = ModelAliases::new();
+    aliases.set_provider_order(["opencode-go", "openrouter"]);
     assert_eq!(
         specs(&aliases, "haiku", None),
         [HAIKU_GO, HAIKU_ROUTED, HAIKU_DIRECT]
@@ -187,6 +188,13 @@ fn keys(names: &[&str]) -> HashMap<String, String> {
         .collect()
 }
 
+/// Aliases that prefer `providers`, in this order.
+fn first<const N: usize>(providers: [&str; N]) -> ModelAliases {
+    let aliases = ModelAliases::new();
+    aliases.set_provider_order(providers);
+    aliases
+}
+
 fn opencode_go() -> CustomProviders {
     serde_json::from_str(r#"{"opencode-go": {"type": "openai", "baseURL": "https://opencode.ai/zen/go/v1", "apiKey": "k"}}"#)
         .unwrap()
@@ -221,7 +229,7 @@ fn a_providers_json_entry_serves_an_alias_when_no_built_in_can() {
     );
     let preferred = ProviderRegistry::new(keys(&["ANTHROPIC_API_KEY"]))
         .with_custom(opencode_go())
-        .with_aliases(ModelAliases::new().with_provider_order(["opencode-go"]));
+        .with_aliases(first(["opencode-go"]));
     assert_eq!(preferred.model_spec_for("haiku", None).unwrap(), HAIKU_GO);
 }
 
@@ -234,10 +242,9 @@ fn a_providers_json_entry_without_its_named_key_is_passed_over() {
         serde_json::from_str(r#"{"opencode-go": {"type": "openai", "baseURL": "https://opencode.ai/zen/go/v1", "apiKeyEnv": "OPENCODE_API_KEY"}}"#)
             .unwrap()
     };
-    let first = || ModelAliases::new().with_provider_order(["opencode-go"]);
     let without = ProviderRegistry::new(keys(&["OPENROUTER_API_KEY"]))
         .with_custom(named_key())
-        .with_aliases(first());
+        .with_aliases(first(["opencode-go"]));
     assert_eq!(without.model_spec_for("haiku", None).unwrap(), HAIKU_ROUTED);
     let alone = ProviderRegistry::new(keys(&[])).with_custom(named_key());
     match alone.model_spec_for("haiku", None) {
@@ -250,7 +257,7 @@ fn a_providers_json_entry_without_its_named_key_is_passed_over() {
     }
     let with = ProviderRegistry::new(keys(&["OPENROUTER_API_KEY", "OPENCODE_API_KEY"]))
         .with_custom(named_key())
-        .with_aliases(first());
+        .with_aliases(first(["opencode-go"]));
     assert_eq!(with.model_spec_for("haiku", None).unwrap(), HAIKU_GO);
 }
 
@@ -261,8 +268,15 @@ fn a_name_in_another_case_is_the_same_alias() {
     assert_eq!(reg.model_spec_for("Haiku", None).unwrap(), HAIKU_DIRECT);
     let aliases = ModelAliases::new();
     aliases.set_alias("fast", [HAIKU_DIRECT]).unwrap();
-    let reg = reg.with_aliases(aliases);
+    let reg = reg.with_aliases(aliases.clone());
     assert_eq!(reg.model_spec_for("FAST", None).unwrap(), HAIKU_DIRECT);
+    // Shown and taken away by it too, and one alias a name whatever its case.
+    let shown = aliases.alias("FAST").unwrap();
+    assert_eq!((shown.name(), shown.is_user()), ("fast", true));
+    aliases.set_alias("Fast", [HAIKU_ROUTED]).unwrap();
+    assert_eq!(aliases.aliases().iter().filter(|a| a.is_user()).count(), 1);
+    assert!(aliases.remove_alias("FAST"));
+    assert!(aliases.alias("fast").is_none());
 }
 
 #[test]

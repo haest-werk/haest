@@ -16,6 +16,18 @@ use crate::agents::{
 };
 
 impl SubagentHub {
+    /// A member started that does not run: its run hears it failed, `why`,
+    /// and the call is refused with it.
+    async fn refuse(&self, member: Member, why: String, id: &str) -> AgentError {
+        let end = MemberEnd {
+            ending: Ending::failed(why.clone(), None),
+            answer: String::new(),
+            spend: Spend::default(),
+        };
+        self.end_run(member, end, id).await;
+        AgentError::Refused(why)
+    }
+
     /// Whether the member `input` starts leaves out the instruction files:
     /// its call's choice, else its kind's
     /// ([`SubagentTypes::omits_context`](crate::SubagentTypes::omits_context)),
@@ -137,13 +149,15 @@ impl SubagentHub {
         // A refusal, a panic in the host's start or this future dropped while
         // it runs: the seat is forgotten, the name free again.
         let member = self.0.parent.start_member(&start, cancel).await?;
-        if let Some(e) = unusable.filter(|_| member.run().model_spec().is_none()) {
-            return Err(refuse(member, report(&e)).await);
-        }
         // A panic in the host's callbacks while its agent is built is the
         // caller's, as before; the host's run hears its end first.
         let built = self.build_or_end(&run, &start, effort, member, Vec::new());
         let (agent, member) = built.await.unwrap_or_else(|p| std::panic::resume_unwind(p));
+        // A name the resolver could not use runs only on a spec the host's
+        // run named for it.
+        if let Some(e) = unusable.filter(|_| agent.model_spec() == start.model_spec) {
+            return Err(self.refuse(member, report(&e), &run.id).await);
+        }
         // Durable only where the member's run can be kept.
         let journal = journal.filter(|_| agent.deps().shared().run_store().is_some());
         let key = journal.as_ref().map(|j| j.key_for(&run.me.name));
@@ -171,7 +185,7 @@ impl SubagentHub {
                     run.me.name,
                     report(&e)
                 );
-                return Err(refuse(member, why).await);
+                return Err(self.refuse(member, why, &run.id).await);
             }
         }
         let durable = key.is_some();
@@ -267,16 +281,4 @@ impl SubagentHub {
         let end = BackgroundEnd::of(&out.ending);
         self.hand_back(&name, &parent, end, &out.text);
     }
-}
-
-/// A member started that does not run: its run hears it failed, `why`,
-/// and the call is refused with it.
-async fn refuse(member: Member, why: String) -> AgentError {
-    let end = MemberEnd {
-        ending: Ending::failed(why.clone(), None),
-        answer: String::new(),
-        spend: Spend::default(),
-    };
-    member.into_run().end(end).await;
-    AgentError::Refused(why)
 }

@@ -64,11 +64,11 @@ pub(crate) async fn unalias<U: Ui>(rt: &Runtime<U>, args: &str) {
             path.display()
         )),
         Ok((path, false)) => rt.hooks().warn(&format!(
-            "Alias \"{name}\" taken away for this conversation; {} does not set it, so the config file that does (a project's .haest/config.toml) brings it back next run.",
+            "Alias \"{name}\" taken away for this conversation; {} does not set it, so whatever does (a project's .haest/config.toml, HAEST_MODEL_ALIASES, --model-aliases) brings it back next run.",
             path.display()
         )),
         Err(e) => rt.hooks().warn(&format!(
-            "Alias \"{name}\" taken away for this conversation; your config still has it: {e}"
+            "Alias \"{name}\" taken away for this conversation only, not saved: {e}"
         )),
     }
 }

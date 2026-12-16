@@ -29,9 +29,11 @@ terminal's question apart from an approval (Fixes, below).
   passed over; one whose key command failed is an error, never passed
   over. The session records the spec, never the name.
   - haest-providers: `ModelAliases` (a cheap `Clone` whose clones are one
-    set), `Alias`, `AliasError`, `ModelAliases::resolved` and
+    set: `set_alias`, `remove_alias`, `set_provider_order` change them
+    all), `Alias`, `AliasError`, `ModelAliases::resolved` and
     `ResolvedAliases` (every alias and what it runs on now, shown a line
-    each); `ProviderRegistry::with_aliases`, and `ProviderRegistry`'s
+    each; an alias counts only where its spec resolves);
+    `ProviderRegistry::with_aliases`, and `ProviderRegistry`'s
     `ModelResolver::model_spec_for` resolves names, in any case (`Opus`).
   - haest-core: `ModelResolver::model_spec_for(name, current)`, a provided
     method (the default turns nothing: `resolve` takes the name as it took
@@ -50,8 +52,10 @@ terminal's question apart from an approval (Fixes, below).
     the config.toml the host names, which haest's `runtime_inputs` sets to
     the user's) and `/unalias`.
   - haest-tools: an Agent call's `model` may be a name, resolved by the
-    hub before the host's `start_member`; one that cannot be used is
-    refused with why, unless the host's run names its own spec
+    hub before the host's `start_member` (`MemberStart::model_spec` holds
+    the spec, or the name as given when it cannot be used); one that
+    cannot be used is refused with why once the member is built (its run
+    hears a failed end), unless the host's run names its own spec
     (`MemberRun::model_spec`). haest-runtime: the Agent tool's `model`
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on

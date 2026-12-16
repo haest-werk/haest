@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use futures::stream;
 use haest_core::{
-    Message, ModelError, Provider, ProviderEvent, ProviderRequest, ProviderStream,
+    Message, ModelError, Provider, ProviderEvent, ProviderRef, ProviderRequest, ProviderStream,
     fs::{Fs, MemFs},
     testing::{text_answer, tool_answer},
 };
@@ -216,6 +216,24 @@ async fn the_agent_tool_names_the_aliases_that_resolve_now() {
         calls.contains(&("claude-haiku-5-5".into(), true)),
         "{calls:?}"
     );
+    rt.shut_down().await;
+}
+
+/// A host's own resolver that knows no names (one provider for every spec):
+/// the Agent tool offers no alias, as none would run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_resolver_without_names_offers_no_alias() {
+    let model = Model::new("scripted:helper");
+    let s = settings("scripted:main", None);
+    let inputs = RuntimeInputs::new(s, World::files(Arc::new(MemFs::new())))
+        .with_models(ProviderRef::new(model.clone()));
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let end = rt.human_turn("go", &mut |_| {}).await;
+    assert_eq!(end.error, None, "{end:?}");
+    let text = model.agent_model_text.lock().unwrap().clone().unwrap();
+    assert!(!text.contains("alias"), "{text}");
     rt.shut_down().await;
 }
 

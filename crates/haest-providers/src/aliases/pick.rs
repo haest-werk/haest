@@ -50,13 +50,7 @@ pub(crate) fn alias_specs(
     name: &str,
     current: Option<&str>,
 ) -> Option<Vec<String>> {
-    // A name is matched without regard to case (`Opus`), as a model id is;
-    // the user's own exactly first.
-    let user = (aliases.user.get(name)).or_else(|| {
-        let mut user = aliases.user.iter();
-        user.find_map(|(n, specs)| n.eq_ignore_ascii_case(name).then_some(specs))
-    });
-    if let Some(specs) = user {
+    if let Some(specs) = user_name(aliases, name).map(|n| &aliases.user[n]) {
         // The user's own order, after the provider the conversation is on.
         let mut specs = specs.clone();
         specs.sort_by_key(|s| Some(provider(s)) != current);
@@ -85,6 +79,13 @@ fn model_specs(
         .filter(|r| named.iter().any(|n| same_model(n, r)))
         .collect();
     Some(ordered(aliases, current, rows))
+}
+
+/// The user's alias `name` is kept under, matched without regard to case
+/// (`Opus`), as a model id is: the exact one first.
+pub(crate) fn user_name<'a>(aliases: &'a Aliases, name: &str) -> Option<&'a String> {
+    let (exact, _) = aliases.user.get_key_value(name).unzip();
+    exact.or_else(|| aliases.user.keys().find(|n| n.eq_ignore_ascii_case(name)))
 }
 
 /// Every alias name, haest's and the user's, sorted.
