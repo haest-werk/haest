@@ -1027,7 +1027,7 @@ terminal's question apart from an approval (Fixes, below).
   change. A Rust call that names no kind gets the default kind's omission,
   as the Agent tool's call does.
 
-### Changed
+### Breaking changes
 
 - haest-tools, haest-code: news that reaches the model as a user turn but
   did not come from the human is Claude Code's `<task-notification>`
@@ -1043,13 +1043,21 @@ terminal's question apart from an approval (Fixes, below).
   `<summary>` in Claude Code's words (`Background command "build"
   failed with exit code 3`, `Monitor event: "tail"`, `Agent "scout"
   stopped early`), then `<note>`, `<result>` and `<event>` where they
-  apply. Every text in it is escaped (`&amp;`, `&lt;`, `&gt;`), so
-  nothing a job printed can close the block. The text the model reads
+  apply. Every text in it is escaped (`&amp;`, `&lt;`, `&gt;`), and
+  each character XML 1.0 cannot hold (a control character other than
+  tab, newline and carriage return, such as the ESC of colored output)
+  becomes U+FFFD, so the block parses as XML and nothing a job printed
+  can close it. The text the model reads
   changed: a job's command moved into `<result>` (`Command: ...`, when
   its description named it), with what it printed after.
-
-### Breaking changes
-
+- haest-tools: a background subagent whose turn failed (a model error,
+  a refusal) ends `failed` (`Agent "scout" failed`), where it read as
+  stopped early; one that was stopped, capped or cancelled still ends
+  `killed`. A Monitor's end takes its job's status as a background
+  job's end does: a non-zero exit is `failed`, a kill or an expiry
+  `killed` (T172).
+- haest-runtime: `Ui::arrival`'s headline for a notice is the first line
+  of its summary, where it was the arrival's first line (T172).
 - haest-tools: what the jobs tell the model names TaskStop only after
   `JobHub::set_task_stop_offered(true)` (T168, off by default): Bash's and
   Monitor's start messages, Monitor's description, and the refusal of a
