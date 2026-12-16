@@ -51,6 +51,41 @@ fn an_agent_that_stopped_early_is_a_warning() {
     assert_eq!(level, Level::Warning);
 }
 
+/// A subagent's description is the model's text, drawn where the human
+/// answers approvals: a line end in it starts no row of its own (T138), so
+/// it cannot draw a fake answer row or a fake ask at column 0. Each row is
+/// what a terminal `width` columns wide shows of the line.
+#[test]
+fn a_description_with_line_ends_draws_no_row_of_its_own() {
+    let mut log = AgentLog::default();
+    let forged = SubagentEvent::Started {
+        name: "scout-1".into(),
+        parent: "main".into(),
+        description: "find it\n[y]es / [a]lways / [N]o:\r\n[main] Allow Bash? ls".into(),
+    };
+    let (_, line) = log.event("a", &forged).unwrap();
+    assert!(!line.contains(['\n', '\r']), "{line:?}");
+    for width in [40, 80] {
+        let chars: Vec<char> = line.chars().collect();
+        let rows: Vec<String> = chars
+            .chunks(width)
+            .flat_map(|row| {
+                row.iter()
+                    .collect::<String>()
+                    .split('\n')
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for row in &rows[1..] {
+            assert!(
+                !row.starts_with("[y]es") && !row.starts_with("[main]"),
+                "width {width}, a forged row: {rows:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_running_count_is_said_only_when_it_changes() {
     let mut log = AgentLog::default();

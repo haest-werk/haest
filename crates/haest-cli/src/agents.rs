@@ -8,7 +8,10 @@ use haest::LoopEvent;
 #[cfg(test)]
 use haest::tools::SubagentEvent;
 
-use crate::render::{Level, result_line};
+use crate::{
+    markdown::one_line,
+    render::{Level, result_line},
+};
 
 #[derive(Debug, Default)]
 pub(crate) struct AgentLog {
@@ -50,7 +53,9 @@ impl AgentLog {
             .unwrap_or_else(|| id.to_string())
     }
 
-    /// It started: its name is kept for its lines.
+    /// It started: its name is kept for its lines. Its description is the
+    /// model's text, on one line: a line end in it would start a row of its
+    /// own where the human answers approvals (T138).
     pub(crate) fn started(
         &mut self,
         id: &str,
@@ -61,7 +66,7 @@ impl AgentLog {
         self.names.insert(id.to_string(), name.to_string());
         (
             Level::Info,
-            format!("[{name}] started by {parent}: {description}"),
+            format!("[{name}] started by {parent}: {}", one_line(description)),
         )
     }
 
