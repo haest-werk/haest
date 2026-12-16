@@ -139,6 +139,7 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 
 | Command | What it does |
 |---|---|
+| `/help` | List the commands, your mods' and skills' included |
 | `/model [provider:model]` | Show the model, or switch to another |
 | `/effort [level]` | Show the reasoning effort, or set it (`default`: the model's own) |
 | `/budget [usd]` | Show what you've spent and the limits, or set a dollar limit. `/budget tokens <n>` limits tokens for models with no price. `0` removes a limit |
@@ -154,6 +155,10 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | `/expand` | Show the full output of the last tool call that was cut short |
 | `/theme [name]` | Pick a color theme, with a live preview ([Themes](#themes)) |
 | `/exit` | End the conversation (`/quit` too) |
+
+At `haest attach` the terminal is a window onto a session that runs on its own:
+`/exit`, `/quit` and `/detach` leave it running, `/stop` ends it, and `/help` and
+`/expand` work as above. Anything else you type is sent to the session.
 
 ### Keys
 
@@ -221,6 +226,39 @@ haest ctl wake <id> deploy '{"ok":true}'   # the same, to a haest running with c
 haest settings                        # every setting, its value and where it came from
 haest models                          # the models haest knows
 ```
+
+### The command line
+
+Every setting is also a flag ([Settings](#settings);
+[docs/settings.md](https://github.com/haest-werk/haest/blob/main/docs/settings.md)
+lists them all). These are the CLI's own flags and commands:
+
+| Flag or command | What it does |
+|---|---|
+| `[prompt]` | What to ask. Without it, at a terminal, haest starts a conversation |
+| `-p`, `--print` | Answer once and exit; reads the prompt from stdin when none is given |
+| `--json` | Every loop event as one JSON line on stdout (implies `--print`) |
+| `-r`, `--resume [id]` | Continue a session: its id, or the latest one in this directory |
+| `--bg` | Start the conversation in the background and print its id |
+| `--wake event[=payload]` | EXPERIMENTAL: with `--resume` and `--durable`, send an event to the turn waiting for it |
+| `-C`, `--cwd <dir>` | Work in this directory instead of the current one (after a command too) |
+| `-V`, `--version` | Print the version |
+| `haest models` | The models haest knows, with their windows and prices |
+| `haest sessions [--here]` | Saved sessions, newest first; `--here`: only this directory's |
+| `haest settings` | Every setting: its value and where it came from (takes every setting flag) |
+| `haest attach [id]` | Open a background session in this terminal |
+| `haest acp` | Serve an editor over the Agent Client Protocol on stdin and stdout |
+| `haest ctl list [--json]` | The haests running here with a control socket |
+| `haest ctl inspect <id> [--json]` | One conversation now: its model, state, messages and cost |
+| `haest ctl events <id> [--after N] [-f] [--json]` | Its stream; `--follow` keeps showing new frames |
+| `haest ctl send <id> <text>` | Send it input, as another program's; waits for the turn it joins to end |
+| `haest ctl interrupt <id>` | Stop its running turn |
+| `haest ctl stop <id>` | End the conversation; the session is saved |
+| `haest ctl logs <id> [-f]` | A background session's log, also once it has ended |
+| `haest ctl wake <id> <event> [payload]` | EXPERIMENTAL: send an event to its durable turn that waits for it |
+
+`ctl send`, `interrupt`, `stop` and `wake` need `control_socket = "command"`;
+the rest work with `"watch"` too. An id may be shortened to a prefix only it has.
 
 ### Themes
 
@@ -338,9 +376,11 @@ never from a project's file or a profile: a repo cannot trust itself.
 
 `--profile claude` turns on what haest reads of Claude Code: AGENTS.md and the
 CLAUDE.md family, skills from `.agents`, `.claude` and installed plugins, the
-skill catalog, every built-in tool, subagents, native web search, the project's
-MCP servers (in a trusted dir), the real workspace, and your whole environment
-for what haest starts (`env_passthrough = all`). It is NOT parity: haest
+skill catalog, every built-in tool, subagents, the Monitor tool, native web
+search, the project's MCP servers (in a trusted dir), the real workspace, a
+retry with a lower output cap when a key's credit can't pay for it
+(`clamp_max_tokens`), and your whole environment for what haest starts
+(`env_passthrough = all`). It is NOT parity: haest
 does not read Claude Code's agents, commands, hooks, permissions, user or
 plugin MCP servers, `@` imports, rules, memory or output styles. Claude
 Code's hook scripts do run as they are when you bind them with the `hooks`
@@ -368,7 +408,8 @@ it lands, the CHANGELOG naming it. Among them is `tool_guidance`: the Agent
 and Bash descriptions teach when to start a subagent, how to brief one, and
 how to wait for a condition, and Bash asks for its `description` on every
 call. To keep one off, set it under
-`[profiles.claude]`.
+`[profiles.claude]`. The one exception is the quiet nudge: no profile opts a
+model into it ([docs/turn-end.md](docs/turn-end.md)).
 
 That context costs tokens on every call. One "reply ok" turn on this machine
 (2026-11-10, claude-sonnet-5.5): bare sent 179 input tokens ($0.0004),
@@ -474,7 +515,8 @@ project instructions.
 
 ## Background jobs, sessions, files
 
-Background jobs (`run_in_background` on Bash, with BashOutput and KillShell)
+Background jobs (`run_in_background` on Bash, or a Bash call still running
+after `bash_yield`; Monitor streams a command's lines, TaskStop stops either)
 exist only in the real workspace; haest kills them when it exits on its
 own. A kill (`kill -9`) or a crash leaves it no chance: a job, or a command
 still running in the foreground, runs on, unwatched. A job that
@@ -483,7 +525,10 @@ turn you did not start: during a turn it is read at the turn's next step; at
 the prompt it runs at once, and the prompt comes back after it with what you
 had typed (`wake_on_arrival = off` announces it above the prompt and runs it
 when you press Enter). `haest -p` waits for background subagents before it
-exits.
+exits. The model reads each such turn as Claude Code's own
+`<task-notification>` block (a task id, `completed`, `failed` or `killed`, a
+one-line summary, then what it printed or answered), so it, and a host that
+shows the conversation, never takes it for your words.
 
 More providers go in `<config dir>/providers.json`
 ([an example](https://github.com/haest-werk/haest/blob/main/docs/examples/providers.json)), your mods in
