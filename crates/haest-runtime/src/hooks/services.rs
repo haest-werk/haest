@@ -45,8 +45,12 @@ impl TurnCapsSource for RuntimeHooks {
 /// nudges over them ([`CatalogFacts`](haest_providers::CatalogFacts)).
 #[warn(clippy::missing_trait_methods)]
 impl ModelFacts for RuntimeHooks {
+    /// The facts' row, its nudge as the `[quiet_nudge]` setting decides it
+    /// ([`nudge_text_end`](Self::nudge_text_end)), so the two never differ.
     fn model_info(&self, spec: &str) -> Option<ModelInfo> {
-        self.0.facts.model_info(spec)
+        let mut row = self.0.facts.model_info(spec)?;
+        row.nudge_text_end = self.nudge_text_end(spec);
+        Some(row)
     }
 
     fn input_modalities(&self, spec: &str) -> Option<HashSet<InputModality>> {

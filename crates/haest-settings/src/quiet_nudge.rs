@@ -17,16 +17,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::Serialize
 /// ```
 /// use haest_settings::QuietNudge;
 ///
-/// let muse = "openrouter:meta/muse-ember";
-/// let claude = "anthropic:claude-opus-5-5";
-/// // By default each model has its own say: Muse opts in, Claude does not.
-/// assert!(QuietNudge::default().nudges(muse, true));
-/// assert!(!QuietNudge::default().nudges(claude, false));
+/// // Each model's own say (`nudgeTextEnd`): Muse opts in, Claude does not.
+/// let (muse, muse_opts_in) = ("openrouter:meta/muse-ember", true);
+/// let (claude, claude_opts_in) = ("anthropic:claude-opus-5-5", false);
+/// assert!(QuietNudge::default().nudges(muse, muse_opts_in));
+/// assert!(!QuietNudge::default().nudges(claude, claude_opts_in));
 /// let mine = QuietNudge::default()
 ///     .with_include(["anthropic:*"])
 ///     .with_exclude(["openrouter:meta/*"]);
-/// assert!(mine.nudges(claude, false), "opted in");
-/// assert!(!mine.nudges(muse, true), "opted out: exclude wins");
+/// assert!(mine.nudges(claude, claude_opts_in), "opted in by include");
+/// assert!(!mine.nudges(muse, muse_opts_in), "opted out: exclude wins");
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]

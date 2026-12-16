@@ -241,7 +241,7 @@ terminal's question apart from an approval (Fixes, below).
   (`CustomProviderConfig::nudge_text_end`, `with_nudge_text_end`,
   `EntryProblem::NudgeTextEnd`), and the setting `[quiet_nudge]`
   (`HAEST_QUIET_NUDGE`, `--quiet-nudge`; haest-settings' `QuietNudge`,
-  `Settings::quiet_nudge`): `include` opts models in and `exclude` opts
+  `Default`, `QuietNudge::nudges(spec, opted_in)`, `Settings::quiet_nudge`): `include` opts models in and `exclude` opts
   them out (both default none; exclude wins), model-spec patterns checked
   as `[cache.models]` keys are (an exact spec, or a prefix ending in
   `*`). A model is nudged when `exclude` misses it and `include` or its

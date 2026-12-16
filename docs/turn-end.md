@@ -63,7 +63,7 @@ nudged = not exclude(model) and (include(model) or the model opts in)
 | Level | Opt in | Opt out | Default |
 | --- | --- | --- | --- |
 | Built-in catalog (`crates/haest-providers/catalog/models.json`) | `"nudgeTextEnd": true` on the row | leave it out | Meta's Muse rows opt in. No other row does. |
-| Your providers.json entry | `"nudgeTextEnd": {"<model id>": true}` | `"nudgeTextEnd": {"<model id>": false}` | the catalog row's say, else off |
+| Your providers.json entry | `"nudgeTextEnd": {"<model id>": true}` | `"nudgeTextEnd": {"<model id>": false}` withdraws the row's opt-in (your `include` still wins over it) | the catalog row's say, else off |
 | The [`quiet_nudge`](settings.md#quiet_nudge) setting | `include = ["<spec or prefix*>"]` | `exclude = [...]` (wins over everything) | nothing included, nothing excluded |
 | Profiles (`claude`, `full`, `freehand`) | none of them opts a model in | | |
 

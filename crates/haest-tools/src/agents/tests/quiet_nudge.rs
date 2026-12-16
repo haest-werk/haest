@@ -15,7 +15,7 @@ use super::{
     support::{CALL_USD, Rig, call, now, say, spawns},
 };
 
-/// Every model gets the quiet nudge.
+/// Facts that opt every model into the quiet nudge.
 struct AllNudged;
 
 impl ModelFacts for AllNudged {

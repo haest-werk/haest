@@ -88,8 +88,10 @@ pub enum Dialect ("provider type") {
 /// row's for that model: haest checks a request's cache breakpoints
 /// against it and keeps a conversation warm only where it says a pre-warm
 /// goes out ([`CatalogFacts`](crate::CatalogFacts) answers with both).
-/// `nudgeTextEnd` opts a model into the quiet nudge (`true`), or out
-/// (`false`), in place of the catalog row's `nudgeTextEnd`
+/// `nudgeTextEnd` opts a model into the quiet nudge (`true`), or withdraws
+/// the row's opt-in (`false`; the `[quiet_nudge]` setting's `include`
+/// still nudges it, its `exclude` is the hard off), in place of the
+/// catalog row's `nudgeTextEnd`
 /// ([`ModelInfo::nudge_text_end`](haest_core::catalog::ModelInfo::nudge_text_end)):
 /// a text reply that would end its turn gets one nudge to act first, for a
 /// model that ends turns on a progress note. A model the catalog has no
