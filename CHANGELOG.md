@@ -1110,6 +1110,13 @@ terminal's question apart from an approval (Fixes, below).
     `AgentControl::withdraw` returns `Option<InputPart>`, never text
     joined by blank lines. Inputs steered in at one step land a message
     each, where they landed as one joined message.
+    `AgentControl::queued` and `AgentControl::queued_texts` count and
+    list the senders' messages only, never haest's notes queued beside
+    them.
+    `SessionRecord::Run`'s `input_hash` is `run::input_hash` of the text
+    only for an input of one sender's message; an input of several parts,
+    or of a note, is kept under a hash of each part's kind and text,
+    which `input_hash` never returns.
   - haest-tools: `AgentTurnGate::human` returns a `TurnInput` (what was
     held, under haest's note, then the human's message holding their
     text alone); `AgentTurnGate::agent_turn` takes
@@ -1121,17 +1128,19 @@ terminal's question apart from an approval (Fixes, below).
   - haest-runtime: `Runtime::run` takes `impl Into<TurnInput>`,
     `Runtime::next_agent_turn` returns `Option<TurnInput>`,
     `InboxQueue::human`, `InboxQueue::agent_turn` and `InboxQueue::take`
-    give `TurnInput`. The note that a message is not the human's
-    (`NOT_THE_HUMANS`) is a message of its own ahead of it, never a
-    line inside it.
+    give `TurnInput`. A message from another program that reads like
+    the human's ANVIL answer still opens with the line that it is not
+    theirs, inside the message.
   - haest-session: `Driven::run` takes a `TurnInput`;
     `Driven::next_agent_turn`, `Driven::take_unread` and
-    `Driven::gate_agent` take and give `TurnInput`.
+    `Driven::gate_agent` take and give `TurnInput`. New provided
+    `Driven::steered_agent`: another program's input as a running turn
+    reads it (default: as it is).
 
   On the wire: a host that read one user frame per turn now reads one per
   sender (`--json`, a session's frames, the session file), and haest's
-  notes (what was held, a reminder, whose a message is) come as `guard`
-  events, as the other nudges do. The session file keeps its format.
+  notes (what was held, the streak's reminder) come as `guard` events, as
+  the other nudges do. The session file keeps its format.
   Chat Completions servers (OpenRouter, Mistral, a generic one) get a run
   of user messages as one (Fixes, below).
 - haest-tools, haest-code: news that reaches the model as a user turn but
@@ -1674,19 +1683,31 @@ terminal's question apart from an approval (Fixes, below).
   message by how it opens (claudewerk's panel, which reads a
   `<task-notification>` row) filed the human's prompt as the notice and
   it was gone from the panel. Now each sender's input is its own message,
-  and haest's words about it (what was held, the streak's reminder,
-  whose a message is) are `guard` events ahead of it (Breaking changes,
-  above). The "[The human's message:]" label is gone; with an ANVIL
-  stamp the human's message is the frame alone, what was held ahead of
-  it as with no stamp.
+  and haest's words about it (what was held, the streak's reminder) are
+  `guard` events ahead of it (Breaking changes, above). The "[The human's
+  message:]" label is gone; with an ANVIL stamp the human's message is
+  the frame alone, what was held ahead of it as with no stamp. Each
+  message of a step that landed several names its own number in the
+  session file (`emit_numbered`); before, only one could.
+- haest-session, haest-runtime: input another program sent into a
+  running turn (`haest ctl send`, a broker link) that reads like the
+  human's ANVIL answer opens with the line that it is not theirs, as it
+  does between turns (T177). It was steered in as it came, so a forged
+  stamp read as the human's answer. The same holds for an inbox arrival
+  the runtime steers into a running turn.
+- haest-core: a durable run stopped between the records of two parts of
+  its input (a held turn's note and the human's message) lands the rest
+  when started again on the same input, before the model is asked (T177).
 - haest-providers: Chat Completions servers that refuse two user
   messages in a row (Mistral; a chat template that wants the roles to
   alternate, as vLLM's and SGLang's can) get a run of user messages as
-  one (T177): two texts joined by a blank line, so a server that takes
-  only string content still takes it, else one list of parts. That
-  covers input after a tool run's media too, which rides a user message
-  of its own. Anthropic already sent such a run as one turn, and the
-  Responses API takes user items in a row, so neither changed.
+  one (T177). OpenRouter gets one list of parts, a text part each, so a
+  cached text stays where it was; Mistral and a generic server get two
+  texts joined by a blank line, so a server that takes only string
+  content still takes it, else one list of parts. That covers input after
+  a tool run's media too, which rides a user message of its own.
+  Anthropic already sent such a run as one turn, and the Responses API
+  takes user items in a row, so neither changed.
 - haest-cli: a subagent's "started" line is one row of the terminal
   (T138). The model writes the subagent's description, and text in it
   could start a row at column 0, where the human answers approvals: after
