@@ -8,11 +8,16 @@ use gpui::{
 };
 use gpui_component::{h_flex, tooltip::Tooltip, v_flex};
 
-use super::{BAR_REM, CHAR_PX, LABEL_REM, LANE_REM, served, uncached, written};
+use super::{LABEL_REM, LANE_REM, served, uncached, written};
 use crate::{
     model::{CacheSplit, ModelCall, ToolBar, Turn},
     ui::{fmt_ms, fmt_spend, fmt_tokens},
 };
+
+/// A tool bar narrower than its name shows the name after it, muted.
+const CHAR_PX: f32 = 7.;
+/// A bar's height within its lane.
+const BAR_REM: f32 = 1.125;
 
 /// One turn's track at `y` px.
 pub(super) fn track(

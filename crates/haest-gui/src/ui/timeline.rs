@@ -35,14 +35,10 @@ fn uncached(t: &gpui_component::Theme) -> Hsla {
     t.chart_3
 }
 
-/// A tool bar narrower than its name shows the name after it, muted.
-const CHAR_PX: f32 = 7.;
-
 /// The leading label column.
 const LABEL_REM: f32 = 9.;
-/// One lane's height, and a bar's within it.
+/// One lane's height.
 const LANE_REM: f32 = 1.5;
-const BAR_REM: f32 = 1.125;
 /// The space between tracks.
 const TRACK_GAP_REM: f32 = 0.75;
 /// The narrowest and widest the view zooms, ms across the plot.
