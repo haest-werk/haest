@@ -87,10 +87,8 @@ pub trait ModelFacts: Send + Sync {
 
     /// Whether a reply of the spec's that ends a turn on text alone gets
     /// one quiet nudge to act ([`ModelInfo::nudge_text_end`]): its row's
-    /// say, on unless the row turns it off. A spec with no row gets none,
-    /// as no other answer here changes what the loop does for a model it
-    /// knows nothing of; haest's own facts nudge such a model too
-    /// (`haest_providers::CatalogFacts`: every model, T142).
+    /// say, off unless the row opts in; unknown = false, the turn ends on
+    /// the reply.
     fn nudge_text_end(&self, spec: &str) -> bool {
         self.model_info(spec).is_some_and(|m| m.nudge_text_end)
     }
@@ -196,28 +194,19 @@ pub struct ModelInfo {
     /// Whether a reply that would end a turn on text alone (no tool call)
     /// gets one nudge first, at a real end, once a turn: take a step you
     /// only described, or answer with nothing. The reply to it is kept in
-    /// history but not shown unless it calls a tool. Every model ends turns
-    /// on a progress note ("Now I'll run the tests.") at times without
-    /// acting (Meta's Muse models measured in T135, Claude's seen too,
-    /// T142), so it is on unless a row turns it off. Absent = true.
-    #[serde(default = "on", skip_serializing_if = "is_on")]
+    /// history but not shown unless it calls a tool. For a model measured
+    /// to end turns on a progress note ("Now I'll run the tests.") without
+    /// acting (Meta's Muse models, T135). Off for every other model: there
+    /// the nudge did harm (T171: finished answers re-checked and replaced,
+    /// no-op tool calls in a loop). Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nudge_text_end: bool,
-}
-
-/// [`ModelInfo::nudge_text_end`] where a row does not say it.
-const fn on() -> bool {
-    true
-}
-
-/// A row's [`ModelInfo::nudge_text_end`] is the default: nothing to write.
-const fn is_on(nudges: &bool) -> bool {
-    *nudges
 }
 
 impl ModelInfo {
     /// The model `spec` serving `context_window` tokens: labelled with its
     /// spec, taking text only, its family, tier, generation, output cap,
-    /// reasoning and cache unknown, unpriced, and nudged at a text-only end.
+    /// reasoning and cache unknown, unpriced, and not nudged.
     pub fn new(spec: impl Into<String>, context_window: u64) -> Self {
         let spec = spec.into();
         Self {
@@ -232,7 +221,7 @@ impl ModelInfo {
             reasoning: None,
             pricing: None,
             cache: None,
-            nudge_text_end: true,
+            nudge_text_end: false,
         }
     }
 
@@ -351,7 +340,7 @@ mod tests {
                     .with_reasoning(Reasoning::new([OpenRouterEffort::High]).with_mandatory(true))
                     .with_pricing(ModelPricing::new(1.0, 0.1, 2.0))
                     .with_cache(CacheFacts::new().with_min_cacheable_tokens(1_024))
-                    .with_nudge_text_end(false)
+                    .with_nudge_text_end(true)
             })
         }
     }
@@ -368,30 +357,30 @@ mod tests {
         assert_eq!(Rows.reasoning("local:other"), None);
         assert_eq!(Rows.pricing("local:other"), None);
         assert_eq!(Rows.cache_facts("local:other"), None);
-        assert!(!Rows.nudge_text_end("local:m"), "its row turns it off");
+        assert!(Rows.nudge_text_end("local:m"), "its row opts in");
         assert!(
-            Rows.nudge_text_end("local:plain"),
-            "a row is on unless it says"
+            !Rows.nudge_text_end("local:plain"),
+            "a row is off unless it says (T171)"
         );
         assert!(!Rows.nudge_text_end("local:other"), "no row: no nudge");
         assert!(!NoFacts.nudge_text_end("local:m"), "no facts: no nudge");
     }
 
-    /// The quiet nudge is on for every model (T142): a row without
-    /// `nudgeTextEnd` is nudged, `false` turns it off, and only `false` is
-    /// written.
+    /// The quiet nudge is opt-in per model (T171, PLAN D103): a row
+    /// without `nudgeTextEnd` is not nudged, `true` opts in, and only
+    /// `true` is written.
     #[test]
-    fn a_row_says_nudge_text_end_only_when_it_turns_it_off() {
+    fn a_row_says_nudge_text_end_only_when_it_opts_in() {
         let row = r#"{"spec": "a:m", "label": "M", "input": ["text"], "contextWindow": 1000"#;
-        let on: ModelInfo = serde_json::from_str(&format!("{row}}}")).unwrap();
-        assert_eq!(on, ModelInfo::new("a:m", 1000).with_label("M"));
-        assert!(on.nudge_text_end, "absent: on");
-        let written = serde_json::to_value(&on).unwrap();
-        assert!(written.get("nudgeTextEnd").is_none(), "{written}");
-        let off: ModelInfo =
-            serde_json::from_str(&format!(r#"{row}, "nudgeTextEnd": false}}"#)).unwrap();
-        assert_eq!(off, on.clone().with_nudge_text_end(false));
+        let off: ModelInfo = serde_json::from_str(&format!("{row}}}")).unwrap();
+        assert_eq!(off, ModelInfo::new("a:m", 1000).with_label("M"));
+        assert!(!off.nudge_text_end, "absent: off");
         let written = serde_json::to_value(&off).unwrap();
-        assert_eq!(written.get("nudgeTextEnd"), Some(&serde_json::json!(false)));
+        assert!(written.get("nudgeTextEnd").is_none(), "{written}");
+        let on: ModelInfo =
+            serde_json::from_str(&format!(r#"{row}, "nudgeTextEnd": true}}"#)).unwrap();
+        assert_eq!(on, off.clone().with_nudge_text_end(true));
+        let written = serde_json::to_value(&on).unwrap();
+        assert_eq!(written.get("nudgeTextEnd"), Some(&serde_json::json!(true)));
     }
 }

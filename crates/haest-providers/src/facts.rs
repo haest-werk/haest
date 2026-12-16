@@ -14,9 +14,9 @@ use crate::{Catalog, CustomProviderConfig, CustomProviders};
 /// `nudgeTextEnd` for one of its models stand in place of that row's. A
 /// model only an entry lists has no row
 /// ([`model_info`](ModelFacts::model_info) None) but is priced, its cache
-/// known and its nudge set from the entry. A model neither says anything
-/// of is nudged, as every model is unless turned off (T142). An entry that
-/// cannot be read adds nothing (resolving its provider says why).
+/// known and its nudge set from the entry. A model neither opts in gets no
+/// quiet nudge (T171). An entry that cannot be read adds nothing
+/// (resolving its provider says why).
 ///
 /// ```
 /// use haest_core::catalog::ModelFacts;
@@ -97,6 +97,6 @@ impl ModelFacts for CatalogFacts {
         let row = || Some(Catalog::builtin().model(spec)?.nudge_text_end);
         (self.entry(spec, |e, model| e.nudge_text_end.remove(model)))
             .or_else(row)
-            .unwrap_or(true)
+            .unwrap_or(false)
     }
 }

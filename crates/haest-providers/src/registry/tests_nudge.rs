@@ -1,7 +1,7 @@
-//! The quiet nudge is on for every model (T142): no catalog row turns it
-//! off, a model the catalog does not list gets it too, and a providers.json
-//! entry's `nudgeTextEnd` stands in place of a row's, `false` turning it
-//! off.
+//! The quiet nudge is opt-in per model (T171, PLAN D103): the catalog's
+//! Muse rows have it, no other row does, a model the catalog does not list
+//! gets none, and a providers.json entry's `nudgeTextEnd` stands in place
+//! of a row's, or is the only say for a model the catalog does not list.
 
 use haest_core::catalog::ModelFacts;
 use serde_json::json;
@@ -9,43 +9,61 @@ use serde_json::json;
 use super::{tests::entries, *};
 use crate::{CatalogFacts, catalog::Catalog};
 
-/// Every model ends turns on a progress note at times (Muse in T135,
-/// Claude's seen too, T142), so no row turns the nudge off. A row turned
-/// off is a measured decision (evals/replay): name it here with why. A
-/// sweep that rewrites a row must keep this: do not "fix" a failure here
-/// by deleting the assertion.
+/// Meta's Muse models end turns on a progress note (T135), so every Muse
+/// row opts in, over OpenRouter and OpenCode Go alike; no other row does.
+/// On other models the nudge did harm (T171: Claude re-checked finished
+/// answers and its meta text replaced them, ergo looped on `Bash true`).
+/// A row that opts in is a measured decision (evals/replay). A sweep that
+/// rewrites a row must keep this: do not "fix" a failure here by deleting
+/// the assertion.
 #[test]
-fn no_catalog_row_turns_the_quiet_nudge_off() {
+fn the_muse_rows_and_only_they_opt_into_the_quiet_nudge() {
     let facts = CatalogFacts::default();
-    let mut rows = 0;
+    let mut muse = 0;
     for m in Catalog::builtin().models() {
-        rows += 1;
-        assert!(m.nudge_text_end, "{}", m.spec);
-        assert!(facts.nudge_text_end(&m.spec), "{}", m.spec);
+        let is_muse = m
+            .spec
+            .split([':', '/'])
+            .any(|part| part.starts_with("muse-"));
+        muse += usize::from(is_muse);
+        assert_eq!(m.nudge_text_end, is_muse, "{}", m.spec);
+        assert_eq!(facts.nudge_text_end(&m.spec), is_muse, "{}", m.spec);
     }
-    assert!(rows > 20, "the built-in catalog");
+    assert!(muse >= 5, "the OpenRouter and OpenCode Go Muse rows");
 }
 
-/// A model with no row and no entry's say is nudged; an entry's `false`
-/// turns a model off, a row's or its own, and its `true` turns one on; a
-/// model it does not name keeps the row's say.
+/// T171's models, by name: Claude and ergo get no nudge, nor does a model
+/// nothing names.
+#[test]
+fn claude_ergo_and_an_unknown_model_get_no_quiet_nudge() {
+    let facts = CatalogFacts::default();
+    for spec in [
+        "anthropic:claude-haiku-5-5",
+        "anthropic:claude-sonnet-5-5",
+        "openrouter:anthropic/claude-opus-5.5",
+        "openrouter:amazon/ergo-1.0",
+        "nowhere:m",
+    ] {
+        assert!(!facts.nudge_text_end(spec), "{spec}");
+    }
+}
+
+/// An entry opts in a model the catalog has no row for, and opts out one
+/// it has; a model it does not name keeps the catalog's say.
 #[test]
 fn an_entrys_nudge_text_end_stands_in_place_of_the_rows() {
     let file = entries(json!({
         "gw": {"type": "openai-responses", "baseURL": "https://gw.example.com/v1",
-               "nudgeTextEnd": {"quiet-1": false, "muse-ember-2": true}},
+               "nudgeTextEnd": {"muse-ember-2": true}},
         "opencode-go": {"type": "openai-responses", "baseURL": "https://opencode.ai/zen/go/v1",
                         "nudgeTextEnd": {"muse-ember-1.1-free": false}},
     }));
     let facts = CatalogFacts::new(file);
 
-    assert!(facts.nudge_text_end("gw:other"), "no row, not named: on");
     assert!(facts.nudge_text_end("gw:muse-ember-2"));
-    assert!(!facts.nudge_text_end("gw:quiet-1"));
-    assert!(facts.nudge_text_end("nowhere:m"), "no entry either: on");
+    assert!(!facts.nudge_text_end("gw:other"), "not named, no row: off");
     assert!(!facts.nudge_text_end("opencode-go:muse-ember-1.1-free"));
     assert!(facts.nudge_text_end("openrouter:meta/muse-ember"));
-    assert!(facts.nudge_text_end("anthropic:claude-haiku-5-5"));
     let row = facts.model_info("opencode-go:muse-ember-1.1-free").unwrap();
     assert!(!row.nudge_text_end, "the row carries the entry's say");
 }

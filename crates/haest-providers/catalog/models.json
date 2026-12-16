@@ -627,6 +627,7 @@
             "video"
           ],
           "contextWindow": 1048576,
+          "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -652,6 +653,7 @@
             "video"
           ],
           "contextWindow": 1048576,
+          "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -675,6 +677,7 @@
             "audio"
           ],
           "contextWindow": 1048576,
+          "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -701,6 +704,7 @@
             "audio"
           ],
           "contextWindow": 1048576,
+          "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -1742,6 +1746,7 @@
             "file"
           ],
           "contextWindow": 1048576,
+          "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
             "efforts": [
