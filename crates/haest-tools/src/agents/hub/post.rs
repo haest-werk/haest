@@ -6,7 +6,7 @@ use haest_core::__private::{TaskNotification, TaskStatus};
 
 use super::{Open, SubagentHub, reopen::Taken};
 use crate::agents::{
-    AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
+    AgentError, AgentMessage, Ending, MAIN_AGENT, Sender, SubagentEvent, budget,
     members::{Moment, Reseated, Status},
     run::Run,
 };
@@ -161,7 +161,10 @@ impl SubagentHub {
 pub(super) enum BackgroundEnd {
     /// It answered.
     Finished,
-    /// It ended before it answered (a cap, an error, a stop).
+    /// Its turn failed (a model error, a refusal) or ended with no answer.
+    Failed,
+    /// Something stopped it before it answered (a stop, a cap, its
+    /// caller's cancel), or its loop panicked.
     StoppedEarly,
     /// A resume after haest stopped could not start it again.
     CouldNotGoOn,
@@ -170,11 +173,25 @@ pub(super) enum BackgroundEnd {
 }
 
 impl BackgroundEnd {
+    /// How a member whose turn ended so came out.
+    pub(super) fn of(ending: &Ending) -> Self {
+        match ending {
+            Ending::Answered => Self::Finished,
+            Ending::Failed { .. } => Self::Failed,
+            Ending::Stopped
+            | Ending::CallerCancelled
+            | Ending::Capped { .. }
+            | Ending::Crashed(_)
+            | Ending::Suspended => Self::StoppedEarly,
+        }
+    }
+
     /// Member `name`'s `text` (its answer, or why it could not run) in
     /// Claude Code's words for a background agent: its name is the task.
     fn notice(self, name: &str, text: &str) -> String {
         let (status, how) = match self {
             Self::Finished => (TaskStatus::Completed, "finished"),
+            Self::Failed => (TaskStatus::Failed, "failed"),
             Self::StoppedEarly => (TaskStatus::Killed, "stopped early"),
             Self::CouldNotGoOn => (TaskStatus::Failed, "could not go on"),
             Self::CouldNotBeResumed => (TaskStatus::Failed, "could not be resumed"),
@@ -191,13 +208,15 @@ mod tests {
     use haest_core::testing::task_notifications;
 
     use super::BackgroundEnd::{self, *};
+    use crate::agents::Ending;
 
     /// T172: each way a background member's turn comes out is Claude
     /// Code's block for its name, its status saying how, the text inside.
     #[test]
     fn every_background_end_is_a_block_for_the_member() {
-        let ends: [(BackgroundEnd, &str, &str); 4] = [
+        let ends: [(BackgroundEnd, &str, &str); 5] = [
             (Finished, "completed", "finished"),
+            (Failed, "failed", "failed"),
             (StoppedEarly, "killed", "stopped early"),
             (CouldNotGoOn, "failed", "could not go on"),
             (CouldNotBeResumed, "failed", "could not be resumed"),
@@ -209,6 +228,26 @@ mod tests {
             assert_eq!(n.status.as_deref(), Some(status));
             assert_eq!(n.summary, format!("Agent \"scout-1\" {how}"));
             assert_eq!(n.result.as_deref(), Some("a <b> & </task-notification>"));
+        }
+    }
+
+    /// T172 review S1: a member whose turn failed (a model error, a
+    /// refusal) failed; one something stopped (StopAgent, a cap, its
+    /// caller) was killed.
+    #[test]
+    fn a_failed_turn_failed_and_a_stopped_one_was_killed() {
+        let ends = [
+            (Ending::Answered, "completed"),
+            (Ending::failed("the model refused", None), "failed"),
+            (Ending::Stopped, "killed"),
+            (Ending::capped("40 model calls", None), "killed"),
+            (Ending::CallerCancelled, "killed"),
+        ];
+        for (ending, status) in ends {
+            let said = BackgroundEnd::of(&ending).notice("scout-1", "why");
+            let [n] = task_notifications(&said).try_into().unwrap();
+            assert_eq!(n.status.as_deref(), Some(status), "{ending:?}");
+            assert_eq!(n.result.as_deref(), Some("why"), "{ending:?}");
         }
     }
 }

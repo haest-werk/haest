@@ -24,7 +24,8 @@ use members::{Main, Member, NAME};
 enum Kind {
     /// A normal result; a background answer that says it finished.
     Done,
-    /// An error result; a background answer that says it stopped early.
+    /// An error result; a background answer that says it was killed or
+    /// failed.
     Early,
     /// Not ruled yet (T41: a stop by someone other than the parent): only
     /// that it came, once, in time.
@@ -284,11 +285,14 @@ fn calls_answered(r: &Rig) -> usize {
         .count()
 }
 
-/// The member's result: whether it reads as stopped early, and its text.
+/// The member's result: whether it reads as stopped early (in the
+/// background: it was killed, or its turn failed), and its text.
 fn result(r: &Rig, background: bool) -> Option<(bool, String)> {
     if background {
         let answer = member_answers(r).into_iter().next()?;
-        let early = answered(&answer, NAME, "killed");
+        let early = ["killed", "failed"]
+            .iter()
+            .any(|s| answered(&answer, NAME, s));
         return Some((early, answer));
     }
     r.main.history().iter().find_map(|m| match m {

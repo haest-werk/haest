@@ -256,11 +256,7 @@ impl SubagentHub {
             return;
         }
         // Noted handed once its starter takes it in (`taken_in`).
-        let end = if matches!(out.ending, Ending::Answered) {
-            BackgroundEnd::Finished
-        } else {
-            BackgroundEnd::StoppedEarly
-        };
+        let end = BackgroundEnd::of(&out.ending);
         self.hand_back(&name, &parent, end, &out.text);
     }
 }

@@ -6,6 +6,7 @@
 
 use std::{os::fd::OwnedFd, path::PathBuf, process::Command, time::Duration};
 
+use haest::core::testing::task_notifications;
 use serde_json::{Value, json};
 
 use super::{
@@ -180,14 +181,22 @@ impl Arrival {
         }
     }
 
-    /// What the woken turn's input says, in part.
-    fn said(self) -> &'static str {
+    /// Whether `input` is the turn this arrival woke: the job's command, the
+    /// peer's words, or the block (T172) of the subagent or the program
+    /// ending as it does.
+    fn woke(self, input: &str) -> bool {
+        let ended = |status: &str, task: Option<&str>| {
+            task_notifications(input)
+                .iter()
+                .any(|n| n.status.as_deref() == Some(status) && task.is_none_or(|t| n.task_id == t))
+        };
         match self {
-            Self::Job => UNTIL_GO,
-            Self::Answered | Self::Approval => "finished",
-            Self::Failed | Self::Capped => "stopped early",
-            Self::Program => "<task-id>c1</task-id>\n<status>completed</status>",
-            Self::Peer => PEERS,
+            Self::Job => input.contains(UNTIL_GO),
+            Self::Answered | Self::Approval => ended("completed", None),
+            Self::Failed => ended("failed", None),
+            Self::Capped => ended("killed", None),
+            Self::Program => ended("completed", Some("c1")),
+            Self::Peer => input.contains(PEERS),
         }
     }
 }
@@ -356,7 +365,7 @@ pub(crate) fn wakes(front: &Front, arrival: Arrival, name: &str) {
     let mine = pty.wait_for(WAIT, |s| s.contains(MINE));
     assert!(mine, "{}", why(&pty, "the human's line never ran"));
     let sent = woken.sent();
-    let woke_on = sent.iter().position(|u| u.contains(arrival.said()));
+    let woke_on = sent.iter().position(|u| arrival.woke(u));
     let then = sent.iter().position(|u| u == HALF);
     let in_order = woke_on.is_some() && woke_on < then;
     assert!(in_order, "{}", why(&pty, "not woken by it, then the line"));
