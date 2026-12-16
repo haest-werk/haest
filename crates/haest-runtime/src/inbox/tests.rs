@@ -84,12 +84,32 @@ fn two_notices_taken_as_one_input_read_as_two_blocks() {
 
 #[test]
 fn the_announcement_is_one_bounded_line() {
-    let long = format!("\n[Agent \"x\" finished]{}\nthe answer", "y".repeat(500));
+    let long = format!("\nA line{}\nthe answer", "y".repeat(500));
     let head = headline(&long);
     assert!(!head.contains('\n'));
     assert!(head.chars().count() < 130);
-    assert!(head.starts_with("[Agent"));
+    assert!(head.starts_with("A line"));
     assert_eq!(headline(""), "");
+}
+
+/// T172: a notice is announced by its summary, as the person reads it,
+/// never by the block's opening tag.
+#[test]
+fn a_notice_is_announced_by_its_summary() {
+    use haest_core::__private::{TaskNotification, TaskStatus};
+    let block = TaskNotification::new(
+        "b1",
+        "Background command \"a && b\" completed (exit code 0)",
+    )
+    .with_status(TaskStatus::Completed)
+    .with_result("What it printed:\nok")
+    .render();
+    assert_eq!(
+        headline(&block),
+        "Background command \"a && b\" completed (exit code 0)"
+    );
+    let long = TaskNotification::new("scout", "y".repeat(500)).render();
+    assert!(headline(&long).chars().count() < 130, "bounded as any line");
 }
 
 /// A turn the human did not start never opens with AnvilMod's frame: input

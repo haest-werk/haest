@@ -66,7 +66,7 @@ fn read(mut body: &str) -> Notified {
         let close = format!("</{tag}>");
         let inner = &body[tag_end + 1..];
         let stop = inner.find(&close).expect("an element is closed");
-        let text = unescaped(&inner[..stop]);
+        let text = crate::task_notification::unescaped(&inner[..stop]);
         match tag {
             "task-id" => n.task_id = text,
             "status" => n.status = Some(text),
@@ -85,10 +85,4 @@ fn read(mut body: &str) -> Notified {
         }
     }
     n
-}
-
-fn unescaped(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
 }

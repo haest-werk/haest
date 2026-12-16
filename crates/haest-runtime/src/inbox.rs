@@ -27,7 +27,10 @@ const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from
 
 /// What the human sees of an arrival: its first line, cut short.
 fn headline(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let summary = haest_core::__private::summary_of(text);
+    let line = summary
+        .as_deref()
+        .unwrap_or_else(|| text.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
     let mut head: String = line.chars().take(120).collect();
     if head.len() < line.len() {
         head.push_str("...");

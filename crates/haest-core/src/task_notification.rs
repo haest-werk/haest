@@ -113,6 +113,23 @@ impl TaskNotification {
     }
 }
 
+/// The summary of the block `text` is, unescaped: what a host announces it
+/// by. None when `text` is no [`TaskNotification`]'s block.
+#[must_use]
+pub fn summary_of(text: &str) -> Option<String> {
+    let body = text.trim_start().strip_prefix("<task-notification>\n")?;
+    let (_, rest) = body.split_once("\n<summary>")?;
+    let (summary, _) = rest.split_once("</summary>")?;
+    Some(unescaped(summary))
+}
+
+/// Element text read back: [`escaped`] undone.
+pub(crate) fn unescaped(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 /// `text` as XML element text: `&`, `<` and `>` as entities.
 fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

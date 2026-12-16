@@ -261,7 +261,7 @@ pub mod __private {
     /// The one block news that did not come from the human reaches the
     /// model in (Claude Code's `<task-notification>`): haest-tools' jobs and
     /// background subagents, haest-code's background programs.
-    pub use crate::task_notification::{TaskNotification, TaskStatus};
+    pub use crate::task_notification::{TaskNotification, TaskStatus, summary_of};
     /// The one way a duration setting is spelled as a number of a unit:
     /// haest-settings' minutes (`keep_warm_minutes`), haest-config's
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's
