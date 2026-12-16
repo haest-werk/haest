@@ -1561,12 +1561,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
-- haest-cli: a subagent's description is drawn on one line in its
-  "started" line (T138). The model writes the description, and a line end
-  in it started a row of its own at column 0, where the human answers
-  approvals. That row could look like an answer row (`[y]es / [a]lways /
-  [N]o:`) or a fake ask (`[main] Allow Bash?`). Now each line end is a
-  space, as in the other model text the terminal draws.
+- haest-cli: a subagent's "started" line is one row of the terminal
+  (T138). The model writes the subagent's description, and text in it
+  could start a row at column 0, where the human answers approvals: after
+  a line end, or where the terminal wrapped a description padded to that
+  column. That row could look like an answer row (`[y]es / [a]lways /
+  [N]o:`) or a fake ask (`[main] Allow Bash?`). Now a line end is a
+  space, and the line is cut with `…` where it would wrap.
 - haest-tools, haest-runtime: a Bash call that yields into a background
   job (`bash_yield`, T93) stays the model's call (T168). Under `-p` the
   run ended while the model waited for the job's exit notice: the job's

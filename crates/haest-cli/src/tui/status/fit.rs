@@ -60,23 +60,7 @@ pub(super) fn keeping(
     beside(&left, std::slice::from_ref(&kept), width).unwrap_or_else(|| Line::from(kept))
 }
 
-/// `text` in `width` columns: its start, then `…`.
-pub(super) fn cut_end(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w + 1 > width {
-            break;
-        }
-        kept.push(c);
-        used += w;
-    }
-    kept + "…"
-}
+pub(super) use crate::markdown::cut_end;
 
 /// `text` in `width` columns: `…`, then its end (a path's last directory
 /// and its branch say most).

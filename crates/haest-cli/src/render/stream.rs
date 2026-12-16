@@ -141,7 +141,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.notice(Level::Info, &line);
             }
             (Outbound::SubagentStarted(s), Some(id)) => {
-                let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);
+                // One row of this terminal; a json line has no rows.
+                let width = if self.json {
+                    usize::MAX
+                } else {
+                    (self.columns)()
+                };
+                let (level, text) =
+                    (self.agents).started(id, &s.name, &s.parent, &s.description, width);
                 self.notice(level, &text);
             }
             (Outbound::SubagentStopped { ok }, Some(id)) => {

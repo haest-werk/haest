@@ -9,7 +9,7 @@ use haest::LoopEvent;
 use haest::tools::SubagentEvent;
 
 use crate::{
-    markdown::one_line,
+    markdown::{cut_end, one_line},
     render::{Level, result_line},
 };
 
@@ -37,7 +37,7 @@ impl AgentLog {
                 name,
                 parent,
                 description,
-            } => Some(self.started(id, name, parent, description)),
+            } => Some(self.started(id, name, parent, description, 80)),
             SubagentEvent::Loop(ev) => self.loop_event(id, ev),
             SubagentEvent::Stopped { ok } => Some(self.stopped(id, *ok)),
             // Inner calls and messages stay off the log.
@@ -54,20 +54,21 @@ impl AgentLog {
     }
 
     /// It started: its name is kept for its lines. Its description is the
-    /// model's text, on one line: a line end in it would start a row of its
-    /// own where the human answers approvals (T138).
+    /// model's text, drawn where the human answers approvals: the line is
+    /// one row of a terminal `width` columns wide, cut where it would wrap,
+    /// so nothing in the description starts a row of its own, by a line
+    /// end or by where the terminal wraps it (T138).
     pub(crate) fn started(
         &mut self,
         id: &str,
         name: &str,
         parent: &str,
         description: &str,
+        width: usize,
     ) -> (Level, String) {
         self.names.insert(id.to_string(), name.to_string());
-        (
-            Level::Info,
-            format!("[{name}] started by {parent}: {}", one_line(description)),
-        )
+        let line = format!("[{name}] started by {parent}: {}", one_line(description));
+        (Level::Info, cut_end(&line, width))
     }
 
     /// One of its loop events: a line for a tool it ran or a guard notice,
