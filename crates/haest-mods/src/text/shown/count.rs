@@ -1,7 +1,8 @@
 //! What a cut says of what it leaves out ([`count`]): how much ([`Left`]),
 //! and where else it is drawn ([`Above`]).
 
-pub(super) use haest_core::__private::counted as of;
+pub(super) use haest_core::__private::counted;
+use haest_core::__private::noun_for;
 
 use super::Part;
 
@@ -51,12 +52,16 @@ impl Left {
     fn more(self) -> String {
         if self.whole {
             let lines = self.ends.saturating_sub(1);
-            format!("{}, {}", more(lines, "line"), of(self.chars, "character"))
+            format!(
+                "{}, {}",
+                more(lines, "line"),
+                counted(self.chars, "character")
+            )
         } else {
             format!(
                 "{}, {}",
                 more(self.chars, "character"),
-                of(self.ends, "line end")
+                counted(self.ends, "line end")
             )
         }
     }
@@ -75,7 +80,7 @@ impl Left {
         if self.whole == of.whole {
             n.to_string()
         } else {
-            self::of(n, unit)
+            counted(n, unit)
         }
     }
 }
@@ -127,5 +132,5 @@ pub(super) fn count(left: Left, above: Above) -> String {
 
 /// `n` more of `what`: `1 more line`, `412 more lines`.
 fn more(n: usize, what: &str) -> String {
-    of(n, &format!("more {what}"))
+    format!("{n} more {}", noun_for(n, what))
 }

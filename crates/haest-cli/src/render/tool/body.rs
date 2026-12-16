@@ -265,6 +265,6 @@ fn said_counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
     vec![
         Span::plain(lead),
         Span::styled(n.to_string(), Style::of(Modifier::BOLD)),
-        Span::plain(format!(" {}", noun_for(&n, what))),
+        Span::plain(format!(" {}", noun_for(n, what))),
     ]
 }

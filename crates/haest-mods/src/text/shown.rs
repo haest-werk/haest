@@ -21,7 +21,7 @@ pub use numbered::{block, numbered};
 pub use rows::{INDENT, columns};
 
 use self::{
-    count::{count, of},
+    count::{count, counted},
     rows::{drawn_rows, first_row_empty, head_end, tail_start},
 };
 use super::approval_preview;
@@ -164,7 +164,7 @@ pub fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -
 /// `⟨the command, 9000 lines, cut⟩`.
 #[must_use]
 pub fn heading(called: &str, part: &Part) -> String {
-    let lines = of(part.lines(), "line");
+    let lines = counted(part.lines(), "line");
     if part.cut() {
         format!("⟨the {called}, {lines}, cut⟩")
     } else {

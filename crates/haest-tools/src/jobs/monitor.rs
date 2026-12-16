@@ -12,7 +12,7 @@ use std::{
 };
 
 use haest_core::{
-    __private::{TaskNotification, TaskStatus},
+    __private::{TaskNotification, TaskStatus, counted},
     tool::truncate_middle,
 };
 
@@ -103,10 +103,7 @@ pub(super) fn event_notice(job: &Job, event: &str) -> String {
 /// out (a kill it asked for says nothing), in Claude Code's words, with how
 /// many lines it told.
 pub(super) fn end_notice(job: &Job, monitor: &Monitor) -> String {
-    let lines = match monitor.told {
-        1 => "1 line told".to_string(),
-        n => format!("{n} lines told"),
-    };
+    let lines = format!("{} told", counted(monitor.told, "line"));
     let it = format!("Monitor \"{}\"", job.description);
     let note = match job.status {
         JobStatus::TimedOut => format!("{lines}. Start it again if you still need it."),

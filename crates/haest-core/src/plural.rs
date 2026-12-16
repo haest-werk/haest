@@ -8,14 +8,14 @@ use std::fmt::Display;
 /// `1 model call`, `2 model calls`: `n`, a space, then `noun`, with an `s`
 /// for any number but one. `noun` is the singular, and one whose plural is
 /// not a plain `s` ("directory") does not go through here.
-pub fn counted<N: Display + PartialEq + From<u8>>(n: N, noun: &str) -> String {
-    format!("{n} {}", noun_for(&n, noun))
+pub fn counted<N: Display + PartialEq + From<u8> + Copy>(n: N, noun: &str) -> String {
+    format!("{n} {}", noun_for(n, noun))
 }
 
 /// [`counted`]'s noun alone, for a count drawn apart from it (the number
 /// in bold, or shortened to `1.2k`): `noun` for one, else with an `s`.
-pub fn noun_for<N: PartialEq + From<u8>>(n: &N, noun: &str) -> String {
-    let s = if *n == N::from(1) { "" } else { "s" };
+pub fn noun_for<N: PartialEq + From<u8> + Copy>(n: N, noun: &str) -> String {
+    let s = if n == N::from(1) { "" } else { "s" };
     format!("{noun}{s}")
 }
 
@@ -33,7 +33,7 @@ mod tests {
         assert_eq!(counted(2_usize, "subagent"), "2 subagents");
         assert_eq!(counted(0_u32, "Code program"), "0 Code programs");
         assert_eq!(counted(0.5, "token"), "0.5 tokens");
-        assert_eq!(noun_for(&1_u64, "char"), "char");
-        assert_eq!(noun_for(&1200_u64, "char"), "chars");
+        assert_eq!(noun_for(1_u64, "char"), "char");
+        assert_eq!(noun_for(1200_u64, "char"), "chars");
     }
 }

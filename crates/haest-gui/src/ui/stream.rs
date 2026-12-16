@@ -432,7 +432,7 @@ fn render_item(
                                     "streaming".to_string()
                                 } else {
                                     let n = text.chars().count() as u64;
-                                    format!("{} {}", fmt_tokens(n), noun_for(&n, "char"))
+                                    format!("{} {}", fmt_tokens(n), noun_for(n, "char"))
                                 }),
                         ),
                 )

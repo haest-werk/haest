@@ -9,6 +9,7 @@
 //! message placed after the run of tool results ([`with_tool_media`]).
 
 use haest_core::{
+    __private::noun_for,
     media::{data_url, dropped_note},
     messages::{MediaKind, MediaPart, Message},
 };
@@ -109,10 +110,10 @@ fn flush(held: &mut ToolMedia, parts: &Parts, out: &mut Vec<Value>) {
         return;
     }
     let names: Vec<&str> = held.iter().map(|(tool, _)| tool.as_str()).collect();
-    let plural = if held.len() == 1 { "" } else { "s" };
     let lead = format!(
-        "Media returned by the {} result{plural} above:",
-        names.join(", ")
+        "Media returned by the {} {} above:",
+        names.join(", "),
+        noun_for(held.len(), "result")
     );
     let media: Vec<MediaPart> = held.drain(..).flat_map(|(_, m)| m).collect();
     out.push(json!({"role": "user", "content": parts.user_content(&lead, &media)}));

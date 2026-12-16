@@ -305,7 +305,8 @@ async fn answered(
     }
     if offset >= total {
         return Ok(ToolOutput::text(format!(
-            "{head}\n\n(offset {offset} is past the end of this page's {total} characters; call again with a smaller offset)"
+            "{head}\n\n(offset {offset} is past the end of this page's {}; call again with a smaller offset)",
+            counted(total, "character")
         )));
     }
     let model = model.ok_or_else(|| {
