@@ -67,6 +67,7 @@
 //! # }
 //! ```
 
+mod notification;
 #[cfg(unix)]
 mod process;
 mod wall_clock;
@@ -88,6 +89,7 @@ use crate::{
     },
 };
 
+pub use notification::{Notified, task_notifications};
 #[cfg(unix)]
 pub use process::{GroupGuard, in_a_copy};
 pub use wall_clock::FakeWallClock;

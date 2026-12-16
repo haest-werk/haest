@@ -191,6 +191,7 @@ pub mod skills;
 mod slug;
 mod stable_hash;
 pub mod task_board;
+mod task_notification;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod text_reply;
@@ -257,6 +258,10 @@ pub mod __private {
     /// as replay's repair has it: haest-runtime refuses a history file the
     /// model edited into one no provider takes.
     pub use crate::session::repair::{Unpaired, check_pairs};
+    /// The one block news that did not come from the human reaches the
+    /// model in (Claude Code's `<task-notification>`): haest-tools' jobs and
+    /// background subagents, haest-code's background programs.
+    pub use crate::task_notification::{TaskNotification, TaskStatus};
     /// The one way a duration setting is spelled as a number of a unit:
     /// haest-settings' minutes (`keep_warm_minutes`), haest-config's
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's
