@@ -12,6 +12,7 @@ use std::{
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::{TaskNotification, TaskStatus},
     ledger::Ledger,
     messages::Usage,
     run::{Recorder, ToolRecord},
@@ -60,7 +61,8 @@ pub const MAX_BACKGROUND_PROGRAMS: usize = 2;
 ///
 /// background.stopped().await;
 /// let said = inbox.lock().unwrap().join("\n");
-/// assert!(said.starts_with("[Code program c1 finished]") && said.contains("→ 42"), "{said}");
+/// assert!(said.starts_with("<task-notification>\n<task-id>c1</task-id>"), "{said}");
+/// assert!(said.contains("<status>completed</status>") && said.contains("→ 42"), "{said}");
 /// # Ok(())
 /// # }
 /// ```
@@ -503,7 +505,7 @@ pub(super) fn started_text(id: &str) -> String {
 /// The text the model gets when program `id` ended: which, what for, and
 /// what it printed (`content`, the Code result).
 pub(super) fn finished(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, "finished", description, content)
+    ended(id, TaskStatus::Completed, description, content)
 }
 
 /// The text the model gets when program `id` was stopped before its end
@@ -511,22 +513,32 @@ pub(super) fn finished(id: &str, description: Option<&str>, content: &str) -> St
 /// its end): which, what for, and what it printed or its calls did
 /// (`content`).
 pub(super) fn cut_short(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, "did not finish", description, content)
+    ended(id, TaskStatus::Killed, description, content)
 }
 
 /// The text the model gets when program `id` threw: which, what for, and
 /// what it printed (`content`, the Code result).
 pub(super) fn failed(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, "failed", description, content)
+    ended(id, TaskStatus::Failed, description, content)
 }
 
-fn ended(id: &str, how: &str, description: Option<&str>, content: &str) -> String {
-    match description {
-        Some(d) if !d.trim().is_empty() => {
-            format!("[Code program {id} {how}: {}]\n\n{content}", d.trim())
-        }
-        _ => format!("[Code program {id} {how}]\n\n{content}"),
-    }
+/// Claude Code's `<task-notification>` block for program `id` (T172): the
+/// program is the task, `status` says how it ended, `content` is the
+/// result.
+fn ended(id: &str, status: TaskStatus, description: Option<&str>, content: &str) -> String {
+    let how = match status {
+        TaskStatus::Completed => "finished",
+        TaskStatus::Killed => "did not finish",
+        TaskStatus::Failed => "failed",
+    };
+    let summary = match description.map(str::trim) {
+        Some(d) if !d.is_empty() => format!("Code program {id} {how}: {d}"),
+        _ => format!("Code program {id} {how}"),
+    };
+    TaskNotification::new(id, summary)
+        .with_status(status)
+        .with_result(content)
+        .render()
 }
 
 /// StopCode: stop a Code program running in the background, by its id.

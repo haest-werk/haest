@@ -1029,11 +1029,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Changed
 
-- haest-tools: news that reaches the model as a user turn but did not
-  come from the human is Claude Code's `<task-notification>` block now
-  (T172), where it was a bare bracketed line (`[Background job b1 exited
-  with code 0: make]`): a background job's end, a Monitor's lines and
-  its end, and a background subagent's answer. Hosts drew those lines as
+- haest-tools, haest-code: news that reaches the model as a user turn but
+  did not come from the human is Claude Code's `<task-notification>`
+  block now (T172), where it was a bare bracketed line (`[Background job
+  b1 exited with code 0: make]`): a background job's end, a Monitor's
+  lines and its end, a background subagent's answer, and a background
+  Code program's result (`BackgroundCode`'s `deliver` gets the block,
+  `<task-id>c1</task-id>`). Hosts drew those lines as
   if the human had typed them; a host that reads Claude Code's block
   (claudewerk's panel) now tells them apart. The block holds
   `<task-id>` (the job's `b1`, the subagent's name), `<status>`

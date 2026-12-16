@@ -12,6 +12,7 @@ use haest_core::{
     Tools,
     caps::ConversationCaps,
     ledger::{Ledger, NoLedgerHooks},
+    testing::{Notified, task_notifications},
     tool::{Tool, ToolOutput},
 };
 use serde_json::json;
@@ -44,9 +45,19 @@ async fn in_background(code: &CodeTool, program: &str) -> ToolOutput {
     run_in(code, program, extra, &c).await
 }
 
-/// The Code result in a delivered message, past its `[Code program ...]` line.
-fn result(said: &str) -> &str {
-    said.split_once("]\n\n").map_or("", |(_, result)| result)
+/// A delivered message: the one `<task-notification>` block it is (T172),
+/// for program `id`.
+fn notice(said: &str, id: &str) -> Notified {
+    let [n] = task_notifications(said)
+        .try_into()
+        .unwrap_or_else(|_| panic!("one block: {said}"));
+    assert_eq!(n.task_id, id, "{said}");
+    n
+}
+
+/// The Code result in a delivered message: its `<result>`.
+fn result(said: &str) -> String {
+    notice(said, "c1").result.unwrap_or_default()
 }
 
 /// Every program has ended, within five seconds.
@@ -76,14 +87,16 @@ async fn a_program_in_the_background_returns_its_id_at_once_and_its_printout_lat
     all_ended(&bg).await;
     let said = inbox.lock().unwrap().clone();
     assert_eq!(said.len(), 1, "{said:?}");
+    let told = notice(&said[0], "c1");
+    assert_eq!(told.status.as_deref(), Some("completed"));
+    assert_eq!(told.summary, "Code program c1 finished: count");
+    // The printout a foreground run gives, fence and all.
+    assert_eq!(printed(&result(&said[0])), "looked\n→ 7");
     assert!(
-        said[0].starts_with("[Code program c1 finished: count]\n\n"),
+        result(&said[0]).contains("[1 tool call(s): Slow x1]"),
         "{}",
         said[0]
     );
-    // The printout a foreground run gives, fence and all.
-    assert_eq!(printed(result(&said[0])), "looked\n→ 7");
-    assert!(said[0].contains("[1 tool call(s): Slow x1]"), "{}", said[0]);
     assert_eq!(slow.calls(), 1);
 }
 
@@ -99,11 +112,10 @@ async fn a_program_in_the_background_runs_past_the_turns_stop() {
     c.cancel().cancel();
     all_ended(&bg).await;
     let said = inbox.lock().unwrap().clone();
-    assert!(
-        said[0].starts_with("[Code program c1 finished]"),
-        "{said:?}"
-    );
-    assert_eq!(printed(result(&said[0])), "→ on");
+    let told = notice(&said[0], "c1");
+    assert_eq!(told.status.as_deref(), Some("completed"));
+    assert_eq!(told.summary, "Code program c1 finished");
+    assert_eq!(printed(&result(&said[0])), "→ on");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,16 +141,30 @@ async fn a_program_that_throws_or_hits_its_deadline_is_delivered_as_it_ended() {
     );
     // Neither is headed as finished: one failed, the others did not finish.
     assert!(!said.contains("finished"), "{said}");
-    let headed = |head: &str| heard.iter().any(|s| s.starts_with(head));
-    assert!(headed("[Code program c1 failed: count]"), "{said}");
-    assert!(headed("[Code program c2 did not finish]"), "{said}");
-    assert!(headed("[Code program c3 did not finish]"), "{said}");
+    let of = |id: &str| {
+        let s = heard
+            .iter()
+            .find(|s| s.contains(&format!("<task-id>{id}<")));
+        notice(s.unwrap_or_else(|| panic!("{id}: {said}")), id)
+    };
+    let (c1, c2, c3) = (of("c1"), of("c2"), of("c3"));
+    assert_eq!(
+        (c1.status.as_deref(), c1.summary.as_str()),
+        (Some("failed"), "Code program c1 failed: count")
+    );
+    for (n, id) in [(&c2, "c2"), (&c3, "c3")] {
+        let summary = format!("Code program {id} did not finish");
+        assert_eq!(
+            (n.status.as_deref(), n.summary.as_str()),
+            (Some("killed"), &*summary)
+        );
+    }
     // A program at the most it may have cannot pass a larger timeout: it
     // is not told to. One under it is, as a foreground run is.
     let line = |id: &str| {
-        let head = format!("[Code program {id} ");
-        let s = heard.iter().find(|s| s.starts_with(&head)).unwrap();
-        s.lines().find(|l| l.starts_with("[stopped:")).unwrap()
+        let result = of(id).result.unwrap();
+        let stopped = result.lines().find(|l| l.starts_with("[stopped:"));
+        stopped.unwrap().to_string()
     };
     assert!(!line("c2").contains("larger timeout"), "{}", line("c2"));
     assert!(line("c2").contains("do less per run"), "{}", line("c2"));

@@ -8,7 +8,7 @@ use std::time::Duration;
 use haest_core::{
     AssistantMessage, LoopEvent, Message, ToolRef,
     caps::SubagentCaps,
-    testing::{text_answer, tool_answer},
+    testing::{task_notifications, text_answer, tool_answer},
 };
 use haest_settings::Settings;
 use serde_json::json;
@@ -98,11 +98,15 @@ async fn a_programs_printout_arrives_as_a_turn_of_its_own() {
     let arrived = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait()).await;
     assert_eq!(arrived, Ok(true), "the program's result arrives");
     let text = rt.next_agent_turn().expect("a turn for it");
-    assert!(
-        text.starts_with("[Code program c1 finished: look around]"),
+    let [told] = task_notifications(&text).try_into().expect("one block");
+    assert_eq!(
+        (told.task_id.as_str(), told.status.as_deref()),
+        ("c1", Some("completed")),
         "{text}"
     );
-    assert!(text.contains("→ together | together"), "{text}");
+    assert_eq!(told.summary, "Code program c1 finished: look around");
+    let result = told.result.unwrap_or_default();
+    assert!(result.contains("→ together | together"), "{text}");
     let end = rt.run(&text, &mut |_: LoopEvent| {}).await;
     assert!(end.error.is_none(), "{:?}", end.error);
     assert!(rt.background_code().unwrap().idle());

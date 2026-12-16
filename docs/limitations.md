@@ -491,8 +491,10 @@ The Code tool:
   pictures it put up with `see()` do not reach the model. Its own tools'
   spend goes on the conversation's spend when it ends, not as each call
   answers, so the conversation's USD cap sees it late. Its inner calls
-  show no rows of their own. One that hit its deadline or threw is headed
-  `did not finish` or `failed`, not `finished`. EXPERIMENTAL, with
+  show no rows of their own. Its result arrives in Claude Code's
+  `<task-notification>` block; one that hit its deadline or threw says
+  `did not finish` (status `killed`) or `failed` (status `failed`), not
+  `finished` (`completed`). EXPERIMENTAL, with
   durable turns: one cut off when haest stopped runs again from the start
   at the resume, as a cut-off foreground program does (above): a program
   that is not run again so has what its records say arrive as its result.

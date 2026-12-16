@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use haest_core::{
     LoopEvent, ToolRef,
     run::{MemoryRunStore, RunKey, RunStore},
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    testing::{ScriptedProvider, task_notifications, text_answer, tool_answer},
     tool::{Tool, ToolContext},
 };
 use serde_json::{Value, json};
@@ -80,12 +80,16 @@ async fn a_durable_program_in_the_background_is_taken_on_after_a_stop() {
     all_ended(&bg).await;
     let said = inbox.lock().unwrap().clone();
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(
-        said[0].starts_with("[Code program c1 finished: fan out]"),
-        "{said:?}"
+    let [told] = task_notifications(&said[0]).try_into().unwrap();
+    assert_eq!(
+        (told.task_id.as_str(), told.status.as_deref()),
+        ("c1", Some("completed"))
     );
+    assert_eq!(told.summary, "Code program c1 finished: fan out");
     assert!(
-        said[0].contains("answer:a|answer:b|answer:slow"),
+        told.result
+            .unwrap()
+            .contains("answer:a|answer:b|answer:slow"),
         "{said:?}"
     );
     let log = &log;
@@ -166,12 +170,11 @@ async fn a_programs_end_lands_before_the_model_hears_of_it() {
     let recorder = |call: &str| haest_core::run::Recorder::for_call(&at, &RunKey::new("job"), call);
     let (bg, inbox) = behind();
     let (seat, _) = bg.start(recorder("k1")).unwrap();
-    bg.deliver(seat, "[Code program c1 finished]\n\n42".into())
-        .await;
+    bg.deliver(seat, "c1's result: 42".into()).await;
     assert_eq!(inbox.lock().unwrap().len(), 1);
     assert_eq!(lag.landed(), ["background_done"]);
     let landed = lag.landed.lock().unwrap().join("\n");
-    assert!(landed.contains("[Code program c1 finished]"), "{landed}");
+    assert!(landed.contains("c1's result: 42"), "{landed}");
 
     let (_seat, _) = bg.start(recorder("k2")).unwrap();
     let ctx = ToolContext::new("/p", MemWorkspace::from_files::<&str, &str>([]));
@@ -315,10 +318,12 @@ async fn a_durable_program_done_with_is_not_taken_on_again() {
     all_ended(&again).await;
     let again_said = again_inbox.lock().unwrap().clone();
     assert_eq!(again_said, said, "the same result, handed on again");
-    assert!(
-        said[0].starts_with("[Code program c1 finished]") && said[0].contains("→ answer:a!"),
-        "{said:?}"
+    let [told] = task_notifications(&said[0]).try_into().unwrap();
+    assert_eq!(
+        (told.task_id.as_str(), told.status.as_deref()),
+        ("c1", Some("completed"))
     );
+    assert!(told.result.unwrap().contains("→ answer:a!"), "{said:?}");
     assert_eq!(count(&log, "work:a"), 1, "nothing ran again: {log:?}");
 
     // Taken in now: done with.

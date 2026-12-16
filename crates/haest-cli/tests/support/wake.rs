@@ -186,7 +186,7 @@ impl Arrival {
             Self::Job => UNTIL_GO,
             Self::Answered | Self::Approval => "finished",
             Self::Failed | Self::Capped => "stopped early",
-            Self::Program => "[Code program c1 finished",
+            Self::Program => "<task-id>c1</task-id>\n<status>completed</status>",
             Self::Peer => PEERS,
         }
     }

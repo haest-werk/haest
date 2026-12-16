@@ -339,7 +339,7 @@ async fn a_killed_sessions_program_in_the_background_is_taken_on_and_main_hears_
     let saved = records(&disk, &session).await;
     let heard = texts(&saved)
         .into_iter()
-        .find(|t| t.contains("[Code program c1 finished: three scouts]"));
+        .find(|t| t.contains("<summary>Code program c1 finished: three scouts</summary>"));
     let heard = heard.expect("main heard the program's result");
     for found in ["found alpha", "found beta", "found slow"] {
         assert!(heard.contains(found), "{found}: {heard}");

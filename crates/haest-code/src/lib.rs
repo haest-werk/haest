@@ -143,11 +143,13 @@
 //! A host that gives Code a [`BackgroundCode`] ([`CodeTool::with_background`])
 //! lets the model pass `run_in_background: true`: the call returns the
 //! program's id (`c1`) at once, the program runs on its own task, and what
-//! it printed (the same result a foreground run returns, after a
-//! `[Code program c1 finished: <description>]` line; `failed` for one that
-//! threw, `did not finish` for one stopped at its deadline) goes to the
-//! host's `deliver` when it ends: haest-runtime's inbox, which steers it
-//! into a running turn, else gives it a turn of its own. It is
+//! it printed (the same result a foreground run returns) goes to the
+//! host's `deliver` when it ends, in Claude Code's `<task-notification>`
+//! block: `<task-id>c1</task-id>`, a `<status>` of `completed`, `failed`
+//! (it threw) or `killed` (stopped at its deadline), a `<summary>` such as
+//! `Code program c1 finished: <description>`, and the printout as its
+//! `<result>`. The host's `deliver` is haest-runtime's inbox, which steers it
+//! into a running turn, else gives it a turn of its own. The program is
 //! not under the turn that started it: its own deadline
 //! ([`BackgroundCode::timeout`]), its own stop ([`StopCodeTool`],
 //! [`BackgroundCode::stop_all`]), no wind-down and no turn time for its
