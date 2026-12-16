@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     AdoptedPrograms, BackgroundCode, CODE_TOOL_NAME, CodeTool,
-    background::{Seat, Stops, cut_short, failed, finished, started_text},
+    background::{Ended, Seat, Stops, started_text},
     bridge::{Bridge, BridgeOpts},
     prompt::description,
     render::{Limit, render_code_output},
@@ -460,7 +460,8 @@ impl CodeTool {
             match ran {
                 Ok(()) => adopted.running.push(id),
                 Err((seat, why)) => {
-                    background.deliver_noted(seat, cut_short(&id, described.as_deref(), &why));
+                    let told = Ended::CutShort.notice(&id, described.as_deref(), &why);
+                    background.deliver_noted(seat, told);
                     adopted.cut.push(id);
                 }
             }
@@ -526,14 +527,14 @@ impl CodeTool {
             let out = answer(&bridge, out);
             let diverged = bridge.replay().is_some_and(Replay::diverged);
             // Headed as it ended: stopped before its end, thrown, or done.
-            let head = if diverged || stopped.is_some() {
-                cut_short
+            let ended = if diverged || stopped.is_some() {
+                Ended::CutShort
             } else if out.is_error {
-                failed
+                Ended::Failed
             } else {
-                finished
+                Ended::Finished
             };
-            let mut text = head(seat.id(), run.description.as_deref(), &out.content);
+            let mut text = ended.notice(seat.id(), run.description.as_deref(), &out.content);
             if seen > 0 {
                 text.push_str(&format!(
                     "\n[see() put up {seen} picture(s); none reaches you from the background: Read their files to look]"

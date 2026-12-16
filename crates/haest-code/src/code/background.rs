@@ -502,43 +502,37 @@ pub(super) fn started_text(id: &str) -> String {
     )
 }
 
-/// The text the model gets when program `id` ended: which, what for, and
-/// what it printed (`content`, the Code result).
-pub(super) fn finished(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, TaskStatus::Completed, description, content)
+/// How a program in the background ended, as the model is told.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Ended {
+    /// It ran to its end.
+    Finished,
+    /// It was stopped before its end: its deadline, or a stop cut it off
+    /// and a resume could not run it to its end.
+    CutShort,
+    /// It threw.
+    Failed,
 }
 
-/// The text the model gets when program `id` was stopped before its end
-/// (its deadline; or a stop cut it off and a resume could not run it to
-/// its end): which, what for, and what it printed or its calls did
-/// (`content`).
-pub(super) fn cut_short(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, TaskStatus::Killed, description, content)
-}
-
-/// The text the model gets when program `id` threw: which, what for, and
-/// what it printed (`content`, the Code result).
-pub(super) fn failed(id: &str, description: Option<&str>, content: &str) -> String {
-    ended(id, TaskStatus::Failed, description, content)
-}
-
-/// Claude Code's `<task-notification>` block for program `id` (T172): the
-/// program is the task, `status` says how it ended, `content` is the
-/// result.
-fn ended(id: &str, status: TaskStatus, description: Option<&str>, content: &str) -> String {
-    let how = match status {
-        TaskStatus::Completed => "finished",
-        TaskStatus::Killed => "did not finish",
-        TaskStatus::Failed => "failed",
-    };
-    let summary = match description.map(str::trim) {
-        Some(d) if !d.is_empty() => format!("Code program {id} {how}: {d}"),
-        _ => format!("Code program {id} {how}"),
-    };
-    TaskNotification::new(id, summary)
-        .with_status(status)
-        .with_result(content)
-        .render()
+impl Ended {
+    /// What the model gets: Claude Code's `<task-notification>` block for
+    /// program `id` (T172), what it was for (`description`), and what it
+    /// printed or its calls did (`content`, the Code result).
+    pub(super) fn notice(self, id: &str, description: Option<&str>, content: &str) -> String {
+        let (status, how) = match self {
+            Self::Finished => (TaskStatus::Completed, "finished"),
+            Self::CutShort => (TaskStatus::Killed, "did not finish"),
+            Self::Failed => (TaskStatus::Failed, "failed"),
+        };
+        let summary = match description.map(str::trim) {
+            Some(d) if !d.is_empty() => format!("Code program {id} {how}: {d}"),
+            _ => format!("Code program {id} {how}"),
+        };
+        TaskNotification::new(id, summary)
+            .with_status(status)
+            .with_result(content)
+            .render()
+    }
 }
 
 /// StopCode: stop a Code program running in the background, by its id.
