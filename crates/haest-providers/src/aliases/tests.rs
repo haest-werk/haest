@@ -32,6 +32,12 @@ fn every_builtin_alias_names_catalog_rows_one_per_provider_and_generation() {
             rows.len(),
             "{name} selects two rows of one generation on a provider"
         );
+        // A free endpoint (rate-limited) only by a name that says so: a
+        // free row tagged with a paid tier would win on a newer generation.
+        if !name.ends_with("-free") {
+            let free: Vec<_> = rows.iter().filter(|r| r.spec.contains("free")).collect();
+            assert!(free.is_empty(), "{name} selects free rows: {free:?}");
+        }
     }
 }
 
@@ -45,7 +51,10 @@ fn ember_is_the_paid_row_and_ember_free_the_free_ones() {
     let free = specs(&a, "ember-free", None);
     assert_eq!(free.len(), 2, "{free:?}");
     assert!(free.iter().all(|s| s.contains("free")), "{free:?}");
-    assert_eq!(specs(&a, "spark", None), ["openrouter:meta/muse-spark-open"]);
+    assert_eq!(
+        specs(&a, "spark", None),
+        ["openrouter:meta/muse-spark-open"]
+    );
 }
 
 /// A model id names one model on each provider: one provider's rows are
