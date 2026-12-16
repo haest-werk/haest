@@ -177,11 +177,11 @@ impl BackgroundEnd {
     pub(super) fn of(ending: &Ending) -> Self {
         match ending {
             Ending::Answered => Self::Finished,
-            Ending::Failed { .. } => Self::Failed,
+            // A panic is a failure of its own, as a refused call is.
+            Ending::Failed { .. } | Ending::Crashed(_) => Self::Failed,
             Ending::Stopped
             | Ending::CallerCancelled
             | Ending::Capped { .. }
-            | Ending::Crashed(_)
             | Ending::Suspended => Self::StoppedEarly,
         }
     }
@@ -239,6 +239,7 @@ mod tests {
         let ends = [
             (Ending::Answered, "completed"),
             (Ending::failed("the model refused", None), "failed"),
+            (Ending::Crashed("index out of bounds".into()), "failed"),
             (Ending::Stopped, "killed"),
             (Ending::capped("40 model calls", None), "killed"),
             (Ending::CallerCancelled, "killed"),

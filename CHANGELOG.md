@@ -1051,7 +1051,7 @@ terminal's question apart from an approval (Fixes, below).
   changed: a job's command moved into `<result>` (`Command: ...`, when
   its description named it), with what it printed after.
 - haest-tools: a background subagent whose turn failed (a model error,
-  a refusal) ends `failed` (`Agent "scout" failed`), where it read as
+  a refusal, a panic in its loop) ends `failed` (`Agent "scout" failed`), where it read as
   stopped early; one that was stopped, capped or cancelled still ends
   `killed`. A Monitor's end takes its job's status as a background
   job's end does: a non-zero exit is `failed`, a kill or an expiry
