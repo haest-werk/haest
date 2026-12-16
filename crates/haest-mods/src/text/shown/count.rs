@@ -1,6 +1,8 @@
 //! What a cut says of what it leaves out ([`count`]): how much ([`Left`]),
 //! and where else it is drawn ([`Above`]).
 
+pub(super) use haest_core::__private::counted as of;
+
 use super::Part;
 
 /// What a cut leaves out: its characters and its line ends, and whether
@@ -125,16 +127,5 @@ pub(super) fn count(left: Left, above: Above) -> String {
 
 /// `n` more of `what`: `1 more line`, `412 more lines`.
 fn more(n: usize, what: &str) -> String {
-    format!("{n} more {what}{}", plural(n))
-}
-
-/// `n` of `what`: `1 character`, `0 line ends`.
-#[must_use]
-pub(super) fn of(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", plural(n))
-}
-
-/// What ends the word for `n` of a thing: nothing for 1, else `s`.
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
+    of(n, &format!("more {what}"))
 }

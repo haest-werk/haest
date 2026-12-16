@@ -11,6 +11,7 @@ use crate::{
     anvil::words::{about, picks},
     markdown::{Span, Style, one_line, openable},
     palette,
+    render::counted,
 };
 
 /// The row the agent would pick.
@@ -28,10 +29,7 @@ pub(super) fn body(frame: &mut Frame, block: &Block) -> Vec<Span> {
     let how = match block.kind {
         Kind::Input => {
             fields(frame, block);
-            match block.fields.len() {
-                1 => "1 field".to_owned(),
-                n => format!("{n} fields"),
-            }
+            counted(block.fields.len(), "field")
         }
         Kind::Scale => {
             dials(frame, block);

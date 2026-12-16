@@ -1,7 +1,7 @@
 //! A cap's stop text, and its nudge at half the cap, count in words that
 //! agree with the count: one model call, one repeat, one token.
 
-use super::*;
+use super::{repeats::same, *};
 
 /// The turn's error for the cap `set` puts on a guard that `run` brought
 /// to it, `usage` spent.

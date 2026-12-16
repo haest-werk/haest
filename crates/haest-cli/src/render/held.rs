@@ -9,7 +9,7 @@ mod question;
 use std::{collections::VecDeque, io::Write};
 
 pub(super) use self::question::Question;
-use super::{Block, Renderer, Status, Tone};
+use super::{Block, Renderer, Status, Tone, counted};
 
 /// What came after the question while it waited, in order, shown once it is
 /// answered.
@@ -179,8 +179,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         let lines = match held.dropped {
             0 => return,
-            1 => "1 line".to_owned(),
-            n => format!("{n} lines"),
+            n => counted(n, "line"),
         };
         self.note(Tone::Dim, &format!("({lines} not shown while haest asked)"));
     }

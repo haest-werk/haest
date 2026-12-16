@@ -2028,13 +2028,15 @@ terminal's question apart from an approval (Fixes, below).
   minutes"), `AgentError::TooMany`, `RunError::HistoryMismatch`,
   `PlanFix`, `truncate_middle`'s "[1 characters truncated]", the
   compaction's summary request and notice, the tools' results (Write,
-  Edit, Read, Grep, WebFetch, WebSearch, BashOutput, GenerateImage, a
-  job's cut output), Code's limits, the history file's notices, an MCP
-  server's tool count and the `haest` command's lost-events note now
-  read "1 model call", "1 byte", "1 more line" and so on. Three are
-  reworded so no verb has to agree: Glob's unreadable directories ("and
-  1 more"), the subagent refusal ("1 subagent running or stopping") and
-  the summary request ("The last 1 message will stay verbatim"). The
+  Edit, Read, Grep, WebFetch, WebSearch, GenerateImage, a job's cut
+  output), Code's limits, the history file's notices, an MCP server's
+  tool count, an ANVIL input's field count and the `haest` command's
+  lost-events and held-lines notes now read "1 model call", "1 byte",
+  "1 more line" and so on. Four are reworded so no verb has to agree:
+  Glob's unreadable directories ("and 1 more"), the subagent refusal ("1
+  subagent running or stopping"), the summary request ("The last 1
+  message will stay verbatim") and a durable job's cut line ("what this
+  job printed before this line (1 byte) was cut"). The
   `haest` command reads Read's notes from a history in either form, so
   an older session draws as before.
 - haest-gui: a failed model call's message read twice, in the call's

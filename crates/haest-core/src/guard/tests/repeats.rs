@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 
-fn same(n: usize) -> Vec<crate::messages::AssistantMessage> {
+/// `n` calls of one tool with the same input.
+pub(super) fn same(n: usize) -> Vec<crate::messages::AssistantMessage> {
     (0..n)
         .map(|i| echo(&format!("t{i}"), json!({"v": "x"})))
         .collect()

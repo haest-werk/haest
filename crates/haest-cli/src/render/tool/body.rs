@@ -262,13 +262,12 @@ fn found(data: &Value) -> Option<Vec<Span>> {
 /// `Read 8 lines`: `lead`, then `n` of `what` as [`counted`] says it, the
 /// number in bold.
 fn said_counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
-    let words = counted(n, what);
-    let (n, what) = words
-        .split_once(' ')
-        .expect("a count is its number, a space, then its noun");
+    let number = n.to_string();
+    // What follows the number in `counted`'s words: ` line`, ` lines`.
+    let noun = counted(n, what)[number.len()..].to_owned();
     vec![
         Span::plain(lead),
-        Span::styled(n.to_owned(), Style::of(Modifier::BOLD)),
-        Span::plain(format!(" {what}")),
+        Span::styled(number, Style::of(Modifier::BOLD)),
+        Span::plain(noun),
     ]
 }

@@ -10,7 +10,7 @@ mod values;
 
 use std::collections::HashMap;
 
-use haest_core::tool::spelled;
+use haest_core::{__private::counted, tool::spelled};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use values::{check_one, free_value};
@@ -124,6 +124,15 @@ pub(super) fn max_references(params: Option<&ModelSettings>) -> u64 {
         .map_or(0, |m| m.max(0.0) as u64)
 }
 
+/// How many reference images a model takes, `max` after `bound`: `up to 1
+/// reference image`, `at most 4 reference images`, or none.
+pub(super) fn references_said(max: u64, bound: &str) -> String {
+    match max {
+        0 => "no reference images".into(),
+        n => format!("{bound} {}", counted(n, "reference image")),
+    }
+}
+
 /// A model that only makes SVG: a browser runs SVG as a page, so it is never written.
 pub(super) fn svg_only(params: Option<&ModelSettings>) -> bool {
     let formats = params
@@ -142,11 +151,7 @@ pub(super) fn describe_model(params: Option<&ModelSettings>) -> String {
         .iter()
         .filter_map(|s| params.get(*s).map(|spec| describe_setting(s, spec)))
         .collect();
-    parts.push(match max_references(Some(params)) {
-        0 => "no reference images".into(),
-        1 => "up to 1 reference image".into(),
-        n => format!("up to {n} reference images"),
-    });
+    parts.push(references_said(max_references(Some(params)), "up to"));
     parts.join("; ")
 }
 

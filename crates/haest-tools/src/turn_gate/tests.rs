@@ -25,6 +25,16 @@ fn agent_turns_run_carry_a_nudge_from_half_the_cap_and_are_held_at_the_cap() {
     assert_eq!(notices.lock().unwrap().len(), 1);
 }
 
+/// At a cap of one the hold notice counts one turn, not "1 turns" (T66).
+#[test]
+fn the_hold_notice_at_a_cap_of_one_counts_one_turn() {
+    let (mut g, notices) = gate(1);
+    g.agent_turn("m1");
+    assert_eq!(g.agent_turn("m2"), None);
+    let notice = &notices.lock().unwrap()[0];
+    assert!(notice.contains(": 1 turn in a row"), "{notice}");
+}
+
 #[test]
 fn the_hold_notice_ends_with_the_hosts_remedy_for_the_cap() {
     let (g, notices) = gate(1);

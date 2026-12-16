@@ -2,7 +2,6 @@
 
 use async_trait::async_trait;
 use haest_core::{
-    __private::counted,
     error::report,
     media::data_url,
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
@@ -14,7 +13,7 @@ use super::{
     GenerateImageOptions,
     files::{output_path, references, save_and_show},
     request::call_image_api,
-    settings::{check_image_settings, describe_model, max_references},
+    settings::{check_image_settings, describe_model, max_references, references_said},
 };
 use crate::canonical::pick;
 
@@ -231,11 +230,7 @@ impl Tool for GenerateImageTool {
             .map_err(|e| ToolError::Input(report(&e)))?;
         let max = max_references(params);
         if params.is_some() && refs.len() as u64 > max {
-            let most = if max > 0 {
-                format!("at most {}", counted(max, "reference image"))
-            } else {
-                "no reference images".into()
-            };
+            let most = references_said(max, "at most");
             return Err(ToolError::Input(format!(
                 "{chosen} takes {most} (got {}). {chosen} takes: {takes}.",
                 refs.len()
