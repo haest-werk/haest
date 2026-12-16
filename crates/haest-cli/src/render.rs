@@ -62,7 +62,7 @@ pub(crate) use echo::PROMPT;
 pub(crate) use event::{EndText, Ending};
 /// How the lines haest says count a thing (`2 jobs`, `Killed 1 background
 /// job.`): haest-core's one way, which its own texts count by too.
-pub(crate) use haest::core::__private::counted;
+pub(crate) use haest::core::__private::{counted, noun_for};
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;

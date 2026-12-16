@@ -15,7 +15,7 @@ use super::{Body, diff::Diff, rows};
 use crate::{
     markdown::{DIM, Modifier, Span, Style},
     palette::Palette,
-    render::counted,
+    render::noun_for,
 };
 
 /// The rows of output a block shows; past it, one fewer and how many
@@ -262,12 +262,9 @@ fn found(data: &Value) -> Option<Vec<Span>> {
 /// `Read 8 lines`: `lead`, then `n` of `what` as [`counted`] says it, the
 /// number in bold.
 fn said_counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
-    let number = n.to_string();
-    // What follows the number in `counted`'s words: ` line`, ` lines`.
-    let noun = counted(n, what)[number.len()..].to_owned();
     vec![
         Span::plain(lead),
-        Span::styled(number, Style::of(Modifier::BOLD)),
-        Span::plain(noun),
+        Span::styled(n.to_string(), Style::of(Modifier::BOLD)),
+        Span::plain(format!(" {}", noun_for(&n, what))),
     ]
 }

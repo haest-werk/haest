@@ -20,6 +20,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
+use haest::core::__private::{counted, noun_for};
 
 use super::{fmt_ms, fmt_spend, fmt_tokens};
 use crate::{
@@ -430,7 +431,8 @@ fn render_item(
                                 .child(if *live {
                                     "streaming".to_string()
                                 } else {
-                                    format!("{} chars", fmt_tokens(text.chars().count() as u64))
+                                    let n = text.chars().count() as u64;
+                                    format!("{} {}", fmt_tokens(n), noun_for(&n, "char"))
                                 }),
                         ),
                 )
@@ -569,18 +571,28 @@ fn render_item(
                 .into_any_element()
         }
         ItemKind::Lost { missed, caught_up } => {
-            let n = missed.map_or("Some".to_string(), |n| n.to_string());
-            let text = if *caught_up {
-                format!(
-                    "{n} frames were lost: everything above is the conversation as its history has it, without timings."
-                )
-            } else {
-                format!("{n} frames were lost. Catching up from its history.")
-            };
+            let text = lost_text(*missed, *caught_up);
             line(IconName::TriangleAlert, t.warning, t.foreground, text).into_any_element()
         }
     }
 }
+
+/// The line for frames the window `missed` (how many, when known), and
+/// whether it has `caught_up` from the history since: "1 frame lost", no
+/// verb to agree with the count.
+fn lost_text(missed: Option<u64>, caught_up: bool) -> String {
+    let lost = missed.map_or("Some frames".to_string(), |n| counted(n, "frame"));
+    if caught_up {
+        format!(
+            "{lost} lost: everything above is the conversation as its history has it, without timings."
+        )
+    } else {
+        format!("{lost} lost. Catching up from its history.")
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 fn line(
     icon: IconName,

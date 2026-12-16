@@ -2039,6 +2039,10 @@ terminal's question apart from an approval (Fixes, below).
   job printed before this line (1 byte) was cut"). The
   `haest` command reads Read's notes from a history in either form, so
   an older session draws as before.
+- haest-gui: a count of one reads in the singular (T69): a session's
+  "1 message", the stream's "1 frame lost" (it said "1 frames were
+  lost") and a thought's "1 char". It counts through the same helper as
+  haest, and its own copy for the waiting asks is gone.
 - haest-gui: a failed model call's message read twice, in the call's
   notice and again in red under the turn end it caused. The notice says
   it, where the call failed, as the `haest` command does; the turn end

@@ -244,7 +244,7 @@ pub mod __private {
     /// The one way a count is said in words (`1 model call`, `2 model
     /// calls`): every crate's texts count through it, the `haest` command's
     /// lines too.
-    pub use crate::plural::counted;
+    pub use crate::plural::{counted, noun_for};
     /// EXPERIMENTAL: a call's tool records, and its inner calls', kept in
     /// memory as they are written. haest-code's Code asks at a suspend what
     /// a resume will ask of the same records: whether its program is run

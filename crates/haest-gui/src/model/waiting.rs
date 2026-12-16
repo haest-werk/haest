@@ -2,6 +2,8 @@
 //! the alarm (the warning's color, the approval panel shown), a question
 //! that warns of nothing (an ANVIL block's) never does.
 
+use haest::core::__private::counted;
+
 use super::{Ask, AskId, SessionModel};
 
 /// How many asks wait, by what they ask, and how many haest-gui can answer.
@@ -37,7 +39,7 @@ impl Waiting {
         [(self.approvals, "approval"), (self.questions, "question")]
             .into_iter()
             .filter(|(n, _)| *n > 0)
-            .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+            .map(|(n, what)| counted(n, what))
             .collect::<Vec<_>>()
             .join(" · ")
     }

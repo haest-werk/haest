@@ -18,7 +18,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
-use haest::wire::GivenBack;
+use haest::{core::__private::counted, wire::GivenBack};
 
 use super::{
     Activity, access_word,
@@ -417,7 +417,7 @@ impl MainWindow {
             meta.push(fmt_spend(usd, s.usd_estimated));
         }
         if s.messages > 0 {
-            meta.push(format!("{} messages", s.messages));
+            meta.push(counted(s.messages, "message"));
         }
         let commandable = s.can_command();
         let live = s.conn == Conn::Live;
