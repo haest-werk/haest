@@ -8,6 +8,7 @@ use haest_core::{
     error::report,
     fs::{Fs, ensure_dir, read_text_if_present},
 };
+use haest_providers::ModelAliases;
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{Runtime, Ui};
@@ -76,7 +77,7 @@ pub(crate) async fn unalias<U: Ui>(rt: &Runtime<U>, args: &str) {
 /// What `name` runs on now, on the provider main is on where it serves it.
 fn now<U: Ui>(rt: &Runtime<U>, name: &str) -> String {
     let models = rt.agent().deps().shared().models();
-    match models.model_spec_for(name, Some(rt.agent().model_spec())) {
+    match ModelAliases::runs_on(models.as_ref(), name, Some(rt.agent().model_spec())) {
         Ok(spec) => spec,
         Err(e) => format!("- {}", report(&e)),
     }

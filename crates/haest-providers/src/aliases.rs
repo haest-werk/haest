@@ -167,11 +167,28 @@ impl ModelAliases {
     ) -> ResolvedAliases {
         let aliases = self.aliases().into_iter();
         let now = |a: Alias| {
-            let spec = (models.model_spec_for(a.name(), current))
-                .and_then(|spec| models.resolve(&spec).map(|_| spec));
+            let spec = Self::runs_on(models, a.name(), current);
             (a, spec)
         };
         ResolvedAliases(aliases.map(now).collect())
+    }
+
+    /// The spec `name` runs on now over `models`, as
+    /// [`resolved`](Self::resolved) finds it for each alias: its
+    /// [`model_spec_for`](ModelResolver::model_spec_for), where `models`
+    /// also resolves it.
+    ///
+    /// # Errors
+    ///
+    /// The [`ModelError`] of either.
+    pub fn runs_on(
+        models: &(impl ModelResolver + ?Sized),
+        name: &str,
+        current: Option<&str>,
+    ) -> Result<String, ModelError> {
+        let spec = models.model_spec_for(name, current)?;
+        models.resolve(&spec)?;
+        Ok(spec)
     }
 
     /// The providers listed to prefer, best first.

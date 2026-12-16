@@ -30,7 +30,7 @@ terminal's question apart from an approval (Fixes, below).
   over. The session records the spec, never the name.
   - haest-providers: `ModelAliases` (a cheap `Clone` whose clones are one
     set: `set_alias`, `remove_alias`, `set_provider_order` change them
-    all), `Alias`, `AliasError`, `ModelAliases::resolved` and
+    all), `Alias`, `AliasError`, `ModelAliases::resolved` and `runs_on`,
     `ResolvedAliases` (every alias and what it runs on now, shown a line
     each; an alias counts only where its spec resolves);
     `ProviderRegistry::with_aliases`, and `ProviderRegistry`'s
