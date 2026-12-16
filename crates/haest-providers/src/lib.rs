@@ -262,6 +262,8 @@ mod side_question_tests;
 mod stall_tests;
 #[cfg(test)]
 mod tool_changes_tests;
+#[cfg(test)]
+mod users_in_a_row_tests;
 
 pub use aliases::{Alias, AliasError, ModelAliases, ResolvedAliases};
 pub use anthropic::{AnthropicOptions, AnthropicProvider};

@@ -164,7 +164,10 @@ fn an_assistant_message_of_thinking_alone_is_left_out_of_the_body() {
         .iter()
         .map(|m| m["role"].as_str().unwrap())
         .collect();
-    assert_eq!(roles, ["system", "user", "user"]);
+    // The two user messages it leaves in a row go as one: Mistral refuses
+    // two in a row too.
+    assert_eq!(roles, ["system", "user"]);
+    assert_eq!(body["messages"][1]["content"], json!("a\n\nb"));
 }
 
 // Mistral lists `error` among a streamed choice's finish reasons: the answer

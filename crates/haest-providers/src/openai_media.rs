@@ -99,6 +99,22 @@ impl Parts {
                 .collect(),
         )
     }
+
+    /// Two user messages' contents as one, `next` after `first`, for a
+    /// format whose servers refuse two user messages in a row (Mistral's;
+    /// chat templates that want the roles to alternate). Two texts join
+    /// with a blank line between, so a server that takes only a string
+    /// still takes it; else one list of parts, a text as a text part.
+    pub(crate) fn joined_user(&self, first: Value, next: Value) -> Value {
+        if let (Value::String(first), Value::String(next)) = (&first, &next) {
+            return Value::String(format!("{first}\n\n{next}"));
+        }
+        let parts = |content: Value| match content {
+            Value::Array(parts) => parts,
+            text => vec![json!({"type": self.text, "text": text})],
+        };
+        Value::Array(parts(first).into_iter().chain(parts(next)).collect())
+    }
 }
 
 /// Tool name + the media its result returned, in history order.

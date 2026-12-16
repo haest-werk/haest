@@ -232,22 +232,25 @@ pub(crate) fn to_chat_messages(
     let mut landed = Vec::with_capacity(messages.len());
     let parts = media_parts(flavor);
     with_tool_media(messages, parts, &mut out, |m, out| {
-        let before = out.len();
-        match m {
-            Message::User(u) => out
-                .push(json!({"role": "user", "content": parts.user_content(&u.content, &u.media)})),
-            Message::Tool(t) => out.push(
-                json!({"role": "tool", "tool_call_id": t.tool_call_id, "content": result_text(t)}),
-            ),
+        let sent = match m {
+            Message::User(u) => {
+                push_user(out, parts, parts.user_content(&u.content, &u.media));
+                true
+            }
+            Message::Tool(t) => {
+                out.push(json!({"role": "tool", "tool_call_id": t.tool_call_id, "content": result_text(t)}));
+                true
+            }
             Message::Assistant(a) if a.tool_calls().next().is_some() || !a.text().is_empty() => {
-                out.push(assistant_msg(a, provider_id))
+                out.push(assistant_msg(a, provider_id));
+                true
             }
             // A tool change is left out: these get the current tools. So is a
             // message of thinking alone (a turn cut off mid-thought): servers
             // refuse an assistant message with neither content nor tool calls.
-            Message::Assistant(_) | Message::ToolChange(_) => {}
-        }
-        landed.push((out.len() > before).then(|| out.len() - 1));
+            Message::Assistant(_) | Message::ToolChange(_) => false,
+        };
+        landed.push(sent.then(|| out.len() - 1));
     });
     if openrouter_anthropic(flavor, model) {
         for (index, ttl) in &cache.messages {
@@ -264,6 +267,21 @@ pub(crate) fn to_chat_messages(
         }
     }
     out
+}
+
+/// A user message with `content` sent: added to the one `out` ends with,
+/// when it ends with one ([`Parts::joined_user`]). A turn can read several
+/// user messages in a row (each sender's input is its own, a tool run's
+/// media rides one), and Mistral, and servers whose chat template wants the
+/// roles to alternate, refuse two in a row.
+fn push_user(out: &mut Vec<Value>, parts: &Parts, content: Value) {
+    match out.last_mut() {
+        Some(last) if last["role"] == "user" => {
+            let first = last["content"].take();
+            last["content"] = parts.joined_user(first, content);
+        }
+        _ => out.push(json!({"role": "user", "content": content})),
+    }
 }
 
 /// `m` with `marker` on its last text part, when it is a user or tool
