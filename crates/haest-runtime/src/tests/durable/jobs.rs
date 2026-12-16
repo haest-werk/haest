@@ -15,10 +15,10 @@ use std::{
 
 use futures::stream;
 use haest_core::{
-    AssistantMessage, ChildEnv, LoopEvent, Provider, ProviderEvent, ProviderRequest,
+    AssistantMessage, ChildEnv, LoopEvent, Message, Provider, ProviderEvent, ProviderRequest,
     ProviderStream, ResolvedModel, StopReason, WorkspaceMode,
     provider::ModelError,
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    testing::{Notified, ScriptedProvider, task_notifications, text_answer, tool_answer},
     workspace::{DetachedProcess, JobFiles, Workspace},
 };
 use haest_settings::{BuiltinTools, Settings};
@@ -31,6 +31,20 @@ use crate::{
     BuildOptions, Resume, Runtime, RuntimeInputs, World, build,
     testkit::{Deny, Recorded},
 };
+
+/// Every `<task-notification>` block (T172) in the user messages of the
+/// last of `requests`, which holds the whole history.
+fn notices(requests: &[ProviderRequest]) -> Vec<Notified> {
+    let last = requests
+        .last()
+        .map(|r| r.messages.as_slice())
+        .unwrap_or_default();
+    let users = last.iter().filter_map(|m| match m {
+        Message::User(u) => Some(task_notifications(&u.content)),
+        _ => None,
+    });
+    users.flatten().collect()
+}
 
 /// A model that answers from `script` until its `stop_at`-th call (from
 /// 0), which waits until the turn is stopped: a process stopped while the
@@ -346,14 +360,13 @@ async fn a_job_that_ended_while_haest_was_gone_reaches_the_model_on_resume() {
         let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
         assert_eq!(end.error, None, "{end:?}");
     }
-    let sent = format!("{:?}", second.requests());
-    assert!(
-        sent.contains(
-            "Background job b1 exited with code 4 while this conversation was not running"
-        ),
-        "{sent}"
-    );
-    assert!(sent.contains("bye"), "{sent}");
+    let told = notices(&second.requests());
+    let b1 = told.iter().find(|n| n.task_id == "b1");
+    let b1 = b1.unwrap_or_else(|| panic!("{told:?}"));
+    assert_eq!(b1.status.as_deref(), Some("failed"), "{b1:?}");
+    assert!(b1.summary.ends_with("failed with exit code 4"), "{b1:?}");
+    assert!(b1.note.as_ref().is_some_and(|n| n.contains("not running")));
+    assert!(b1.result.as_ref().is_some_and(|r| r.contains("bye")));
     let infos = ui.infos();
     assert!(
         infos
@@ -403,10 +416,12 @@ async fn a_jobs_end_main_took_in_is_not_told_again_by_the_resume() {
         let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
         assert_eq!(end.error, None, "{end:?}");
     }
-    let sent = format!("{:?}", first.requests());
+    let told = notices(&first.requests());
     assert!(
-        sent.contains("Background job b1 exited with code 3"),
-        "{sent}"
+        told.iter().any(|n| n.task_id == "b1"
+            && n.status.as_deref() == Some("failed")
+            && n.summary.ends_with("failed with exit code 3")),
+        "{told:?}"
     );
     rt.shut_down().await;
     drop(rt);

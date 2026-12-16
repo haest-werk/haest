@@ -7,22 +7,12 @@ use std::{mem, time::Instant};
 
 use super::{
     Job, JobOutput, JobStatus,
-    durable::{self, JobRecord},
+    durable::JobRecord,
     entry::Owed,
     monitor::{self, Heard},
     task::Shared,
 };
 use crate::agents::WeakHub;
-
-/// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
-/// that exited on its own: which job, how it ended, and the end of what it
-/// printed that nobody has read -- there is no read-back tool (T94 S5),
-/// so the notice carries the output, as a durable job's re-told notice
-/// already did.
-pub(super) fn exit_notice(job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let how = format!("Background job {} {}", job.id, job.state());
-    durable::told(&how, job, unread, missed)
-}
 
 impl Shared {
     /// `notice` to the model: to `owner`, the subagent that started the job,

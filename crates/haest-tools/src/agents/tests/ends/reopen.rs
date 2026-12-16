@@ -34,7 +34,7 @@ use tokio::time::{Instant, sleep};
 use super::{
     super::{
         caps, no_wake,
-        support::{Rig, Script, agent, call, now, say},
+        support::{Rig, Script, agent, answered, call, now, say},
     },
     NAME, member_answers,
 };
@@ -160,11 +160,11 @@ async fn answers_after(r: &Rig, n: usize) -> Vec<String> {
 }
 
 fn finished(answer: &str) -> bool {
-    answer.starts_with(&format!("[Agent \"{NAME}\" finished]"))
+    answered(answer, NAME, "completed")
 }
 
 fn stopped_early(answer: &str) -> bool {
-    answer.starts_with(&format!("[Agent \"{NAME}\" stopped early]"))
+    answered(answer, NAME, "killed")
 }
 
 /// Capped, then reopened: the reopened turn's model sees the history its

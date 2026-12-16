@@ -8,7 +8,7 @@ use serde_json::json;
 use super::{
     caps, no_resumes,
     script::call,
-    support::{CALL_USD, Rig, agent, now, say, spawns},
+    support::{CALL_USD, Rig, agent, answered, now, say, spawns},
 };
 use crate::agents::{AgentDirectory, AgentError, AgentRef};
 
@@ -50,7 +50,7 @@ async fn stop_ends_a_running_agent_and_the_post_office_refuses_who_is_not_runnin
     assert!(r.deliver(agent(&main.name), "slow", "hurry").is_ok());
     assert!(r.hub.stop("slow"));
     assert!(!r.hub.stop("slow"), "stopped once");
-    let finished = |t: &String| t.starts_with("[Agent \"slow\" stopped early]");
+    let finished = |t: &String| answered(t, "slow", "killed");
     r.settle(|r| r.texts().iter().any(finished)).await;
     let answer = r.texts().into_iter().find(finished).unwrap();
     assert!(answer.contains("stopped early"));

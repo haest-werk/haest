@@ -14,7 +14,7 @@ use tokio::time::sleep;
 use super::{
     super::super::{
         lifecycle::{Lifecycle, Step},
-        support::{Rig, Script, agent, now, say},
+        support::{Rig, Script, agent, answer_of, now, say},
     },
     MSG, NAME, answers_after, capped_then_done, finished, glob, reopenable, reopenable_no_wake,
     reopens_once, starts_in_background, told,
@@ -179,9 +179,9 @@ async fn a_reopen_the_host_refuses_or_panics_on_stays_kept_unused_and_its_sender
         let results = r.tool_results();
         assert!(!results[1].1, "accepted before its start: {}", results[1].0);
         let told = answers_after(&r, 1).await;
-        let not = format!("[Agent \"{NAME}\" could not be resumed]");
+        let not = answer_of(&told[0], NAME, "failed").map(|n| n.result);
         assert!(
-            told.len() == 1 && told[0].starts_with(&not) && told[0].contains(&why),
+            told.len() == 1 && not.flatten().is_some_and(|r| r.contains(&why)),
             "{told:?}"
         );
         assert!(r.hub.running().is_empty() && r.hub.idle());

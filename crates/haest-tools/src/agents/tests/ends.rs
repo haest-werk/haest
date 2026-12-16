@@ -10,11 +10,11 @@ mod reopen;
 
 use std::time::Duration;
 
-use haest_core::Message;
+use haest_core::{Message, testing::task_notifications};
 use serde_json::json;
 use tokio::time::{Instant, sleep, timeout_at};
 
-use super::support::{ForMain, Rig, Script, call, say};
+use super::support::{ForMain, Rig, Script, answered, call, say};
 use crate::agents::AgentDirectory;
 use Kind::{Any, Done, Early};
 use members::{Main, Member, NAME};
@@ -268,10 +268,10 @@ async fn arrival(r: &Rig, by: Instant) -> Option<Instant> {
 
 /// The background answers from the member that reached main.
 fn member_answers(r: &Rig) -> Vec<String> {
-    let header = format!("[Agent \"{NAME}\" ");
+    let ours = |text: &str| task_notifications(text).iter().any(|n| n.task_id == NAME);
     (r.for_main().into_iter())
         .filter_map(|m| match m {
-            ForMain::Answer(text) if text.starts_with(&header) => Some(text),
+            ForMain::Answer(text) if ours(&text) => Some(text),
             _ => None,
         })
         .collect()
@@ -288,7 +288,7 @@ fn calls_answered(r: &Rig) -> usize {
 fn result(r: &Rig, background: bool) -> Option<(bool, String)> {
     if background {
         let answer = member_answers(r).into_iter().next()?;
-        let early = answer.starts_with(&format!("[Agent \"{NAME}\" stopped early]"));
+        let early = answered(&answer, NAME, "killed");
         return Some((early, answer));
     }
     r.main.history().iter().find_map(|m| match m {

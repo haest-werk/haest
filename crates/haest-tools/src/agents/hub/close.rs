@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use super::SubagentHub;
+use super::{SubagentHub, post::BackgroundEnd};
 use crate::agents::{
     AgentMessage, MAIN_AGENT, Member, MemberEnd, SpawnOutcome, members::Released, run::Run,
 };
@@ -95,8 +95,8 @@ impl SubagentHub {
     fn resume_late(&self, message: AgentMessage) {
         let name = message.to.clone();
         if let Err(e) = self.post(message) {
-            let text = format!("[Agent \"{name}\" could not be resumed]\n\n{e}");
-            self.hand_back(&name, MAIN_AGENT, text);
+            let why = e.to_string();
+            self.hand_back(&name, MAIN_AGENT, BackgroundEnd::CouldNotBeResumed, &why);
         }
     }
 }

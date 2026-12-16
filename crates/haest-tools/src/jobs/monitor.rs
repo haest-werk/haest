@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use haest_core::tool::truncate_middle;
+use haest_core::{
+    __private::{TaskNotification, TaskStatus},
+    tool::truncate_middle,
+};
 
 use super::{Job, JobStatus};
 use crate::agents::wall_clock;
@@ -87,42 +90,48 @@ impl Monitor {
     }
 }
 
-/// What the agent is told of whole lines `job` printed.
+/// What the agent is told of whole lines `job` printed: Claude Code's
+/// Monitor event (T172).
 pub(super) fn event_notice(job: &Job, event: &str) -> String {
-    format!("[Monitor {} ({})]\n{event}", job.id, job.description)
+    let summary = format!("Monitor event: \"{}\"", job.description);
+    TaskNotification::new(&job.id, summary)
+        .with_event(event)
+        .render()
 }
 
 /// What the agent is told when `job` ended on its own or its timeout ran
-/// out (a kill it asked for says nothing).
+/// out (a kill it asked for says nothing), in Claude Code's words, with how
+/// many lines it told.
 pub(super) fn end_notice(job: &Job, monitor: &Monitor) -> String {
     let lines = match monitor.told {
         1 => "1 line told".to_string(),
         n => format!("{n} lines told"),
     };
-    if job.status == JobStatus::TimedOut {
+    let it = format!("Monitor \"{}\"", job.description);
+    let notice = if job.status == JobStatus::TimedOut {
         // How long it ran: its timeout (the kill's milliseconds round away).
-        format!(
-            "[Monitor {} ({}) expired after {}, {lines}. Start it again if you still need it.]",
-            job.id,
-            job.description,
-            wall_clock(job.started.elapsed())
-        )
+        let ran = wall_clock(job.started.elapsed());
+        TaskNotification::new(&job.id, format!("{it} expired after {ran}"))
+            .with_status(TaskStatus::Killed)
+            .with_note(format!("{lines}. Start it again if you still need it."))
     } else {
-        format!(
-            "[Monitor {} ({}) {}, {lines}.]",
-            job.id,
-            job.description,
-            job.state()
-        )
-    }
+        TaskNotification::new(&job.id, format!("{it} stream ended"))
+            .with_status(TaskStatus::Completed)
+            .with_note(format!("It {}, {lines}.", job.state()))
+    };
+    notice.render()
 }
 
 /// What the agent is told when `job` was stopped for printing too much.
 pub(super) fn flood_notice(job: &Job) -> String {
-    format!(
-        "[Monitor {} ({}) stopped: it printed more than {MAX_MONITOR_LINES} lines in a minute. Start it again with a narrower filter if you still need it.]",
-        job.id, job.description
-    )
+    let summary = format!(
+        "Monitor \"{}\" stopped: it printed more than {MAX_MONITOR_LINES} lines in a minute",
+        job.description
+    );
+    TaskNotification::new(&job.id, summary)
+        .with_status(TaskStatus::Killed)
+        .with_note("Start it again with a narrower filter if you still need it.")
+        .render()
 }
 
 #[cfg(test)]

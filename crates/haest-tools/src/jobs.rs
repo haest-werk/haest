@@ -36,6 +36,7 @@ mod events;
 mod job;
 mod monitor;
 mod new_job;
+mod notice;
 mod start;
 mod task;
 mod tell;

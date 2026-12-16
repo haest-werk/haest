@@ -1027,6 +1027,25 @@ terminal's question apart from an approval (Fixes, below).
   change. A Rust call that names no kind gets the default kind's omission,
   as the Agent tool's call does.
 
+### Changed
+
+- haest-tools: news that reaches the model as a user turn but did not
+  come from the human is Claude Code's `<task-notification>` block now
+  (T172), where it was a bare bracketed line (`[Background job b1 exited
+  with code 0: make]`): a background job's end, a Monitor's lines and
+  its end, and a background subagent's answer. Hosts drew those lines as
+  if the human had typed them; a host that reads Claude Code's block
+  (claudewerk's panel) now tells them apart. The block holds
+  `<task-id>` (the job's `b1`, the subagent's name), `<status>`
+  (`completed`, `failed` or `killed`; none for a Monitor's lines),
+  `<summary>` in Claude Code's words (`Background command "build"
+  failed with exit code 3`, `Monitor event: "tail"`, `Agent "scout"
+  stopped early`), then `<note>`, `<result>` and `<event>` where they
+  apply. Every text in it is escaped (`&amp;`, `&lt;`, `&gt;`), so
+  nothing a job printed can close the block. The text the model reads
+  changed: a job's command moved into `<result>` (`Command: ...`, when
+  its description named it), with what it printed after.
+
 ### Breaking changes
 
 - haest-tools: what the jobs tell the model names TaskStop only after

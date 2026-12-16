@@ -76,8 +76,14 @@ pub(crate) async fn panel(gateway: &Gateway) -> Result<(), BoxError> {
 
     held.release.cancel();
     assert!(hub.settled(Duration::from_secs(5)).await);
-    // Its answer waits for main's next turn: an answer, never a message.
-    let answer = format!("[Agent \"{name}\" finished]\n\n{FOUND}");
+    // Its answer waits for main's next turn: an answer, never a message, in
+    // Claude Code's `<task-notification>` block, so a host draws it apart
+    // from what the person typed.
+    let answer = format!(
+        "<task-notification>\n<task-id>{name}</task-id>\n<status>completed</status>\n\
+         <summary>Agent \"{name}\" finished</summary>\n<result>{FOUND}</result>\n\
+         </task-notification>"
+    );
     assert_eq!(panel.main(), [ForMain::Answer(answer)]);
     let closed = node.closed();
     assert_eq!(closed.len(), 1);

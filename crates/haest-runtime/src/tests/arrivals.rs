@@ -28,7 +28,9 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
-const HEADER: &str = "[Agent \"scout\" finished]";
+/// The scout's answer, as Claude Code's block for it (T172): counted once
+/// per answer.
+const HEADER: &str = "<task-id>scout</task-id>\n<status>completed</status>";
 
 /// Main's answer that would end its turn.
 const LAST: &str = "ok";

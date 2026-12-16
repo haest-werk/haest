@@ -13,7 +13,7 @@ use super::{
     caps,
     lifecycle::Lifecycle,
     no_resumes,
-    support::{ForMain, Heard, Host, Rig, Script, agent, call, now, say},
+    support::{ForMain, Heard, Host, Rig, Script, agent, answer_of, call, now, say},
 };
 use crate::agents::{
     AgentDirectory, AgentError, AgentRef, MemberCaps, MemberStart, Sender, SpawnInput,
@@ -100,10 +100,12 @@ async fn a_persons_message_reaches_a_running_member_and_fires_the_event_marked_a
     let [ForMain::Answer(answer)] = for_main.as_slice() else {
         panic!("{for_main:?}")
     };
+    let result = answer_of(answer, "looker", "completed").and_then(|n| n.result);
+    let result = result.unwrap_or_else(|| panic!("{answer}"));
     let from_person = "[Message from owner, the person you work for]\n\nonly the docs";
-    assert!(answer.contains(from_person), "{answer}");
+    assert!(result.contains(from_person), "{answer}");
     assert!(
-        answer.contains(&Sender::Agent("main".into()).frame("also the tests")),
+        result.contains(&Sender::Agent("main".into()).frame("also the tests")),
         "{answer}"
     );
     // A finished member refuses the person too, and nothing more is heard.
@@ -144,7 +146,12 @@ async fn main_gets_a_background_answer_through_submit_answer_and_a_message_throu
         r.for_main(),
         [
             ForMain::Message("<agent-message from=\"worker\">\nhalfway\n</agent-message>".into()),
-            ForMain::Answer("[Agent \"worker\" finished]\n\ndone".into()),
+            ForMain::Answer(
+                "<task-notification>\n<task-id>worker</task-id>\n<status>completed</status>\n\
+                 <summary>Agent \"worker\" finished</summary>\n<result>done</result>\n\
+                 </task-notification>"
+                    .into()
+            ),
             ForMain::Message(
                 "[Message from owner, the person you work for]\n\nhow is it going?".into()
             ),

@@ -13,6 +13,7 @@ use haest_core::{
     fs::FsRef,
     run::{MemoryRunStore, RunKey, RunStoreRef, ToolRecord},
     session::SessionRecord,
+    testing::{Notified, task_notifications},
     tool::{JsonMap, ResumeCall, Tool, ToolContext},
     workspace::{
         DetachRef, DetachedProcess, DetachedState, ExecOptions, ExecResult, JobFiles, OutputChunks,
@@ -130,6 +131,14 @@ impl Rig {
             .expect("the inbox closed")
     }
 
+    /// The one `<task-notification>` block `notice` is (T172).
+    fn block(notice: &str) -> Notified {
+        let [n] = task_notifications(notice)
+            .try_into()
+            .unwrap_or_else(|_| panic!("one block: {notice}"));
+        n
+    }
+
     async fn adopt(&self, hub: &JobHub, records: &[ToolRecord]) -> crate::Adopted {
         let store = RunStoreRef::new(self.store.clone());
         hub.adopt(records, &self.workspace, &store).await
@@ -215,10 +224,10 @@ async fn a_durable_runs_job_goes_to_a_file_and_is_recorded_before_it_is_reported
     assert!(process.pid > 0);
     assert!(start.files.output().exists(), "its output goes to a file");
 
-    let notice = Rig::notice(&mut rig.notices).await;
-    assert!(
-        notice.contains("b1") && notice.contains("exited with code 0"),
-        "{notice}"
+    let notice = Rig::block(&Rig::notice(&mut rig.notices).await);
+    assert_eq!(
+        (notice.task_id.as_str(), notice.status.as_deref()),
+        ("b1", Some("completed"))
     );
     assert_eq!(rig.hub.take("b1").unwrap().fresh, "hi\nbye\n");
     let ended = rig.job_records().into_iter().find_map(|r| match r {
@@ -351,13 +360,14 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
     let job = &adopted.ended[0];
     assert_eq!((job.status, job.exit_code), (JobStatus::Exited, Some(3)));
     let notice = Rig::notice(&mut notices).await;
-    assert!(
-        notice.contains(
-            "Background job b1 exited with code 3 while this conversation was not running"
-        ),
-        "{notice}"
+    let told = Rig::block(&notice);
+    assert_eq!(
+        (told.task_id.as_str(), told.status.as_deref()),
+        ("b1", Some("failed"))
     );
-    assert!(notice.contains("out\n"), "{notice}");
+    assert!(told.summary.ends_with("exit code 3"), "{notice}");
+    assert!(told.note.unwrap().contains("not running"), "{notice}");
+    assert!(told.result.unwrap().ends_with("out\n"), "{notice}");
     assert!(start.files.dir().exists(), "kept till the model has it");
     // Main took the notice in: it held all the job printed.
     again.taken_in(&notice);
@@ -435,7 +445,10 @@ async fn a_job_gone_without_a_word_is_reported_as_not_known() {
     let job = &adopted.ended[0];
     assert_eq!((job.status, job.exit_code), (JobStatus::Lost, Some(-1)));
     let notice = Rig::notice(&mut notices).await;
-    assert!(notice.contains("how it ended is not known"), "{notice}");
+    let told = Rig::block(&notice);
+    assert_eq!(told.status.as_deref(), Some("failed"), "{notice}");
+    assert!(told.summary.contains("not known"), "{notice}");
+    assert!(told.note.unwrap().contains("not running"), "{notice}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -486,10 +499,14 @@ async fn a_start_cut_off_is_reported_as_not_known_and_its_call_answers_so() {
     let adopted = rig.adopt(&again, &records).await;
     assert_eq!(adopted.ended[0].status, JobStatus::Lost);
     let notice = Rig::notice(&mut notices).await;
-    assert!(
-        notice.contains("haest stopped while starting background job b4, so whether it ran"),
-        "{notice}"
+    let told = Rig::block(&notice);
+    assert_eq!(
+        (told.task_id.as_str(), told.status.as_deref()),
+        ("b4", Some("failed"))
     );
+    let note = told.note.unwrap();
+    assert!(note.contains("haest stopped while starting it"), "{notice}");
+    assert!(note.contains("whether it ran is not known"), "{notice}");
     // The Bash call itself, resumed, says the same.
     let bash = BashTool::new(BashOptions::default().with_jobs(again.clone()));
     let call = haest_core::ToolCall {
@@ -560,8 +577,8 @@ async fn a_job_nothing_holds_kills_itself_when_its_lease_runs_out() {
 async fn a_watched_job_is_held_past_its_lease() {
     let mut rig = Rig::new(Duration::from_secs(2));
     rig.launch("sleep 4; echo held", "call-1").await;
-    let notice = Rig::notice(&mut rig.notices).await;
-    assert!(notice.contains("exited with code 0"), "{notice}");
+    let notice = Rig::block(&Rig::notice(&mut rig.notices).await);
+    assert_eq!(notice.status.as_deref(), Some("completed"), "{notice:?}");
     assert_eq!(rig.hub.take("b1").unwrap().fresh, "held\n");
 }
 
@@ -962,8 +979,11 @@ async fn a_job_whose_end_notice_died_with_the_process_is_told_on_resume() {
     let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
     let adopted = rig.adopt(&again, &rig.records()).await;
     let told = notices.try_recv().unwrap_or_default();
+    let block = task_notifications(&told);
     assert!(
-        told.contains("Background job b1 exited with code 3") && told.contains("result-42"),
+        block.first().is_some_and(|n| n.task_id == "b1"
+            && n.summary.ends_with("failed with exit code 3")
+            && n.result.as_ref().is_some_and(|r| r.contains("result-42"))),
         "the resumed model is told {told:?} of b1's end (adopted: {} running, {} ended; b1 stands as {:?})",
         adopted.running.len(),
         adopted.ended.len(),
@@ -1009,8 +1029,7 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     rig.launch("echo result-42; exit 3", "call-1").await;
     let notice = Rig::notice(&mut rig.notices).await;
     // Steered into main's turn with what else came.
-    rig.hub
-        .taken_in(&format!("[Agent \"x\" finished] ok\n\n{notice}"));
+    rig.hub.taken_in(&format!("another arrival\n\n{notice}"));
     until(HANG_MS, || {
         rig.job_records()
             .iter()

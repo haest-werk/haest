@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use super::{AgentDirectory, AgentError, Sender, SubagentCaps};
 use crate::jobs::tests::until;
 use fake::ActivityGate;
-use support::{ForMain, Rig, call, now, say, spawns};
+use support::{ForMain, Rig, answered, call, now, say, spawns};
 
 pub(super) fn caps() -> SubagentCaps {
     SubagentCaps::default()
@@ -183,10 +183,7 @@ async fn past_the_concurrency_cap_a_spawn_is_refused_with_the_cap_named() {
     assert_eq!(results[1].0, refusal.to_string());
     release.cancel();
     r.settle(|r| {
-        r.hub.running().is_empty()
-            && r.texts()
-                .iter()
-                .any(|t| t.contains("[Agent \"one-1\" finished]"))
+        r.hub.running().is_empty() && r.texts().iter().any(|t| answered(t, "one-1", "completed"))
     })
     .await;
     assert!(r.hub.running().is_empty());
@@ -303,10 +300,7 @@ async fn a_background_agent_answers_later_as_a_message_and_send_message_reaches_
         all.iter()
             .any(|t| t.contains(&Sender::Agent("scout".into()).frame("halfway there")))
     );
-    assert!(
-        all.iter()
-            .any(|t| t.starts_with("[Agent \"scout\" finished]"))
-    );
+    assert!(all.iter().any(|t| answered(t, "scout", "completed")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -344,12 +338,8 @@ async fn a_background_answer_whose_starter_already_finished_reaches_main_instead
     );
     r.turn("go").await;
     release.cancel();
-    r.settle(|r| {
-        r.texts()
-            .iter()
-            .any(|t| t.starts_with("[Agent \"leaf\" finished]"))
-    })
-    .await;
+    r.settle(|r| r.texts().iter().any(|t| answered(t, "leaf", "completed")))
+        .await;
     assert!(r.texts().iter().any(|t| t.contains("leaf result 42")));
 }
 

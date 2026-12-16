@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use haest_core::testing::task_notifications;
+
 use super::{HANG_MS, Rig, until};
 use crate::{
     inbox::Inbox,
@@ -39,7 +41,9 @@ async fn a_monitor_that_runs_past_its_timeout_is_killed_and_its_end_says_it_expi
     };
     assert_ne!(end, end_notice(&exited, &Monitor::default()));
     // How long it ran is its timeout, read off the job.
-    assert!(end.contains("expired after 1 second,"), "{end}");
+    let [told] = task_notifications(&end).try_into().unwrap();
+    assert_eq!(told.status.as_deref(), Some("killed"));
+    assert!(told.summary.ends_with("expired after 1 second"), "{end}");
 }
 
 /// What the inbox was handed, and whether the hub still had a Monitor
@@ -71,10 +75,11 @@ async fn a_monitor_runs_until_its_end_is_told() {
         .monitor(job, Duration::from_secs(30), &r.ctx)
         .unwrap()
         .id;
-    // An event is a header and its lines; the end is one line.
+    // An event has no status; the end has one.
     let ended = || {
         let told = inbox.told.lock().unwrap();
-        told.iter().any(|(t, _)| t.lines().count() == 1)
+        told.iter()
+            .any(|(t, _)| task_notifications(t).iter().any(|n| n.status.is_some()))
     };
     until(HANG_MS, ended).await;
     assert!(ended(), "never told the end of {id}");
@@ -127,7 +132,11 @@ async fn a_monitor_that_floods_is_stopped_and_says_so_once() {
     let flood = flood_notice(&ended);
     assert_eq!(told.last(), Some(&flood), "{told:?}");
     assert_eq!(told.iter().filter(|n| **n == flood).count(), 1);
-    let lines_told: usize = told.iter().map(|n| n.lines().count() - 1).sum();
+    let events = told.iter().flat_map(|n| task_notifications(n));
+    let lines_told: usize = events
+        .filter_map(|n| n.event)
+        .map(|e| e.lines().count())
+        .sum();
     assert!(lines_told <= MAX_MONITOR_LINES, "{lines_told} lines told");
 }
 

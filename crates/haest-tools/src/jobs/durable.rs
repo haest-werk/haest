@@ -36,6 +36,7 @@ use self::{
 use super::{
     Job, JobError, JobHub, JobStatus, MAX_JOBS, NewJob,
     entry::{AdoptedEntry, Detached, Leftover, Owed},
+    notice::{exit_notice, while_away},
     task::Shared,
 };
 
@@ -47,9 +48,6 @@ mod watch;
 pub const JOB_LEASE: Duration = Duration::from_secs(60 * 60);
 /// How often a watched job's file and process are looked at.
 const POLL: Duration = Duration::from_millis(100);
-/// How much of the output the model is shown of a job that ended while no
-/// process held it, at most (bytes).
-const TAIL: usize = 2_000;
 /// The exit code a killed job reports, as a killed job on pipes does.
 const KILLED: i32 = 128 + 9;
 /// The exit code of a job whose end is not known.
@@ -465,7 +463,7 @@ impl JobHub {
                     awaited: false,
                 };
                 let (missed, text) = (unread.missed, unread.all());
-                let told = tell.then(|| told_again(&job, &text, missed));
+                let told = tell.then(|| exit_notice(&job, &text, missed));
                 shared.lock_jobs().adopt(job.clone(), text, missed, entry);
                 if let Some((notice, whole)) = told {
                     shared.events().on_exit(&job);
@@ -757,61 +755,6 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
         }
     }
     found
-}
-
-/// What the model is told of `job`, which ended while no process held it:
-/// how (`cut_off`: haest stopped while starting it), and the end of
-/// `unread` (`missed` bytes before it the buffer could not hold). Also
-/// whether the notice holds all of it.
-fn while_away(job: &Job, cut_off: bool, unread: &str, missed: usize) -> (String, bool) {
-    let id = &job.id;
-    let how = match (cut_off, job.status, job.exit_code) {
-        (true, ..) => format!(
-            "haest stopped while starting background job {id}, so whether it ran, and how it ended, is not known"
-        ),
-        (_, JobStatus::Exited, Some(code)) => format!(
-            "Background job {id} exited with code {code} while this conversation was not running"
-        ),
-        (_, JobStatus::Killed, _) => {
-            format!("Background job {id} was killed while this conversation was not running")
-        }
-        (_, JobStatus::Expired, _) => format!(
-            "Background job {id} was killed when its lease ran out: no process held it while this conversation was not running"
-        ),
-        _ => format!(
-            "Background job {id} ended while this conversation was not running, and how it ended is not known"
-        ),
-    };
-    told(&how, job, unread, missed)
-}
-
-/// What the model is told again of `job`, whose end was recorded before
-/// a stop that came before the model took the notice in: how it ended, and
-/// the end of `unread`. Also whether the notice holds all of it.
-fn told_again(job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let how = format!("Background job {} {}", job.id, job.state());
-    told(&how, job, unread, missed)
-}
-
-/// The notice of `job`'s end, `how` it ended first, then the end of
-/// `unread`; and whether it holds all of it (`missed` bytes before it the
-/// buffer could not hold). There is no read-back tool (T94 S5): the tail
-/// in the notice is how the model gets a job's output.
-pub(super) fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
-    let command = &job.command;
-    let tail = match unread.len() {
-        0 => "It printed nothing.".to_string(),
-        n if n <= TAIL => format!("What it printed:\n{unread}"),
-        _ => {
-            let mut from = unread.len() - TAIL;
-            while !unread.is_char_boundary(from) {
-                from += 1;
-            }
-            format!("The end of what it printed:\n{}", &unread[from..])
-        }
-    };
-    let notice = format!("[{how}: {command}]\n{tail}");
-    (notice, missed == 0 && unread.len() <= TAIL)
 }
 
 /// How many bytes at the end of `bytes` are a character not yet whole.

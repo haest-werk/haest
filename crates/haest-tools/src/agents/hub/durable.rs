@@ -14,7 +14,7 @@ use haest_core::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::{Open, SubagentHub};
+use super::{Open, SubagentHub, post::BackgroundEnd};
 use crate::agents::{AgentError, AgentRef, SpawnInput, SubagentBudget, members::Status};
 
 /// EXPERIMENTAL: the members [`SubagentHub::suspend_all`] or
@@ -331,8 +331,9 @@ impl SubagentHub {
                 let input = member.input();
                 let cancel = CancellationToken::new();
                 if let Err(e) = hub.start(&from, input, &cancel, Some(journal)).await {
-                    let text = format!("[Agent \"{}\" could not go on]\n\n{e}", member.name);
-                    hub.hand_back(&member.name, &member.parent, text);
+                    let why = e.to_string();
+                    let end = BackgroundEnd::CouldNotGoOn;
+                    hub.hand_back(&member.name, &member.parent, end, &why);
                 }
             });
             adopted.push(name);

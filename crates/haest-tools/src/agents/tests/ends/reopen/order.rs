@@ -13,7 +13,7 @@ use tokio::{sync::Notify, time::sleep};
 use super::{
     super::super::{
         lifecycle::Lifecycle,
-        support::{Rig, agent, now, say},
+        support::{Rig, agent, answer_of, now, say},
     },
     MSG, NAME, always_capped, answers_after, finished, glob,
     kept::{AGAIN, shape},
@@ -101,8 +101,11 @@ async fn a_message_while_a_refused_reopen_started_reaches_the_next_reopen() {
     );
     starts.notify_one();
     let told_main = answers_after(&r, 2).await;
-    let not = format!("[Agent \"{NAME}\" could not be resumed]");
-    assert!(told_main[1].starts_with(&not), "{told_main:?}");
+    let not = answer_of(&told_main[1], NAME, "failed");
+    assert!(
+        not.is_some_and(|n| n.summary.ends_with("could not be resumed")),
+        "{told_main:?}"
+    );
     // The next reopen starts at once.
     starts.notify_one();
     assert!(r.deliver(agent(MAIN_AGENT), NAME, AGAIN).is_ok());

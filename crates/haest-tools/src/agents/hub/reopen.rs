@@ -14,7 +14,7 @@ use haest_core::{
 };
 use tokio::sync::Mutex;
 
-use super::{Open, Seat, SubagentHub};
+use super::{Open, Seat, SubagentHub, post::BackgroundEnd};
 use crate::agents::{
     AgentMessage, Ending, MAIN_AGENT, MemberStart, SpawnInput, SubagentBudget, SubagentEvent,
     members::{HistoryCache, Kept, Moment},
@@ -125,8 +125,7 @@ impl SubagentHub {
     fn not_reopened(&self, seat: Seat, run: &Run, why: &str) {
         drop(seat);
         let name = &run.me.name;
-        let text = format!("[Agent \"{name}\" could not be resumed]\n\n{why}");
-        self.hand_back(name, &run.parent, text);
+        self.hand_back(name, &run.parent, BackgroundEnd::CouldNotBeResumed, why);
     }
 
     /// A reopen's budget: the message's, fitted as main's; else, while

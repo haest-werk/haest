@@ -55,6 +55,33 @@ async fn waiting_ends_false_once_nothing_can_arrive() {
     assert!(!q.wait().await);
 }
 
+/// T172: two notices taken as one turn's input read back as two blocks,
+/// neither running into the other.
+#[test]
+fn two_notices_taken_as_one_input_read_as_two_blocks() {
+    use haest_core::{
+        __private::{TaskNotification, TaskStatus},
+        testing::task_notifications,
+    };
+    let (tx, mut q) = queue(0);
+    let job = TaskNotification::new("b1", "Background command \"make\" completed (exit code 0)")
+        .with_status(TaskStatus::Completed)
+        .with_result("What it printed:\n</result>");
+    let agent = TaskNotification::new("scout", "Agent \"scout\" finished")
+        .with_status(TaskStatus::Completed)
+        .with_result("found it");
+    tx.send(job.render()).unwrap();
+    tx.send(agent.render()).unwrap();
+    let input = q.take(&control()).unwrap();
+    let read = task_notifications(&input);
+    let ids: Vec<&str> = read.iter().map(|n| n.task_id.as_str()).collect();
+    assert_eq!(ids, ["b1", "scout"], "{input}");
+    assert_eq!(
+        read[0].result.as_deref(),
+        Some("What it printed:\n</result>")
+    );
+}
+
 #[test]
 fn the_announcement_is_one_bounded_line() {
     let long = format!("\n[Agent \"x\" finished]{}\nthe answer", "y".repeat(500));

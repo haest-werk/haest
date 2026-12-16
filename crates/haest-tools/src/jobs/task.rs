@@ -25,7 +25,7 @@ use super::{
     DurableJobs, Job, JobEventsRef, JobOutput, JobRecord, JobStatus,
     entry::{Jobs, Leftover, Owed},
     monitor,
-    tell::exit_notice,
+    notice::exit_notice,
 };
 use crate::{agents::WeakHub, inbox::InboxRef};
 

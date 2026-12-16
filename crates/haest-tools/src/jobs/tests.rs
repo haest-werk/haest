@@ -3,6 +3,7 @@
 
 mod bg_bash;
 mod monitor;
+mod notices;
 mod panics;
 mod set_events;
 mod yielded;

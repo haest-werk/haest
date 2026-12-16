@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Open, Seat, SubagentHub,
     durable::{AgentRecord, Journal, MemberRecord, budget_of, started_text},
+    post::BackgroundEnd,
 };
 use crate::agents::{
     AgentError, AgentRef, Ending, Member, MemberEnd, MemberStart, SpawnInput, SpawnOutcome, Spend,
@@ -255,12 +256,11 @@ impl SubagentHub {
             return;
         }
         // Noted handed once its starter takes it in (`taken_in`).
-        let verb = if !matches!(out.ending, Ending::Answered) {
-            "stopped early"
+        let end = if matches!(out.ending, Ending::Answered) {
+            BackgroundEnd::Finished
         } else {
-            "finished"
+            BackgroundEnd::StoppedEarly
         };
-        let text = format!("[Agent \"{name}\" {verb}]\n\n{}", out.text);
-        self.hand_back(&name, &parent, text);
+        self.hand_back(&name, &parent, end, &out.text);
     }
 }

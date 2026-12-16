@@ -14,7 +14,7 @@ use super::{
     caps,
     lifecycle::{Lifecycle, Step},
     no_resumes,
-    support::{CALL_USD, Rig, call, now, say, spawns},
+    support::{CALL_USD, Rig, answer_of, answered, call, now, say, spawns},
 };
 use crate::agents::{
     AgentDirectory, AgentError, AgentRef, Ending, MemberCaps, SpawnInput, SubagentCaps,
@@ -139,7 +139,7 @@ async fn stop_agent_reaches_the_end_and_a_background_answer_goes_back_only_after
     );
     r.turn("go").await;
     assert!(r.hub.stop("slow"));
-    let finished = |t: &String| t.starts_with("[Agent \"slow\" stopped early]");
+    let finished = |t: &String| answered(t, "slow", "killed");
     r.settle(|r| r.texts().iter().any(finished)).await;
     let answer = r.texts().into_iter().find(finished).unwrap();
     let ends = l.ends();
@@ -149,7 +149,8 @@ async fn stop_agent_reaches_the_end_and_a_background_answer_goes_back_only_after
         "the end ran before the answer was handed back"
     );
     assert_eq!(ends[0].ending, Ending::Stopped);
-    assert!(answer.ends_with(&ends[0].answer), "{answer}");
+    let result = answer_of(&answer, "slow", "killed").and_then(|n| n.result);
+    assert_eq!(result.as_deref(), Some(ends[0].answer.as_str()), "{answer}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

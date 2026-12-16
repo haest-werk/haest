@@ -11,6 +11,7 @@ use haest_core::{
     Agent, AgentDeps, AgentOptions, ClockRef, LoopEvent, Message, SharedDeps,
     caps::ConversationCaps,
     ledger::{Ledger, NoLedgerHooks},
+    testing::{Notified, task_notifications},
     threshold::{Action, Mark, Meter, Reading, Rearm, Threshold},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -213,6 +214,21 @@ impl Threshold for ContextFull {
 /// The agent `name`, as the sender of a message (SendMessage).
 pub(super) fn agent(name: &str) -> Sender {
     Sender::Agent(name.into())
+}
+
+/// Subagent `name`'s answer in `text`, as Claude Code's
+/// `<task-notification>` block (T172), whose status is `status`:
+/// `completed` (it finished), `killed` (it stopped early) or `failed` (it
+/// could not go on, or could not be resumed).
+pub(super) fn answer_of(text: &str, name: &str, status: &str) -> Option<Notified> {
+    task_notifications(text)
+        .into_iter()
+        .rfind(|n| n.task_id == name && n.status.as_deref() == Some(status))
+}
+
+/// Whether `text` holds `name`'s answer that ended `status` ([`answer_of`]).
+pub(super) fn answered(text: &str, name: &str, status: &str) -> bool {
+    answer_of(text, name, status).is_some()
 }
 
 pub(super) fn texts(messages: &[Message]) -> Vec<String> {

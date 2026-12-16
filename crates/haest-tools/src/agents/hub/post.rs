@@ -2,6 +2,8 @@
 //! ended, kept and reopened by it, reopen.rs), whose card a message to main
 //! goes on, and a background answer on its way back.
 
+use haest_core::__private::{TaskNotification, TaskStatus};
+
 use super::{Open, SubagentHub, reopen::Taken};
 use crate::agents::{
     AgentError, AgentMessage, MAIN_AGENT, Sender, SubagentEvent, budget,
@@ -126,13 +128,18 @@ impl SubagentHub {
             .map_or_else(|| MAIN_AGENT.to_string(), |m| m.id.clone())
     }
 
-    /// Background agent `from`'s answer goes to whoever started it
-    /// (`parent`) -- or to main
+    /// Background agent `from`'s answer (`text`, how its turn ended:
+    /// `end`) goes to whoever started it (`parent`) -- or to main
     /// ([`Inbox::submit_answer`](crate::Inbox::submit_answer)) when main
     /// started it or its starter has finished meanwhile. One for a starter a
     /// resume brings back, not back yet, waits for it. Never fails: an
     /// answer must not be lost to a race.
-    pub(super) fn hand_back(&self, from: &str, parent: &str, text: String) {
+    ///
+    /// It goes as Claude Code's `<task-notification>` block (T172), built
+    /// once: what is noted answered is what is handed back, so `taken_in`
+    /// finds it in what the starter took in.
+    pub(super) fn hand_back(&self, from: &str, parent: &str, end: BackgroundEnd, text: &str) {
+        let text = end.notice(from, text);
         let mut members = self.lock_members();
         members.answered(from, &text);
         if let Some(p) = members
@@ -145,6 +152,63 @@ impl SubagentHub {
         } else {
             drop(members);
             self.0.parent.submit_answer(text);
+        }
+    }
+}
+
+/// How a background member's turn came out, as its starter is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BackgroundEnd {
+    /// It answered.
+    Finished,
+    /// It ended before it answered (a cap, an error, a stop).
+    StoppedEarly,
+    /// A resume after haest stopped could not start it again.
+    CouldNotGoOn,
+    /// A reopen could not start it.
+    CouldNotBeResumed,
+}
+
+impl BackgroundEnd {
+    /// Member `name`'s `text` (its answer, or why it could not run) in
+    /// Claude Code's words for a background agent: its name is the task.
+    fn notice(self, name: &str, text: &str) -> String {
+        let (status, how) = match self {
+            Self::Finished => (TaskStatus::Completed, "finished"),
+            Self::StoppedEarly => (TaskStatus::Killed, "stopped early"),
+            Self::CouldNotGoOn => (TaskStatus::Failed, "could not go on"),
+            Self::CouldNotBeResumed => (TaskStatus::Failed, "could not be resumed"),
+        };
+        TaskNotification::new(name, format!("Agent \"{name}\" {how}"))
+            .with_status(status)
+            .with_result(text)
+            .render()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use haest_core::testing::task_notifications;
+
+    use super::BackgroundEnd::{self, *};
+
+    /// T172: each way a background member's turn comes out is Claude
+    /// Code's block for its name, its status saying how, the text inside.
+    #[test]
+    fn every_background_end_is_a_block_for_the_member() {
+        let ends: [(BackgroundEnd, &str, &str); 4] = [
+            (Finished, "completed", "finished"),
+            (StoppedEarly, "killed", "stopped early"),
+            (CouldNotGoOn, "failed", "could not go on"),
+            (CouldNotBeResumed, "failed", "could not be resumed"),
+        ];
+        for (end, status, how) in ends {
+            let said = end.notice("scout-1", "a <b> & </task-notification>");
+            let [n] = task_notifications(&said).try_into().unwrap();
+            assert_eq!(n.task_id, "scout-1");
+            assert_eq!(n.status.as_deref(), Some(status));
+            assert_eq!(n.summary, format!("Agent \"scout-1\" {how}"));
+            assert_eq!(n.result.as_deref(), Some("a <b> & </task-notification>"));
         }
     }
 }

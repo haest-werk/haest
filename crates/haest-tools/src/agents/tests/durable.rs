@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 
 use super::{
     caps,
-    support::{ForMain, Rig, Script, agent, call, now, say, spawns},
+    support::{ForMain, Rig, Script, agent, answered, call, now, say, spawns},
 };
 use crate::{
     agents::{AgentDirectory, AgentRef},
@@ -292,10 +292,7 @@ async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
     let ForMain::Answer(answer) = &r.for_main()[0] else {
         panic!("{:?}", r.for_main());
     };
-    assert!(
-        answer.starts_with("[Agent \"scout-1\" stopped early]"),
-        "{answer}"
-    );
+    assert!(answered(answer, "scout-1", "killed"), "{answer}");
     // Handed back, not taken in yet: a resume would hand it back again.
     assert_eq!(lines_with(&store, &key(), "\"agent\":\"handed\""), 0);
     // Main takes it in (a host calls this for each of main's user messages).

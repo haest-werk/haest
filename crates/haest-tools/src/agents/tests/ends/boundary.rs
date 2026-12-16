@@ -194,12 +194,15 @@ async fn the_subagent_s_next_step(
     (answer, notices.try_recv().is_ok())
 }
 
+/// What job b1's news holds: its id, in Claude Code's block (T172).
+const JOB_B1: &str = "<task-notification>\n<task-id>b1</task-id>";
+
 /// T83: a job a subagent started that ends while the subagent runs is told
 /// to that subagent (its next step reads it), not to the conversation.
 #[tokio::test(flavor = "current_thread")]
 async fn a_job_that_ends_while_its_subagent_runs_is_told_to_that_subagent() {
     let bash = json!({"command": "make", "run_in_background": true});
-    let (answer, main_told) = the_subagent_s_next_step("Bash", bash, "[Background job b1").await;
+    let (answer, main_told) = the_subagent_s_next_step("Bash", bash, JOB_B1).await;
     assert_eq!(answer, "told");
     assert!(!main_told, "the conversation is not told");
 }
@@ -209,7 +212,7 @@ async fn a_job_that_ends_while_its_subagent_runs_is_told_to_that_subagent() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_monitor_a_subagent_started_tells_that_subagent() {
     let monitor = json!({"command": "make", "description": "build"});
-    let (answer, main_told) = the_subagent_s_next_step("Monitor", monitor, "[Monitor b1").await;
+    let (answer, main_told) = the_subagent_s_next_step("Monitor", monitor, JOB_B1).await;
     assert_eq!(answer, "told");
     assert!(!main_told, "the conversation is not told");
 }
