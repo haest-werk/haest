@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
-use haest::LoopEvent;
 #[cfg(test)]
 use haest::tools::SubagentEvent;
+use haest::{LoopEvent, mods::approval_text};
 
 use crate::{
     markdown::{cut_end, one_line},
@@ -67,7 +67,10 @@ impl AgentLog {
         width: usize,
     ) -> (Level, String) {
         self.names.insert(id.to_string(), name.to_string());
-        let line = format!("[{name}] started by {parent}: {}", one_line(description));
+        // Escaped as an ask's text is: a character that draws wider than it
+        // measures (U+3164) would make the cut too short.
+        let description = one_line(&approval_text(description));
+        let line = format!("[{name}] started by {parent}: {description}");
         (Level::Info, cut_end(&line, width))
     }
 

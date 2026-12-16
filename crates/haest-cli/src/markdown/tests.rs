@@ -228,3 +228,15 @@ pub(crate) fn foreign(out: &str) -> Vec<String> {
     }
     found
 }
+
+/// A cut keeps what fits in its columns as a terminal draws it: `❤` with
+/// U+FE0F is two columns wide, though its characters add up to one.
+#[test]
+fn a_cut_measures_what_it_keeps_whole() {
+    use unicode_width::UnicodeWidthStr;
+
+    let cut = super::cut_end(&"❤\u{fe0f}".repeat(10), 5);
+    assert!(cut.width() <= 5, "{cut:?}");
+    assert_eq!(super::cut_end("abcdef", 4), "abc…");
+    assert_eq!(super::cut_end("abc", 4), "abc");
+}

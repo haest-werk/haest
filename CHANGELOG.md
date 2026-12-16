@@ -1566,8 +1566,12 @@ terminal's question apart from an approval (Fixes, below).
   could start a row at column 0, where the human answers approvals: after
   a line end, or where the terminal wrapped a description padded to that
   column. That row could look like an answer row (`[y]es / [a]lways /
-  [N]o:`) or a fake ask (`[main] Allow Bash?`). Now a line end is a
-  space, and the line is cut with `…` where it would wrap.
+  [N]o:`) or a fake ask (`[main] Allow Bash?`). Now the description is
+  escaped as an ask's text is (a character that draws as a blank, such as
+  U+3164, shows as its escape), a line end is a space, and the line is
+  cut with `…` where it would wrap. The status rows' cut also measures
+  what it keeps as the terminal draws it (`❤` with U+FE0F is two
+  columns).
 - haest-tools, haest-runtime: a Bash call that yields into a background
   job (`bash_yield`, T93) stays the model's call (T168). Under `-p` the
   run ended while the model waited for the job's exit notice: the job's

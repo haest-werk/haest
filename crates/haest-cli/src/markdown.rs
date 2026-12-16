@@ -33,22 +33,22 @@ pub(crate) fn one_line(text: &str) -> String {
     inert(text).replace(['\t', '\n'], " ")
 }
 
-/// `text` in `width` columns: its start, then `…`.
+/// `text` in `width` columns: its start, then `…`. What is kept is
+/// measured whole, as a terminal draws it: a character's own width can say
+/// less (`❤` with U+FE0F draws two columns, its characters add up to one).
 pub(crate) fn cut_end(text: &str, width: usize) -> String {
-    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    use unicode_width::UnicodeWidthStr;
 
     if text.width() <= width {
         return text.to_owned();
     }
     let mut kept = String::new();
-    let mut used = 0;
     for c in text.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w + 1 > width {
+        kept.push(c);
+        if kept.width() + 1 > width {
+            kept.pop();
             break;
         }
-        kept.push(c);
-        used += w;
     }
     kept + "…"
 }

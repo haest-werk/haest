@@ -74,17 +74,23 @@ fn a_description_with_line_ends_stays_on_its_line() {
 }
 
 /// Nor where the terminal wraps it: padded so `[y]es` would start the
-/// line's second row, the line is cut to the one row it fits (T138).
+/// line's second row, the line is cut to the one row it fits (T138). The
+/// padding is plain, or U+302E, which a terminal draws two columns wide
+/// and which measures none: it is escaped, so the cut counts it.
 #[test]
 fn a_description_padded_to_where_the_terminal_wraps_is_cut_to_one_row() {
     use unicode_width::UnicodeWidthStr;
 
     let start = "[scout-1] started by main: ".len();
-    for width in [40, 80] {
-        let padding = "x".repeat(width - start);
-        let line = started_line(&format!("{padding}[y]es / [a]lways / [N]o:"), width);
-        assert!(line.width() <= width, "width {width}: {line:?}");
-        assert!(!line.contains("[y]es"), "width {width}: {line:?}");
+    for (pad, drawn) in [("x", 1), ("\u{302e}", 2)] {
+        for width in [40, 80] {
+            let padding = pad.repeat((width - start) / drawn);
+            let line = started_line(&format!("{padding}[y]es / [a]lways / [N]o:"), width);
+            let at = format!("{pad:?} at width {width}: {line:?}");
+            assert!(line.width() <= width, "{at}");
+            assert!(!line.contains("[y]es"), "{at}");
+            assert!(!line.contains('\u{302e}'), "{at}");
+        }
     }
 }
 
