@@ -12,6 +12,11 @@ use haest_settings::Settings;
 use haest_tools::{InboxRef, JobHub};
 use haest_workspace::{JobWrapper, OpenSandboxError, RealFs};
 
+#[cfg(doc)]
+use haest_core::fs::Fs;
+#[cfg(doc)]
+use haest_workspace::RealWorkspace;
+
 use crate::RuntimeHooks;
 
 /// Where the agent's files are and whether it may start real processes.
