@@ -142,12 +142,24 @@ Sessions:
   that outlives it then runs on with no lease and no cap, gets SIGPIPE at
   its next print (nothing writes its output any more), and its end is not
   known. Each job runs under one wrapper process beside its command
-  (`haest __job`; a host that embeds haest names its own, and one that
-  names none detaches no job, so its durable jobs run on pipes and die
-  with it). Once the command runs, the wrapper starts no process, so a
+  (`haest --job-wrapper`; a host that embeds haest names its own, and one
+  that names none detaches no job, so its durable jobs run on pipes and
+  die with it). Once the command runs, the wrapper starts no process, so a
   full process table does not stop its lease or its cap. A wrapper that
-  cannot start its watchdog thread does not run the command: the job
-  ends `exited with code 126`, its output saying why. A job whose
+  cannot start its watchdog thread does not run the command, and one that
+  refuses its arguments (an older or newer haest's it cannot read) runs
+  nothing: either job ends `exited with code 126`, its output saying why.
+  A watchdog that fails (a panic) ends its job as killed (code 137), its
+  output saying why. The watchdog is a thread of the wrapper, so a wrapper
+  killed for good (`kill -9`, the OOM killer) takes the lease and the cap
+  with it. On Linux the command dies with it (the kernel's parent-death
+  signal), but what the command started does not: that runs on with no
+  lease and no cap until it prints (SIGPIPE) or ends. On macOS, which has
+  no parent-death signal, the command itself runs on so. A job found at
+  the binary's path by a haest older than the job wrapper (a downgrade
+  while it ran) is refused by it (exit 2) and its end is not known. The
+  wrapper's own SIGKILL of its group, at the job's end, is one kill on
+  macOS: a member forking at that moment can escape it. A job whose
   wrapper ended before haest looked at it (it ran and exited within
   microseconds of its start) is
   reported as not started (not seen in 640 starts). A haest killed between

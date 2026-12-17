@@ -58,7 +58,10 @@
 //! signal is the command's to answer (it gets each at its default), and the
 //! job still ends with its exit code and its lease. Any other signal sent
 //! to the group (KILL, which no process can catch, or one not named here)
-//! can end it with the command. Whoever writes the exit file first wins
+//! can end it with the command; on Linux the command dies with the
+//! wrapper (`PR_SET_PDEATHSIG`), on macOS it runs on. A watchdog thread
+//! that panics ends the job as its command killed (128 + 9), saying so in
+//! the output. Whoever writes the exit file first wins
 //! (create-exclusive): the wrapper's code, the watchdog's `expired` or a
 //! kill's `killed`.
 //!

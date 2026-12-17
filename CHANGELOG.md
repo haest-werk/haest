@@ -16,20 +16,26 @@ terminal's question apart from an approval (Fixes, below).
 
 - haest-workspace (EXPERIMENTAL, detach): `JobWrapper`,
   `RealWorkspace::with_job_wrapper`, `run_job_wrapper` and
-  `JobWrapperError`: a durable run's detached job runs under a program the
-  host names, which serves `run_job_wrapper` with the arguments the
-  workspace gives it. One process per job, in Rust: the command's parent,
-  its output's writer and its watchdog (threads), which starts no process
-  once the command runs. A new `testing` feature has `job_wrapper` and
+  `JobWrapperError` (opaque: its message says why): a durable run's
+  detached job runs under a program the host names, which serves
+  `run_job_wrapper` with the arguments the workspace gives it. One process
+  per job, in Rust: the command's parent, its output's writer and its
+  watchdog (threads), which starts no process once the command runs. A
+  wrapper that refuses its job still ends it (126) and says why in its
+  output; a watchdog that panics ends the job as killed (128 + 9). On
+  Linux the command dies with its wrapper (`PR_SET_PDEATHSIG`). A new
+  `testing` feature (outside semver) has `job_wrapper` and
   `serve_job_wrapper`, a test binary as the wrapper, for the tests of a
-  crate that starts durable jobs. haest-runtime:
-  `World::with_job_wrapper`, which the real workspace gets. haest-cli:
-  `haest __job <args>` (hidden) serves it, first thing in `main`, and
+  crate that starts durable jobs. haest-runtime: `World::with_job_wrapper`,
+  which the real workspace gets. haest-cli: `haest --job-wrapper <args>`
+  serves it, first thing in `main`, before the command line is parsed, and
   every durable run names it (on Linux as `/proc/self/exe`, so an upgrade
-  renamed over the binary does not break it). The arguments only grow at
-  their end, and the job's files keep their names and formats: an older
-  wrapper still running and a newer haest that takes its job on talk
-  only through them.
+  renamed over the binary does not break it). A flag, so that a haest
+  before it, found at the path by a job, refuses it (exit 2) rather than
+  read it as a prompt. The arguments keep their first layout, a new one
+  goes at the end with a default, and the job's files keep their names
+  and formats: an older wrapper still running and a newer haest that
+  takes its job on talk only through them.
 - Gemini 4 Argon is listed again (`openrouter:google/gemini-4-argon`, a 1M
   window, efforts low, medium and high), with an `argon` alias in the
   proposed aliases (`haest models aliases --adopt`). The
