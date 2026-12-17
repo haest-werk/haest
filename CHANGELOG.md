@@ -23,7 +23,8 @@ terminal's question apart from an approval (Fixes, below).
   see `/loop`'s loops too. With `durable` on, every loop (fixed,
   self-paced, cron) is kept in the session file (`tool_state` records
   under the run key `loops`) and a resume brings it back: a run missed
-  while haest was not running is made once, between turns; a one-shot job
+  while haest was not running is made once, late, between turns, however
+  many runs were missed, and then the loop keeps its schedule; a one-shot job
   that came due meanwhile is not run, and the model asks you about it
   (Claude Code's rule, verified live). A print-mode resume
   (`-p --resume`) keeps them dormant: listed, never run, not waited for;

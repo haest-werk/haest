@@ -54,6 +54,21 @@
 //! same methods (`Runtime` is its `Driven`): peers watch the stream and send
 //! input, and [`HubUi`] puts the runtime's lines in that stream.
 //!
+//! With the `loops` setting on, a loop (`/loop`, `ScheduleWakeup`, the Cron
+//! tools) runs as a turn of its own between turns, from the session's idle
+//! tick, so it needs feature `session` to run more than once. With feature
+//! `durable` and the `durable` setting on, every loop is kept in the session
+//! file and a resumed [`build`](fn@build) brings it back (PLAN D107):
+//! - A recurring loop that missed runs while no process ran runs once, late,
+//!   at the first idle tick, however many runs it missed. Then it keeps its
+//!   schedule.
+//! - A missed one-shot job is not run. It ends, and the model is told to ask
+//!   the human whether to run it now.
+//! - A build with `BuildOptions::settles_when_idle` (print mode) brings
+//!   every loop back dormant: listed, never run, never waited for.
+//!
+//! docs/loop.md has the rest.
+//!
 //! # Examples
 //!
 //! A whole conversation over a host's own files, behind a host's UI. It

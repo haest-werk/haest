@@ -152,7 +152,11 @@ pub struct Settings {
     /// Loops (PLAN D106, D107): `/loop` runs a prompt again on an interval
     /// or self-paced, and main gets `ScheduleWakeup`, `CronCreate`,
     /// `CronDelete`, `CronList` and the `loop` skill. Off, `/loop` is
-    /// refused and none of them is offered.
+    /// refused and none of them is offered. With `durable` on as well, every
+    /// loop is kept in the session file and a resume brings it back: a
+    /// loop that missed runs while haest was not running runs once, late,
+    /// then keeps its schedule, and a missed one-shot is not run but put to
+    /// the human.
     pub loops: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its

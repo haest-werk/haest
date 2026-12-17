@@ -125,6 +125,11 @@ it stood, with the same id, and haest tells you which ones go on:
   after the turn the resume goes on with). Then it goes on at its next
   slot. A night of missed slots is one run, not hundreds. Claude Code does
   the same with a recurring job when it starts again.
+
+  The late run stands for every missed slot. The slots after it are kept,
+  so it can land right before the next one. A `*/1 * * * *` job killed at
+  11:39:45 and resumed at 11:41:58 missed 11:40 and 11:41. It makes one
+  late run at about 11:42:00 and then runs at 11:42, 11:43, and so on.
 - A loop whose 7 days ended meanwhile makes its last run, and ends.
 - A one-shot job that came due meanwhile is not run. It ends, and the
   model is told to ask you whether to run it now, as Claude Code does with

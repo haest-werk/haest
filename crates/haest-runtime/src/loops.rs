@@ -7,7 +7,13 @@
 //! turn then counts against `max_agent_turns` as any turn nobody typed.
 //! With durable turns on, every loop is also kept in the session file
 //! (record.rs), and a resume brings them back; with them off, a loop lives
-//! in memory and goes with the process.
+//! in memory and goes with the process. At a resume (D107), a loop that
+//! missed runs while no process ran makes ONE late run at the first idle
+//! tick (its past `next` is kept, so the tick finds it due), then its next
+//! slot after now, which can follow right behind. A missed one-shot is ended
+//! unrun and handed to the model to ask the human. A loop whose life ended
+//! meanwhile makes its last run. Under print mode every loop comes back
+//! dormant.
 //!
 //! The rest of the loop is elsewhere: `/loop` (command.rs), the
 //! `ScheduleWakeup` tool (wakeup.rs), the Cron tools (cron_tools.rs) and

@@ -62,7 +62,7 @@ When the request is approximate (\"every morning around 9\", \"hourly\"), pick a
 
 ## Durability
 
-Whether a job survives a restart follows the conversation's `durable` setting, the same for every loop: with durable turns on, every job is kept in the session file and a resume of this session brings it back; with them off, a job lives in this process only. `durable` is accepted, and the result says which applies.
+Whether a job survives a restart follows the conversation's `durable` setting, the same for every loop: with durable turns on, every job is kept in the session file and a resume of this session brings it back; with them off, a job lives in this process only. `durable` is accepted, and the result says which applies. A recurring job that missed runs while haest was not running runs once, late, right after the resume, however many runs it missed, and then keeps its schedule. A one-shot job missed meanwhile is not run: you are told, and you ask the user whether to run it now.
 
 ## Not for live watching
 
