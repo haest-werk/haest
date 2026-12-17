@@ -188,9 +188,16 @@ async fn a_print_mode_resume_keeps_every_loop_dormant() {
         written,
         "nor recorded"
     );
-    // A wakeup the model asks for in that run does run.
+    let listed = crate::loops::command::listed(&dormant);
+    assert_eq!(
+        listed.matches(crate::loops::text::DORMANT).count(),
+        3,
+        "{listed}"
+    );
+    // A wakeup the model asks for in that run does run, and is recorded.
     dormant.wake_in(MIN, None).unwrap();
     assert!(dormant.armed());
+    assert_eq!(store.lines(&RunKey::new("loops")).len(), written + 1);
 
     // A resume without -p goes on with them, the missed one-shot asked about.
     let (again, now, _queue) = kept_hub(&store);
@@ -261,11 +268,34 @@ async fn records_that_do_not_read_as_a_loop_skip_the_loop() {
         serde_json::json!({"kept": {"pace": {"kind": "lunar"}}}),
     ));
     recs.push(bad("loop-9", serde_json::json!("ended")));
+    // A fixed loop with no next run would never run again.
+    let mut never = kept(serde_json::json!({"kind": "every", "ms": MIN}));
+    never["kept"]["next"] = serde_json::Value::Null;
+    recs.push(bad("loop-10", never));
     let (again, _, _queue) = kept_hub(&MemoryRunStore::new());
     let restored = again.restore(&recs, Resumed::Running);
     let ids: Vec<String> = again.list().into_iter().map(|t| t.id).collect();
     assert_eq!(ids, ["loop-1"]);
-    assert_eq!(restored.unreadable, 3, "loops, not records: 2, 7 and 8");
+    assert_eq!(restored.unreadable, 4, "loops, not records: 2, 7, 8, 10");
+}
+
+/// Ids and counts read from a file can be anything: the largest id makes
+/// the next loop refused, never wrapped onto a kept one, and a run count at
+/// its top stays there.
+#[tokio::test]
+async fn ids_and_runs_at_their_top_neither_wrap_nor_panic() {
+    let top = |id: &str| {
+        ToolRecord::new(
+            RunKey::new("loops").effect_key(id),
+            id,
+            serde_json::json!({"kept": {"prompt": "p", "pace": {"kind": "every", "ms": MIN}, "expires": T0 + LOOP_LIFE_MS, "next": T0, "runs": u32::MAX}}),
+        )
+    };
+    let (hub, _, _queue) = kept_hub(&MemoryRunStore::new());
+    hub.restore(&[top("loop-4294967295")], Resumed::Running);
+    assert!(hub.start("next", Cadence::Every(MIN)).is_err());
+    hub.fire_due();
+    assert_eq!(hub.list()[0].runs, u32::MAX);
 }
 
 /// The machine's own zone reads a minute expression a minute on.

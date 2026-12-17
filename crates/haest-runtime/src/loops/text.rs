@@ -33,6 +33,9 @@ pub(crate) fn pace(task: &LoopTask) -> String {
     }
 }
 
+/// A dormant loop's state in a listing, where a next run would be.
+pub(crate) const DORMANT: &str = "dormant in this print-mode run (a resume without -p runs it)";
+
 /// `at` (ms since the epoch) on the local wall clock, as a person reads
 /// it: `Dec 17 10:35`.
 pub(crate) fn local_time(at: u64) -> String {

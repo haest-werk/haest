@@ -165,6 +165,11 @@ fn task(id: &str, saved: Saved, last_prompt: Option<String>) -> Option<LoopTask>
             recurring,
         },
     };
+    // Only a self-paced loop waits with no next run; any other would never
+    // run again, and a run never writes one.
+    if saved.next.is_none() && pace != Pace::SelfPaced {
+        return None;
+    }
     let expires = match (saved.expires, pace.once()) {
         (_, true) => u64::MAX,
         (Some(expires), false) => expires,

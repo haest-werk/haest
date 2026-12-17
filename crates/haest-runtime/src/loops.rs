@@ -193,7 +193,8 @@ impl State {
         if self.tasks.len() >= MAX_LOOPS {
             return Err(TooMany);
         }
-        self.last_id += 1;
+        // A resumed file's ids can be anything up to u32::MAX.
+        self.last_id = self.last_id.checked_add(1).ok_or(TooMany)?;
         let expires = if pace.once() {
             u64::MAX
         } else {
@@ -569,7 +570,7 @@ impl LoopHub {
             if slotted && t.unread && !last {
                 return true;
             }
-            t.runs += 1;
+            t.runs = t.runs.saturating_add(1);
             t.unread = true;
             runs.push(text::run(t, now, last));
             if last {

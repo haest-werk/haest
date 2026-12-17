@@ -152,7 +152,9 @@ killed right after a run, that run may be made again at the resume.
 
 - A loop lives 7 days. Its first run due after that is its last, and then
   it ends. A one-shot cron job ends with its run.
-- A conversation holds at most 20 loops, cron jobs included.
+- A conversation holds at most 20 loops, cron jobs included. A resume brings
+  back the first 20 a session file keeps and warns about the rest; they stay
+  in the file, and a resume after you end some brings them back.
 - Without `durable`, loops live in the running conversation only. Nothing
   is saved: a resumed session has none.
 - `/clear` ends every loop and says so. With `durable`, a resume of the old

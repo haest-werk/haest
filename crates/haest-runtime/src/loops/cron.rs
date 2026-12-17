@@ -164,9 +164,14 @@ fn field(text: &str, at: usize) -> Result<u64, CronError> {
     for item in text.split(',') {
         let (base, step) = match item.split_once('/') {
             Some((base, step)) => {
-                let step: u8 = step.parse().ok().filter(|s| *s > 0).ok_or_else(|| {
-                    refused(&format!("`{step}` is no step (a whole number from 1)"))
-                })?;
+                let digits = !step.is_empty() && step.bytes().all(|b| b.is_ascii_digit());
+                let step: u8 = digits
+                    .then(|| step.parse().ok())
+                    .flatten()
+                    .filter(|s| *s > 0)
+                    .ok_or_else(|| {
+                        refused(&format!("`{step}` is no step (a whole number from 1)"))
+                    })?;
                 (base, Some(step))
             }
             None => (item, None),
@@ -395,6 +400,7 @@ mod tests {
         assert!(refused("5-1 * * * *").contains("backwards"));
         assert!(refused("x * * * *").contains("`x` is no minute"));
         assert!(refused("+5 * * * *").contains("`+5` is no minute"));
+        assert!(refused("*/+5 * * * *").contains("`+5` is no step"));
         assert!(refused("1,,2 * * * *").contains("minute"));
         assert_eq!(
             Cron::parse("  */5  *  * * *").unwrap().text(),

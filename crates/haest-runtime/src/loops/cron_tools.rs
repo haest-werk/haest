@@ -241,10 +241,11 @@ fn listed(loops: &LoopHub) -> String {
 }
 
 fn line(t: &LoopTask) -> String {
-    let next = t.next.map_or_else(
-        || "waits for ScheduleWakeup to schedule its next run".into(),
-        |n| format!("next run {}", text::local_time(n)),
-    );
+    let next = match t.next {
+        _ if t.dormant => text::DORMANT.into(),
+        None => "waits for ScheduleWakeup to schedule its next run".into(),
+        Some(n) => format!("next run {}", text::local_time(n)),
+    };
     format!("{} - {}, {next}: {}", t.id, t.pace_text(), t.prompt)
 }
 

@@ -80,7 +80,7 @@ fn start<U: Ui>(rt: &Runtime<U>, loops: &LoopHub, args: &str) -> Slash {
 }
 
 /// Every loop, a line each.
-fn listed(loops: &LoopHub) -> String {
+pub(super) fn listed(loops: &LoopHub) -> String {
     let tasks = loops.list();
     if tasks.is_empty() {
         return "No loops in this conversation.".into();
@@ -89,10 +89,11 @@ fn listed(loops: &LoopHub) -> String {
     let lines: Vec<String> = tasks
         .iter()
         .map(|t| {
-            let next = t.next.map_or_else(
-                || "waits for the model to schedule its next run".into(),
-                |n| format!("next run in {}", text::span(n.saturating_sub(now))),
-            );
+            let next = match t.next {
+                _ if t.dormant => text::DORMANT.into(),
+                None => "waits for the model to schedule its next run".into(),
+                Some(n) => format!("next run in {}", text::span(n.saturating_sub(now))),
+            };
             let prompt: String = t.prompt.chars().take(60).collect();
             format!(
                 "- {} ({}, run {}, {next}): {prompt}",
