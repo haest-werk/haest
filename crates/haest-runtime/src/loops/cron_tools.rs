@@ -21,7 +21,7 @@ fn kept_note(loops: &LoopHub, asked_durable: bool) -> &'static str {
             "Kept in the session file (durable turns are on, so every loop is): a resume of this session brings it back."
         }
         (false, true) => {
-            "durable: true asks for a job that survives a restart, but this conversation's turns are not durable (haest's `durable` setting is off): it lives in this process only and ends with it."
+            "durable: true asks for a job that survives a restart, but this conversation's turns are not durable (haest's `durable` setting): it lives in this process only and ends with it."
         }
         (false, false) => "It lives in this process only and ends with it.",
     }
@@ -112,8 +112,10 @@ Returns a job id you can pass to CronDelete.",
                 "give `prompt`: what each run sends you".into(),
             ));
         }
+        // Left out (or empty) is Claude Code's default: recurring.
         let recurring = match input.get("recurring") {
             None | Some(Value::Null) => true,
+            Some(Value::String(s)) if s.trim().is_empty() => true,
             Some(_) => opt_bool(&input, "recurring")?,
         };
         let asked_durable = opt_bool(&input, "durable")?;

@@ -535,8 +535,10 @@ project instructions.
 With the `loops` setting on (the `claude` and `full` profiles), `/loop 5m
 check the deploy` runs a prompt now and then every 5 minutes, and `/loop`
 with no interval lets the model pace it with `ScheduleWakeup`, as in Claude
-Code. A run is a turn of its own, between turns only, for 7 days at most:
-[docs/loop.md](docs/loop.md).
+Code. The model can also schedule a prompt on a cron expression in local
+time (`CronCreate`, `CronList`, `CronDelete`). A run is a turn of its own,
+between turns only, for 7 days at most, and with `durable` on a resume
+brings the loops back: [docs/loop.md](docs/loop.md).
 
 Background jobs (`run_in_background` on Bash, or a Bash call still running
 after `bash_yield`; Monitor streams a command's lines, TaskStop stops either)

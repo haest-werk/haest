@@ -47,7 +47,7 @@ fn runs(queue: &mut InboxQueue) -> usize {
 #[tokio::test]
 async fn a_fixed_loop_runs_on_its_slots_and_makes_none_up() {
     let (hub, now, mut queue) = hub();
-    let (task, _) = hub.start("check", Pace::Every(5 * MIN)).unwrap();
+    let (task, _) = hub.start("check", Cadence::Every(5 * MIN)).unwrap();
     assert_eq!(task.runs, 1, "the first run is the caller's, now");
     assert!(hub.armed());
     assert_eq!(hub.next_due_in(), Some(5 * MIN));
@@ -73,7 +73,7 @@ async fn a_fixed_loop_runs_on_its_slots_and_makes_none_up() {
 #[tokio::test]
 async fn a_fixed_loops_slots_are_skipped_while_its_last_run_is_unread() {
     let (hub, now, mut queue) = hub();
-    hub.start("check", Pace::Every(MIN)).unwrap();
+    hub.start("check", Cadence::Every(MIN)).unwrap();
     now.store(T0 + MIN, Ordering::Relaxed);
     hub.fire_due();
     now.store(T0 + 2 * MIN, Ordering::Relaxed);
@@ -92,7 +92,7 @@ async fn a_fixed_loops_slots_are_skipped_while_its_last_run_is_unread() {
 #[tokio::test]
 async fn a_loop_runs_once_more_after_seven_days_and_ends() {
     let (hub, now, mut queue) = hub();
-    hub.start("check", Pace::Every(60 * MIN)).unwrap();
+    hub.start("check", Cadence::Every(60 * MIN)).unwrap();
     now.store(T0 + LOOP_LIFE_MS, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1, "the last run");
@@ -100,7 +100,7 @@ async fn a_loop_runs_once_more_after_seven_days_and_ends() {
     assert!(!hub.armed());
 
     // A self-paced one too, at its first wakeup past its life.
-    hub.start("watch", Pace::SelfPaced).unwrap();
+    hub.start("watch", Cadence::SelfPaced).unwrap();
     hub.wake_in(60_000, None).unwrap();
     now.store(T0 + 2 * LOOP_LIFE_MS, Ordering::Relaxed);
     hub.fire_due();
@@ -111,7 +111,7 @@ async fn a_loop_runs_once_more_after_seven_days_and_ends() {
 #[tokio::test]
 async fn an_unscheduled_self_paced_loop_is_reminded_once_then_ended() {
     let (hub, _, _queue) = hub();
-    let (task, _) = hub.start("until green", Pace::SelfPaced).unwrap();
+    let (task, _) = hub.start("until green", Cadence::SelfPaced).unwrap();
     assert!(!hub.armed(), "nothing scheduled yet");
     assert!(matches!(hub.at_turn_end(), TurnEnd::Remind(_)));
     match hub.at_turn_end() {
@@ -125,7 +125,7 @@ async fn an_unscheduled_self_paced_loop_is_reminded_once_then_ended() {
 #[tokio::test]
 async fn a_wakeup_sustains_a_self_paced_loop_across_turns() {
     let (hub, now, mut queue) = hub();
-    hub.start("until green", Pace::SelfPaced).unwrap();
+    hub.start("until green", Cadence::SelfPaced).unwrap();
     for turn in 1..=3_u64 {
         // The run's turn schedules the next before it ends: no reminder.
         hub.wake_in(2 * MIN, None).unwrap();
@@ -159,15 +159,15 @@ async fn a_wakeup_with_no_loop_starts_one_and_stop_ends_it() {
 #[tokio::test]
 async fn one_self_paced_loop_at_a_time_and_a_cap_on_all() {
     let (hub, _, _queue) = hub();
-    let (first, _) = hub.start("a", Pace::SelfPaced).unwrap();
-    let (_, replaced) = hub.start("b", Pace::SelfPaced).unwrap();
+    let (first, _) = hub.start("a", Cadence::SelfPaced).unwrap();
+    let (_, replaced) = hub.start("b", Cadence::SelfPaced).unwrap();
     assert_eq!(replaced.map(|t| t.id), Some(first.id));
     while hub.list().len() < MAX_LOOPS {
-        hub.start("c", Pace::Every(MIN)).unwrap();
+        hub.start("c", Cadence::Every(MIN)).unwrap();
     }
-    assert_eq!(hub.start("d", Pace::Every(MIN)), Err(TooMany));
+    assert_eq!(hub.start("d", Cadence::Every(MIN)), Err(TooMany));
     // A self-paced one replaces the one there was: it still fits.
-    assert!(hub.start("e", Pace::SelfPaced).is_ok());
+    assert!(hub.start("e", Cadence::SelfPaced).is_ok());
     assert_eq!(hub.stop_all(), MAX_LOOPS);
 }
 

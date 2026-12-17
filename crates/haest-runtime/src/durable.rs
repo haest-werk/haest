@@ -143,7 +143,7 @@ impl Durable {
             Ok(records) => Some(records),
             Err(e) => {
                 self.hooks.warn(&format!(
-                    "The background jobs, subagents and Code programs of this session's earlier runs were not looked for: its records cannot be read ({}).",
+                    "The background jobs, subagents, Code programs and loops of this session's earlier runs were not looked for: its records cannot be read ({}).",
                     report(&e)
                 ));
                 None

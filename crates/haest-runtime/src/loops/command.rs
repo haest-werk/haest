@@ -2,7 +2,7 @@
 //! human's turn, sent now as Claude Code's `/loop` runs its prompt at once.
 
 use super::{
-    LoopHub, Pace,
+    Cadence, LoopHub,
     interval::{Refused, parse},
     text,
 };
@@ -55,8 +55,8 @@ fn start<U: Ui>(rt: &Runtime<U>, loops: &LoopHub, args: &str) -> Slash {
             return Slash::Done;
         }
     };
-    let pace = parsed.every.map_or(Pace::SelfPaced, Pace::Every);
-    let Ok((task, replaced)) = loops.start(&parsed.prompt, pace) else {
+    let cadence = parsed.every.map_or(Cadence::SelfPaced, Cadence::Every);
+    let Ok((task, replaced)) = loops.start(&parsed.prompt, cadence) else {
         rt.hooks().error(&format!(
             "No room for another loop: {} run already. /loop stop <id> ends one.",
             super::MAX_LOOPS

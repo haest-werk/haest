@@ -32,8 +32,8 @@ thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # A cron loop's next run on the local wall clock (its time zone and
-# daylight-saving changes); haest-cli has it already.
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# daylight-saving changes).
+chrono = { workspace = true }
 # Listing sessions: stats and heads read a few at a time.
 futures = { workspace = true }
 # Session ids: random v4 UUIDs.

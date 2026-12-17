@@ -91,8 +91,8 @@ pub struct Runtime<U> {
     /// Main's Code programs in the background; None unless the
     /// `code_background` setting (and `code`) is on.
     pub(crate) background_code: Option<BackgroundCode>,
-    /// The loops (`/loop`, `ScheduleWakeup`); None unless the `loops`
-    /// setting is on.
+    /// The loops (`/loop`, `ScheduleWakeup`, the Cron tools); None unless
+    /// the `loops` setting is on.
     pub(crate) loops: Option<crate::loops::LoopHub>,
     /// Durable turns, when the `durable` setting is on (feature `durable`).
     #[cfg(feature = "durable")]
@@ -574,6 +574,11 @@ impl<U> Runtime<U> {
             .loops
             .as_ref()
             .map_or(0, crate::loops::LoopHub::stop_all);
+        // Landed before the old file is let go: a quit right after the
+        // /clear must not bring them back in a resume of it.
+        if stopped > 0 {
+            self.hooks.flush().await;
+        }
         self.hooks.swap_store(store);
         #[cfg(feature = "durable")]
         if let Some(durable) = self.durable.as_mut() {

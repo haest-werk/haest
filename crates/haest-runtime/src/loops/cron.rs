@@ -204,7 +204,12 @@ fn value(text: &str, at: usize, refused: &dyn Fn(&str) -> CronError) -> Result<u
         4 => named(&WEEKDAYS, 0),
         _ => None,
     }
-    .or_else(|| text.parse().ok())
+    .or_else(|| {
+        // Digits alone: `+5` is no cron value.
+        (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| text.parse().ok())
+            .flatten()
+    })
     .ok_or_else(|| refused(&format!("`{text}` is no {}", FIELDS[at].0)))?;
     if !(min..=max).contains(&n) {
         return Err(refused(&format!("{n} is out of {min}-{max}")));
@@ -389,6 +394,8 @@ mod tests {
         assert!(refused("*/0 * * * *").contains("no step"));
         assert!(refused("5-1 * * * *").contains("backwards"));
         assert!(refused("x * * * *").contains("`x` is no minute"));
+        assert!(refused("+5 * * * *").contains("`+5` is no minute"));
+        assert!(refused("1,,2 * * * *").contains("minute"));
         assert_eq!(
             Cron::parse("  */5  *  * * *").unwrap().text(),
             "*/5 * * * *"

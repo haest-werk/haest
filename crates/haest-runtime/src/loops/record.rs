@@ -1,18 +1,22 @@
 //! Loops kept in the session file (PLAN D107), with durable turns on: each
 //! loop is a `tool_state` record under the run key `loops`, its id the
 //! call id, written as it starts, as each run changes it and as it ends.
-//! The last record of a loop is how it stands. Durable background jobs keep
-//! theirs the same way (haest-tools' `JobHub`), and a resume reads both
-//! back in one pass (haest-durable's `SessionRunStore::tool_records`).
+//! The last record of a loop is how it stands; its prompt is written only
+//! when it starts or changes, and a record without one keeps the last.
+//! Durable background jobs keep theirs the same way (haest-tools'
+//! `JobHub`), and a resume reads both back in one pass (haest-durable's
+//! `SessionRunStore::tool_records`).
 //!
 //! A record is queued for the session file's writer, never awaited: a kill
 //! right after a run can lose that run's record, and the resume then makes
 //! the run again.
 
+use std::collections::HashMap;
+
 use haest_core::run::{Recorder, RunKey, RunStoreRef, ToolRecord};
 use serde::{Deserialize, Serialize};
 
-use super::{Cron, LoopTask, Pace};
+use super::{Cron, LoopTask, MIN_EVERY_MS, Pace};
 
 /// The run key the loops' records are kept under: no turn's, so they stay
 /// in the session file, never in a run file of their own.
@@ -32,9 +36,12 @@ enum Record {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Saved {
-    prompt: String,
+    /// Written when the loop starts or its prompt changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt: Option<String>,
     pace: SavedPace,
-    expires: u64,
+    /// None for a one-shot loop, which has no life of its own.
+    expires: Option<u64>,
     next: Option<u64>,
     runs: u32,
 }
@@ -52,8 +59,8 @@ impl Records {
         Self(store)
     }
 
-    /// `task` as it stands now.
-    pub(super) fn kept(&self, task: &LoopTask) {
+    /// `task` as it stands now; its prompt too when `new_prompt`.
+    pub(super) fn kept(&self, task: &LoopTask, new_prompt: bool) {
         let pace = match &task.pace {
             Pace::Every(ms) => SavedPace::Every { ms: *ms },
             Pace::SelfPaced => SavedPace::SelfPaced,
@@ -63,9 +70,9 @@ impl Records {
             },
         };
         let saved = Saved {
-            prompt: task.prompt.clone(),
+            prompt: new_prompt.then(|| task.prompt.clone()),
             pace,
-            expires: task.expires,
+            expires: (!task.pace.once()).then_some(task.expires),
             next: task.next,
             runs: task.runs,
         };
@@ -94,63 +101,84 @@ pub(super) struct Kept {
     pub(super) tasks: Vec<LoopTask>,
     /// The highest loop number any record names, ended loops' too.
     pub(super) last_id: u32,
-    /// Records under the key that did not read as a loop's.
+    /// Loops whose last record does not read as a loop's.
     pub(super) unreadable: usize,
+}
+
+/// How one loop stands after the records read so far.
+enum Slot {
+    Kept(LoopTask),
+    Ended,
+    /// Its last record does not read: neither an older state nor a guess.
+    Unreadable,
 }
 
 /// The loops `records` (every tool record of a resumed session) keep.
 pub(super) fn read(records: &[ToolRecord]) -> Kept {
     let key = RunKey::new(KEY);
     let mut kept = Kept::default();
-    let mut last: Vec<(String, Option<LoopTask>)> = Vec::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut slots: HashMap<String, Slot> = HashMap::new();
     for r in records
         .iter()
         .filter(|r| r.key == key.effect_key(&r.call_id))
     {
         let number = r.call_id.strip_prefix("loop-").and_then(|n| n.parse().ok());
         kept.last_id = kept.last_id.max(number.unwrap_or(0));
-        let task = match r.read::<Record>() {
-            Ok(Record::Kept(saved)) => match task(&r.call_id, saved) {
-                Some(task) => Some(task),
-                None => {
-                    kept.unreadable += 1;
-                    continue;
-                }
-            },
-            Ok(Record::Ended) => None,
-            Err(_) => {
-                kept.unreadable += 1;
-                continue;
-            }
+        let before = slots.remove(&r.call_id);
+        if before.is_none() {
+            order.push(r.call_id.clone());
+        }
+        let last_prompt = match before {
+            Some(Slot::Kept(task)) => Some(task.prompt),
+            _ => None,
         };
-        match last.iter_mut().find(|(id, _)| *id == r.call_id) {
-            Some((_, slot)) => *slot = task,
-            None => last.push((r.call_id.clone(), task)),
+        let slot = match r.read::<Record>() {
+            Ok(Record::Kept(saved)) => {
+                task(&r.call_id, saved, last_prompt).map_or(Slot::Unreadable, Slot::Kept)
+            }
+            Ok(Record::Ended) => Slot::Ended,
+            Err(_) => Slot::Unreadable,
+        };
+        slots.insert(r.call_id.clone(), slot);
+    }
+    for id in order {
+        match slots.remove(&id) {
+            Some(Slot::Kept(task)) => kept.tasks.push(task),
+            Some(Slot::Unreadable) => kept.unreadable += 1,
+            Some(Slot::Ended) | None => {}
         }
     }
-    kept.tasks = last.into_iter().filter_map(|(_, task)| task).collect();
     kept
 }
 
-/// The loop `id` a record kept; None when its cron expression no longer
-/// reads.
-fn task(id: &str, saved: Saved) -> Option<LoopTask> {
+/// The loop `id` a record kept, its prompt the record's or `last_prompt`;
+/// None when it cannot be a loop of this haest's: no prompt, a fixed loop
+/// under a minute, a cron expression that does not read.
+fn task(id: &str, saved: Saved, last_prompt: Option<String>) -> Option<LoopTask> {
     let pace = match saved.pace {
-        SavedPace::Every { ms } => Pace::Every(ms),
+        SavedPace::Every { ms } if ms >= MIN_EVERY_MS => Pace::Every(ms),
+        SavedPace::Every { .. } => return None,
         SavedPace::SelfPaced => Pace::SelfPaced,
         SavedPace::Cron { cron, recurring } => Pace::Cron {
             cron: Cron::parse(&cron).ok()?,
             recurring,
         },
     };
+    let expires = match (saved.expires, pace.once()) {
+        (_, true) => u64::MAX,
+        (Some(expires), false) => expires,
+        (None, false) => return None,
+    };
     Some(LoopTask {
         id: id.to_string(),
-        prompt: saved.prompt,
+        prompt: saved.prompt.or(last_prompt)?,
         pace,
-        expires: saved.expires,
+        expires,
         next: saved.next,
         runs: saved.runs,
         reminded: false,
         unread: false,
+        dormant: false,
     })
 }

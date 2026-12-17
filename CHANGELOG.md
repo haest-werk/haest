@@ -25,11 +25,13 @@ terminal's question apart from an approval (Fixes, below).
   under the run key `loops`) and a resume brings it back: a run missed
   while haest was not running is made once, between turns; a one-shot job
   that came due meanwhile is not run, and the model asks you about it
-  (Claude Code's rule, verified live). With `durable` off, loops stay in
+  (Claude Code's rule, verified live). A print-mode resume
+  (`-p --resume`) keeps them dormant: listed, never run, not waited for;
+  the next resume without `-p` runs them. With `durable` off, loops stay in
   memory as before. Session file: new `tool_state` records (key `loops`),
   which older readers skip. User docs: docs/loop.md.
-  - haest-runtime: chrono (`clock`) is a new dependency, for the local
-    time zone.
+  - haest-runtime, haest-cli: chrono (`clock`) is a new workspace
+    dependency, for the local time zone.
 
 - Loops (T182, PLAN D106): Claude Code's `/loop` and `ScheduleWakeup`,
   behind the `loops` setting (off in bare, on in the `claude` and `full`

@@ -156,7 +156,7 @@ async fn cron_create_refuses_what_it_cannot_schedule() {
     assert!(call(&create, json!({"prompt": "x"})).await.is_err());
     assert!(hub.list().is_empty());
     while hub.list().len() < MAX_LOOPS {
-        hub.start("c", Pace::Every(MIN)).unwrap();
+        hub.start("c", Cadence::Every(MIN)).unwrap();
     }
     let full = call(&create, json!({"cron": "* * * * *", "prompt": "x"})).await;
     assert!(full.unwrap_err().contains("No room"));
@@ -168,7 +168,7 @@ async fn cron_list_and_delete_see_every_loop() {
     let (list, delete) = (CronListTool(hub.clone()), CronDeleteTool(hub.clone()));
     assert_eq!(call(&list, json!({})).await.unwrap(), "No scheduled jobs.");
 
-    hub.start("from /loop", Pace::Every(5 * MIN)).unwrap();
+    hub.start("from /loop", Cadence::Every(5 * MIN)).unwrap();
     hub.schedule("weekdays", cron("3 9 * * 1-5"), true).unwrap();
     let listed = call(&list, json!({})).await.unwrap();
     let lines: Vec<&str> = listed.lines().collect();

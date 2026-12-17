@@ -95,7 +95,10 @@ takes `*`, a number, a range (`1-5`), a list (`1,15`), a step (`*/15`,
 `1-30/2`) and month or weekday names (`jan`, `mon`). Sunday is 0 or 7.
 When both the day of month and the day of week are given (neither is
 `*`), a day that matches either runs, as in Vixie cron. A time that a
-daylight-saving change skips is skipped, and one it repeats runs once.
+daylight-saving change skips is skipped (`30 2 * * *` does not run that
+night), and one it repeats runs once, the first time: in the hour the
+clock goes back, `*/5 * * * *` does not run again through the repeated
+wall-clock times.
 
 A cron job is a loop like the others, with an id such as `loop-3`:
 `/loop` lists it and `/loop stop` ends it. `CronList` shows the model every
@@ -126,6 +129,14 @@ it stood, with the same id, and haest tells you which ones go on:
 - A one-shot job that came due meanwhile is not run. It ends, and the
   model is told to ask you whether to run it now, as Claude Code does with
   a missed one-shot task.
+- A self-paced loop that was waiting for the model to schedule its next
+  run when haest stopped runs again only when the model calls
+  `ScheduleWakeup`; `/loop stop` ends it.
+
+A print-mode resume (`haest -p --resume <id>`) runs none of them and does
+not wait for them: they are listed (`/loop`, `CronList`) and can be ended,
+and the next resume without `-p` runs them as above. Claude Code's
+`-p --resume` runs no job either.
 
 `CronCreate`'s `durable` parameter does not decide this: the `durable`
 setting does, the same for every loop, and the tool's answer says which
@@ -135,6 +146,7 @@ for.
 
 A record is written as the loop changes and not waited for: if haest is
 killed right after a run, that run may be made again at the resume.
+`/clear` waits for the loops' ends to be written before it moves on.
 
 ## Limits
 

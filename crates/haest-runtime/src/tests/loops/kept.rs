@@ -151,6 +151,13 @@ async fn loops_cleared_away_stay_ended_in_the_old_session() {
     typed_loop(&mut rt, "10m check the deploy").await;
     let old = rt.session_id();
     rt.clear().await.unwrap();
+    // The ends are in the old file as /clear returns: a quit right after
+    // it (no shut-down to drain the old writer) loses none.
+    let old_text = session_text(&fs, &old).await;
+    assert!(
+        old_text.contains("\"callId\":\"loop-1\",\"state\":\"ended\""),
+        "{old_text}"
+    );
     rt.hooks().flush().await;
     let new = session_text(&fs, &rt.session_id()).await;
     assert!(
@@ -162,5 +169,38 @@ async fn loops_cleared_away_stay_ended_in_the_old_session() {
     let model = ScriptedProvider::new([]);
     let rt = built_over(&fs, durable(true), &model, Resume::Id(old)).await;
     assert!(rt.loops.as_ref().unwrap().list().is_empty());
+    rt.shut_down().await;
+}
+
+/// A print-mode resume (`-p`, a host that settles when idle) keeps every
+/// loop dormant: listed, never run, and the host does not wait for them,
+/// as Claude Code's `-p --resume` runs no job.
+#[tokio::test]
+async fn a_print_mode_resume_neither_runs_nor_waits_for_the_kept_loops() {
+    let wall = FakeWallClock::install(T0);
+    let fs = Arc::new(MemFs::new());
+    let id = three_loops(&fs, true).await;
+    wall.set(T0 + 60 * MIN);
+    let model = ScriptedProvider::new([]);
+    let inputs =
+        RuntimeInputs::new(durable(true), World::files(fs.clone())).with_models(model.resolver());
+    let opts = BuildOptions {
+        resume: Resume::Id(id),
+        settles_when_idle: true,
+        ..BuildOptions::default()
+    };
+    let mut rt = build(inputs, Arc::new(Recorded::default()), Deny, opts)
+        .await
+        .unwrap();
+    assert_eq!(rt.loops.as_ref().unwrap().list().len(), 3);
+    assert!(!haest_session::Driven::expecting(&rt), "-p does not wait");
+    assert_eq!(tick_at(&mut rt, &wall, T0 + 60 * MIN).await, 0, "none runs");
+    let infos = rt.ui().infos();
+    assert!(
+        infos
+            .iter()
+            .any(|i| i.contains("none runs in this print-mode run")),
+        "{infos:?}"
+    );
     rt.shut_down().await;
 }

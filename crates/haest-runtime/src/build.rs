@@ -561,9 +561,15 @@ where
             subagents.stop_awaiting();
         }
         // Its loops (D107): each goes on as it stood, a run missed
-        // meanwhile made at the first idle tick.
+        // meanwhile made at the first idle tick; under `-p`, dormant (no
+        // run, no wait), as Claude Code's `-p --resume` runs no job.
         if let Some(records) = records {
-            crate::loops::restore(&hooks, loops.as_ref(), records);
+            let resumed = if opts.settles_when_idle {
+                crate::loops::Resumed::Dormant
+            } else {
+                crate::loops::Resumed::Running
+            };
+            crate::loops::restore(&hooks, loops.as_ref(), records, resumed);
         }
         // And main's Code programs in the background: one still running
         // then runs again, its subagents that ended answering from their
