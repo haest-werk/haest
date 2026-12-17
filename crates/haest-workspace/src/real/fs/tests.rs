@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::*;
-use haest_core::testing::{mkfifo, release};
+use haest_core::testing::{mkfifo, unblock_fifo};
 
 #[tokio::test]
 async fn a_fifo_is_refused_at_once_never_waited_on() {
@@ -10,9 +10,9 @@ async fn a_fifo_is_refused_at_once_never_waited_on() {
     mkfifo(&fifo);
     let wait = Duration::from_secs(2);
     let read = tokio::time::timeout(wait, RealFs.read(&fifo)).await;
-    release(&fifo);
+    unblock_fifo(&fifo);
     let head = tokio::time::timeout(wait, RealFs.read_head(&fifo, 10)).await;
-    release(&fifo);
+    unblock_fifo(&fifo);
     assert!(matches!(read, Ok(Err(_))), "read: {read:?}");
     assert!(matches!(head, Ok(Err(_))), "read_head: {head:?}");
 }
@@ -63,7 +63,7 @@ async fn a_plain_read_takes_only_a_file_with_one_name() {
     mkfifo(&fifo);
     let wait = Duration::from_secs(2);
     let read = tokio::time::timeout(wait, RealFs.read_plain(&fifo, 10)).await;
-    release(&fifo);
+    unblock_fifo(&fifo);
     let kind = read.as_ref().map(|r| r.as_ref().map_err(io::Error::kind));
     assert!(
         matches!(kind, Ok(Err(io::ErrorKind::InvalidInput))),

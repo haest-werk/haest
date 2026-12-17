@@ -15,8 +15,8 @@ workspace = true
 
 [features]
 # Fakes for tests in other crates: ScriptedProvider, text_answer, tool_answer,
-# FakeWallClock, in_a_copy, GroupGuard, and the FIFO gates mkfifo, release,
-# waiting_at.
+# FakeWallClock, in_a_copy, GroupGuard, and the FIFO gates mkfifo,
+# waiting_at, unblock_fifo.
 # For `dev-dependencies` only: like every `testing` feature in haest, it is
 # outside semver.
 testing = []

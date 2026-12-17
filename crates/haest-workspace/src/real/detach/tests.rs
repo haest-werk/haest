@@ -9,6 +9,7 @@ use super::*;
 
 mod cap;
 mod gone;
+mod lease;
 
 /// The environment a job gets: the test's own PATH, so `sleep` is found.
 fn env() -> ChildEnv {
@@ -43,6 +44,15 @@ impl Started {
             _dir: dir,
         }
     }
+}
+
+/// The tool `name` in `dir`, a shell script of `body`: put first on a
+/// job's tools' PATH ([`RealDetach::tool_dirs`]), it stands in for the
+/// real one.
+fn stand_in(dir: &Path, name: &str, body: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 async fn start(command: &str, lease: Duration) -> Started {
@@ -233,23 +243,6 @@ async fn a_process_with_the_jobs_pid_and_another_start_is_never_signalled() {
         !job.files.exit().exists(),
         "a refused kill writes no exit file"
     );
-}
-
-#[tokio::test]
-async fn a_job_whose_lease_nobody_renews_kills_itself() {
-    // A 2 s lease, renewed for 3 s: it runs on; then left alone, it ends.
-    let job = start(RUNS_ON, Duration::from_secs(2)).await;
-    for _ in 0..6 {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        detach().hold(&job.files).await.unwrap();
-    }
-    assert_eq!(
-        detach().state(&job.process, &job.files).await,
-        DetachedState::Running,
-        "a renewed lease keeps it"
-    );
-    assert_eq!(end_of(&job).await, DetachedState::Expired);
-    assert!(gone(job.process.pid as i32).await);
 }
 
 #[tokio::test]

@@ -1161,8 +1161,7 @@ impl Gates {
     /// the test instead of hanging it.
     async fn open(&self, name: &str) {
         use std::io::Write as _;
-        let late = Duration::from_millis(HANG_MS);
-        let mut fifo = waiting_at(&self.0.join(name), late).await;
+        let mut fifo = waiting_at(&self.0.join(name), Duration::from_millis(HANG_MS)).await;
         fifo.write_all(b"\n").unwrap();
     }
 }

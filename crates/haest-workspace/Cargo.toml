@@ -29,7 +29,9 @@ regex = "1"
 tempfile = "3"
 
 [dev-dependencies]
-# testing: `in_a_copy`, for the tests that end every child.
+# testing: `in_a_copy`, for the tests that end every child; the FIFO gates
+# (`mkfifo`, `waiting_at`, `unblock_fifo`) the disk and job tests hold a
+# process at.
 haest-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }
 

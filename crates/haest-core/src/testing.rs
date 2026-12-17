@@ -6,7 +6,9 @@
 //! drives a whole [`Agent`](crate::Agent) turn offline and then checks what
 //! the loop sent. [`text_answer`] and [`tool_answer`] build the script.
 //! [`FakeWallClock`] stands in for the wall clock, so a test that waits
-//! for a time moves it by hand instead of sleeping.
+//! for a time moves it by hand instead of sleeping. On Unix, FIFO gates
+//! (`mkfifo`, `waiting_at`, `unblock_fifo`) hold a process the test
+//! started at a step until the test lets it go.
 //!
 //! Not part of the API and not covered by semver, like every `testing`
 //! module and feature in haest: for `dev-dependencies` only, it changes in
@@ -92,7 +94,7 @@ use crate::{
 };
 
 #[cfg(unix)]
-pub use fifo::{mkfifo, release, waiting_at};
+pub use fifo::{mkfifo, unblock_fifo, waiting_at};
 pub use notification::{Notified, task_notifications};
 #[cfg(unix)]
 pub use process::{GroupGuard, in_a_copy};

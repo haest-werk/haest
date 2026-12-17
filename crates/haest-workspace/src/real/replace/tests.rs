@@ -10,7 +10,7 @@ use std::{
 
 use haest_core::{
     fs::Fs,
-    testing::{mkfifo, release},
+    testing::{mkfifo, unblock_fifo},
 };
 
 use crate::RealFs;
@@ -69,7 +69,7 @@ async fn a_fifo_is_opened_once_and_its_reader_gets_the_bytes() {
     let wait = Duration::from_secs(2);
     let wrote = tokio::time::timeout(wait, RealFs.write_whole(&fifo, b"x")).await;
     // Nothing is left waiting on the pipe, whatever came of it.
-    release(&fifo);
+    unblock_fifo(&fifo);
     let got = reader.join().unwrap().unwrap();
     assert!(matches!(wrote, Ok(Ok(()))), "the write: {wrote:?}");
     assert_eq!(got, b"x");

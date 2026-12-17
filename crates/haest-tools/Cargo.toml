@@ -44,7 +44,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "ti
 haest-providers = { workspace = true, features = ["testing"] }
 # The matrix's member whose approval nobody answers: the real gate and mod.
 haest-mods = { workspace = true }
-# testing: the scripted provider, for tests that run a whole agent turn.
+# testing: the scripted provider, for tests that run a whole agent turn;
+# the FIFO gates (`mkfifo`, `waiting_at`) a durable job's command waits at.
 haest-core = { workspace = true, features = ["testing"] }
 # testing: the HTTP clients' tests send to `testing::Server` on 127.0.0.1.
 haest-http = { workspace = true, features = ["reqwest", "testing"] }

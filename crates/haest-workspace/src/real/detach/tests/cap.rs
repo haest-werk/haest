@@ -58,13 +58,6 @@ struct HeldCut {
     _tools: tempfile::TempDir,
 }
 
-/// The tool `name` in `dir`, a shell script of `body`.
-fn stand_in(dir: &Path, name: &str, body: &str) {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 impl HeldCut {
     async fn start(command: &str, gates: &[&str], lock_tries: u32) -> Self {
         let dir = tempfile::tempdir().unwrap();
