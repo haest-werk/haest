@@ -13,7 +13,7 @@ use haest_core::{
     fs::FsRef,
     run::{MemoryRunStore, RunKey, RunStoreRef, ToolRecord},
     session::SessionRecord,
-    testing::{Notified, task_notifications},
+    testing::{Notified, mkfifo, task_notifications, waiting_at},
     tool::{JsonMap, ResumeCall, Tool, ToolContext},
     workspace::{
         DetachRef, DetachedProcess, DetachedState, ExecOptions, ExecResult, JobFiles, OutputChunks,
@@ -1151,38 +1151,19 @@ struct Gates(PathBuf);
 impl Gates {
     fn new(dir: &std::path::Path, names: &[&str]) -> Self {
         for name in names {
-            let made = std::process::Command::new("mkfifo")
-                .arg(dir.join(name))
-                .status()
-                .unwrap();
-            assert!(made.success(), "mkfifo {name}");
+            mkfifo(&dir.join(name));
         }
         Self(dir.to_path_buf())
     }
 
-    /// Let the job past gate `name`, once it waits there. Opened without
-    /// blocking (no reader yet: ENXIO, tried again), so a job that never
-    /// gets there fails the test instead of hanging it.
+    /// Let the job past gate `name`, once it waits there: the wait ends at
+    /// that event, and a job that never gets there within [`HANG_MS`] fails
+    /// the test instead of hanging it.
     async fn open(&self, name: &str) {
-        use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
-        let path = self.0.join(name);
-        let end = Instant::now() + Duration::from_millis(HANG_MS);
-        loop {
-            let opened = std::fs::OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(&path);
-            match opened {
-                Ok(mut fifo) => {
-                    fifo.write_all(b"\n").unwrap();
-                    return;
-                }
-                Err(e) if e.raw_os_error() == Some(libc::ENXIO) && Instant::now() < end => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                Err(e) => panic!("the job never waited at {name}: {e}"),
-            }
-        }
+        use std::io::Write as _;
+        let late = Duration::from_millis(HANG_MS);
+        let mut fifo = waiting_at(&self.0.join(name), late).await;
+        fifo.write_all(b"\n").unwrap();
     }
 }
 

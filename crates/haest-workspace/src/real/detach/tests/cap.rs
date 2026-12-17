@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::real::testing::{mkfifo, release};
+use haest_core::testing::{mkfifo, waiting_at};
 
 #[tokio::test]
 async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
@@ -113,6 +113,12 @@ impl HeldCut {
         self.gates.join(name)
     }
 
+    /// Gate `name`'s write end, once its reader waits there (up to
+    /// [`LATE`]): the reader goes on once it is dropped.
+    async fn waiting(&self, name: &str) -> std::fs::File {
+        waiting_at(&self.gate(name), LATE).await
+    }
+
     async fn cuts(&self) -> Cuts {
         self.detach.cuts(&self.job.files).await.unwrap()
     }
@@ -153,7 +159,7 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
         ("dd-after", "go-2", "during-2\n"),
     ];
     for (at, go, line) in steps {
-        let gate = waiting_at(&held.gate(at)).await;
+        let gate = held.waiting(at).await;
         // The line is written before the file is cut back: a reader that
         // sees the file shrink and starts over never reads old output first.
         assert!(
@@ -161,7 +167,7 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
             "held at {at}, the file does not start with the cut's line: {:?}",
             text()
         );
-        drop(waiting_at(&held.gate(go)).await);
+        drop(held.waiting(go).await);
         until(&text, |t| t.ends_with(line)).await;
         drop(gate);
     }
@@ -185,9 +191,9 @@ async fn the_watchdog_counts_each_cut_once_it_is_done() {
     let command = "read -r _ < go; head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
     let held = HeldCut::start(command, &["go", "hold"], LOCK_TRIES).await;
     assert_eq!(held.cuts().await, Cuts::Settled(0), "no cut yet");
-    drop(waiting_at(&held.gate("go")).await);
+    drop(held.waiting("go").await);
     for at in ["dd-before", "dd-after"] {
-        let gate = waiting_at(&held.gate(at)).await;
+        let gate = held.waiting(at).await;
         assert_eq!(
             held.cuts().await,
             Cuts::UnderWay,
@@ -204,7 +210,7 @@ async fn the_watchdog_counts_each_cut_once_it_is_done() {
 async fn a_cut_a_kill_broke_off_counts_as_not_done() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
     let held = HeldCut::start(command, &["hold"], LOCK_TRIES).await;
-    let _gate = waiting_at(&held.gate("dd-before")).await;
+    let _gate = held.waiting("dd-before").await;
     assert_eq!(held.cuts().await, Cuts::UnderWay);
     assert!(held.detach.kill(&held.job.process, &held.job.files).await);
     assert_eq!(held.cuts().await, Cuts::Settled(0));
@@ -220,8 +226,8 @@ async fn a_cut_a_kill_broke_off_counts_as_not_done() {
 async fn the_jobs_end_waits_for_its_cut_under_way() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
     let held = HeldCut::start(command, &["go"], HELD_LOCK_TRIES).await;
-    let before = waiting_at(&held.gate("dd-before")).await;
-    drop(waiting_at(&held.gate("go")).await);
+    let before = held.waiting("dd-before").await;
+    drop(held.waiting("go").await);
     let tries = |log: &str| log.lines().filter(|l| l.ends_with("cuts.lock")).count();
     until(|| held.log("mkdir"), |log| tries(log) >= 2).await;
     assert!(
@@ -229,7 +235,7 @@ async fn the_jobs_end_waits_for_its_cut_under_way() {
         "the end was written while the cut was under way"
     );
     drop(before);
-    drop(waiting_at(&held.gate("dd-after")).await);
+    drop(held.waiting("dd-after").await);
     let end = end_of(&held.job).await;
     assert_eq!(
         (end, held.cuts().await),
@@ -246,8 +252,8 @@ async fn the_jobs_end_waits_for_its_cut_under_way() {
 async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
     let held = HeldCut::start(command, &["go"], LOCK_TRIES).await;
-    let before = waiting_at(&held.gate("dd-before")).await;
-    drop(waiting_at(&held.gate("go")).await);
+    let before = held.waiting("dd-before").await;
+    drop(held.waiting("go").await);
     let end = end_of(&held.job).await;
     assert_eq!(
         (end, held.cuts().await),
@@ -266,8 +272,8 @@ async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
 async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
     let held = HeldCut::start(command, &["hold"], LOCK_TRIES).await;
-    drop(waiting_at(&held.gate("dd-before")).await);
-    let after = waiting_at(&held.gate("dd-after")).await;
+    drop(held.waiting("dd-before").await);
+    let after = held.waiting("dd-after").await;
     let count = held.job.files.dir().join("cuts");
     let aside = count.with_extension("aside");
     std::fs::rename(&count, &aside).unwrap();
@@ -281,24 +287,6 @@ async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
     until(|| held.log("sleep"), |log| log.lines().count() > sleeps).await;
     std::fs::rename(&aside, &count).unwrap();
     held.settled(1).await;
-}
-
-/// Once a reader waits at the FIFO `path` (`read -r _ < path`), its write
-/// end: the reader goes on once that is dropped. The open blocks until the
-/// reader comes, so the wait ends at that event however late a loaded
-/// machine makes it. A reader not there within [`LATE`] fails the test,
-/// the open let go ([`release`]) so the test ends instead of hanging.
-async fn waiting_at(path: &Path) -> std::fs::File {
-    let opening = tokio::task::spawn_blocking({
-        let path = path.to_path_buf();
-        move || std::fs::OpenOptions::new().write(true).open(path)
-    });
-    let Ok(opened) = tokio::time::timeout(LATE, opening).await else {
-        release(path);
-        panic!("nothing ever waited at {} in {LATE:?}", path.display());
-    };
-    let opened = opened.expect("the open's thread panicked");
-    opened.unwrap_or_else(|e| panic!("cannot open {}: {e}", path.display()))
 }
 
 /// Waits (up to [`LATE`]) until what `read` gives holds `done`.

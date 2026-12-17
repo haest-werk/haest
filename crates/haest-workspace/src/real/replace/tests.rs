@@ -8,12 +8,12 @@ use std::{
     time::Duration,
 };
 
-use haest_core::fs::Fs;
-
-use crate::{
-    RealFs,
-    real::testing::{mkfifo, release},
+use haest_core::{
+    fs::Fs,
+    testing::{mkfifo, release},
 };
+
+use crate::RealFs;
 
 fn names(dir: &Path) -> Vec<String> {
     let mut all: Vec<String> = fs::read_dir(dir)

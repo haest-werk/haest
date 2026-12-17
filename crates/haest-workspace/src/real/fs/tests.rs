@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::real::testing::{mkfifo, release};
+use haest_core::testing::{mkfifo, release};
 
 #[tokio::test]
 async fn a_fifo_is_refused_at_once_never_waited_on() {

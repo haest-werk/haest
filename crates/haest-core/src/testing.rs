@@ -67,6 +67,8 @@
 //! # }
 //! ```
 
+#[cfg(unix)]
+mod fifo;
 mod notification;
 #[cfg(unix)]
 mod process;
@@ -89,6 +91,8 @@ use crate::{
     },
 };
 
+#[cfg(unix)]
+pub use fifo::{mkfifo, release, waiting_at};
 pub use notification::{Notified, task_notifications};
 #[cfg(unix)]
 pub use process::{GroupGuard, in_a_copy};
