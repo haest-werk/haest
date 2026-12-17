@@ -1106,11 +1106,22 @@ terminal's question apart from an approval (Fixes, below).
 - haest-wire and haest-runtime: the `inventory` reply lists the model
   aliases (`Inventory::aliases`, `"aliases"` on the wire), haest's and the
   user's, by name, so a peer that shows the conversation can offer them in
-  its model picker. Each is an `AliasInfo`: its `name`, the `spec` it runs
-  on now in this conversation (what `/model <name>` switches to; absent
-  when no provider the host can use serves it) and `user` (present, true,
-  for one the user set). An inventory with none, and one from an older
-  haest, has no `aliases` key, and reads as none.
+  its model picker. Each is an `AliasInfo`: its `name`, the `spec`
+  `/model <name>` would switch to at the moment of the reply, and `user`
+  (present, true, for one the user set). The `spec` is told without
+  building a provider or asking for a key (a peer asks after every turn,
+  and a key command may wait for a touch), from what the conversation
+  found when it last tried each provider. It is absent when `/model`'s
+  walk over the alias's specs reaches a provider not tried yet, or one
+  whose last try failed for a reason other than a missing key, and when
+  nothing here serves the alias. No frame announces a change: a peer asks
+  again after a `/model`, an `/alias` or a turn. An inventory with none,
+  and one from an older haest, has no `aliases` key, and reads as none.
+  In haest-core, `ModelResolver::peek_model_spec(name, current)`, a
+  provided method (default None): the spec `model_spec_for` gives now,
+  told without building a provider or asking for a key;
+  `ProviderRegistry` tells it from the providers it built and the keys
+  its last resolves found missing.
 
 ### Breaking changes
 

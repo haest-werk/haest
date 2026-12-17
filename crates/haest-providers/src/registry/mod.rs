@@ -39,6 +39,8 @@ mod tests_headers;
 #[cfg(test)]
 mod tests_nudge;
 #[cfg(test)]
+mod tests_peek;
+#[cfg(test)]
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
@@ -64,7 +66,7 @@ use haest_core::{
     remedy::Remedies,
 };
 
-use built::{Built, Recording};
+use built::{Kept, Recording};
 pub(crate) use builtin::{mistral_options, paper_instruments_options};
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
 use error::SetBy;
@@ -172,8 +174,9 @@ impl Default for Shared {
 #[derive(Clone)]
 pub struct ProviderRegistry {
     setup: Arc<Setup>,
-    /// What has been built, by provider name; shared by the clones.
-    cache: Arc<Mutex<HashMap<String, Arc<Built>>>>,
+    /// What has been built, or found without its key, by provider name;
+    /// shared by the clones.
+    cache: Arc<Mutex<HashMap<String, Kept>>>,
 }
 
 /// What a [`ProviderRegistry`] builds from.
@@ -238,24 +241,15 @@ impl ProviderRegistry {
         // The key source is asked with the lock released: it may take its
         // time (a command renewing a key), and only this name waits for it.
         let keys = self.setup.keys.as_ref();
-        let kept = self.built().get(name).cloned();
+        let kept = self.kept(name);
         if let Some(b) = kept.as_ref().filter(|b| b.current(keys)) {
             return Ok(ResolvedModel::new(b.provider.clone(), model));
         }
         let recording = Recording::new(keys);
-        let provider = self.build(name, &recording)?;
-        let built = Arc::new(recording.built(provider));
-        // Two resolves of one name may both build: the first kept is the one
-        // every spec shares, and one kept since this resolve looked is newer.
-        let mut map = self.built();
-        let provider = match map.get(name) {
-            Some(b) if kept.as_ref().is_none_or(|k| !Arc::ptr_eq(k, b)) => b.provider.clone(),
-            _ => {
-                let provider = built.provider.clone();
-                map.insert(name.to_string(), built);
-                provider
-            }
-        };
+        let provider = self
+            .build(name, &recording)
+            .inspect_err(|e| self.failed(name, kept.as_ref(), e))?;
+        let provider = self.keep(name, kept.as_ref(), recording.built(provider));
         Ok(ResolvedModel::new(provider, model))
     }
 
@@ -279,9 +273,9 @@ impl ProviderRegistry {
             .collect()
     }
 
-    /// What has been built. Nothing panics while holding it, so a poisoned
-    /// lock still holds a whole map.
-    fn built(&self) -> MutexGuard<'_, HashMap<String, Arc<Built>>> {
+    /// What each name's last resolve left ([`Kept`]). Nothing panics while
+    /// holding it, so a poisoned lock still holds a whole map.
+    fn built(&self) -> MutexGuard<'_, HashMap<String, Kept>> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -290,7 +284,10 @@ impl ProviderRegistry {
 /// an entry's JSON (an `apiKey` may be in it).
 impl fmt::Debug for ProviderRegistry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut built: Vec<String> = self.built().keys().cloned().collect();
+        let mut built: Vec<String> = (self.built().iter())
+            .filter(|(_, k)| matches!(k, Kept::Built(_)))
+            .map(|(name, _)| name.clone())
+            .collect();
         built.sort();
         f.debug_struct("ProviderRegistry")
             .field("names", &self.names())

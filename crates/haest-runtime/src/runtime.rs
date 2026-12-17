@@ -519,8 +519,7 @@ impl<U> Runtime<U> {
     /// for it): then nothing changes.
     pub fn set_model_spec(&mut self, name: &str) -> Result<String, ModelError> {
         let models = self.agent.deps().shared().models();
-        let spec = models.model_spec_for(name, Some(self.agent.model_spec()))?;
-        models.resolve(&spec)?;
+        let spec = ModelAliases::runs_on(models.as_ref(), name, Some(self.agent.model_spec()))?;
         self.agent.set_model_spec(&spec);
         self.hooks.set_model_spec(&spec);
         self.hooks.append(&SessionRecord::Config {

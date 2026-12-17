@@ -173,10 +173,12 @@ impl ModelAliases {
         ResolvedAliases(aliases.map(now).collect())
     }
 
-    /// The spec `name` runs on now over `models`, as
-    /// [`resolved`](Self::resolved) finds it for each alias: its
-    /// [`model_spec_for`](ModelResolver::model_spec_for), where `models`
-    /// also resolves it.
+    /// The spec `name` runs on now over `models`, what `/model <name>`
+    /// switches to and [`resolved`](Self::resolved) finds for each alias:
+    /// its [`model_spec_for`](ModelResolver::model_spec_for), where
+    /// `models` also resolves it. It may block as both do (a key read);
+    /// [`peek_model_spec`](ModelResolver::peek_model_spec) tells it without,
+    /// where it can.
     ///
     /// # Errors
     ///

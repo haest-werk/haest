@@ -98,14 +98,31 @@ async fn built_on(
     providers: &[&str],
     aliases: ModelAliases,
 ) -> Result<Runtime<Recorded>, BuildError> {
-    let registry = providers.iter().fold(
-        ProviderRegistry::new(|_: &str| None).with_aliases(aliases.clone()),
-        |r, name| r.with_provider(*name, model.clone()),
-    );
+    let registry = serving(ProviderRegistry::new(|_: &str| None), model, providers);
+    built_from(fs, settings, registry, aliases).await
+}
+
+/// `registry`, where `providers` serve too: each is `model`.
+pub(super) fn serving(
+    registry: ProviderRegistry,
+    model: &Model,
+    providers: &[&str],
+) -> ProviderRegistry {
+    (providers.iter()).fold(registry, |r, name| r.with_provider(*name, model.clone()))
+}
+
+/// A conversation over `registry` with `aliases`; `/alias` saves in the
+/// user's config.toml.
+pub(super) async fn built_from(
+    fs: Arc<MemFs>,
+    settings: Settings,
+    registry: ProviderRegistry,
+    aliases: ModelAliases,
+) -> Result<Runtime<Recorded>, BuildError> {
     let world = World::files(fs);
     let file = settings.config_dir.join("config.toml");
     let inputs = RuntimeInputs::new(settings, world)
-        .with_models(registry)
+        .with_models(registry.with_aliases(aliases.clone()))
         .with_model_aliases(aliases)
         .with_alias_file(file);
     build(inputs, Recorded::default(), Deny, BuildOptions::default()).await

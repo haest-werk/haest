@@ -36,9 +36,10 @@ pub struct Inventory {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anvil: Vec<String>,
     /// The model aliases `/model` takes, haest's and the user's, by name,
-    /// each with the spec it runs on now; empty when none, and from a
-    /// haest older than this field. A peer that shows the conversation
-    /// offers them in its model picker.
+    /// each with the spec it runs on now where that is known
+    /// ([`AliasInfo::spec`]); empty when none, and from a haest older than
+    /// this field. A peer that shows the conversation offers them in its
+    /// model picker.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<AliasInfo>,
 }
@@ -117,9 +118,24 @@ impl McpServerInfo {
 pub struct AliasInfo {
     /// The alias (`opus`, `ember`, one of the user's), as `/model` takes it.
     pub name: String,
-    /// The `provider:model` spec it runs on now in this conversation, what
-    /// `/model <name>` switches to; None (absent) when no provider the host
-    /// can use serves it.
+    /// The `provider:model` spec `/model <name>` would switch to at the
+    /// moment of the reply. It is told without building a provider or
+    /// asking for a key, from what the conversation found when it last
+    /// tried each provider: its start tries main's, and every alias's when
+    /// subagents are on (the Agent tool lists the aliases a subagent can
+    /// run on); a model call, a `/model` and a subagent's start try theirs.
+    /// `/model` tries the alias's specs best first (the provider main is on
+    /// first) and passes over a provider that is not here or has no key.
+    /// None (absent) when that walk:
+    ///
+    /// - reaches a provider the conversation has not tried yet, or whose
+    ///   last try failed for a reason other than a missing key (a key
+    ///   command that failed): only trying it, which may run that command,
+    ///   tells; or
+    /// - passes over every spec: nothing here serves it now.
+    ///
+    /// No frame announces a change: a peer asks for the inventory again
+    /// after anything that may move it (a `/model`, an `/alias`, a turn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
     /// The user set it (`/alias`, the `model_aliases` setting); false for
@@ -129,8 +145,8 @@ pub struct AliasInfo {
 }
 
 impl AliasInfo {
-    /// haest's alias `name`, running on `spec` now (None: on nothing the
-    /// host can use).
+    /// haest's alias `name`, running on `spec` now (None: not known to run
+    /// on anything; [`spec`](Self::spec) says when).
     pub fn new(name: impl Into<String>, spec: Option<String>) -> Self {
         Self {
             name: name.into(),

@@ -215,8 +215,9 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         Ok(())
     }
 
-    /// The tools the model is offered now, the mods' commands, the skills
-    /// and the MCP servers. The Agent tool here names no subagent kinds.
+    /// What it has to offer ([`Inventory`] lists the parts), told without
+    /// building a provider or asking for a key. The Agent tool here names
+    /// no subagent kinds.
     fn inventory(&self) -> Inventory {
         crate::inventory::of(self)
     }

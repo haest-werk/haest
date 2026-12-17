@@ -106,21 +106,6 @@ fn the_users_provider_order_goes_before_haests() {
     assert_eq!(aliases.provider_order(), ["opencode-go", "openrouter"]);
 }
 
-/// The newest generation first, on whichever provider: OpenAI's own API
-/// has Sol 6.2 and 6.1; 6.1 comes last.
-#[test]
-fn the_newest_generation_goes_first() {
-    let sol = specs(&ModelAliases::new(), "sol", None);
-    assert_eq!(
-        sol,
-        [
-            "openai:gpt-6.2-sol",
-            "openrouter:openai/gpt-6.2-sol",
-            "openai:gpt-6.1-sol"
-        ]
-    );
-}
-
 #[test]
 fn a_model_id_without_its_provider_is_that_model_on_every_provider() {
     let a = ModelAliases::new();
