@@ -10,6 +10,7 @@
   "terra": { "family": "openai", "tier": "terra" },
   "terra-pro": { "family": "openai", "tier": "terra-pro" },
   "luna": { "family": "openai", "tier": "luna" },
+  "argon": { "family": "google", "tier": "argon" },
   "carbon": { "family": "google", "tier": "carbon" },
   "neon": { "family": "google", "tier": "neon" },
   "hydrogen": { "family": "google", "tier": "hydrogen" },

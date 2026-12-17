@@ -393,6 +393,33 @@
       "label": "Google",
       "models": [
         {
+          "spec": "openrouter:google/gemini-4-argon",
+          "label": "Gemini 4 Argon",
+          "family": "google",
+          "tier": "argon",
+          "generation": 4,
+          "input": [
+            "text",
+            "audio",
+            "file",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "cache": {
+            "ttl1h": false,
+            "toolChanges": false
+          }
+        },
+        {
           "spec": "openrouter:google/gemini-4-carbon",
           "label": "Gemini 4 Carbon",
           "family": "google",

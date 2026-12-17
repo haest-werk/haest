@@ -14,6 +14,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- Gemini 4 Argon is listed again (`openrouter:google/gemini-4-argon`, a 1M
+  window, efforts low, medium and high), with a built-in `argon` alias. The
+  December refresh dropped it for Carbon, but OpenRouter still serves it as
+  Google's flagship reasoning model.
 - Cron jobs and durable loops (T184, PLAN D107). With `loops` on, the model
   gets Claude Code's `CronCreate` (`cron`, `prompt`, `recurring`,
   `durable`), `CronDelete` (`id`) and `CronList`: a prompt scheduled on a
