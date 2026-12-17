@@ -209,10 +209,12 @@ async fn a_name_goes_to_the_provider_main_is_on_first() {
     rt.shut_down().await;
 }
 
-/// The Agent tool's `model` names the aliases a subagent can run on now:
-/// with only Anthropic's API here, Claude's and nobody else's.
+/// The Agent tool's `model` names the aliases a subagent can run on: with
+/// Anthropic's API here, Claude's, and a subagent on one runs on
+/// Anthropic's. (An alias of a provider never tried is named too, told
+/// without asking for its key: `inventory_keys`.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_agent_tool_names_the_aliases_that_resolve_now() {
+async fn the_agent_tool_names_the_aliases_a_subagent_can_run_on() {
     let model = Model::new("haiku");
     let mut rt = built(
         settings("anthropic:claude-opus-5-5", None),
@@ -228,7 +230,6 @@ async fn the_agent_tool_names_the_aliases_that_resolve_now() {
     for alias in ["haiku", "sonnet", "opus", "fable"] {
         assert!(text.contains(alias), "{text}");
     }
-    assert!(!text.contains("grok") && !text.contains("glm"), "{text}");
     let calls = model.calls.lock().unwrap().clone();
     assert!(
         calls.contains(&("claude-haiku-5-5".into(), true)),

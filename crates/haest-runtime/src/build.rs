@@ -275,7 +275,7 @@ where
         fs.clone(),
     );
     // The model it starts on (a resume's saved one) from here on, before
-    // anything reads it: the subagents' aliases are found on it (below).
+    // anything reads it: the Agent tool tells its aliases on it.
     hooks.set_model_spec(&model);
     let s = hooks.settings();
     if summary_shows_nothing {
@@ -444,9 +444,6 @@ where
         aliases: aliases.clone(),
         usable: Mutex::default(),
     };
-    if s.agents {
-        parent.find_usable_aliases();
-    }
     let subagents = parent.hub();
     // A subagent's background job tells that subagent of its end while it runs.
     if let Some(jobs) = &jobs {

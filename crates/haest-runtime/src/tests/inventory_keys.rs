@@ -59,8 +59,8 @@ impl Keys {
 /// aliases a subagent can run on), an inventory asks for no key, before
 /// and after `/alias` and `/unalias` change the aliases; the Agent tool
 /// names the alias set, and a haest alias a user alias hid is named again
-/// once the user's goes. A provider found without its key is passed over
-/// as `/model` passes it over.
+/// once the user's goes. A provider a `/model` found without its key is
+/// passed over as `/model` passes it over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     let keys = Keys::with(&["OPENROUTER_API_KEY"]);
@@ -73,9 +73,10 @@ async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     let s = settings("beta:main", None);
     assert!(s.agents, "the Agent tool is listed");
     let fs = Arc::new(MemFs::new());
-    let rt = built_from(fs, s, registry, aliases, BuildOptions::default())
+    let mut rt = built_from(fs, s, registry, aliases, BuildOptions::default())
         .await
         .unwrap();
+    assert_eq!(rt.set_model_spec("fallback").unwrap(), "openrouter:v/m");
 
     let before = keys.asks();
     assert_eq!(spec(&rt, "fallback").as_deref(), Some("openrouter:v/m"));
@@ -98,6 +99,29 @@ async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     assert!(!agent_names(&rt, "x"));
     assert!(agent_names(&rt, "haiku"), "haest's haiku named again");
     keys.none_since(before);
+    rt.shut_down().await;
+}
+
+/// B8: building a conversation with subagents on lists the Agent tool's
+/// aliases without building a provider or asking for a key, so a key
+/// command (a touch, a password manager's prompt) runs only for a provider
+/// the conversation uses. An alias whose provider was never tried is
+/// offered: only a try tells, and a subagent sent to it fails with the
+/// reason.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn building_lists_the_aliases_asking_for_no_key() {
+    let keys = Keys::with(&["OPENROUTER_API_KEY"]);
+    let aliases = ModelAliases::new();
+    aliases.set_alias("routed", ["openrouter:v/m"]).unwrap();
+    let registry = serving(keys.registry(), &Model::new("haiku"), &["beta"]);
+    let fs = Arc::new(MemFs::new());
+    let s = settings("beta:main", None);
+    let rt = built_from(fs, s, registry, aliases, BuildOptions::default())
+        .await
+        .unwrap();
+    keys.none_since(0);
+    assert!(agent_names(&rt, "routed"), "never tried: offered");
+    keys.none_since(0);
     rt.shut_down().await;
 }
 
@@ -130,15 +154,16 @@ async fn an_alias_named_stays_named_while_it_is_unchanged() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_alias_found_unusable_is_named_once_its_key_is_found() {
     let keys = Keys::with(&[]);
-    let aliases = ModelAliases::new();
-    aliases.set_alias("routed", ["openrouter:v/m"]).unwrap();
     let registry = serving(keys.registry(), &Model::new("haiku"), &["beta"]);
     let fs = Arc::new(MemFs::new());
     let s = settings("beta:main", None);
+    let aliases = ModelAliases::new();
     let mut rt = built_from(fs, s, registry, aliases, BuildOptions::default())
         .await
         .unwrap();
-    assert!(!agent_names(&rt, "routed"), "no key at build");
+    assert!(rt.set_model_spec("openrouter:v/m").is_err(), "no key");
+    crate::alias::alias(&rt, "routed openrouter:v/m").await;
+    assert!(!agent_names(&rt, "routed"), "its key found missing");
 
     keys.held
         .lock()

@@ -3147,6 +3147,15 @@ terminal's question apart from an approval (Fixes, below).
   off brings in, which rustdoc could not resolve (under `-D warnings` the
   doc build failed). Such a link now goes to the item on docs.rs, which
   builds every feature.
+- haest-runtime: with subagents on, starting a conversation built every
+  provider a model alias names to find the ones the Agent tool offers,
+  so each of those providers' key commands ran (a Touch ID or password
+  manager prompt) for providers the conversation might never use. The
+  Agent tool's aliases are now told from what the models already know,
+  as an inventory tells them: no provider is built and no key asked for.
+  An alias whose provider was never tried is offered; a subagent sent to
+  it fails with the reason. A host's resolver that knows no names still
+  offers none.
 
 ## 0.11.1 (2026-12-05)
 
