@@ -402,6 +402,10 @@ impl Link {
                 let offered = b.inventory().await?;
                 Ok(Some(serde_json::to_value(offered).unwrap_or(Value::Null)))
             }),
+            Request::Commands => self.spawn(id, false, |b| async move {
+                let offered = b.commands().await?;
+                Ok(Some(serde_json::to_value(offered).unwrap_or(Value::Null)))
+            }),
             // Answered beside the conversation, a running turn's included.
             // Its reply follows the status that shows what it cost, when
             // one went out (between turns).

@@ -32,33 +32,29 @@ fn every_builtin_alias_names_catalog_rows_one_per_provider_and_generation() {
             rows.len(),
             "{name} selects two rows of one generation on a provider"
         );
-        // A free endpoint (rate-limited) only by a name that says so: a
-        // free row tagged with a paid tier would win on a newer generation.
-        if !name.ends_with("-free") {
-            let free: Vec<_> = rows.iter().filter(|r| r.spec.contains("free")).collect();
-            assert!(free.is_empty(), "{name} selects free rows: {free:?}");
-        }
+        // No free endpoint (rate-limited) behind an alias: a free row
+        // tagged with a paid tier would win on a newer generation.
+        let free: Vec<_> = rows.iter().filter(|r| r.spec.contains("free")).collect();
+        assert!(free.is_empty(), "{name} selects free rows: {free:?}");
     }
 }
 
-/// `ember` is Muse Ember, newest generation first: the 1.1 rows on each
-/// provider, then the first Muse Ember, which has no generation. The free
-/// 1.1 endpoints T179 kept out of it are retired.
+/// Every alias of haest's runs on its newest generation first, a row
+/// without a generation last, whatever rows the catalog holds today.
 #[test]
-fn ember_is_the_newest_muse_ember_first() {
-    let a = ModelAliases::new();
-    assert_eq!(
-        specs(&a, "ember", None),
-        [
-            "openrouter:meta/muse-ember-1.1",
-            "opencode-go:muse-ember-1.1",
-            "openrouter:meta/muse-ember"
-        ]
-    );
-    assert_eq!(
-        specs(&a, "spark", None),
-        ["openrouter:meta/muse-spark-open"]
-    );
+fn every_builtin_alias_puts_its_newest_generation_first() {
+    let (c, a) = (Catalog::builtin(), ModelAliases::new());
+    for name in BUILTIN.keys() {
+        let generations: Vec<_> = specs(&a, name, None)
+            .iter()
+            .map(|s| c.model(s).expect("an alias names catalog rows").generation)
+            .collect();
+        // None sorts below every Some: newest first is a falling list.
+        assert!(
+            generations.is_sorted_by(|x, y| x >= y),
+            "{name}: {generations:?}"
+        );
+    }
 }
 
 /// A model id names one model on each provider: one provider's rows are
@@ -108,21 +104,6 @@ fn the_users_provider_order_goes_before_haests() {
         [HAIKU_GO, HAIKU_ROUTED, HAIKU_DIRECT]
     );
     assert_eq!(aliases.provider_order(), ["opencode-go", "openrouter"]);
-}
-
-/// The newest generation first, on whichever provider: OpenAI's own API
-/// has Sol 6.2 and 6.1; 6.1 comes last.
-#[test]
-fn the_newest_generation_goes_first() {
-    let sol = specs(&ModelAliases::new(), "sol", None);
-    assert_eq!(
-        sol,
-        [
-            "openai:gpt-6.2-sol",
-            "openrouter:openai/gpt-6.2-sol",
-            "openai:gpt-6.1-sol"
-        ]
-    );
 }
 
 #[test]

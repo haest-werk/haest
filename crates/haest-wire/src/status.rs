@@ -152,6 +152,6 @@ fn is_zero<T: Default + PartialEq>(n: &T) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if passes a reference"
 )]
-fn is_false(b: &bool) -> bool {
+pub(crate) fn is_false(b: &bool) -> bool {
     !*b
 }

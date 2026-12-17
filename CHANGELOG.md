@@ -105,9 +105,8 @@ terminal's question apart from an approval (Fixes, below).
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
     now; `haest models --aliases` lists only them.
-  - Meta's Muse (T179): `ember` is Muse Ember, the paid 1.1 first
-    (OpenRouter, then opencode-go), then the first Muse Ember; `spark` is
-    Muse Spark Open.
+  - Meta's Muse (T179): `ember` is Muse Ember, newest generation first
+    (1.1, then the first); `spark` is Muse Spark Open.
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
@@ -1122,6 +1121,72 @@ terminal's question apart from an approval (Fixes, below).
   Agent tool's listing and its line in the system prompt's tool guide
   change. A Rust call that names no kind gets the default kind's omission,
   as the Agent tool's call does.
+- haest-wire and haest-runtime: the `inventory` reply lists the model
+  aliases (`Inventory::aliases`, `"aliases"` on the wire), haest's and the
+  user's, by name, so a peer that shows the conversation can offer them in
+  its model picker. Each is an `AliasInfo`: its `name`, the `spec`
+  `/model <name>` would switch to by what the conversation knows from its
+  last try of each provider, at the moment of the reply, and `user`
+  (present, true, for one the user set). Answering never tries a
+  provider or reads a key (a peer asks after every turn, and a key
+  command may wait for a touch); a key that changed since a try is seen
+  only by the next `/model`. The `spec` is absent when `/model`'s walk
+  over the alias's specs reaches a provider not tried yet, or one whose
+  last try failed other than for a missing key, before one it can use;
+  and when nothing here serves it. No frame announces a change: a peer
+  asks again after a `/model`, an `/alias` or a turn. An inventory with
+  none, and one from an older haest, has no `aliases` key, and reads as
+  none. In haest-core, `ModelResolver::peek_model_spec_for(name, current)`, a
+  provided method: what `model_spec_for` gives by what the resolver
+  already knows from its last tries, told without building a provider or
+  asking for a key, as `Result<Option<String>, ModelError>`: `Ok(Some)`
+  the spec, `Ok(None)` unknown until a provider is tried (the default),
+  `Err` what `model_spec_for` would fail with. `ProviderRegistry` tells
+  it from the providers it built and the keys its last resolves found
+  missing. In haest-runtime, with subagents on, `build` resolves every
+  alias on the model the conversation starts on (a resume's saved one) to
+  find the ones the Agent tool names, as the tool's first listing did
+  before; it may block on key commands up to their timeout. After that,
+  listing the tool (an inventory lists it) never builds a provider or
+  reads a key: an alias named stays named while it is unchanged, and when
+  the aliases change (`/alias`, `/unalias`) every other alias is told
+  again, named unless what the conversation knows says nothing here
+  serves it (each provider not here, or its key found missing), one it
+  cannot tell about included. So the list misses an alias whose every
+  provider is not here or was last found without its key; and one found
+  so whose key a `/model` has found since, until the aliases next change.
+- A `commands` request (`{"v":1,"id":"..","type":"commands"}`): the slash
+  commands and skills the conversation answers, with what each says of
+  itself, for a peer's command completion and skill browser. The
+  `inventory` lists them by name only and stays that way, since a peer
+  asks for it after every turn and a user's skills may say a lot. The
+  reply is `{"commands": [...], "skills": [...]}`: each command its
+  `name`, `about` and `args` (each left out when it says none), and
+  `from` (`haest` or `mod`), as `/<name>` runs them: haest's own in
+  `BUILTIN_COMMANDS`' order, then each mod's that none of haest's takes
+  (a mod's `/model` never runs; with loops off, a mod's or a skill's
+  `/loop` runs in place of haest's); each skill found, the ones only the
+  model may pick included, `userInvocable` false for one a command of the
+  same name takes, its `name`, `source` (`user`, `project`, `plugin`,
+  `builtin`), `plugin`, `description`, `userInvocable`, `modelInvocable`,
+  `argumentHint`, `allowedTools` and `path` (`plugin`, `argumentHint` and
+  `allowedTools` left out when it has none, `path` for a built-in skill,
+  which has no file). The text is raw: a peer escapes it for display.
+  Answered as `inventory` is, after a running turn, on a watch-only
+  connection too; a haest before this refuses it as a frame that is not
+  a request.
+  - haest-wire: `Request::Commands`, `Commands`, `CommandInfo`,
+    `CommandFrom`, `SkillInfo`, `SkillSource`.
+  - haest-session: `Backend::commands` and `Driven::commands` (provided:
+    an empty list); a `SessionHandle` answers it through `Backend` alone.
+  - haest-mods: `Mod::command_help` (provided: None) and `CommandHelp`
+    (`about`, `args`). `Mods` answers it through `Mod` alone, from the
+    mod that runs the command (the later one, when two answer it).
+    `PlanMod` describes `/plan` there; haest-acp's command list reads it
+    instead of words of its own, and still says "A mod's command" for a
+    mod that describes nothing. `Mods::commands` repeats `Mod::commands`
+    under the same name (RS-PUB-10): it goes in 0.12, and `Mods` answers
+    through `Mod` then.
 
 ### Breaking changes
 

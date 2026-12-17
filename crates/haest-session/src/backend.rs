@@ -8,8 +8,8 @@ use haest_core::{
     side_question::{SideAnswer, SideExchange, SideQuestionError},
 };
 use haest_wire::{
-    Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION,
-    OVER_BUDGET, Origin, RETRY_LATER, Snapshot, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
+    Answer, CLOSED, Commands, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL,
+    OTHER_SESSION, OVER_BUDGET, Origin, RETRY_LATER, Snapshot, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
 };
 
 use crate::Subscription;
@@ -375,8 +375,8 @@ pub trait Backend: Send + Sync {
     /// [`SessionError::Closed`].
     async fn history(&self) -> Result<History, SessionError>;
 
-    /// What the conversation has to offer: its tools, slash commands,
-    /// skills, subagent kinds and MCP servers. Asked during a turn, a host's
+    /// What the conversation has to offer ([`Inventory`] lists the parts).
+    /// Asked during a turn, a host's
     /// job ([`SessionHandle::with`](crate::SessionHandle::with)) or an idle
     /// tick, it answers when that ends; a job may run for minutes, or wait
     /// on its host. Default: an empty one, for a backend that keeps no
@@ -387,6 +387,21 @@ pub trait Backend: Send + Sync {
     /// [`SessionError::Closed`].
     async fn inventory(&self) -> Result<Inventory, SessionError> {
         Ok(Inventory::default())
+    }
+
+    /// The slash commands and skills the conversation answers, with what
+    /// each says of itself ([`Commands`] lists the parts). Asked during a
+    /// turn, a host's job ([`SessionHandle::with`](crate::SessionHandle::with))
+    /// or an idle tick, it answers when that ends, as
+    /// [`inventory`](Self::inventory) does. Default: an empty one, for a
+    /// backend that answers no commands; a backend that wraps another
+    /// forwards it.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Closed`].
+    async fn commands(&self) -> Result<Commands, SessionError> {
+        Ok(Commands::default())
     }
 
     /// Ask the conversation's model `question` beside the conversation,

@@ -173,10 +173,12 @@ impl ModelAliases {
         ResolvedAliases(aliases.map(now).collect())
     }
 
-    /// The spec `name` runs on now over `models`, as
-    /// [`resolved`](Self::resolved) finds it for each alias: its
-    /// [`model_spec_for`](ModelResolver::model_spec_for), where `models`
-    /// also resolves it.
+    /// The spec `name` runs on now over `models`, what `/model <name>`
+    /// switches to and [`resolved`](Self::resolved) finds for each alias:
+    /// its [`model_spec_for`](ModelResolver::model_spec_for), where
+    /// `models` also resolves it. It may block as both do (a key read);
+    /// [`peek_model_spec_for`](ModelResolver::peek_model_spec_for) tells it without,
+    /// where it can.
     ///
     /// # Errors
     ///
@@ -259,13 +261,6 @@ impl ResolvedAliases {
     /// Each alias with its spec, or why it cannot be used, by name.
     pub fn iter(&self) -> impl Iterator<Item = (&Alias, &Result<String, ModelError>)> {
         self.0.iter().map(|(a, now)| (a, now))
-    }
-
-    /// The names of the aliases that can be used now, by name.
-    pub fn usable(&self) -> impl Iterator<Item = &str> {
-        self.iter()
-            .filter(|(_, now)| now.is_ok())
-            .map(|(a, _)| a.name())
     }
 }
 

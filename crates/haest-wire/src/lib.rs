@@ -143,6 +143,7 @@ mod words;
 
 mod ask;
 mod codes;
+mod commands;
 mod envelope;
 mod frames;
 mod given_back;
@@ -160,6 +161,7 @@ pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
     RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
 };
+pub use commands::{CommandFrom, CommandInfo, Commands, SkillInfo, SkillSource};
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{
     Access, Answerer, ApprovalAsk, ApprovalAuto, CompactTrigger, Compacted, Hello, Level, Origin,
@@ -167,7 +169,7 @@ pub use frames::{
 };
 pub use given_back::GivenBack;
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
-pub use inventory::{Inventory, McpServerInfo, McpState};
+pub use inventory::{AliasInfo, Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};
 pub use side::{SideAnswer, SideExchange};

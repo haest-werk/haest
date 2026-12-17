@@ -18,6 +18,7 @@ use haest_core::{Tools, error::BoxError, tool::ToolContext};
 pub use self::exit::EXIT_PLAN_TOOL;
 use self::exit::{ExitPlan, Switch};
 use crate::{
+    CommandHelp,
     api::{Before, Mod, ModToolCall},
     env::ModEnv,
 };
@@ -175,6 +176,15 @@ impl Mod for PlanMod {
 
     fn commands(&self) -> Vec<String> {
         vec![PLAN_COMMAND.into()]
+    }
+
+    fn command_help(&self, name: &str) -> Option<CommandHelp> {
+        (name == PLAN_COMMAND).then(|| {
+            CommandHelp::new(
+                "Plan mode: haest reads and plans, and changes nothing until /plan off",
+            )
+            .with_args("[what to plan] | off")
+        })
     }
 
     /// [`EXIT_PLAN_TOOL`] while plan mode is on, nothing else ever, and to

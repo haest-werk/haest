@@ -17,10 +17,11 @@ use haest_core::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    CommandOutcome, Mods,
+    CommandOutcome, Mods, bare,
     call::{INTERRUPTED, Judged},
 };
 use crate::{
+    CommandHelp,
     api::{Before, Mod, ModToolCall, Step, TurnEnd},
     env::ModEnv,
 };
@@ -154,6 +155,13 @@ impl Mod for Mods {
 
     fn commands(&self) -> Vec<String> {
         Mods::commands(self)
+    }
+
+    /// What the slash command `name` (with or without its `/`) says of
+    /// itself, asked of the mod that runs it (the later one, when two
+    /// answer it); None when that mod says nothing, or no mod answers it.
+    fn command_help(&self, name: &str) -> Option<CommandHelp> {
+        self.command_owner(name)?.command_help(bare(name))
     }
 
     /// A command none of its mods answers any more (they changed since the

@@ -174,6 +174,14 @@ fn start_models(
 /// Needs a tokio runtime: the session file's writer, the servers and the
 /// background jobs run on it.
 ///
+/// It may block the thread it runs on: it resolves the model it starts on,
+/// the `subagent_model` setting's, and with `agents` on every model alias
+/// (the Agent tool names the ones a subagent can run on), which builds
+/// their providers; a key source may run a key command for each, up to
+/// its timeout ([`KeySource::key`](haest_core::KeySource::key): haest-config's
+/// `Keys` waits 30 seconds by default). A host whose keys come from
+/// commands calls it where such a wait is fine.
+///
 /// # Errors
 ///
 /// Whatever can fail does so before any MCP server or mod starts, and before
@@ -266,6 +274,9 @@ where
         facts,
         fs.clone(),
     );
+    // The model it starts on (a resume's saved one) from here on, before
+    // anything reads it: the subagents' aliases are found on it (below).
+    hooks.set_model_spec(&model);
     let s = hooks.settings();
     if summary_shows_nothing {
         hooks.warn(&format!(
@@ -421,7 +432,7 @@ where
         (Some(loops), Some(durable)) => Some(loops.with_records(durable.run_store())),
         (loops, _) => loops,
     };
-    let subagents = RuntimeParent {
+    let parent = RuntimeParent {
         hooks: hooks.clone(),
         deps: shared.clone(),
         tools: wrapped.clone(),
@@ -432,8 +443,11 @@ where
         fs: fs.clone(),
         aliases: aliases.clone(),
         usable: Mutex::default(),
+    };
+    if s.agents {
+        parent.find_usable_aliases();
     }
-    .hub();
+    let subagents = parent.hub();
     // A subagent's background job tells that subagent of its end while it runs.
     if let Some(jobs) = &jobs {
         jobs.set_subagents(&subagents);
@@ -527,7 +541,6 @@ where
         agent.replace_history(history);
         agent.hold_open_calls();
     }
-    hooks.set_model_spec(agent.model_spec());
     hooks.set_effort(agent.effort());
     if resumed {
         record_given(&hooks, &agent, &opts);

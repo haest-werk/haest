@@ -279,6 +279,7 @@ mod anvil;
 mod api;
 mod approval;
 mod ask;
+mod command_help;
 #[cfg(test)]
 mod conversation_tests;
 mod decision;
@@ -352,6 +353,7 @@ pub use approval::{
     ApprovalMod, AutoJudge, AutoJudgeRef, BashVerdict, SHELL_TOOLS, irreversible_reason,
 };
 pub use ask::{ApprovalDecision, ApprovalRequest};
+pub use command_help::CommandHelp;
 pub use decision::{Compact, ModelAfterDecision, ModelBeforeDecision, TurnEndDecision};
 pub use decorate::{ModSystemPrompt, ModTools};
 pub use env::{ModEnv, ModUi, ModUiRef};

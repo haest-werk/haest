@@ -324,6 +324,8 @@ mod code_agents;
 mod code_background;
 mod code_catalog;
 #[cfg(feature = "session")]
+mod command_list;
+#[cfg(feature = "session")]
 mod compact_controls;
 #[cfg(feature = "session")]
 mod compacting;
@@ -338,6 +340,8 @@ mod hooks;
 mod idle;
 #[cfg(feature = "session")]
 mod inventory;
+#[cfg(feature = "session")]
+mod inventory_keys;
 #[cfg(feature = "session")]
 mod jobs_wire;
 mod kept_subagents;

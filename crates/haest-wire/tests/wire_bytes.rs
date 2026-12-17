@@ -4,10 +4,11 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, CompactTrigger, Compacted,
-    Control, Envelope, Framer, Hello, Inbound, Inventory, JobEnd, JobEnded, JobInfo, Level,
-    McpServerInfo, McpState, Origin, Outbound, Path, Question, Reply, Request, Snapshot, State,
-    SubagentStarted, TaskInfo, TaskState, UnknownWord, decode,
+    Access, AliasInfo, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, CommandFrom,
+    CommandInfo, Commands, CompactTrigger, Compacted, Control, Envelope, Framer, Hello, Inbound,
+    Inventory, JobEnd, JobEnded, JobInfo, Level, McpServerInfo, McpState, Origin, Outbound, Path,
+    Question, Reply, Request, SkillInfo, SkillSource, Snapshot, State, SubagentStarted, TaskInfo,
+    TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -125,6 +126,7 @@ fn every_request_is_the_line_it_was() {
             Request::Inventory,
             r#"{"v":1,"id":"r1","type":"inventory"}"#,
         ),
+        (Request::Commands, r#"{"v":1,"id":"r1","type":"commands"}"#),
         (
             Request::Events {
                 after: 5,
@@ -422,6 +424,12 @@ fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
     if read.as_ref().ok() != Some(&McpState::Failed) {
         misread.push(format!("{inventory}\n  read {read:?}"));
     }
+    let commands = r#"{"commands":[{"name":"x","from":"script"}],"skills":[{"name":"y","source":"team","description":"","userInvocable":true,"modelInvocable":true}]}"#;
+    let read = serde_json::from_str::<Commands>(commands)
+        .map(|c| (c.commands[0].from, c.skills[0].source));
+    if read.as_ref().ok() != Some(&(CommandFrom::Mod, SkillSource::Project)) {
+        misread.push(format!("{commands}\n  read {read:?}"));
+    }
     let turns = [
         r#"{"v":1,"id":"r1","type":"turn","text":"hi","origin":"cron"}"#,
         r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"h","text":"hi","origin":"cron"}"#,
@@ -595,6 +603,12 @@ fn every_word_is_the_word_it_was() {
     word(TaskState::Pending, "pending");
     word(TaskState::InProgress, "in_progress");
     word(TaskState::Completed, "completed");
+    word(CommandFrom::Haest, "haest");
+    word(CommandFrom::Mod, "mod");
+    word(SkillSource::User, "user");
+    word(SkillSource::Project, "project");
+    word(SkillSource::Plugin, "plugin");
+    word(SkillSource::Builtin, "builtin");
 }
 
 /// A word a type does not know is refused the same way as text and as JSON.
@@ -733,4 +747,58 @@ fn the_inventory_is_the_json_it_is() {
         &offered,
         r#"{"version":"0.9.0","tools":["Read"],"commands":["model","plan"],"skills":["review"],"agents":[],"mcpServers":[{"name":"echo","status":"connected"},{"name":"broken","status":"failed","error":"spawn /no/such/program"}],"anvil":["choice","input"]}"#,
     );
+}
+
+/// The `commands` reply: camelCase keys, `from` and `source` as words, a
+/// command's `about` and `args` only when it says them, a skill's `plugin`,
+/// `argumentHint` and `allowedTools` only when it has them, its `path`
+/// only when it has a file; both invocation flags always.
+#[test]
+fn the_commands_are_the_json_they_are() {
+    let offered = Commands::new(
+        [
+            CommandInfo::new("model", CommandFrom::Haest)
+                .with_about("Switch the model")
+                .with_args("<spec|alias>"),
+            CommandInfo::new("compact", CommandFrom::Haest).with_about("Summarize"),
+            CommandInfo::new("wave", CommandFrom::Mod),
+        ],
+        [
+            SkillInfo::new("p:x", SkillSource::Plugin, "does x")
+                .with_plugin("p")
+                .with_argument_hint("<file>")
+                .with_allowed_tools(["Read"])
+                .with_path("/abs/SKILL.md"),
+            SkillInfo::new("tidy", SkillSource::Builtin, "")
+                .with_user_invocable(false)
+                .with_model_invocable(true),
+        ],
+    );
+    pinned(
+        &offered,
+        r#"{"commands":[{"name":"model","about":"Switch the model","args":"<spec|alias>","from":"haest"},{"name":"compact","about":"Summarize","from":"haest"},{"name":"wave","from":"mod"}],"skills":[{"name":"p:x","source":"plugin","plugin":"p","description":"does x","userInvocable":true,"modelInvocable":true,"argumentHint":"<file>","allowedTools":["Read"],"path":"/abs/SKILL.md"},{"name":"tidy","source":"builtin","description":"","userInvocable":false,"modelInvocable":true}]}"#,
+    );
+    pinned(&Commands::default(), r#"{"commands":[],"skills":[]}"#);
+}
+
+/// The model aliases, last, only when there are some: each one's spec only
+/// when it runs on one, `user` only for the user's own. An inventory
+/// without them (an older haest's) reads as none.
+#[test]
+fn the_inventorys_aliases_are_the_json_they_are() {
+    let mut offered = Inventory::new("0.9.0");
+    offered.aliases = vec![
+        AliasInfo::new("opus", Some("openrouter:anthropic/claude-opus-5.5".into())),
+        AliasInfo::new("mine", Some("opencode-go:glm-5.4".into())).with_user(true),
+        AliasInfo::new("fugu", None),
+    ];
+    pinned(
+        &offered,
+        r#"{"version":"0.9.0","tools":[],"commands":[],"skills":[],"agents":[],"mcpServers":[],"aliases":[{"name":"opus","spec":"openrouter:anthropic/claude-opus-5.5"},{"name":"mine","spec":"opencode-go:glm-5.4","user":true},{"name":"fugu"}]}"#,
+    );
+    let older =
+        r#"{"version":"0.9.0","tools":[],"commands":[],"skills":[],"agents":[],"mcpServers":[]}"#;
+    let read: Inventory = serde_json::from_str(older).unwrap();
+    assert!(read.aliases.is_empty());
+    assert_eq!(serde_json::to_string(&read).unwrap(), older);
 }

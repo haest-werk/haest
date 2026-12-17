@@ -129,6 +129,25 @@ async fn the_inventory_request_is_answered_with_the_session_s_inventory() {
     );
 }
 
+/// `commands` is answered with the session's commands and skills, on a
+/// connection that may only watch too: it changes nothing.
+#[tokio::test]
+async fn the_commands_request_is_answered_with_the_session_s_commands() {
+    let (s, _) = session(&answers(&[]), hub());
+    let mut peer = Peer::attach(s.clone(), Grant::watch(Origin::Human), Start::default());
+    peer.send(json!({"v": 1, "id": "c", "type": "commands"}))
+        .await;
+    let reply = peer.reply("c").await.pop().unwrap();
+    s.close().await;
+    assert_eq!(reply["ok"], true, "{reply}");
+    let offered: haest_wire::Commands = serde_json::from_value(reply["result"].clone()).unwrap();
+    assert_eq!(
+        offered,
+        haest_wire::Commands::default(),
+        "a bare agent answers none"
+    );
+}
+
 /// A message to a subagent is whose its connection's turns are, never more:
 /// a person's connection relays an agent's as an agent's, and an agent's
 /// connection that says it is a person's is still an agent's.

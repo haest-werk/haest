@@ -299,6 +299,30 @@ pub trait ModelResolver: Send + Sync {
         let _ = current;
         Ok(name.to_owned())
     }
+
+    /// What [`model_spec_for`](Self::model_spec_for) gives for `name`, by
+    /// what the resolver already knows from its last try of each provider,
+    /// told without side effects: no provider is built, no key is asked
+    /// for, nothing blocks. A key that changed since a try (one that
+    /// appeared, or went) is seen only by the next `model_spec_for`. For a
+    /// peer that only looks (a model picker), never for a switch.
+    ///
+    /// `Ok(Some(spec))`: the spec it picks. `Ok(None)`: it cannot tell
+    /// without trying a provider. The default knows nothing and gives
+    /// `Ok(None)`: a resolver that knows names overrides both.
+    ///
+    /// # Errors
+    ///
+    /// The [`ModelError`] `model_spec_for` would fail with, by what it
+    /// knows.
+    fn peek_model_spec_for(
+        &self,
+        name: &str,
+        current: Option<&str>,
+    ) -> Result<Option<String>, ModelError> {
+        let _ = (name, current);
+        Ok(None)
+    }
 }
 
 impl<F> ModelResolver for F

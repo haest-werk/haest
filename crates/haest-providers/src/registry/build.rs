@@ -92,13 +92,16 @@ impl ProviderRegistry {
             "openrouter" => Options::Compat(Box::new(openrouter_options(keys, shared)?)),
             "mistral" => Options::Compat(Box::new(mistral_options(keys)?)),
             "paperinstruments" => Options::Compat(Box::new(paper_instruments_options(keys)?)),
-            _ => {
-                return Err(ModelError::UnknownProvider {
-                    provider: name.into(),
-                    known: self.names(),
-                });
-            }
+            _ => return Err(self.unknown(name)),
         })
+    }
+
+    /// `name` is no provider here: the error that lists the ones there are.
+    pub(super) fn unknown(&self, name: &str) -> ModelError {
+        ModelError::UnknownProvider {
+            provider: name.into(),
+            known: self.names(),
+        }
     }
 }
 

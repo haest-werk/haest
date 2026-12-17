@@ -96,8 +96,9 @@ pub(crate) fn names(aliases: &Aliases) -> Vec<String> {
 }
 
 /// Every name a misspelling may have meant: the aliases, then the model ids
-/// (without their provider or vendor). An id with a `:` in it
-/// (`muse-ember-1.1:free`) is left out: typed, it reads as a spec.
+/// (without their provider or vendor). An id with a `:` in it (an
+/// OpenRouter variant such as `x:free`, which the daily sweep may bring
+/// back) is left out: typed, it reads as a spec of the provider `x`.
 pub(crate) fn words(catalog: &Catalog, aliases: &Aliases) -> Vec<String> {
     let ids = catalog.models().map(|r| short_id(&r.spec).to_owned());
     let ids = ids.filter(|id| !id.contains(':'));
@@ -163,5 +164,53 @@ fn newest(a: &ModelInfo, b: &ModelInfo) -> Ordering {
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
+    }
+}
+
+/// The rules on hand-made rows, so a sweep that rewrites models.json never
+/// turns them red.
+#[cfg(test)]
+mod tests {
+    use haest_core::catalog::{ModelGroup, ModelInfo};
+
+    use super::{Aliases, ordered, words};
+    use crate::Catalog;
+
+    fn row(spec: &str, generation: Option<f64>) -> ModelInfo {
+        let mut row = ModelInfo::new(spec, 1);
+        row.generation = generation;
+        row
+    }
+
+    /// The newest generation first, before the provider order (anthropic
+    /// is haest's first); a row without a generation after every numbered
+    /// one; within a generation, the provider order.
+    #[test]
+    fn generation_outranks_the_provider_and_a_row_without_one_goes_last() {
+        let rows = [
+            row("anthropic:m", None),
+            row("zeta:m-1", Some(1.0)),
+            row("anthropic:m-1", Some(1.0)),
+            row("zeta:m-1.1", Some(1.1)),
+        ];
+        let specs = ordered(&Aliases::default(), None, rows.iter().collect());
+        assert_eq!(
+            specs,
+            ["zeta:m-1.1", "anthropic:m-1", "zeta:m-1", "anthropic:m"]
+        );
+    }
+
+    /// A near miss is a name the user can type back: an OpenRouter variant
+    /// id (`x:free`) would read as a spec of the provider `x`.
+    #[test]
+    fn a_variant_id_with_a_colon_is_never_a_near_miss() {
+        let rows = [
+            row("openrouter:vendor/x", None),
+            row("openrouter:vendor/x:free", None),
+        ];
+        let catalog = Catalog::new("openrouter:vendor/x", vec![ModelGroup::new("Vendor", rows)]);
+        let near = words(&catalog, &Aliases::default());
+        assert!(near.iter().any(|w| w == "x"), "{near:?}");
+        assert!(near.iter().all(|w| !w.contains(':')), "{near:?}");
     }
 }

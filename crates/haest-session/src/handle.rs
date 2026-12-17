@@ -453,7 +453,8 @@ where
     Box::new(f)
 }
 
-/// Each method is the handle's own.
+/// Each method is the handle's own, except [`commands`](Backend::commands),
+/// which the handle has only here.
 #[async_trait]
 impl<D: Driven> Backend for SessionHandle<D> {
     fn meta(&self) -> Meta {
@@ -490,6 +491,11 @@ impl<D: Driven> Backend for SessionHandle<D> {
 
     async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
         SessionHandle::inventory(self).await
+    }
+
+    /// [`Driven::commands`], on the driver.
+    async fn commands(&self) -> Result<haest_wire::Commands, SessionError> {
+        self.ask(Command::Commands).await
     }
 
     async fn side_question(

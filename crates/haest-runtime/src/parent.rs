@@ -60,29 +60,58 @@ pub(crate) struct RuntimeParent {
     /// The model aliases: the Agent tool's `model` names the ones a
     /// subagent can run on now.
     pub(crate) aliases: ModelAliases,
-    /// The usable aliases' names, and the aliases they were found for.
-    pub(crate) usable: Mutex<Option<(Vec<Alias>, Vec<String>)>>,
+    /// Each alias, as the Agent tool was last listed with it, and whether
+    /// the tool names it.
+    pub(crate) usable: Mutex<Vec<(Alias, bool)>>,
 }
 
 impl RuntimeParent {
-    /// The aliases a subagent can run on now, by name: found once, and
-    /// again only after the aliases change (`/alias`). The Agent tool is
-    /// listed before every model call, and its text stays the same from
-    /// call to call: no resolving each time, and a key that fails for a
-    /// moment does not move the cached prompt.
+    /// The aliases a subagent can run on now, found the one time: each
+    /// resolved on the model a subagent starts on, which builds its
+    /// providers and asks for their keys (a key command may block until its
+    /// timeout). The build does it with subagents on, so no listing of the
+    /// Agent tool (an inventory a peer asks among them) is ever the first.
+    pub(crate) fn find_usable_aliases(&self) {
+        let (current, _) = self.default_model();
+        let resolved = (self.aliases).resolved(self.deps.models().as_ref(), Some(&current));
+        let found = resolved.iter().map(|(a, now)| (a.clone(), now.is_ok()));
+        *self.usable.lock().unwrap_or_else(PoisonError::into_inner) = found.collect();
+    }
+
+    /// The aliases the Agent tool names, by name: those found usable at
+    /// build ([`find_usable_aliases`](Self::find_usable_aliases)), each kept
+    /// named while it is unchanged. When the aliases change (`/alias`,
+    /// `/unalias`), every alias not kept named is told from what the models
+    /// already know
+    /// ([`peek_model_spec_for`](haest_core::ModelResolver::peek_model_spec_for)),
+    /// named unless that says no provider here serves it (one it cannot
+    /// tell about is named: a call on it fails with the reason); so one
+    /// found unusable before is named again once a `/model` has found its
+    /// key. The tool is listed before every model call and in every
+    /// inventory a peer asks, so listing it never builds a provider or asks
+    /// for a key. Its text stays the same from call to call while the
+    /// aliases do, and a key that fails for a moment does not move the
+    /// cached prompt.
     fn usable_aliases(&self) -> Vec<String> {
         let aliases = self.aliases.aliases();
         let mut usable = self.usable.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((was, names)) = &*usable
-            && *was == aliases
-        {
-            return names.clone();
+        if !usable.iter().map(|(was, _)| was).eq(&aliases) {
+            let ((current, _), models) = (self.default_model(), self.deps.models());
+            let named = |a: &Alias| match usable.iter().find(|(was, _)| was == a) {
+                Some((_, true)) => true,
+                _ => (models.peek_model_spec_for(a.name(), Some(&current))).is_ok(),
+            };
+            // Collected first: `named` reads the list it replaces.
+            let now = (aliases.into_iter())
+                .map(|a| {
+                    let named = named(&a);
+                    (a, named)
+                })
+                .collect();
+            *usable = now;
         }
-        let (current, _) = self.default_model();
-        let resolved = (self.aliases).resolved(self.deps.models().as_ref(), Some(&current));
-        let names: Vec<String> = resolved.usable().map(str::to_owned).collect();
-        *usable = Some((aliases, names.clone()));
-        names
+        let named = usable.iter().filter(|(_, named)| *named);
+        named.map(|(a, _)| a.name().to_owned()).collect()
     }
 
     /// The hub, capped by the settings' `subagents` (how deep they nest, how

@@ -307,11 +307,20 @@ pub trait Driven: Send + 'static {
         None
     }
 
-    /// What it has to offer a peer that shows it: its tools, slash
-    /// commands, skills, subagent kinds and MCP servers. Asked between
-    /// turns. Default: an empty one.
+    /// What it has to offer a peer that shows it
+    /// ([`Inventory`](haest_wire::Inventory) lists the parts). Asked
+    /// between turns, on the session's driver: it must not block. Default:
+    /// an empty one.
     fn inventory(&self) -> haest_wire::Inventory {
         haest_wire::Inventory::default()
+    }
+
+    /// The slash commands and skills it answers, with what each says of
+    /// itself ([`Commands`](haest_wire::Commands) lists the parts). Asked
+    /// between turns, on the session's driver: it must not block. Default:
+    /// an empty one.
+    fn commands(&self) -> haest_wire::Commands {
+        haest_wire::Commands::default()
     }
 
     /// The messages, oldest first.
