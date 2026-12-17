@@ -58,8 +58,8 @@ impl Keys {
 /// With subagents on (the Agent tool, listed in an inventory, names the
 /// aliases a subagent can run on), an inventory asks for no key, before
 /// and after `/alias` and `/unalias` change the aliases; the Agent tool
-/// names the alias set, and a haest alias a user alias hid is named again
-/// once the user's goes. A provider a `/model` found without its key is
+/// names the alias set, and an alias taken away is named no more (haest
+/// has none of its own to show again). A provider a `/model` found without its key is
 /// passed over as `/model` passes it over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
@@ -95,11 +95,10 @@ async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     crate::alias::unalias(&rt, "haiku").await;
     let before = keys.asks();
     let offered = crate::inventory::of(&rt);
-    assert!(offered.aliases.iter().all(|a| a.name != "x"));
-    let haiku = offered.aliases.iter().find(|a| a.name == "haiku").unwrap();
-    assert!(!haiku.user, "haest's haiku again");
+    let gone = |name: &str| offered.aliases.iter().all(|a| a.name != name);
+    assert!(gone("x") && gone("haiku"), "haest has none to show again");
     assert!(!agent_names(&rt, "x"));
-    assert!(agent_names(&rt, "haiku"), "haest's haiku named again");
+    assert!(!agent_names(&rt, "haiku"));
     keys.none_since(before);
     rt.shut_down().await;
 }

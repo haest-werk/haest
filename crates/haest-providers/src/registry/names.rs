@@ -36,15 +36,22 @@ impl ModelResolver for ProviderRegistry {
     ///
     /// use haest_core::ModelError;
     /// use haest_core::ModelResolver;
-    /// use haest_providers::ProviderRegistry;
+    /// use haest_providers::{ModelAliases, ModelSelector, ProviderRegistry};
     ///
+    /// # fn main() -> Result<(), haest_core::error::BoxError> {
+    /// // haest has no aliases of its own: the user's `haiku`.
+    /// let aliases = ModelAliases::new();
+    /// aliases.set_selector_alias("haiku", ModelSelector::new("anthropic").with_tier("haiku"))?;
     /// // Only an OpenRouter key: haiku is Haiku over OpenRouter.
     /// let keys = HashMap::from([("OPENROUTER_API_KEY".to_string(), "sk-or-...".to_string())]);
-    /// let registry = ProviderRegistry::new(keys);
+    /// let registry = ProviderRegistry::new(keys).with_aliases(aliases);
     /// assert_eq!(registry.model_spec_for("haiku", None)?, "openrouter:anthropic/claude-haiku-5.5");
+    /// // A model id needs no alias.
+    /// assert_eq!(registry.model_spec_for("claude-haiku-5-5", None)?, "openrouter:anthropic/claude-haiku-5.5");
     /// assert_eq!(registry.model_spec_for("anthropic:claude-haiku-5-5", None)?, "anthropic:claude-haiku-5-5");
     /// assert!(matches!(registry.model_spec_for("hiaku", None), Err(ModelError::UnknownModel { .. })));
-    /// # Ok::<(), ModelError>(())
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// # Errors

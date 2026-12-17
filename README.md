@@ -102,12 +102,15 @@ The default model is `openrouter:anthropic/claude-sonnet-5.5`. `-m` picks anothe
 (`-m anthropic:claude-haiku-5-5`), `-e` sets its reasoning effort (`-e low`), and
 `haest models` lists the models haest knows, with their windows and prices.
 
-`-m` also takes an alias: `-m haiku`, `-m opus`, `-m glm`, `-m ergo`. An alias is the
-newest model of its kind, on the first provider you have a key for: Anthropic's own
-API before OpenRouter, and before a providers.json entry such as `opencode-go`. A model
-id without its provider works the same way (`-m glm-5.4`). `haest models --aliases`
-lists every alias and what it runs on for you now. Add your own, or change which
-provider goes first:
+haest has no model aliases until you adopt the ones it proposes or write your own.
+`haest models aliases --adopt` writes the proposed ones (`haiku`, `opus`, `glm`,
+`ergo` and more) into your config.toml; `--dry-run` shows them first, and one you
+already have is kept unless you add `--overwrite`. Then `-m` takes an alias: `-m haiku`
+is the newest Haiku, on the first provider you have a key for: Anthropic's own API
+before OpenRouter, and before a providers.json entry such as `opencode-go`. A model
+id without its provider needs no alias (`-m glm-5.4`). `haest models aliases` lists
+every alias and what it runs on for you now. Write your own, or change which provider
+goes first:
 
 ```toml
 provider_order = ["opencode-go"]          # before haest's own order
@@ -115,7 +118,12 @@ provider_order = ["opencode-go"]          # before haest's own order
 [model_aliases]
 fast = "anthropic:claude-haiku-5-5"
 big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"]   # best first
+carbon = { family = "google", tier = "carbon" }   # the newest Gemini Carbon
 ```
+
+`haest models update` downloads a newer model catalog (new models, prices, context
+windows) without a new haest, shows what it changes, and every haest runs on it from
+its next start; `--dry-run` only shows. haest never downloads one on its own.
 
 The banner has haest's mascot beside it: a chestnut horse or a chess knight, picked
 at random each start. Now and then something else shows up.

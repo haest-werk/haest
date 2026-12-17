@@ -3,8 +3,9 @@
 //! ([`ProviderRegistry`](crate::ProviderRegistry)'s
 //! [`model_spec_for`](haest_core::ModelResolver::model_spec_for)).
 
-mod builtin;
 mod pick;
+mod selector;
+mod shown;
 #[cfg(test)]
 mod tests;
 
@@ -13,12 +14,14 @@ use std::{
     sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
-use haest_core::{
-    error::report,
-    provider::{ModelError, ModelResolver, parse_model_spec},
-};
+use haest_core::provider::{ModelError, ModelResolver, parse_model_spec};
 
-pub(crate) use pick::{Aliases, candidates, words};
+pub(crate) use pick::{Aliases, alias_specs, candidates, words};
+pub use selector::ModelSelector;
+pub use shown::{Alias, AliasError, ResolvedAliases};
+
+use pick::Target;
+use shown::checked_name;
 
 use crate::Catalog;
 
@@ -31,19 +34,23 @@ use crate::Catalog;
 /// entry names; an entry that names none can always be used) is the one
 /// the alias stands for.
 ///
-/// - **haest's own** (`haiku`, `sonnet`, `opus`, `fable`, `sol`, `grok`,
-///   `glm`, `kimi`, `ergo`, ... : [`ModelAliases::aliases`] lists them)
-///   each name a family and a tier of the [`Catalog`]: the
-///   newest generation of it, so an alias follows a new model the day its
-///   row lands. Its specs are every catalog row of that model, best first:
-///   the newest generation, then the provider the conversation is on, then
-///   the provider order.
-/// - **The user's** ([`set_alias`](Self::set_alias)) name specs in the
-///   user's own order of preference (after the provider the conversation is
-///   on). One with the name of one of haest's replaces it.
-/// - **A model id** the catalog has (`glm-5.4`, `claude-haiku-5-5`,
-///   `anthropic/claude-haiku-5.5`), without its provider, is a name too:
-///   that model on each provider that serves it.
+/// haest has no aliases of its own: every one is the host's (the user's
+/// `[model_aliases]`, `/alias`). It publishes a proposal of them,
+/// `catalog/aliases.json`, which `haest models aliases --adopt` writes into
+/// the user's config.toml. An alias names either:
+///
+/// - **specs** ([`set_alias`](Self::set_alias)), in the user's own order of
+///   preference (after the provider the conversation is on); or
+/// - **a family and a tier** of the [`Catalog`]
+///   ([`set_selector_alias`](Self::set_selector_alias)): the newest
+///   generation of it, so the alias follows a new model the day its row
+///   lands. Its specs are every catalog row of that model, best first: the
+///   newest generation, then the provider the conversation is on, then the
+///   provider order.
+///
+/// **A model id** the catalog has (`glm-5.4`, `claude-haiku-5-5`,
+/// `anthropic/claude-haiku-5.5`), without its provider, is a name too, with
+/// no alias: that model on each provider that serves it.
 ///
 /// The provider order ([`set_provider_order`](Self::set_provider_order))
 /// lists the providers to prefer, best first; the rest follow in haest's
@@ -57,15 +64,17 @@ use crate::Catalog;
 ///
 /// ```
 /// use haest_core::error::BoxError;
-/// use haest_providers::ModelAliases;
+/// use haest_providers::{ModelAliases, ModelSelector};
 ///
 /// # fn main() -> Result<(), BoxError> {
 /// let aliases = ModelAliases::new();
+/// assert!(aliases.alias("haiku").is_none(), "haest has none of its own");
 /// aliases.set_provider_order(["openrouter"]);
 /// aliases.set_alias("fast", ["anthropic:claude-haiku-5-5", "openrouter:anthropic/claude-haiku-5.5"])?;
 /// let fast = aliases.alias("fast").ok_or("no fast")?;
 /// assert_eq!(fast.specs()[0], "anthropic:claude-haiku-5-5");
-/// // haest's own: Haiku on every provider, OpenRouter first as ordered.
+/// // A family and tier: Haiku on every provider, OpenRouter first as ordered.
+/// aliases.set_selector_alias("haiku", ModelSelector::new("anthropic").with_tier("haiku"))?;
 /// let haiku = aliases.alias("haiku").ok_or("no haiku")?;
 /// assert_eq!(haiku.specs()[0], "openrouter:anthropic/claude-haiku-5.5");
 /// assert!(aliases.remove_alias("fast"));
@@ -80,7 +89,7 @@ pub struct ModelAliases(
 );
 
 impl ModelAliases {
-    /// haest's own aliases, none of the user's, haest's provider order.
+    /// No aliases, haest's provider order.
     pub fn new() -> Self {
         Self::default()
     }
@@ -92,7 +101,7 @@ impl ModelAliases {
     }
 
     /// Make `name` stand for `specs`, best first, on every clone; it
-    /// replaces a user alias of that name and hides one of haest's.
+    /// replaces an alias of that name.
     ///
     /// # Errors
     ///
@@ -103,10 +112,7 @@ impl ModelAliases {
         name: impl Into<String>,
         specs: impl IntoIterator<Item = impl Into<String>>,
     ) -> Result<(), AliasError> {
-        let name = name.into();
-        if name.is_empty() || name.contains(|c: char| c == ':' || c.is_whitespace()) {
-            return Err(AliasError::BadName { name });
-        }
+        let name = checked_name(name.into())?;
         let specs: Vec<String> = specs.into_iter().map(Into::into).collect();
         if specs.is_empty() {
             return Err(AliasError::NoSpecs { name });
@@ -115,17 +121,42 @@ impl ModelAliases {
             let spec = spec.clone();
             return Err(AliasError::BadSpec { name, spec });
         }
+        self.insert(name, Target::Specs(specs));
+        Ok(())
+    }
+
+    /// Make `name` stand for the newest generation of `selector`'s family
+    /// and tier in the [`Catalog`], on every clone; it replaces an alias of
+    /// that name.
+    ///
+    /// # Errors
+    ///
+    /// [`AliasError`] when `name` is empty or has a `:` or a space in it, or
+    /// the selector's family or tier is empty: then nothing changes.
+    pub fn set_selector_alias(
+        &self,
+        name: impl Into<String>,
+        selector: ModelSelector,
+    ) -> Result<(), AliasError> {
+        let name = checked_name(name.into())?;
+        if !selector.is_named() {
+            return Err(AliasError::EmptySelector { name });
+        }
+        self.insert(name, Target::Selector(selector));
+        Ok(())
+    }
+
+    fn insert(&self, name: String, target: Target) {
         let mut inner = self.write();
         // One alias a name, whatever its case: `FAST` replaces `fast`.
         if let Some(was) = pick::user_name(&inner, &name).cloned() {
             inner.user.remove(&was);
         }
-        inner.user.insert(name, specs);
-        Ok(())
+        inner.user.insert(name, target);
     }
 
-    /// Take the user's alias `name` away on every clone (one of haest's of
-    /// that name shows again). False when the user has none by that name.
+    /// Take the alias `name` away on every clone. False when there is none
+    /// by that name.
     pub fn remove_alias(&self, name: &str) -> bool {
         let mut inner = self.write();
         let Some(name) = pick::user_name(&inner, name).cloned() else {
@@ -140,15 +171,11 @@ impl ModelAliases {
     pub fn alias(&self, name: &str) -> Option<Alias> {
         let inner = self.read();
         let specs = pick::alias_specs(Catalog::builtin(), &inner, name, None)?;
-        let user = pick::user_name(&inner, name);
-        Some(Alias {
-            name: user.map_or_else(|| name.to_ascii_lowercase(), Clone::clone),
-            user: user.is_some(),
-            specs,
-        })
+        let name = pick::user_name(&inner, name)?.clone();
+        Some(Alias { name, specs })
     }
 
-    /// Every alias, haest's and the user's, by name.
+    /// Every alias, by name.
     pub fn aliases(&self) -> Vec<Alias> {
         // The names first, the lock let go: `alias` takes it again.
         let names = pick::names(&self.read());
@@ -222,91 +249,4 @@ impl fmt::Debug for ModelAliases {
             .field("provider_order", &inner.order)
             .finish()
     }
-}
-
-/// One alias, as [`ModelAliases::alias`] shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Alias {
-    name: String,
-    user: bool,
-    specs: Vec<String>,
-}
-
-impl Alias {
-    /// Its name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Whether the user set it ([`ModelAliases::set_alias`]); false for
-    /// one of haest's own.
-    pub fn is_user(&self) -> bool {
-        self.user
-    }
-
-    /// The specs it may stand for, best first: the first a registry can
-    /// use is the one.
-    pub fn specs(&self) -> &[String] {
-        &self.specs
-    }
-}
-
-/// Every alias and what it stands for now, as [`ModelAliases::resolved`]
-/// found it. Shown, it is a line each: the name, the spec or why none can
-/// be used, and `(yours)` on the user's own.
-#[derive(Debug)]
-pub struct ResolvedAliases(Vec<(Alias, Result<String, ModelError>)>);
-
-impl ResolvedAliases {
-    /// Each alias with its spec, or why it cannot be used, by name.
-    pub fn iter(&self) -> impl Iterator<Item = (&Alias, &Result<String, ModelError>)> {
-        self.0.iter().map(|(a, now)| (a, now))
-    }
-}
-
-impl fmt::Display for ResolvedAliases {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let width = self
-            .0
-            .iter()
-            .map(|(a, _)| a.name().len())
-            .max()
-            .unwrap_or(0);
-        for (alias, now) in &self.0 {
-            let yours = if alias.is_user() { "  (yours)" } else { "" };
-            let now = match now {
-                Ok(spec) => spec.clone(),
-                Err(e) => format!("- {}", report(e)),
-            };
-            writeln!(f, "  {:<width$}  {now}{yours}", alias.name())?;
-        }
-        Ok(())
-    }
-}
-
-/// Why [`ModelAliases::set_alias`] refused an alias.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum AliasError {
-    /// The name is empty or has a `:` or a space in it (a spec is never an
-    /// alias).
-    #[error("alias name \"{name}\" must be one word without a `:`")]
-    BadName {
-        /// The name, as given.
-        name: String,
-    },
-    /// A spec it names is not `provider:model`.
-    #[error("alias \"{name}\": \"{spec}\" is not <provider>:<model>")]
-    BadSpec {
-        /// The alias.
-        name: String,
-        /// The spec, as given.
-        spec: String,
-    },
-    /// It names no spec at all.
-    #[error("alias \"{name}\" names no model")]
-    NoSpecs {
-        /// The alias.
-        name: String,
-    },
 }

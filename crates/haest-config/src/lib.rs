@@ -181,6 +181,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod aliases;
+mod catalog;
 mod error;
 mod fields;
 mod file;

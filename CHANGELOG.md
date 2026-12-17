@@ -15,7 +15,8 @@ terminal's question apart from an approval (Fixes, below).
 ### Added
 
 - Gemini 4 Argon is listed again (`openrouter:google/gemini-4-argon`, a 1M
-  window, efforts low, medium and high), with a built-in `argon` alias. The
+  window, efforts low, medium and high), with an `argon` alias in the
+  proposed aliases (`haest models aliases --adopt`). The
   December refresh dropped it for Carbon, but OpenRouter still serves it as
   Google's flagship reasoning model.
 - Cron jobs and durable loops (T184, PLAN D107). With `loops` on, the model
@@ -66,11 +67,14 @@ terminal's question apart from an approval (Fixes, below).
 
 - Model aliases (T70). `-m haiku`, `--model glm`, `/model opus`, the
   `subagent_model` setting and an Agent call's `model` take a short name
-  as well as a `provider:model` spec. haest's own aliases (`fable`, `opus`,
-  `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`,
-  `deepseek`, `qwen`, `ergo`, `ember` and more, `crates/haest-providers/catalog/aliases.json`)
-  each name the newest model of a family and tier in the catalog, on
-  every provider that serves it. A model id without its provider
+  as well as a `provider:model` spec. haest has no aliases of its own:
+  they are the user's, in `[model_aliases]` of config.toml, each either a
+  list of specs or a `{ family, tier }` selector that names the newest
+  model of that family and tier in the catalog, on every provider that
+  serves it. haest proposes a set (`fable`, `opus`, `sonnet`, `haiku`,
+  `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`, `deepseek`, `qwen`,
+  `ergo`, `ember` and more, `crates/haest-providers/catalog/aliases.json`);
+  `haest models aliases --adopt` writes them in. A model id without its provider
   (`glm-5.4`, `claude-haiku-5-5`) is a name too. A name becomes the spec
   of the first provider haest can use (it has the key: a built-in's, or
   the `apiKeyEnv` a providers.json entry names): the newest generation first, then the provider the conversation
@@ -109,9 +113,51 @@ terminal's question apart from an approval (Fixes, below).
     (`MemberRun::model_spec`). haest-runtime: the Agent tool's `model`
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
-    now; `haest models --aliases` lists only them.
+    now; `haest models aliases` lists only them.
   - Meta's Muse (T179): `ember` is Muse Ember, newest generation first
     (1.1, then the first); `spark` is Muse Spark Open.
+
+- A model catalog that updates without a new haest, and aliases adopted on
+  request. models.json carries a `revision` (its first key, 1 today).
+  `haest models update [--dry-run]` downloads models.json from the new
+  `catalog_url` setting (user scope only, since prices drive the spending
+  caps; default
+  `https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-providers/catalog`),
+  refuses one that does not parse, has no revision, lists no default
+  model or is not newer than the bundled one ("already at revision N"),
+  prints what it changes (rows added, dropped, changed in price, window,
+  efforts or input; aliases whose spec moves) and writes it atomically to
+  `<config dir>/catalog/models.json`. Every haest (cli, acp, gui) loads it
+  at start in place of the bundled catalog, whole, when its revision is
+  strictly greater; a tie or an older one keeps the bundled catalog. A file
+  there that cannot be read or parsed fails the load, naming the file and
+  both fixes (`haest models update`, or delete the directory) (RS-INT-11).
+  `haest models aliases --adopt [--overwrite] [--dry-run]` downloads the
+  proposed aliases (aliases.json at `catalog_url`), checks each, and writes
+  them into `[model_aliases]` of the user's config.toml as `{ family, tier
+  }`, every other line kept; an alias the user already has is kept and
+  listed unless `--overwrite`. Only these two commands use the network
+  (RS-PUB-15).
+  - haest-providers: `Catalog::revision`, `Catalog::bundled`,
+    `Catalog::builtin_source`, `Catalog::from_published`,
+    `Catalog::install` (a set-once override `Catalog::builtin` returns for
+    the rest of the process), `CatalogSource`, `CatalogChanges`,
+    `PublishedCatalogError`, `CatalogInstallError`; `ModelSelector`,
+    `ModelAliases::set_selector_alias`, `AliasError::EmptySelector`.
+  - haest-config: `Config::catalog_url`, `Config::DEFAULT_CATALOG_URL`,
+    `Config::catalog_file`, `Loader::with_downloaded_catalog` (on in
+    `Loader::standard`), `ConfigError::CatalogRead` and
+    `ConfigError::Catalog`; a `[model_aliases]` entry may be a
+    `{ family, tier }` table (tier optional).
+  - haest-runtime: `AliasFile` and `AliasFileError`, the config.toml
+    editor `/alias`, `/unalias` and `--adopt` share.
+  - haest-wire: `Inventory::catalog` (skipped when absent), a
+    `CatalogInfo` `{"revision", "source": "bundled" | "downloaded",
+    "groups"}` with the groups as models.json writes them, and
+    `CatalogSource`.
+  - haest-gui: loads the settings even with `--control-dir`, so it runs
+    on the downloaded catalog too, and says on stderr why a config does
+    not load (it said nothing).
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
@@ -1195,6 +1241,23 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest ships no model aliases. Builds since T70 resolved `haiku`,
+  `opus`, `glm` and the rest from aliases.json compiled in; now a name
+  that is neither a spec, a model id of the catalog nor one of the user's
+  `[model_aliases]` is refused, and the error says how to get them.
+  Migration: `haest models aliases --adopt` (writes the proposed ones
+  into config.toml), or write your own. An Agent call's `model: "haiku"`
+  is refused the same way until then.
+  - haest-providers: `Alias::is_user` is gone (every alias is the
+    user's); `ResolvedAliases` no longer marks one `(yours)`.
+  - haest-config: `ModelAliasTable::iter` is gone (an entry may be a
+    selector now, not only specs); `Config` has the field `catalog_url`.
+  - haest-core: `ModelError::UnknownModel` reads otherwise: it ends by
+    naming `haest models aliases --adopt`.
+  - haest-cli: `haest models --aliases` is `haest models aliases`.
+  - haest-runtime: the Agent tool's `model` parameter names no aliases
+    unless the user has some, so the tool list (and a cached prompt
+    prefix) moves when one is adopted.
 - haest-settings' `Settings` gains the field `loops` (T182, PLAN D106;
   `false` in `Settings::bare`): a struct literal without `..` names it.
 - haest-runtime: `Runtime::set_model_spec` takes a name too and returns

@@ -10,7 +10,7 @@ use haest_core::{
     fs::{Fs, MemFs},
     testing::{text_answer, tool_answer},
 };
-use haest_providers::{ModelAliases, ProviderRegistry};
+use haest_providers::{ModelAliases, ModelSelector, ProviderRegistry};
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -66,6 +66,20 @@ impl Provider for Model {
         self.calls.lock().unwrap().push((req.model, subagent));
         Box::pin(stream::once(async move { ProviderEvent::Done(answer) }))
     }
+}
+
+/// Claude's tiers and Grok as aliases of a family and tier, as a user who
+/// adopted haest's proposal has them: haest has none of its own.
+pub(super) fn claude_aliases() -> ModelAliases {
+    let aliases = ModelAliases::new();
+    for tier in ["haiku", "sonnet", "opus", "fable"] {
+        let claude = ModelSelector::new("anthropic").with_tier(tier);
+        aliases.set_selector_alias(tier, claude).unwrap();
+    }
+    aliases
+        .set_selector_alias("grok", ModelSelector::new("x-ai"))
+        .unwrap();
+    aliases
 }
 
 pub(super) fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
@@ -136,7 +150,7 @@ async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() 
         settings("sonnet", None),
         &model,
         &["openrouter"],
-        ModelAliases::new(),
+        claude_aliases(),
     )
     .await
     .unwrap();
@@ -185,7 +199,7 @@ async fn a_name_goes_to_the_provider_main_is_on_first() {
         settings(on_openrouter, None),
         &model,
         &["anthropic", "openrouter"],
-        ModelAliases::new(),
+        claude_aliases(),
     )
     .await
     .unwrap();
@@ -220,7 +234,7 @@ async fn the_agent_tool_names_the_aliases_a_subagent_can_run_on() {
         settings("anthropic:claude-opus-5-5", None),
         &model,
         &["anthropic"],
-        ModelAliases::new(),
+        claude_aliases(),
     )
     .await
     .unwrap();
@@ -265,7 +279,7 @@ async fn an_agent_calls_name_no_provider_serves_is_refused_to_the_model() {
         settings("anthropic:claude-opus-5-5", None),
         &model,
         &["anthropic"],
-        ModelAliases::new(),
+        claude_aliases(),
     )
     .await
     .unwrap();
@@ -283,7 +297,7 @@ async fn an_agent_calls_name_no_provider_serves_is_refused_to_the_model() {
 /// build; the settings hold the specs, so nothing later sees a name.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
-    let aliases = ModelAliases::new();
+    let aliases = claude_aliases();
     aliases
         .set_alias("main", ["anthropic:claude-fable-5-2"])
         .unwrap();
@@ -306,25 +320,25 @@ async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
     rt.shut_down().await;
 }
 
+/// A name that is no alias fails the build, `haiku` too while the user
+/// has not adopted it (haest has no aliases of its own), and the refusal
+/// names the command that adopts them.
 #[tokio::test]
 async fn a_start_on_a_name_nothing_serves_fails_the_build() {
     let model = Model::new("haiku");
-    let failed = built(
-        settings("hiaku", None),
-        &model,
-        &["anthropic"],
-        ModelAliases::new(),
-    )
-    .await;
-    assert!(matches!(
-        failed,
-        Err(BuildError::Model(ModelError::UnknownModel { .. }))
-    ));
+    for (name, aliases) in [("hiaku", claude_aliases()), ("haiku", ModelAliases::new())] {
+        let failed = built(settings(name, None), &model, &["anthropic"], aliases).await;
+        let Err(BuildError::Model(e @ ModelError::UnknownModel { .. })) = failed else {
+            panic!("{name}: {:?}", failed.err());
+        };
+        let shown = haest_core::error::report(&e);
+        assert!(shown.contains("haest models aliases --adopt"), "{shown}");
+    }
     let failed = built(
         settings("grok", None),
         &model,
         &["anthropic"],
-        ModelAliases::new(),
+        claude_aliases(),
     )
     .await;
     assert!(matches!(

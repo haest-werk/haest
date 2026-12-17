@@ -202,6 +202,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod alias;
+mod alias_file;
 #[cfg(feature = "session")]
 mod aside;
 mod build;
@@ -245,6 +246,7 @@ mod ui;
 mod web_search;
 mod world;
 
+pub use alias_file::{AliasFile, AliasFileError};
 pub use build::build;
 #[cfg(feature = "durable")]
 pub use error::WakeError;

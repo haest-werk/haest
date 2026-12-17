@@ -158,8 +158,8 @@ impl ProviderRegistry {
     }
 
     /// The model aliases [`model_spec_for`](haest_core::ModelResolver::model_spec_for)
-    /// resolves, and the order it prefers providers in (haest's own aliases
-    /// and order by default). The registry holds this handle: an alias set
+    /// resolves, and the order it prefers providers in (by default no
+    /// aliases, haest's order). The registry holds this handle: an alias set
     /// on a clone of `aliases` later resolves here too.
     #[must_use]
     pub fn with_aliases(mut self, aliases: ModelAliases) -> Self {

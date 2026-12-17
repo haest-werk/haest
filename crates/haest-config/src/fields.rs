@@ -3,14 +3,14 @@
 //! setting's name, in the one spelling [`crate::value::check`] gives a value,
 //! so what a file says and what `haest settings` shows are the same text.
 
+mod debug;
 mod raw;
 mod words;
 
-use std::{collections::BTreeMap, fmt, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use haest_core::provider::WebSearchEngine;
 use haest_mods::HookSettings;
-use haest_providers::http::__private::UrlDebug;
 use haest_settings::Settings;
 
 pub(crate) use self::raw::Raw;
@@ -77,6 +77,11 @@ pub struct Config {
     /// `provider_order`: the providers a model alias prefers, best first;
     /// in [`crate::Loaded::aliases`]. Default none: haest's own order.
     pub provider_order: Vec<String>,
+    /// `catalog_url`: where `haest models update` downloads `models.json`
+    /// from, and `haest models aliases --adopt` `aliases.json`. Default
+    /// [`Config::DEFAULT_CATALOG_URL`]. Only those two commands use it: no
+    /// haest fetches a catalog on its own.
+    pub catalog_url: String,
     /// Frames a host's session keeps for a peer that catches up, besides the
     /// running turn (haest-session's `HubOptions::ring`). Default 1000.
     pub event_ring: usize,
@@ -141,6 +146,11 @@ impl Config {
     /// The `theme` haest-cli draws in unless one is named: `ansi`, the
     /// terminal's own colors.
     pub const DEFAULT_THEME: &'static str = "ansi";
+
+    /// The `catalog_url` unless one is set: the catalog dir of haest's own
+    /// repository, on its `main` branch.
+    pub const DEFAULT_CATALOG_URL: &'static str =
+        "https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-providers/catalog";
 
     /// Bare haest working in `cwd` with `home` as the home dir
     /// ([`Settings::bare`]), and the loader's own settings at their defaults:
@@ -214,6 +224,20 @@ impl Config {
             .clone()
             .unwrap_or_else(|| self.settings.data_dir.join("control"))
     }
+
+    /// Where `haest models update` writes the catalog it downloads, and
+    /// [`Loader::with_downloaded_catalog`](crate::Loader::with_downloaded_catalog)
+    /// reads it from: `<config_dir>/catalog/models.json`.
+    ///
+    /// ```
+    /// use haest_config::Config;
+    ///
+    /// let c = Config::bare("/w", "/home/me");
+    /// assert_eq!(c.catalog_file(), std::path::Path::new("/home/me/.config/haest/catalog/models.json"));
+    /// ```
+    pub fn catalog_file(&self) -> PathBuf {
+        self.settings.config_dir.join("catalog").join("models.json")
+    }
 }
 
 /// These settings, and the loader's own at their defaults (as [`Config::bare`]).
@@ -230,6 +254,7 @@ impl From<Settings> for Config {
             provider_routing: None,
             model_aliases: ModelAliasTable::default(),
             provider_order: Vec::new(),
+            catalog_url: Self::DEFAULT_CATALOG_URL.into(),
             event_ring: 1000,
             stdio: false,
             background_session: false,
@@ -245,68 +270,6 @@ impl From<Settings> for Config {
             wake_on_arrival: WakeOnArrival::Auto,
             theme: Self::DEFAULT_THEME.into(),
         }
-    }
-}
-
-/// Every field, but `env` by its variables' names (a value may be a key;
-/// [`Config::get`] gives the names too), `broker_url` without its
-/// userinfo, query values or fragment ([`Config::get`] gives it as set),
-/// and `hooks` with each header by its name ([`Config::get`] too) and each
-/// URL without its credentials.
-impl fmt::Debug for Config {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Config {
-            settings,
-            profile,
-            trusted_dirs,
-            env_passthrough,
-            env,
-            mcp,
-            mcp_config,
-            provider_routing,
-            model_aliases,
-            provider_order,
-            event_ring,
-            stdio,
-            background_session,
-            control_socket,
-            control_dir,
-            broker_url,
-            broker_access,
-            hooks,
-            markdown,
-            spinner,
-            term_status,
-            ui,
-            wake_on_arrival,
-            theme,
-        } = self;
-        f.debug_struct("Config")
-            .field("settings", settings)
-            .field("profile", profile)
-            .field("trusted_dirs", trusted_dirs)
-            .field("env_passthrough", env_passthrough)
-            .field("env", &env.keys().collect::<Vec<_>>())
-            .field("mcp", mcp)
-            .field("mcp_config", mcp_config)
-            .field("provider_routing", provider_routing)
-            .field("model_aliases", model_aliases)
-            .field("provider_order", provider_order)
-            .field("event_ring", event_ring)
-            .field("stdio", stdio)
-            .field("background_session", background_session)
-            .field("control_socket", control_socket)
-            .field("control_dir", control_dir)
-            .field("broker_url", &broker_url.as_deref().map(UrlDebug))
-            .field("broker_access", broker_access)
-            .field("hooks", hooks)
-            .field("markdown", markdown)
-            .field("spinner", spinner)
-            .field("term_status", term_status)
-            .field("ui", ui)
-            .field("wake_on_arrival", wake_on_arrival)
-            .field("theme", theme)
-            .finish()
     }
 }
 

@@ -2,15 +2,16 @@
 //! request's reply.
 
 use haest_core::error::report;
-use haest_providers::Alias;
-use haest_wire::{AliasInfo, Inventory, McpServerInfo};
+use haest_providers::{Alias, Catalog, CatalogSource};
+use haest_wire::{AliasInfo, CatalogInfo, CatalogSource as WireSource, Inventory, McpServerInfo};
 
 use crate::{Runtime, Ui};
 
 /// `rt`'s inventory: the tools the model is offered now (a deferred tool
 /// not yet loaded is not one), haest's own slash commands then the mods',
 /// the skills, each MCP server, connected or failed, the ANVIL kinds the
-/// `anvil` setting asks, and every model alias with the spec `/model`
+/// `anvil` setting asks, the model catalog it runs on, and every model
+/// alias with the spec `/model`
 /// would switch to now, where the registry can tell without building a
 /// provider or asking for a key
 /// ([`peek_model_spec_for`](haest_core::ModelResolver::peek_model_spec_for)): a
@@ -37,9 +38,26 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
             .peek_model_spec_for(a.name(), Some(current))
             .ok()
             .flatten();
-        AliasInfo::new(a.name(), spec).with_user(a.is_user())
+        // Every alias is the user's: haest has none of its own.
+        AliasInfo::new(a.name(), spec).with_user(true)
     };
     let aliases = rt.model_aliases().aliases();
     offered.aliases = aliases.into_iter().map(alias).collect();
+    offered.catalog = catalog();
     offered
+}
+
+/// The catalog haest runs on, whole; None for one without a revision.
+fn catalog() -> Option<CatalogInfo> {
+    let catalog = Catalog::builtin();
+    let source = match Catalog::builtin_source() {
+        CatalogSource::Downloaded => WireSource::Downloaded,
+        _ => WireSource::Bundled,
+    };
+    let groups = catalog.groups().iter().map(serde_json::to_value);
+    // A row is plain data: it always serializes.
+    let groups = groups
+        .collect::<Result<_, _>>()
+        .expect("a catalog group serializes");
+    Some(CatalogInfo::new(catalog.revision()?, source, groups))
 }

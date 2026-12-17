@@ -3162,6 +3162,7 @@ name = "haest-runtime"
 version = "0.11.1"
 dependencies = [
  "async-trait",
+ "chrono",
  "futures",
  "haest-bridges",
  "haest-code",
@@ -3174,10 +3175,12 @@ dependencies = [
  "haest-tools",
  "haest-wire",
  "haest-workspace",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "toml_edit 0.25.20+spec-1.1.0",
  "uuid",
 ]
 
@@ -8159,6 +8162,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

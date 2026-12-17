@@ -60,11 +60,10 @@ pub(crate) struct Args {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// List the models haest knows, with their windows and prices, then the model aliases and what each runs on now.
+    /// List the models haest knows, with their windows and prices, then your model aliases and what each runs on now.
     Models {
-        /// Only the aliases (haest's and your model_aliases), each with the provider:model it runs on now.
-        #[arg(long)]
-        aliases: bool,
+        #[command(subcommand)]
+        action: Option<crate::models::ModelsAction>,
     },
     /// List saved sessions, newest first.
     Sessions {

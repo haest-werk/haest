@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
+| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`catalog_url`](#catalog_url), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`loops`](#loops), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -159,8 +159,8 @@ flag          --provider-routing '{"global": {"banned": ["novita"]}}'
 
 ### `model_aliases`
 
-Your model aliases, for -m, /model, subagent_model and a subagent's model: each a provider:model spec or a list of them, best first; the first whose provider you have a key for is the one. Yours replace haest's of the same name (haest models --aliases lists every alias and what it is now).
-haest has its own aliases, each the newest model of a family and tier in its catalog: `fable`, `opus`, `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`, `deepseek`, `qwen`, `ergo` and more (`haest models --aliases` lists them all), on every provider that serves it. A model id without its provider is a name too: `glm-5.4`, `claude-haiku-5-5`, `anthropic/claude-haiku-5.5`. A name resolves to the first of its specs whose provider haest can use (it has the key: a built-in's, or the `apiKeyEnv` a providers.json entry names; an entry that names no key, a local server, can always be used): first the newest generation, then the provider the conversation is on (a subagent's parent's), then `provider_order`, then haest's order (`anthropic`, `openai`, `mistral`, `paperinstruments`, then `openrouter`, then the rest by name). Your alias keeps the order you wrote, after the provider the conversation is on. A provider without a key is passed over; one whose key you set and haest could not read (its command failed) is an error, never passed over. The session records the spec, never the name, so a resume runs the same model. An alias is one word without a `:` (a spec is never an alias), and each spec it names is `provider:model`; another alias is not one. A later layer's alias replaces an earlier one's of that name whole. `/alias` sets one in your config.toml and in the running conversation, `/unalias` takes it away.
+Your model aliases, for -m, /model, subagent_model and a subagent's model: each a provider:model spec or a list of them, best first (the first whose provider you have a key for is the one), or { family, tier } of the catalog, its newest model. haest has no aliases of its own: haest models aliases --adopt adds the ones it proposes (haest models aliases lists every alias and what it is now).
+haest compiles no alias in. It publishes a proposal, `aliases.json` beside the catalog at `catalog_url` (`fable`, `opus`, `sonnet`, `haiku`, `astra`, `sol`, `luna`, `grok`, `glm`, `kimi`, `deepseek`, `qwen`, `ergo` and more), and `haest models aliases --adopt` writes each into your config.toml as `{ family, tier }`, every other line of the file kept; it never replaces an alias you have unless you add `--overwrite`, and `--dry-run` shows what it would write. Until you adopt them or write your own, a name that is no spec and no model id is an error naming that command. An alias of `{ family = "google", tier = "carbon" }` (`tier` left out: the family's models without one) is the newest model of that family and tier in the catalog, on every provider that serves it, so it follows a new model the day its row lands. A model id without its provider is a name too: `glm-5.4`, `claude-haiku-5-5`, `anthropic/claude-haiku-5.5`. A name resolves to the first of its specs whose provider haest can use (it has the key: a built-in's, or the `apiKeyEnv` a providers.json entry names; an entry that names no key, a local server, can always be used): first the newest generation, then the provider the conversation is on (a subagent's parent's), then `provider_order`, then haest's order (`anthropic`, `openai`, `mistral`, `paperinstruments`, then `openrouter`, then the rest by name). An alias of specs keeps the order you wrote, after the provider the conversation is on. A provider without a key is passed over; one whose key you set and haest could not read (its command failed) is an error, never passed over. The session records the spec, never the name, so a resume runs the same model. An alias is one word without a `:` (a spec is never an alias), and each spec it names is `provider:model`; another alias is not one. A later layer's alias replaces an earlier one's of that name whole. `/alias` sets one of specs in your config.toml and in the running conversation, `/unalias` takes it away.
 
 - Takes: a table: `[model_aliases]` in a file; in a variable or a flag, its keys as TOML (`key = value` lines, or `{ key = value }`), the flag repeated for more. Each layer merges into the ones before it, key by key
 - Default: every key at the default given above
@@ -168,10 +168,13 @@ haest has its own aliases, each the newest model of a family and tier in its cat
 
 ```text
 config.toml   [model_aliases]
-              big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"]
               fast = "anthropic:claude-haiku-5-5"
-variable      HAEST_MODEL_ALIASES='{ fast = "anthropic:claude-haiku-5-5", big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"] }'
-flag          --model-aliases '{ fast = "anthropic:claude-haiku-5-5", big = ["anthropic:claude-opus-5-5", "openrouter:anthropic/claude-opus-5.5"] }'
+              
+              [model_aliases.carbon]
+              family = "google"
+              tier = "carbon"
+variable      HAEST_MODEL_ALIASES='{ fast = "anthropic:claude-haiku-5-5", carbon = { family = "google", tier = "carbon" } }'
+flag          --model-aliases '{ fast = "anthropic:claude-haiku-5-5", carbon = { family = "google", tier = "carbon" } }'
 ```
 
 ### `provider_order`
@@ -186,6 +189,21 @@ The providers a model alias prefers, best first, when you can use several that s
 config.toml   provider_order = ["opencode-go", "openrouter"]
 variable      HAEST_PROVIDER_ORDER=opencode-go,openrouter
 flag          --provider-order opencode-go,openrouter
+```
+
+### `catalog_url`
+
+Where haest models update downloads a newer model catalog (models.json) and haest models aliases --adopt the proposed aliases (aliases.json): the URL of the dir holding both.
+Only those two commands use it, when you run them: no haest fetches anything on its own. `haest models update` checks the download (a catalog with a `revision`, listing its default model) before it writes anything, shows what it changes, and writes it to `<config_dir>/catalog/models.json`; every haest then runs on it while its revision is newer than the catalog haest was built with, and on its own catalog again once an update of haest is as new. Deleting `<config_dir>/catalog` goes back to haest's own. Never from a project's file: the catalog's prices are what the spending caps count, so a repository cannot pick where they come from.
+
+- Takes: a URL; one with an `@` past its host is refused: a URL parser ends the host at the first `/`, `?` or `#`, so a password holding one would send the rest of it, and the host after the `@`, to another host. Percent-encode the password (`/` as `%2F`, `?` as `%3F`, `#` as `%23`, `\` as `%5C`, `@` as `%40`). A URL with an `@` meant for its path or query cannot be used as it is: `%40` there makes another URL, which the server may or may not read the same. One with no host is refused too (`wss:///agents` or `wss://:8443/agents`, what an empty `${HOST}` makes): a parser takes the first part of its path for the host, or dials nothing
+- Default: `https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-providers/catalog`
+- Set in: your own config file, its variable, its flag; never a project's file or a profile
+
+```text
+config.toml   catalog_url = "https://catalog.example/haest"
+variable      HAEST_CATALOG_URL=https://catalog.example/haest
+flag          --catalog-url https://catalog.example/haest
 ```
 
 ### `clamp_max_tokens`

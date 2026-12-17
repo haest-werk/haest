@@ -86,6 +86,9 @@ pub struct Loader {
     /// Whether `env` is the user's own, so its key commands run: only
     /// [`standard`](Self::standard) says so.
     key_commands: bool,
+    /// Whether [`load`](Self::load) installs the downloaded catalog
+    /// ([`with_downloaded_catalog`](Self::with_downloaded_catalog)).
+    downloaded_catalog: bool,
 }
 
 impl fmt::Debug for Loader {
@@ -97,6 +100,7 @@ impl fmt::Debug for Loader {
             .field("layers", &self.stack)
             .field("env", &names)
             .field("key_commands", &self.key_commands)
+            .field("downloaded_catalog", &self.downloaded_catalog)
             .finish()
     }
 }
@@ -114,13 +118,15 @@ impl Loader {
             stack: Stack::default(),
             env: HashMap::new(),
             key_commands: false,
+            downloaded_catalog: false,
         }
     }
 
     /// A loader with the layers the `haest` command reads, in its order:
     /// [`Loader::new`] then [`xdg_dirs`](Self::xdg_dirs),
     /// [`user_file`](Self::user_file), [`project_file`](Self::project_file),
-    /// [`profile`](Self::profile), [`env`](Self::env), [`flags`](Self::flags).
+    /// [`profile`](Self::profile), [`env`](Self::env), [`flags`](Self::flags);
+    /// and the [`with_downloaded_catalog`](Self::with_downloaded_catalog).
     ///
     /// `env` is the process's environment (its variables, the provider keys
     /// among them), read once for both layers that take it; `flags` are
@@ -151,7 +157,8 @@ impl Loader {
             .project_file()
             .profile()
             .env(env)
-            .flags(flags);
+            .flags(flags)
+            .with_downloaded_catalog(true);
         Self {
             key_commands: true,
             ..loader

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    CatalogInfo,
     status::is_false,
     words::{lenient, word_enum},
 };
@@ -42,6 +43,13 @@ pub struct Inventory {
     /// model picker.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<AliasInfo>,
+    /// The model catalog the conversation runs on: its revision, whether
+    /// it is the one haest was built with or a newer download, and its
+    /// models. None (absent) from a haest older than this field, and for a
+    /// catalog without a revision (a host's own). A peer that shows the
+    /// conversation lists these models in its model picker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<CatalogInfo>,
 }
 
 impl Inventory {
@@ -131,8 +139,10 @@ pub struct AliasInfo {
     /// after a `/model`, an `/alias` or a turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
-    /// The user set it (`/alias`, the `model_aliases` setting); false for
-    /// one of haest's own. Absent while false.
+    /// The user set it (`/alias`, the `model_aliases` setting). haest has
+    /// no aliases of its own any more, so a haest of this version always
+    /// sends it true; false (absent) only from an older one, for one of
+    /// its own.
     #[serde(default, skip_serializing_if = "is_false")]
     pub user: bool,
 }

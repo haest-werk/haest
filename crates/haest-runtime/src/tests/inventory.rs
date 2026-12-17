@@ -1,16 +1,17 @@
 //! What a conversation offers, as a peer asks it: the tools the model sees,
 //! the mods' commands, the skills found, each MCP server, connected or
-//! failed with its reason, the ANVIL kinds its human is asked with, and
-//! the model aliases with what each runs on now.
+//! failed with its reason, the ANVIL kinds its human is asked with, the
+//! model catalog it runs on, and the model aliases with what each runs on
+//! now.
 
 use std::sync::Arc;
 
 use haest_core::{fs::MemFs, skills::SkillSources};
 use haest_mcp::{McpServerConfig, McpTransport};
-use haest_providers::ModelAliases;
+use haest_providers::{Catalog, ModelAliases};
 use haest_session::{Hub, start};
 use haest_settings::{AnvilKinds, Settings};
-use haest_wire::McpState;
+use haest_wire::{CatalogSource, McpState};
 use rmcp::ServiceExt;
 
 use super::{
@@ -80,9 +81,51 @@ async fn the_inventory_lists_what_the_conversation_offers() {
             ("broken", McpState::Failed, true),
         ]
     );
+    // The catalog it runs on, its groups as models.json writes them.
+    let catalog = offered
+        .catalog
+        .as_ref()
+        .expect("haest's catalog has a revision");
+    assert_eq!(Some(catalog.revision), Catalog::builtin().revision());
+    assert_eq!(catalog.source, CatalogSource::Bundled);
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../../haest-providers/catalog/models.json")).unwrap();
+    let groups = serde_json::json!(catalog.groups);
+    assert_eq!(
+        key_paths(&groups),
+        key_paths(&file["groups"]),
+        "models.json's keys"
+    );
+    let rows: Vec<haest_core::catalog::ModelGroup> = serde_json::from_value(groups).unwrap();
+    assert_eq!(rows, Catalog::builtin().groups(), "every row, whole");
+    let sent = serde_json::to_value(&offered).unwrap();
+    assert_eq!(sent["catalog"]["source"], "bundled");
+    assert_eq!(sent["catalog"]["revision"], catalog.revision);
 }
 
-/// Every alias, haest's and the user's, by name, with the spec
+/// The key paths under `v` that hold a value (`[].models[].pricing.input`).
+fn key_paths(v: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    fn walk(v: &serde_json::Value, at: &str, out: &mut std::collections::BTreeSet<String>) {
+        match v {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map.iter().filter(|(_, v)| !v.is_null()) {
+                    let path = format!("{at}.{key}");
+                    walk(value, &path, out);
+                    out.insert(path);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                (items.iter()).for_each(|item| walk(item, &format!("{at}[]"), out));
+            }
+            _ => {}
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    walk(v, "", &mut out);
+    out
+}
+
+/// Every alias, by name, with the spec
 /// `/model <alias>` switches to now: on the provider main is on where that
 /// one serves it, and none where nothing here does.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -109,7 +152,10 @@ async fn the_inventory_lists_each_alias_with_what_model_would_switch_to() {
     assert_eq!(both.spec.as_deref(), Some("beta:m"), "main's provider");
     assert!(both.user && nowhere.user);
     assert_eq!(nowhere.spec, None, "no provider here serves it");
-    assert!(offered.aliases.iter().any(|a| !a.user), "haest's own too");
+    assert!(
+        offered.aliases.iter().all(|a| a.user),
+        "haest has none of its own"
+    );
     // On no provider yet, the user's own order would have it on alpha.
     let models = rt.agent().deps().shared().models();
     let unplaced = models.peek_model_spec_for("both", None).unwrap();

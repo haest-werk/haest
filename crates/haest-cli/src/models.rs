@@ -1,11 +1,88 @@
-//! `haest models`: the catalog, grouped, with each model's window and price,
-//! then the model aliases and what each runs on now. `--aliases`: only those.
+//! `haest models`: the catalog haest runs on, grouped, with each model's
+//! window and price, then the model aliases and what each runs on now.
+//! `haest models aliases`: only those; `--adopt` writes the ones haest
+//! proposes (adopt.rs). `haest models update`: a newer catalog (update.rs).
 
+mod adopt;
+mod fetch;
+mod update;
+
+use std::process::ExitCode;
+
+use clap::Subcommand;
 use haest::{
     config::Loaded,
     core::catalog::ModelInfo,
     providers::{Catalog, ProviderRegistry, ResolvedAliases},
 };
+
+/// `haest models update` and `haest models aliases`. Each downloads only
+/// when asked to (`update`, `aliases --adopt`): nothing fetches on its own.
+#[derive(Debug, Subcommand)]
+pub(crate) enum ModelsAction {
+    /// Download a newer model catalog (models.json at catalog_url), show what it changes against the one in use, and write it for every haest from its next start.
+    Update {
+        /// Show what the download changes; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List your model aliases and what each runs on now; --adopt writes the ones haest proposes into your config.toml.
+    Aliases {
+        /// Download the aliases haest proposes (aliases.json at catalog_url) and write each into the model_aliases table of your config.toml as { family, tier }, every other line kept. One you already have is kept and listed.
+        #[arg(long)]
+        adopt: bool,
+        /// With --adopt: replace an alias you already have by the proposed one.
+        #[arg(long, requires = "adopt")]
+        overwrite: bool,
+        /// With --adopt: show what it would write; write nothing.
+        #[arg(long, requires = "adopt")]
+        dry_run: bool,
+    },
+}
+
+/// Whether a command that may write writes, or only shows what it would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Write,
+    DryRun,
+}
+
+impl Mode {
+    fn of(dry_run: bool) -> Self {
+        if dry_run { Self::DryRun } else { Self::Write }
+    }
+}
+
+/// `haest models [update | aliases]`: what it prints, or why it failed.
+pub(crate) async fn run(action: Option<ModelsAction>, loaded: &Loaded) -> anyhow::Result<String> {
+    match action {
+        None => {
+            let aliases = render_aliases(&resolved(loaded));
+            Ok(format!("{}\n{aliases}", render(Catalog::builtin())))
+        }
+        Some(ModelsAction::Aliases { adopt: false, .. }) => Ok(render_aliases(&resolved(loaded))),
+        Some(ModelsAction::Aliases {
+            adopt: true,
+            overwrite,
+            dry_run,
+        }) => {
+            let overwrite = adopt::Overwrite::of(overwrite);
+            adopt::run(loaded, overwrite, Mode::of(dry_run)).await
+        }
+        Some(ModelsAction::Update { dry_run }) => update::run(loaded, Mode::of(dry_run)).await,
+    }
+}
+
+/// The exit of a `haest models` run that printed or failed.
+pub(crate) fn exit(done: anyhow::Result<String>) -> ExitCode {
+    match done {
+        Ok(text) => {
+            crate::say::outln!("{}", crate::render::inert(text.trim_end_matches('\n')));
+            ExitCode::SUCCESS
+        }
+        Err(e) => crate::fail(1, format!("{e:#}")),
+    }
+}
 
 fn window(tokens: u64) -> String {
     if tokens >= 1_000_000 && tokens % 1_000_000 == 0 {
@@ -22,9 +99,15 @@ fn price(m: &ModelInfo) -> String {
         .map_or("-".into(), |p| format!("${} / ${}", p.input, p.output))
 }
 
-/// The catalog's models, group by group.
+/// The catalog's models, group by group, under which catalog it is.
 pub(crate) fn render(catalog: &Catalog) -> String {
-    let mut out = String::new();
+    let mut out = match catalog.revision() {
+        Some(revision) => format!(
+            "Model catalog: {} revision {revision}\n\n",
+            Catalog::builtin_source()
+        ),
+        None => String::new(),
+    };
     for group in catalog.groups() {
         out.push_str(&format!("{}\n", group.label));
         for m in &group.models {
@@ -42,7 +125,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         }
     }
     out.push_str(
-        "\nAny provider:model works, these are the ones haest knows the window and price of.\n",
+        "\nAny provider:model works, these are the ones haest knows the window and price of. haest models update downloads a newer catalog.\n",
     );
     out
 }
@@ -56,59 +139,16 @@ pub(crate) fn resolved(loaded: &Loaded) -> ResolvedAliases {
     loaded.aliases.resolved(&registry, None)
 }
 
-/// The aliases, one a line: its name, the spec it runs on now, `(yours)` for
-/// one the user set; one nothing here can serve says why.
+/// The aliases, one a line: its name, the spec it runs on now; one nothing
+/// here can serve says why. None: how to get them.
 pub(crate) fn render_aliases(aliases: &ResolvedAliases) -> String {
+    if aliases.iter().next().is_none() {
+        return "No model aliases: haest has none of its own. haest models aliases --adopt writes the ones it proposes into your config.toml; [model_aliases] or /alias sets your own. A model id without its provider (glm-5.4) works without one.\n".into();
+    }
     format!(
         "Aliases (-m, /model, a subagent's model), and what each runs on now\n{aliases}\nA model id without its provider (glm-5.4) works too. Set your own with [model_aliases] or /alias; provider_order says which provider goes first.\n"
     )
 }
 
 #[cfg(test)]
-mod tests {
-    use haest::providers::ModelAliases;
-
-    use super::*;
-
-    #[test]
-    fn the_list_names_every_model_and_marks_the_default() {
-        let catalog = Catalog::builtin();
-        let text = render(catalog);
-        assert!(catalog.models().all(|m| text.contains(&m.spec)));
-        let default_line = text.lines().find(|l| l.contains("(default)")).unwrap();
-        assert!(default_line.contains(catalog.default_model()));
-        assert_eq!(window(1_000_000), "1M");
-        assert_eq!(window(200_000), "200K");
-    }
-
-    /// Every alias has its line with what it runs on now, or why not, and
-    /// the user's own is marked.
-    #[test]
-    fn every_alias_shows_what_it_runs_on_now_or_why_not() {
-        let aliases = ModelAliases::new();
-        aliases
-            .set_alias("fast", ["anthropic:claude-haiku-5-5"])
-            .unwrap();
-        let registry = ProviderRegistry::new(|name: &str| {
-            (name == "OPENROUTER_API_KEY").then(|| "k".to_string())
-        })
-        .with_aliases(aliases.clone());
-        let resolved = aliases.resolved(&registry, None);
-        let text = render_aliases(&resolved);
-        let line = |name: &str| {
-            let found = text
-                .lines()
-                .find(|l| l.split_whitespace().next() == Some(name));
-            found
-                .unwrap_or_else(|| panic!("no {name} in {text}"))
-                .to_string()
-        };
-        assert!(line("haiku").contains("openrouter:anthropic/claude-haiku-5.5"));
-        let fast = line("fast");
-        assert!(
-            fast.contains("ANTHROPIC_API_KEY") && fast.contains("(yours)"),
-            "{fast}"
-        );
-        assert!(aliases.aliases().iter().all(|a| text.contains(a.name())));
-    }
-}
+mod tests;

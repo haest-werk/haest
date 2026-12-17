@@ -3,7 +3,7 @@
 
 use std::{io, path::PathBuf};
 
-use haest_providers::ProvidersFileError;
+use haest_providers::{ProvidersFileError, PublishedCatalogError};
 
 use crate::Source;
 
@@ -77,6 +77,41 @@ pub enum ConfigError {
     /// `<config dir>/providers.json` is there but malformed.
     #[error(transparent)]
     Providers(#[from] ProvidersFileError),
+    /// The catalog `haest models update` downloaded
+    /// ([`Config::catalog_file`](crate::Config::catalog_file)) is there but
+    /// cannot be read. Its `Display` names both ways out.
+    #[error(
+        "cannot read the downloaded model catalog {}: `haest models update` writes it again, or delete {} to run on haest's own catalog",
+        path.display(),
+        dir_of(path).display()
+    )]
+    CatalogRead {
+        /// The file.
+        path: PathBuf,
+        /// What the read hit.
+        #[source]
+        source: io::Error,
+    },
+    /// The catalog `haest models update` downloaded is there but is not
+    /// one haest takes (not a catalog, no revision, its default model not
+    /// among its rows). Its `Display` names both ways out.
+    #[error(
+        "the downloaded model catalog {} cannot be used: `haest models update` writes it again, or delete {} to run on haest's own catalog",
+        path.display(),
+        dir_of(path).display()
+    )]
+    Catalog {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong with it.
+        #[source]
+        source: PublishedCatalogError,
+    },
+}
+
+/// The dir `path` is in: the downloaded catalog's own.
+fn dir_of(path: &std::path::Path) -> &std::path::Path {
+    path.parent().unwrap_or(path)
 }
 
 impl ConfigError {

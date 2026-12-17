@@ -418,23 +418,29 @@ fn why_not(e: &TransportError) -> String {
 
 /// The control dir `haest ctl` uses: `--control-dir`, else what haest's own
 /// settings say (`control_dir`, else `<data_dir>/control`), loaded exactly
-/// as the `haest` command loads them.
+/// as the `haest` command loads them. The settings load either way: it
+/// installs the catalog `haest models update` downloaded, which the model
+/// picker lists. A config that does not load says why on stderr.
 pub async fn control_dir(flag: Option<PathBuf>) -> PathBuf {
-    if let Some(dir) = flag {
-        return dir;
-    }
     let env: Vec<(String, String)> = std::env::vars().collect();
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let defaults = haest::settings::Settings::bare(cwd, &home);
     let no_flags: [(&str, &str); 0] = [];
-    match haest::config::Loader::standard(defaults, env, no_flags)
+    let loaded = haest::config::Loader::standard(defaults, env, no_flags)
         .load(&haest::workspace::RealFs)
-        .await
-    {
-        Ok(loaded) => loaded.config.control_dir(),
+        .await;
+    if let Err(e) = &loaded {
+        #[expect(clippy::print_stderr, reason = "the app's own error line")]
+        {
+            eprintln!("haest-gui: {}", report(e));
+        }
+    }
+    match (flag, loaded) {
+        (Some(dir), _) => dir,
+        (None, Ok(loaded)) => loaded.config.control_dir(),
         // A config that does not load: the default place.
-        Err(_) => PathBuf::from(home).join(".local/share/haest/control"),
+        (None, Err(_)) => PathBuf::from(home).join(".local/share/haest/control"),
     }
 }
 

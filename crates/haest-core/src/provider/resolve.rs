@@ -174,9 +174,11 @@ pub enum ModelError {
         source: BoxError,
     },
     /// A name without a `:` that is no alias and no model id the resolver
-    /// knows ([`ModelResolver::model_spec_for`]).
+    /// knows ([`ModelResolver::model_spec_for`]). haest has no aliases of
+    /// its own, so its text names the command that adds the ones haest
+    /// proposes.
     #[error(
-        "unknown model \"{name}\": not an alias or a model haest knows{}; any other model is <provider>:<model>",
+        "unknown model \"{name}\": not an alias or a model haest knows{}; any other model is <provider>:<model>. haest has no aliases until you add them: `haest models aliases --adopt` adds the ones it proposes, [model_aliases] or /alias sets your own",
         did_you_mean(suggestions)
     )]
     UnknownModel {

@@ -87,16 +87,7 @@ fn fail(code: u8, msg: impl std::fmt::Display) -> ExitCode {
 async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
     let s = &loaded.config.settings;
     match cmd {
-        Command::Models { aliases } => {
-            let listed = models::render_aliases(&models::resolved(loaded));
-            let text = if aliases {
-                listed
-            } else {
-                let catalog = models::render(haest::providers::Catalog::builtin());
-                format!("{catalog}\n{listed}")
-            };
-            outln!("{}", render::inert(text.trim_end_matches('\n')));
-        }
+        Command::Models { action } => return models::exit(models::run(action, loaded).await),
         Command::Sessions { here } => {
             let dir = sessions_dir(&s.data_dir);
             let rows: Vec<String> = list_sessions(&RealFs, &dir)
@@ -168,7 +159,16 @@ async fn main() -> ExitCode {
         return acp::serve(env, cli.settings, cwd, home).await;
     }
     let defaults = Settings::bare(cwd, home);
+    // `haest models update` rewrites the downloaded catalog: a broken one
+    // must not stop it, so it loads without installing it.
+    let updating = matches!(
+        &command,
+        Some(Command::Models {
+            action: Some(models::ModelsAction::Update { .. })
+        })
+    );
     let loaded = match Loader::standard(defaults, env, cli.settings.clone())
+        .with_downloaded_catalog(!updating)
         .load(&RealFs)
         .await
     {

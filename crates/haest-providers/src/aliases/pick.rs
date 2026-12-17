@@ -9,7 +9,7 @@ use std::{
 
 use haest_core::catalog::ModelInfo;
 
-use super::builtin::BUILTIN;
+use super::ModelSelector;
 use crate::Catalog;
 
 /// haest's own order of providers, best first: the direct APIs, then
@@ -22,16 +22,25 @@ const HAEST_ORDER: [&str; 5] = [
     "openrouter",
 ];
 
-/// What [`ModelAliases`](super::ModelAliases) holds: the user's aliases and
-/// the providers the user prefers, best first.
+/// What [`ModelAliases`](super::ModelAliases) holds: the user's aliases (haest
+/// has none of its own) and the providers the user prefers, best first.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Aliases {
-    pub(crate) user: BTreeMap<String, Vec<String>>,
+    pub(crate) user: BTreeMap<String, Target>,
     pub(crate) order: Vec<String>,
 }
 
-/// The specs `name` may stand for, best first: a user alias, else one of
-/// haest's, else a model id the catalog has. None when it is none of them.
+/// What one alias names.
+#[derive(Debug, Clone)]
+pub(crate) enum Target {
+    /// Specs, best first, in the user's own order.
+    Specs(Vec<String>),
+    /// A family and tier of the catalog's rows: the newest generation first.
+    Selector(ModelSelector),
+}
+
+/// The specs `name` may stand for, best first: an alias, else a model id the
+/// catalog has. None when it is neither.
 pub(crate) fn candidates(
     catalog: &Catalog,
     aliases: &Aliases,
@@ -43,22 +52,26 @@ pub(crate) fn candidates(
 }
 
 /// The specs the alias `name` stands for, best first; None when there is
-/// no alias by that name (or haest's names no row of this catalog).
+/// no alias by that name. A selector that names no row of this catalog
+/// stands for none: the alias is there, and no provider serves it.
 pub(crate) fn alias_specs(
     catalog: &Catalog,
     aliases: &Aliases,
     name: &str,
     current: Option<&str>,
 ) -> Option<Vec<String>> {
-    if let Some(specs) = user_name(aliases, name).map(|n| &aliases.user[n]) {
-        // The user's own order, after the provider the conversation is on.
-        let mut specs = specs.clone();
-        specs.sort_by_key(|s| Some(provider(s)) != current);
-        return Some(specs);
-    }
-    let selector = BUILTIN.get(&name.to_ascii_lowercase())?;
-    let rows = catalog.models().filter(|r| selector.selects(r)).collect();
-    Some(ordered(aliases, current, rows)).filter(|specs| !specs.is_empty())
+    Some(match user_name(aliases, name).map(|n| &aliases.user[n])? {
+        Target::Specs(specs) => {
+            // The user's own order, after the provider the conversation is on.
+            let mut specs = specs.clone();
+            specs.sort_by_key(|s| Some(provider(s)) != current);
+            specs
+        }
+        Target::Selector(selector) => {
+            let rows = catalog.models().filter(|r| selector.selects(r)).collect();
+            ordered(aliases, current, rows)
+        }
+    })
 }
 
 /// The specs of the model whose id (the spec without its provider, or the
@@ -88,11 +101,9 @@ pub(crate) fn user_name<'a>(aliases: &'a Aliases, name: &str) -> Option<&'a Stri
     exact.or_else(|| aliases.user.keys().find(|n| n.eq_ignore_ascii_case(name)))
 }
 
-/// Every alias name, haest's and the user's, sorted.
+/// Every alias name, sorted.
 pub(crate) fn names(aliases: &Aliases) -> Vec<String> {
-    let builtin = BUILTIN.keys();
-    let names: BTreeSet<&String> = builtin.chain(aliases.user.keys()).collect();
-    names.into_iter().cloned().collect()
+    aliases.user.keys().cloned().collect()
 }
 
 /// Every name a misspelling may have meant: the aliases, then the model ids
