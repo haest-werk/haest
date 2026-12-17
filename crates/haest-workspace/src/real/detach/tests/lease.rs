@@ -11,7 +11,8 @@ const LOOKS: usize = 5;
 /// test says: its `sleep`, found first on its tools' PATH, is a stand-in
 /// that waits at a gate of each look's own (`look-1`, `look-2`, ...)
 /// instead of the clock. Renewed before each of three looks it runs on;
-/// left alone for two, it ends. However late a loaded machine makes
+/// left alone, it ends at the second look, its last ([`LOOKS`]), and
+/// takes no look after it. However late a loaded machine makes
 /// either side, no look happens unasked.
 #[tokio::test]
 async fn a_job_whose_lease_nobody_renews_kills_itself() {
@@ -25,7 +26,7 @@ async fn a_job_whose_lease_nobody_renews_kills_itself() {
     // Counts its calls with builtins only, and ends 0 as `sleep` does, or
     // the watchdog's `while sleep 1` stops.
     let body = format!(
-        "n=0\nread -r n < '{dir}/looks' 2>/dev/null\nn=$((n + 1))\necho \"$n\" > '{dir}/looks'\n\
+        "n=0\nread -r n < '{dir}/looks'\nn=$((n + 1))\necho \"$n\" > '{dir}/looks'\n\
          read -r _ < '{dir}/look-'\"$n\" || :\n",
         dir = gates.display(),
     );
@@ -58,4 +59,10 @@ async fn a_job_whose_lease_nobody_renews_kills_itself() {
     drop(waiting_at(&gate(5), LATE).await);
     assert_eq!(end_of(&job).await, DetachedState::Expired);
     assert!(gone(job.process.pid as i32).await);
+    let looks = std::fs::read_to_string(gates.join("looks")).unwrap();
+    assert_eq!(
+        looks.trim(),
+        LOOKS.to_string(),
+        "it ended at the second look nobody renewed, not later"
+    );
 }

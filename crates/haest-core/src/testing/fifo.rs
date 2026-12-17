@@ -27,12 +27,11 @@ pub fn mkfifo(path: &Path) {
 /// Lets a reader or a writer stuck in `open()` on `fifo` go: a writer
 /// finds a reader that leaves at once, a reader an empty pipe.
 pub fn unblock_fifo(fifo: &Path) {
-    let reader = read_end(fifo);
+    let _reader = read_end(fifo);
     let _ = OpenOptions::new()
         .write(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(fifo);
-    drop(reader);
 }
 
 /// A read end of `fifo`, opened without waiting for a writer.
@@ -56,7 +55,8 @@ fn read_end(fifo: &Path) -> std::io::Result<File> {
 /// It runs on a Tokio runtime with time enabled, and holds one thread of
 /// the runtime's blocking pool while it waits. Dropped or timed out, it
 /// lets that thread's open go before it returns, so the runtime's
-/// shutdown, which waits for that thread, never hangs.
+/// shutdown, which waits for that thread, never hangs, as long as the
+/// FIFO is still at `path` (it is let go through that path).
 ///
 /// # Panics
 ///
@@ -118,11 +118,15 @@ mod tests {
 
     /// A wait dropped while its open waits for a reader that never comes
     /// lets that open go: the runtime's drop, which waits for the
-    /// blocking-pool thread holding it, returns.
+    /// blocking-pool thread holding it, returns. Dropped on a thread of
+    /// its own, so a drop that hangs fails the test instead of hanging it.
     #[test]
     fn a_dropped_wait_lets_its_open_go() {
-        let fifo =
-            Fifo(std::env::temp_dir().join(format!("haest-core-fifo-{}", std::process::id())));
+        let fifo = Fifo(std::env::temp_dir().join(format!(
+            "haest-core-a_dropped_wait_lets_its_open_go-{}",
+            std::process::id()
+        )));
+        let _ = std::fs::remove_file(&fifo.0);
         mkfifo(&fifo.0);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -133,6 +137,14 @@ mod tests {
             let wait = waiting_at(&fifo.0, Duration::from_secs(3600)).now_or_never();
             assert!(wait.is_none(), "nothing reads the FIFO");
         });
-        drop(runtime);
+        let (dropped, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(runtime);
+            let _ = dropped.send(());
+        });
+        done.recv_timeout(Duration::from_secs(30)).expect(
+            "the runtime's drop still waits on the dropped wait's open: \
+             the wait must let its open go when it is dropped",
+        );
     }
 }
