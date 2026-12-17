@@ -2,14 +2,15 @@
 //! request's reply.
 
 use haest_core::error::report;
-use haest_wire::{Inventory, McpServerInfo};
+use haest_wire::{AliasInfo, Inventory, McpServerInfo};
 
 use crate::{Runtime, Ui};
 
 /// `rt`'s inventory: the tools the model is offered now (a deferred tool
 /// not yet loaded is not one), haest's own slash commands then the mods',
-/// the skills, each MCP server, connected or failed, and the ANVIL kinds
-/// the `anvil` setting asks. Its Agent tool names no subagent kinds.
+/// the skills, each MCP server, connected or failed, the ANVIL kinds the
+/// `anvil` setting asks, and every model alias with the spec `/model`
+/// would switch to now. Its Agent tool names no subagent kinds.
 pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     let mut offered = Inventory::new(env!("CARGO_PKG_VERSION"));
     let tools = rt.agent().deps().tools().tools();
@@ -24,5 +25,9 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     offered.mcp_servers = connected.chain(failed).collect();
     let anvil = rt.hooks().settings().anvil.words();
     offered.anvil = anvil.into_iter().map(String::from).collect();
+    let aliases = crate::alias::resolved(rt);
+    offered.aliases = (aliases.iter())
+        .map(|(a, now)| AliasInfo::new(a.name(), now.as_ref().ok().cloned()).with_user(a.is_user()))
+        .collect();
     offered
 }

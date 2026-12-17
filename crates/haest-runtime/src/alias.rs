@@ -8,7 +8,7 @@ use haest_core::{
     error::report,
     fs::{Fs, ensure_dir, read_text_if_present},
 };
-use haest_providers::ModelAliases;
+use haest_providers::{ModelAliases, ResolvedAliases};
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{Runtime, Ui};
@@ -86,9 +86,15 @@ fn now<U: Ui>(rt: &Runtime<U>, name: &str) -> String {
 /// Every alias, a line each: what it runs on now, `(yours)` for one the
 /// user set.
 fn listed<U: Ui>(rt: &Runtime<U>) -> String {
-    let models = rt.agent().deps().shared().models();
-    let resolved = (rt.model_aliases()).resolved(models.as_ref(), Some(rt.agent().model_spec()));
+    let resolved = resolved(rt);
     format!("Model aliases, and what each runs on now:\n{resolved}")
+}
+
+/// Every alias, by name, with what it runs on now (what `/model <name>`
+/// switches to), on the provider main is on where it serves it.
+pub(crate) fn resolved<U: Ui>(rt: &Runtime<U>) -> ResolvedAliases {
+    let models = rt.agent().deps().shared().models();
+    (rt.model_aliases()).resolved(models.as_ref(), Some(rt.agent().model_spec()))
 }
 
 /// One alias: what it runs on now, then every spec it may stand for.

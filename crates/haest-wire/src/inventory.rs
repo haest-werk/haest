@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::words::{lenient, word_enum};
+use crate::{
+    status::is_false,
+    words::{lenient, word_enum},
+};
 
 /// What a conversation has to offer a peer that shows it: the reply to an
 /// `inventory` request.
@@ -32,6 +35,12 @@ pub struct Inventory {
     /// conversation tells by it which blocks in an answer ask something.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anvil: Vec<String>,
+    /// The model aliases `/model` takes, haest's and the user's, by name,
+    /// each with the spec it runs on now; empty when none, and from a
+    /// haest older than this field. A peer that shows the conversation
+    /// offers them in its model picker.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<AliasInfo>,
 }
 
 impl Inventory {
@@ -90,5 +99,50 @@ impl McpServerInfo {
             status: McpState::Failed,
             error: Some(error.into()),
         }
+    }
+}
+
+/// One model alias, as [`Inventory::aliases`] lists it.
+///
+/// ```
+/// use haest_wire::AliasInfo;
+///
+/// let mine = AliasInfo::new("mine", Some("opencode-go:glm-5.4".into())).with_user(true);
+/// assert_eq!(mine.spec.as_deref(), Some("opencode-go:glm-5.4"));
+/// assert!(mine.user);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct AliasInfo {
+    /// The alias (`opus`, `ember`, one of the user's), as `/model` takes it.
+    pub name: String,
+    /// The `provider:model` spec it runs on now in this conversation, what
+    /// `/model <name>` switches to; None (absent) when no provider the host
+    /// can use serves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<String>,
+    /// The user set it (`/alias`, the `model_aliases` setting); false for
+    /// one of haest's own. Absent while false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub user: bool,
+}
+
+impl AliasInfo {
+    /// haest's alias `name`, running on `spec` now (None: on nothing the
+    /// host can use).
+    pub fn new(name: impl Into<String>, spec: Option<String>) -> Self {
+        Self {
+            name: name.into(),
+            spec,
+            user: false,
+        }
+    }
+
+    /// Marks it as the user's own (true) or haest's (false).
+    #[must_use]
+    pub fn with_user(mut self, user: bool) -> Self {
+        self.user = user;
+        self
     }
 }

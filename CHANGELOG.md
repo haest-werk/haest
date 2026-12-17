@@ -1104,6 +1104,14 @@ terminal's question apart from an approval (Fixes, below).
   Agent tool's listing and its line in the system prompt's tool guide
   change. A Rust call that names no kind gets the default kind's omission,
   as the Agent tool's call does.
+- haest-wire and haest-runtime: the `inventory` reply lists the model
+  aliases (`Inventory::aliases`, `"aliases"` on the wire), haest's and the
+  user's, by name, so a peer that shows the conversation can offer them in
+  its model picker. Each is an `AliasInfo`: its `name`, the `spec` it runs
+  on now in this conversation (what `/model <name>` switches to; absent
+  when no provider the host can use serves it) and `user` (present, true,
+  for one the user set). An inventory with none, and one from an older
+  haest, has no `aliases` key, and reads as none.
 
 ### Breaking changes
 

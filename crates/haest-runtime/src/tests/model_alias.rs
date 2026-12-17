@@ -23,14 +23,14 @@ use crate::{
 /// Every call's model id and whether a subagent made it; main's first
 /// answer starts a subagent on `asked`, then it answers "ok".
 #[derive(Clone)]
-struct Model {
+pub(super) struct Model {
     calls: Arc<Mutex<Vec<(String, bool)>>>,
     agent_model_text: Arc<Mutex<Option<String>>>,
     asked: &'static str,
 }
 
 impl Model {
-    fn new(asked: &'static str) -> Self {
+    pub(super) fn new(asked: &'static str) -> Self {
         Self {
             calls: Arc::default(),
             agent_model_text: Arc::default(),
@@ -68,7 +68,7 @@ impl Provider for Model {
     }
 }
 
-fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
+pub(super) fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
     Settings {
         model_spec: model.into(),
         subagent_model_spec: subagent_model.map(Into::into),
@@ -82,7 +82,7 @@ fn settings(model: &str, subagent_model: Option<&str>) -> Settings {
 
 /// A registry with no keys, where only `providers` serve: each is `model`;
 /// `/alias` saves in the user's config.toml.
-async fn built(
+pub(super) async fn built(
     settings: Settings,
     model: &Model,
     providers: &[&str],

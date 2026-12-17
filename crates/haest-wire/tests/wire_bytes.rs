@@ -4,10 +4,10 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, CompactTrigger, Compacted,
-    Control, Envelope, Framer, Hello, Inbound, Inventory, JobEnd, JobEnded, JobInfo, Level,
-    McpServerInfo, McpState, Origin, Outbound, Path, Question, Reply, Request, Snapshot, State,
-    SubagentStarted, TaskInfo, TaskState, UnknownWord, decode,
+    Access, AliasInfo, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, CompactTrigger,
+    Compacted, Control, Envelope, Framer, Hello, Inbound, Inventory, JobEnd, JobEnded, JobInfo,
+    Level, McpServerInfo, McpState, Origin, Outbound, Path, Question, Reply, Request, Snapshot,
+    State, SubagentStarted, TaskInfo, TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -733,4 +733,26 @@ fn the_inventory_is_the_json_it_is() {
         &offered,
         r#"{"version":"0.9.0","tools":["Read"],"commands":["model","plan"],"skills":["review"],"agents":[],"mcpServers":[{"name":"echo","status":"connected"},{"name":"broken","status":"failed","error":"spawn /no/such/program"}],"anvil":["choice","input"]}"#,
     );
+}
+
+/// The model aliases, last, only when there are some: each one's spec only
+/// when it runs on one, `user` only for the user's own. An inventory
+/// without them (an older haest's) reads as none.
+#[test]
+fn the_inventorys_aliases_are_the_json_they_are() {
+    let mut offered = Inventory::new("0.9.0");
+    offered.aliases = vec![
+        AliasInfo::new("opus", Some("openrouter:anthropic/claude-opus-5.5".into())),
+        AliasInfo::new("mine", Some("opencode-go:glm-5.4".into())).with_user(true),
+        AliasInfo::new("fugu", None),
+    ];
+    pinned(
+        &offered,
+        r#"{"version":"0.9.0","tools":[],"commands":[],"skills":[],"agents":[],"mcpServers":[],"aliases":[{"name":"opus","spec":"openrouter:anthropic/claude-opus-5.5"},{"name":"mine","spec":"opencode-go:glm-5.4","user":true},{"name":"fugu"}]}"#,
+    );
+    let older =
+        r#"{"version":"0.9.0","tools":[],"commands":[],"skills":[],"agents":[],"mcpServers":[]}"#;
+    let read: Inventory = serde_json::from_str(older).unwrap();
+    assert!(read.aliases.is_empty());
+    assert_eq!(serde_json::to_string(&read).unwrap(), older);
 }

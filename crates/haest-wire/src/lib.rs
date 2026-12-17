@@ -167,7 +167,7 @@ pub use frames::{
 };
 pub use given_back::GivenBack;
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
-pub use inventory::{Inventory, McpServerInfo, McpState};
+pub use inventory::{AliasInfo, Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};
 pub use side::{SideAnswer, SideExchange};
