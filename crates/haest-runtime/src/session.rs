@@ -150,21 +150,36 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
         let (jobs, code) = (self.jobs.as_ref(), self.background_code.as_ref());
-        !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code)
+        let loops = self.loops.as_ref();
+        !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code, loops)
     }
 
-    /// Main's prompt cache's next tick
-    /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)).
+    /// The sooner of main's prompt cache's next tick
+    /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)) and
+    /// a loop's next run.
     fn next_idle_tick(&self) -> Option<Duration> {
-        Driven::next_idle_tick(self.agent())
+        let cache = Driven::next_idle_tick(self.agent());
+        let run = (self.loops.as_ref())
+            .and_then(crate::loops::LoopHub::next_due_in)
+            .map(Duration::from_millis);
+        cache.into_iter().chain(run).min()
     }
 
-    /// Main's [`Agent::cache_tick`](haest_core::Agent::cache_tick), as the
-    /// `cache` setting says (keep it warm, or compact before it expires); a
-    /// compaction is in the session file once it returns.
+    /// The loops' runs that are due go into the inbox, a turn each (the
+    /// `loops` setting); then, unless a loop's run was what came
+    /// sooner, main's [`Agent::cache_tick`](haest_core::Agent::cache_tick),
+    /// as the `cache` setting says (keep it warm, or compact before it
+    /// expires); a compaction is in the session file once it returns.
     async fn idle_tick(&mut self, cancel: &CancellationToken) {
-        self.agent.cache_tick(cancel).await;
-        self.hooks.flush().await;
+        let cache = Driven::next_idle_tick(self.agent());
+        let run = (self.loops.as_ref()).and_then(crate::loops::LoopHub::next_due_in);
+        self.fire_loops();
+        let loop_first =
+            run.is_some_and(|run| cache.is_none_or(|c| u128::from(run) < c.as_millis()));
+        if !loop_first {
+            self.agent.cache_tick(cancel).await;
+            self.hooks.flush().await;
+        }
     }
 
     fn history(&self) -> Vec<Message> {

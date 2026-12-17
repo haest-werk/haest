@@ -149,6 +149,10 @@ pub struct Settings {
     /// background command whose every output line reaches the agent that
     /// started it as a message, until it ends or its timeout.
     pub monitor: bool,
+    /// Loops (PLAN D106): `/loop` runs a prompt again on an interval or
+    /// self-paced, and main gets `ScheduleWakeup` and the `loop` skill.
+    /// Off, `/loop` is refused and neither is offered.
+    pub loops: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
     /// WebSearch tool, when the host answers an `EXA_API_KEY`.
@@ -281,6 +285,7 @@ impl Settings {
             agents: false,
             tool_guidance: false,
             monitor: false,
+            loops: false,
             web_search: None,
             image: false,
             image_model: None,

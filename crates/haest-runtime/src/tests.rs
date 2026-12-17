@@ -345,6 +345,8 @@ mod kept_subagents;
 mod kept_warm;
 mod lifecycle;
 mod lock;
+#[cfg(feature = "session")]
+mod loops;
 mod model_alias;
 mod mods;
 mod nudge;

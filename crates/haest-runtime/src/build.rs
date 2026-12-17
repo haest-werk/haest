@@ -32,7 +32,9 @@ use crate::{
     code::{code_background, code_setup},
     hooks::{MainHooks, Wakers},
     image::image_options,
-    inbox, mods,
+    inbox,
+    loops::{LoopHub, ScheduleWakeupTool},
+    mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
     refused::RefusedTools,
@@ -62,8 +64,9 @@ async fn find(
     let s = hooks.settings();
     let skill_roots = SkillScanRoots::find(fs.as_ref(), &skill_options(s)).await;
     // Skill bodies are read from the host's Fs: a user skill lives outside
-    // any sandbox mount.
-    let skills = Skills::new(fs.clone());
+    // any sandbox mount. With loops on, haest's `loop` skill is beside them.
+    let builtin = s.loops.then(crate::loops::loop_skill);
+    let skills = Skills::new(fs.clone()).with_builtin(Vec::from_iter(builtin));
     skills.replace(skills_in(fs.as_ref(), &skill_roots).await);
     let skill_dirs = skill_roots.dirs();
     let remedies = hooks.remedies();
@@ -401,6 +404,16 @@ where
     if let Some(durable) = &durable {
         shared = shared.with_run_store(durable.store());
     }
+    #[cfg(not(feature = "session"))]
+    if s.loops {
+        hooks.warn(
+            "This haest was built without sessions (haest-runtime's `session` feature): a loop runs once, never again.",
+        );
+    }
+    // The conversation's loops fire into the inbox, on main's clock.
+    let loops = s
+        .loops
+        .then(|| LoopHub::new(shared.clock().clone(), sender.clone()));
     let subagents = RuntimeParent {
         hooks: hooks.clone(),
         deps: shared.clone(),
@@ -433,6 +446,11 @@ where
         Some(programs) => main_only.with(StopCodeTool::new(programs.clone())),
         None => main_only,
     };
+    // ScheduleWakeup, with loops on: only main is woken again.
+    let main_only = match &loops {
+        Some(loops) => main_only.with(ScheduleWakeupTool(loops.clone())),
+        None => main_only,
+    };
     let main_only = ModTools::wrap(&mods, main_only);
     let main_tools = MainTools::new(wrapped, main_hub, main_only, background_code.clone());
     // Main's Code, for the programs in the background a resume takes on.
@@ -456,6 +474,7 @@ where
         subagents: subagents.clone(),
         jobs: jobs.clone(),
         background_code: background_code.clone(),
+        loops: loops.clone(),
         settles_when_idle: opts.settles_when_idle,
     });
     let main_prompt = AgentPrompt {
@@ -572,6 +591,7 @@ where
         subagents,
         jobs,
         background_code,
+        loops,
         #[cfg(feature = "durable")]
         durable,
     })

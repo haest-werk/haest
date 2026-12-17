@@ -14,6 +14,7 @@ use haest_mods::{ModLoopHooks, Mods};
 use tokio_util::sync::CancellationToken;
 
 use super::{Compact, RuntimeHooks, Wakers, compact::compaction_failed, history, meter};
+use crate::loops::TurnEnd;
 
 impl RuntimeHooks {
     /// What main's system prompt says of the history file and the meter;
@@ -109,12 +110,26 @@ impl AgentHooks for MainHooks {
             .await
     }
 
+    /// A self-paced loop nothing schedules is reminded once, then ended
+    /// (PLAN D106), before the runtime's and the mods' say; a turn that
+    /// winds down is left alone.
     async fn before_turn_end(
         &self,
         agent: &mut Agent,
         outcome: &TurnOutcome,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, BoxError> {
+        let loops = self.wakers.as_ref().and_then(|w| w.loops.as_ref());
+        if let Some(loops) = loops.filter(|_| outcome.wound_down.is_none()) {
+            match loops.at_turn_end() {
+                TurnEnd::Remind(text) => return Ok(Some(text)),
+                TurnEnd::Ended(task) => self.hooks.warn(&format!(
+                    "Loop {} ended: the model scheduled no next run (ScheduleWakeup).",
+                    task.id
+                )),
+                TurnEnd::Pass => {}
+            }
+        }
         self.loop_hooks
             .before_turn_end(agent, outcome, cancel)
             .await

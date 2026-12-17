@@ -87,6 +87,9 @@ crate::word_enum! {
         Project = "project",
         /// An installed Claude Code plugin's `skills/` dir.
         Plugin = "plugin",
+        /// Built into the host ([`Skills::with_builtin`]): held in memory,
+        /// with no file of its own.
+        Builtin = "builtin",
     }
 }
 
@@ -118,6 +121,7 @@ pub struct Skill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
     /// The SKILL.md file itself; its dir is the skill's base directory.
+    /// Empty for a [`SkillSource::Builtin`] one, which has no file.
     pub path: PathBuf,
 }
 

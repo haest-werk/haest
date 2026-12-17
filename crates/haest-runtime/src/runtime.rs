@@ -91,6 +91,9 @@ pub struct Runtime<U> {
     /// Main's Code programs in the background; None unless the
     /// `code_background` setting (and `code`) is on.
     pub(crate) background_code: Option<BackgroundCode>,
+    /// The loops (`/loop`, `ScheduleWakeup`); None unless the `loops`
+    /// setting is on.
+    pub(crate) loops: Option<crate::loops::LoopHub>,
     /// Durable turns, when the `durable` setting is on (feature `durable`).
     #[cfg(feature = "durable")]
     pub(crate) durable: Option<crate::durable::Durable>,
@@ -576,12 +579,32 @@ impl<U> Runtime<U> {
         self.subagents.clear_kept();
         self.board.restore(Vec::new());
         self.hooks.ui().tasks(&[]);
+        // A loop runs a prompt of the old conversation: none goes on.
+        let stopped = self
+            .loops
+            .as_ref()
+            .map_or(0, crate::loops::LoopHub::stop_all);
+        if stopped > 0 {
+            self.hooks
+                .info(&format!("Stopped {stopped} loop(s) with the old session."));
+        }
         record_start(&self.hooks, &self.agent);
         // The refused tools are the conversation's: the new session keeps them.
         if !self.refused.names().is_empty() {
             self.refused.record(&self.hooks);
         }
         Ok(())
+    }
+
+    /// The loops' runs that are due, into the inbox, a turn each
+    /// ([`LoopHub::fire_due`](crate::loops::LoopHub::fire_due)): between
+    /// turns only. While the inbox's gate holds turns for the human, a
+    /// fixed loop's runs are skipped.
+    #[cfg(feature = "session")]
+    pub(crate) fn fire_loops(&self) {
+        if let Some(loops) = &self.loops {
+            loops.fire_due(self.inbox.held() > 0);
+        }
     }
 
     /// The skill dirs found at the start, read again: a skill added to one

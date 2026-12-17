@@ -10,6 +10,9 @@ use std::{
 
 use async_trait::async_trait;
 
+mod inline;
+
+pub use self::inline::{InlineSkill, InlineSkills, first_of_each_name};
 use super::{Skill, load_skill_body};
 use crate::fs::FsRef;
 
@@ -100,12 +103,12 @@ crate::plug_ref! {
     pub struct SkillSetRef(dyn SkillSet);
 }
 
-fn not_found(name: &str) -> io::Error {
+pub(super) fn not_found(name: &str) -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, format!("no skill named {name}"))
 }
 
 /// ` (<origin>)`, or nothing when the card names none.
-fn origin(c: &SkillCard) -> String {
+pub(super) fn origin(c: &SkillCard) -> String {
     c.origin
         .as_ref()
         .map(|o| format!(" ({o})"))
@@ -127,7 +130,8 @@ pub(super) fn argument_line(args: Option<&str>) -> String {
 ///
 /// Offers only the skills the model may pick; a skill with
 /// `disable-model-invocation` cannot be loaded through it either. A load
-/// is [`load_skill_body`].
+/// is [`load_skill_body`]. A host's own skills held in memory go beside
+/// the files ([`with_builtin`](Self::with_builtin)): a rescan keeps them.
 ///
 /// # Examples
 ///
@@ -166,6 +170,8 @@ pub(super) fn argument_line(args: Option<&str>) -> String {
 pub struct Skills {
     fs: FsRef,
     list: Arc<RwLock<Vec<Skill>>>,
+    /// The host's own, beside the files ([`Self::with_builtin`]).
+    builtin: Arc<InlineSkills>,
 }
 
 impl Skills {
@@ -174,12 +180,53 @@ impl Skills {
         Self {
             fs: fs.into(),
             list: Arc::default(),
+            builtin: Arc::default(),
         }
     }
 
-    /// Every skill held, the ones the model may not pick included.
+    /// These skills with `builtin`, the host's own held in memory, beside
+    /// the files, listed as [`SkillSource::Builtin`](super::SkillSource::Builtin)
+    /// with no path. A file of the same name wins over one of them, so a
+    /// person's own skill replaces the host's. [`replace`](Self::replace)
+    /// keeps them; they load as [`InlineSkills`] do.
+    ///
+    /// ```
+    /// use haest_core::{
+    ///     MemFs,
+    ///     skills::{InlineSkill, SkillCard, SkillSet, SkillSource, Skills},
+    /// };
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> std::io::Result<()> {
+    /// let card = SkillCard::new("standup", "Write the daily standup");
+    /// let skills = Skills::new(MemFs::new())
+    ///     .with_builtin(vec![InlineSkill::new(card, "Yesterday, today, blockers.")]);
+    /// skills.replace(Vec::new());
+    ///
+    /// assert_eq!(skills.list()[0].source, SkillSource::Builtin);
+    /// assert!(skills.load("standup", None).await?.ends_with("blockers."));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_builtin(mut self, builtin: impl Into<InlineSkills>) -> Self {
+        self.builtin = Arc::new(builtin.into());
+        self
+    }
+
+    /// Every skill held, the ones the model may not pick included: the
+    /// files, then each built-in one no file's name takes.
     pub fn list(&self) -> Vec<Skill> {
-        self.held().clone()
+        let mut list = self.held().clone();
+        let own: Vec<Skill> = self
+            .builtin
+            .skills()
+            .iter()
+            .filter(|b| !list.iter().any(|s| s.name == b.card.name))
+            .map(builtin_skill)
+            .collect();
+        list.extend(own);
+        list
     }
 
     /// Hold `skills` in place of the list: every clone sees them at once.
@@ -208,118 +255,51 @@ impl fmt::Debug for Skills {
     }
 }
 
+/// A built-in skill as [`Skills::list`] lists it: no file, so no path.
+fn builtin_skill(b: &InlineSkill) -> Skill {
+    Skill {
+        name: b.card.name.clone(),
+        source: super::SkillSource::Builtin,
+        plugin: None,
+        description: b.card.description.clone(),
+        user_invocable: true,
+        model_invocable: true,
+        argument_hint: None,
+        allowed_tools: None,
+        path: std::path::PathBuf::new(),
+    }
+}
+
 #[async_trait]
 impl SkillSet for Skills {
     fn offered(&self) -> Vec<SkillCard> {
-        self.held()
-            .iter()
+        let files = self.held();
+        let mut cards: Vec<SkillCard> = (files.iter())
             .filter(|s| s.model_invocable)
             .map(Skill::card)
-            .collect()
+            .collect();
+        let own = (self.builtin.skills().iter())
+            .filter(|b| !files.iter().any(|s| s.name == b.card.name))
+            .map(|b| b.card.clone());
+        cards.extend(own);
+        cards
     }
 
     async fn load(&self, name: &str, args: Option<&str>) -> io::Result<String> {
-        let skill = self
-            .held()
-            .iter()
-            .find(|s| s.model_invocable && s.name == name)
-            .cloned();
-        let skill = skill.ok_or_else(|| not_found(name))?;
-        load_skill_body(&*self.fs, &skill, args).await
-    }
-}
-
-/// One skill a host holds in memory. Built with [`InlineSkill::new`], so a
-/// field added later breaks no host.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct InlineSkill {
-    /// How it is listed.
-    pub card: SkillCard,
-    /// What the model reads when it loads it.
-    pub body: String,
-}
-
-impl InlineSkill {
-    /// The skill `card` lists, whose `body` the model reads when it loads it.
-    pub fn new(card: SkillCard, body: impl Into<String>) -> Self {
-        Self {
-            card,
-            body: body.into(),
+        let (skill, file_named) = {
+            let files = self.held();
+            let skill = files
+                .iter()
+                .find(|s| s.model_invocable && s.name == name)
+                .cloned();
+            (skill, files.iter().any(|s| s.name == name))
+        };
+        match skill {
+            Some(skill) => load_skill_body(&*self.fs, &skill, args).await,
+            // A file of the name the model may not pick hides the host's too.
+            None if file_named => Err(not_found(name)),
+            None => self.builtin.load(name, args).await,
         }
-    }
-}
-
-/// A host's skills held in memory, one per name, listed by name. Build it
-/// with [`InlineSkills::merged`]; [`Default`] is the empty set.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct InlineSkills(Vec<InlineSkill>);
-
-/// One per name, the FIRST of a name wins: pass the most specific list first
-/// (a folder's, then the person's, then the built-in ones). Listed by name.
-/// For a host that keeps skills of its own type ([`InlineSkills::merged`] is this over cards).
-pub fn first_of_each_name<T>(
-    lists: impl IntoIterator<Item = Vec<T>>,
-    name: impl Fn(&T) -> &str,
-) -> Vec<T> {
-    let mut out: Vec<T> = Vec::new();
-    for s in lists.into_iter().flatten() {
-        if !out.iter().any(|had| name(had) == name(&s)) {
-            out.push(s);
-        }
-    }
-    out.sort_by(|a, b| super::by_name(name(a), name(b)));
-    out
-}
-
-impl InlineSkills {
-    /// One per name, the first of a name wins ([`first_of_each_name`]).
-    pub fn merged(lists: impl IntoIterator<Item = Vec<InlineSkill>>) -> Self {
-        Self(first_of_each_name(lists, |s| &s.card.name))
-    }
-
-    /// The skills, sorted by name.
-    pub fn skills(&self) -> &[InlineSkill] {
-        &self.0
-    }
-}
-
-/// One list: one per name, the first of a name wins, listed by name.
-impl FromIterator<InlineSkill> for InlineSkills {
-    fn from_iter<I: IntoIterator<Item = InlineSkill>>(skills: I) -> Self {
-        Self::merged([skills.into_iter().collect()])
-    }
-}
-
-/// One list, as [`FromIterator`] reads it.
-impl From<Vec<InlineSkill>> for InlineSkills {
-    fn from(skills: Vec<InlineSkill>) -> Self {
-        Self::merged([skills])
-    }
-}
-
-#[async_trait]
-impl SkillSet for InlineSkills {
-    fn offered(&self) -> Vec<SkillCard> {
-        self.0.iter().map(|s| s.card.clone()).collect()
-    }
-
-    /// `Skill <name> (<origin>): <description>`, the arguments, then the body.
-    async fn load(&self, name: &str, args: Option<&str>) -> io::Result<String> {
-        let s = self
-            .0
-            .iter()
-            .find(|s| s.card.name == name)
-            .ok_or_else(|| not_found(name))?;
-        let c = &s.card;
-        Ok(format!(
-            "Skill {}{}: {}{}\n\n{}",
-            c.name,
-            origin(c),
-            c.description,
-            argument_line(args),
-            s.body
-        ))
     }
 }
 

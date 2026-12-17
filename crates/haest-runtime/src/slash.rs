@@ -83,6 +83,11 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         Some("question"),
     ),
     builtin("clear", "Start a fresh session", None),
+    builtin(
+        "loop",
+        "Run a prompt again on an interval, or self-paced; list the loops, or stop them",
+        Some("[interval] <prompt> | stop <id|all>"),
+    ),
     builtin("skills", "List the skills, looked for again", None),
     builtin(
         "changes",
@@ -100,7 +105,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
@@ -144,6 +149,7 @@ impl<U: Ui + 'static> Runtime<U> {
             }
             "btw" => btw(self, args, cancel).await,
             "clear" => clear(self).await,
+            "loop" => return crate::loops::loop_command(self, args),
             "skills" => skills(self).await,
             "changes" => sandbox::show(self).await,
             "apply" => sandbox::apply(self).await,

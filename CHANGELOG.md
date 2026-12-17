@@ -14,6 +14,33 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- Loops (T182, PLAN D106): Claude Code's `/loop` and `ScheduleWakeup`,
+  behind the `loops` setting (off in bare, on in the `claude` and `full`
+  profiles; `HAEST_LOOPS`, `--loops`). `/loop 5m check the deploy` (or
+  `... every 5 minutes`) runs the prompt now and then on that interval;
+  `/loop <prompt>` with no interval is self-paced: the model calls
+  `ScheduleWakeup` (`delaySeconds` clamped to 60-3600, `prompt`, `reason`,
+  `stop`, `noop`, as in Claude Code) before each turn ends, or `stop: true`
+  to end it. `/loop` lists the loops, `/loop stop <id|all>` ends them,
+  `/clear` ends every one and says so. A run is a turn of its own, fired
+  into the inbox between turns only (never steered into a running one, as
+  Claude Code fires its jobs only while idle), counted against
+  `max_agent_turns`; while that gate holds turns, a fixed loop's runs are
+  skipped. A loop lives 7 days (its first run due after that is its last),
+  20 at most, in memory only. A self-paced turn that ends with nothing
+  scheduling its next run is reminded once, then the loop ends and the
+  human is told; a scheduled run keeps the quiet nudge away and `-p`
+  waiting. A built-in `loop` skill turns "loop until ..." into a
+  self-paced loop. Not yet: `CronCreate`/`CronDelete`/`CronList` and cron
+  expressions. User docs: docs/loop.md.
+  - haest-settings: `Settings::loops`.
+  - haest-runtime: `BUILTIN_COMMANDS` lists `loop`; `ScheduleWakeup` is
+    main's alone, beside Wait and StopCode.
+  - haest-core: `Skills::with_builtin` (a host's own skills held in
+    memory beside the files, a file of the same name winning) and
+    `SkillSource::Builtin`, which `Skills::list` gives them with an empty
+    `path`.
+
 - Model aliases (T70). `-m haiku`, `--model glm`, `/model opus`, the
   `subagent_model` setting and an Agent call's `model` take a short name
   as well as a `provider:model` spec. haest's own aliases (`fable`, `opus`,
@@ -1081,6 +1108,8 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-settings' `Settings` gains the field `loops` (T182, PLAN D106;
+  `false` in `Settings::bare`): a struct literal without `..` names it.
 - haest-runtime: `Runtime::set_model_spec` takes a name too and returns
   the spec it set (`Result<String, ModelError>`, was `Result<(),
   ModelError>`) (T70).

@@ -3,14 +3,15 @@
 A reply with text and no tool call ends the turn. That reply is the answer
 you read. Claude Code, Codex, OpenCode and pi all end a turn this way.
 
-haest adds three things around that rule. Two of them are always on, and one
-is opt-in.
+haest adds four things around that rule. Two of them are always on, and two
+are opt-in.
 
 | What | When | On by default |
 | --- | --- | --- |
 | Empty-reply re-prompt | a reply would end the turn with no visible text | yes, every model (Claude Code does the same) |
 | Repeat guard | the same tool call with the same result, again and again | yes, every model ([`max_repeats`](settings.md#max_repeats)) |
 | Quiet nudge | a text reply would end the turn, on a model that needs it | **no**: opt-in, per model |
+| Loop check | a turn of a self-paced loop ends with nothing scheduling its next run | only with [`loops`](settings.md#loops) on |
 
 ## The empty-reply re-prompt
 
@@ -112,3 +113,17 @@ model nothing opts in ends its turn the way Claude Code's does.
 
 Before you opt a model in, measure it: `evals/replay` replays real stop
 points with and without the nudge (see `evals/replay/README.md`).
+
+## Loops
+
+With [`loops`](settings.md#loops) on, a [loop](loop.md) changes two things at
+the end of a turn:
+
+- A loop with a run scheduled can still wake the conversation. So a text
+  reply then is not a real end, and the quiet nudge is not sent, as it is not
+  while a subagent or a Monitor is still out.
+- When a turn of a self-paced loop ends with neither `ScheduleWakeup` nor
+  `ScheduleWakeup` with `stop: true`, haest reminds the model once, in the
+  same turn, before any mod's `turn.end`. If the turn still ends without
+  either, the loop ends and you are told. A turn that winds down is not
+  reminded.

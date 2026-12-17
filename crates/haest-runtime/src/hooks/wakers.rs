@@ -5,6 +5,8 @@ use haest_code::BackgroundCode;
 use haest_core::run::RunKey;
 use haest_tools::{JobHub, SubagentHub};
 
+use crate::loops::LoopHub;
+
 /// Main's handles on the work it started that reports back through the
 /// inbox: its subagents, its background jobs (Monitors among them) and its
 /// Code programs in the background. Held by main's hooks only
@@ -16,6 +18,8 @@ pub(crate) struct Wakers {
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,
     pub(crate) background_code: Option<BackgroundCode>,
+    /// Main's loops, with the `loops` setting on.
+    pub(crate) loops: Option<LoopHub>,
     /// The host ends the conversation once nothing is due
     /// ([`BuildOptions::settles_when_idle`](crate::BuildOptions::settles_when_idle)):
     /// a job's end wakes nothing.
@@ -32,25 +36,35 @@ impl Wakers {
     /// started (a server left running) is not this turn's to wait on.
     pub(crate) fn can_wake(&self) -> bool {
         let jobs = self.jobs.as_ref();
-        due(&self.subagents, jobs, self.background_code.as_ref())
-            || (!self.settles_when_idle && jobs.is_some_and(JobHub::running_this_turn))
+        due(
+            &self.subagents,
+            jobs,
+            self.background_code.as_ref(),
+            self.loops.as_ref(),
+        ) || (!self.settles_when_idle && jobs.is_some_and(JobHub::running_this_turn))
     }
 }
 
 /// An answer still due: a subagent's (one starting or running, or a
 /// background one's not yet handed back); a Code program's in the
-/// background; or news the model awaits of a job ([`JobHub::awaiting`],
+/// background; news the model awaits of a job ([`JobHub::awaiting`],
 /// T168): a Monitor's lines and end, or the end of a Bash call that
-/// yielded into a job, each bounded by its own timeout. Never the end of a
-/// job the model started with `run_in_background`, which may never come (a
-/// server): a host that waits for what is due does not wait for it.
+/// yielded into a job, each bounded by its own timeout; or a loop's next
+/// run, scheduled ([`LoopHub::armed`], bounded by the loop's life). Never
+/// the end of a job the model started with `run_in_background`, which may
+/// never come (a server): a host that waits for what is due does not wait
+/// for it.
 pub(crate) fn due(
     subagents: &SubagentHub,
     jobs: Option<&JobHub>,
     background_code: Option<&BackgroundCode>,
+    loops: Option<&LoopHub>,
 ) -> bool {
     let programs = background_code.is_some_and(|b| !b.idle());
-    !subagents.idle() || programs || jobs.is_some_and(JobHub::awaiting)
+    !subagents.idle()
+        || programs
+        || jobs.is_some_and(JobHub::awaiting)
+        || loops.is_some_and(LoopHub::armed)
 }
 
 /// One of main's turns begins, with `run` the key of a durable run's turn:

@@ -204,6 +204,7 @@ mod inputs;
 #[cfg(feature = "session")]
 mod inventory;
 mod job_events;
+mod loops;
 mod main_input;
 mod mods;
 mod parent;

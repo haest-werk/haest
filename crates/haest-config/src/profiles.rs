@@ -33,6 +33,7 @@ const CLAUDE: RawEntries = &[
     ("agents", "true"),
     ("tool_guidance", "true"),
     ("monitor", "true"),
+    ("loops", "true"),
     ("web_search", "native"),
     ("clamp_max_tokens", "true"),
     ("mcp", "true"),
@@ -86,7 +87,7 @@ const FULL: RawEntries = &[
 /// the jobs Bash starts with `run_in_background` (T169: it comes with Bash's
 /// word wherever the real disk gives Bash a job hub, as for any profile).
 /// Every way to another tool shut, whatever the user's file says
-/// (a profile wins over it): the other built-in tools, Monitor, Code,
+/// (a profile wins over it): the other built-in tools, Monitor, loops, Code,
 /// agents, web search, image generation, the project's MCP servers, mods;
 /// and no instruction files, skills, ANVIL or tool guidance. The real disk
 /// and shell, as under `claude`, and a Bash call runs in the foreground up
@@ -105,6 +106,7 @@ const FULL: RawEntries = &[
 const FREEHAND: RawEntries = &[
     ("tools", "bash"),
     ("monitor", "false"),
+    ("loops", "false"),
     ("tool_guidance", "false"),
     ("code", "false"),
     ("agents", "false"),
