@@ -99,12 +99,9 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
         .thread_name("haest-gui-link")
         .enable_all()
         .build()?;
-    let loaded = runtime
-        .block_on(link::load_settings())
-        .map_err(|e| anyhow::anyhow!("haest's settings do not load: {}", report(&e)))?;
-    let dir = (args.control_dir.clone()).unwrap_or_else(|| loaded.config.control_dir());
     let replaying = args.replay.is_some();
-    let (link, events) = match &args.replay {
+    let (dir, link, events) = match &args.replay {
+        // A replay reads a recording, never the user's settings or sockets.
         Some(path) => {
             let (tx, rx) = async_channel::unbounded();
             let (path, pause) = (path.clone(), args.replay_pause);
@@ -116,9 +113,17 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
                     }
                 }
             });
-            (Link::detached(), rx)
+            let dir = args.control_dir.clone().unwrap_or_default();
+            (dir, Link::detached(), rx)
         }
-        None => Link::start(runtime.handle(), dir.clone()),
+        None => {
+            let loaded = runtime
+                .block_on(link::load_settings())
+                .map_err(|e| anyhow::anyhow!("haest's settings do not load: {}", report(&e)))?;
+            let dir = (args.control_dir.clone()).unwrap_or_else(|| loaded.config.control_dir());
+            let (link, events) = Link::start(runtime.handle(), dir.clone());
+            (dir, link, events)
+        }
     };
 
     gpui_platform::application()

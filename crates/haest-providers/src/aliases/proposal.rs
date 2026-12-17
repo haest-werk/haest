@@ -36,6 +36,16 @@ pub enum ProposalError {
         #[source]
         source: serde_json::Error,
     },
+    /// It proposes two names that differ only in case (`Opus`, `opus`):
+    /// haest reads a name in any case as one alias, so one of them would
+    /// silently replace the other.
+    #[error("it proposes both {name} and {again}, one alias to haest")]
+    SameName {
+        /// The first of them, in the file's sorted order.
+        name: String,
+        /// The other.
+        again: String,
+    },
     /// One of its aliases is one haest refuses (a name with a space, an
     /// empty family).
     #[error("it proposes an alias haest refuses")]
@@ -87,8 +97,13 @@ pub fn proposed_aliases(json: &str) -> Result<Vec<(String, ModelSelector)>, Prop
     }
     let file: File = serde_json::from_str(json).map_err(parse)?;
     let check = ModelAliases::new();
-    let mut proposed = Vec::with_capacity(file.aliases.len());
+    let mut proposed: Vec<(String, ModelSelector)> = Vec::with_capacity(file.aliases.len());
     for (name, Proposed { family, tier }) in file.aliases {
+        let same = proposed.iter().find(|(n, _)| n.eq_ignore_ascii_case(&name));
+        if let Some((first, _)) = same {
+            let (name, again) = (first.clone(), name);
+            return Err(ProposalError::SameName { name, again });
+        }
         let selector = match tier {
             Some(tier) => ModelSelector::new(family).with_tier(tier),
             None => ModelSelector::new(family),
@@ -126,6 +141,11 @@ mod tests {
         assert!(matches!(
             proposed_aliases(bad),
             Err(ProposalError::Refused { .. })
+        ));
+        let twice = r#"{"aliases": {"Opus": {"family": "a"}, "opus": {"family": "a"}}}"#;
+        assert!(matches!(
+            proposed_aliases(twice),
+            Err(ProposalError::SameName { name, again }) if name == "Opus" && again == "opus"
         ));
         let flat = r#"{"opus": {"family": "anthropic"}}"#;
         assert!(matches!(

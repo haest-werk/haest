@@ -95,11 +95,37 @@ pub(crate) async fn put_file(real: &Path, bytes: &[u8], sync: Durability) -> io:
         path.persist(&real).map_err(|e| e.error)?;
         match (sync, dir) {
             // The rename reaches storage too: the directory holds it.
-            (Durability::Synced, Some(dir)) => File::open(dir)?.sync_all(),
+            (Durability::Synced, Some(dir)) => sync_dir(&dir),
             _ => Ok(()),
         }
     })
     .await
+}
+
+/// `dir` synced, so a rename in it reaches storage, as far as its file
+/// system can: the file is already in place, so one that cannot open or
+/// sync a directory (SMB, NFS, exFAT, many FUSE mounts answer `EINVAL`
+/// or `ENOTSUP`) leaves the write done, as the system's cache has it. A
+/// sync that fails otherwise (`EIO`) is the write's error: it may not
+/// last.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    match File::open(dir).and_then(|d| d.sync_all()) {
+        Err(e) if cannot_sync_a_dir(&e) => Ok(()),
+        done => done,
+    }
+}
+
+/// Whether `e` says the file system does not sync a directory (or lets
+/// none be opened to), rather than that a sync failed.
+fn cannot_sync_a_dir(e: &io::Error) -> bool {
+    let refused = [
+        libc::EINVAL,
+        libc::ENOTSUP,
+        libc::EOPNOTSUPP,
+        libc::EACCES,
+        libc::EPERM,
+    ];
+    e.raw_os_error().is_some_and(|code| refused.contains(&code))
 }
 
 /// Whether a whole write waits for storage

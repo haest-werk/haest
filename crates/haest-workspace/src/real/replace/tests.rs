@@ -126,3 +126,18 @@ async fn the_synced_write_replaces_a_file_as_the_whole_write_does() {
     assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(fs::read_to_string(&real).unwrap(), "x = 1\n");
 }
+
+/// The directory's sync comes after the rename put the file in place: a
+/// file system that does not sync a directory (SMB, NFS, exFAT, FUSE) is
+/// no failed write, and a sync that failed is.
+#[test]
+fn a_directory_that_cannot_be_synced_is_no_failed_write() {
+    use std::io::Error;
+
+    use super::cannot_sync_a_dir;
+    for code in [libc::EINVAL, libc::ENOTSUP, libc::EOPNOTSUPP, libc::EACCES] {
+        assert!(cannot_sync_a_dir(&Error::from_raw_os_error(code)), "{code}");
+    }
+    assert!(!cannot_sync_a_dir(&Error::from_raw_os_error(libc::EIO)));
+    assert!(!cannot_sync_a_dir(&Error::other("no code")));
+}

@@ -91,7 +91,28 @@ async fn a_broken_file_is_replaced_by_a_good_download_saying_why() {
     let shown = updated(&fs, &newer, Older::Refuse, Mode::Write)
         .await
         .unwrap();
-    let why = report(&Catalog::superseding("not json").unwrap_err());
+    let why = report(&Catalog::from_published_if_newer("not json").unwrap_err());
     assert!(shown.contains(&why), "the reason is carried: {shown}");
+    assert_eq!(left(&fs).await, newer);
+}
+
+/// A catalog of a later format there was written by a newer haest: it is
+/// not broken, and only `--force` replaces it.
+#[tokio::test]
+async fn a_newer_haests_catalog_there_is_replaced_only_with_force() {
+    let later = r#"{"format": 2, "revision": "a new shape"}"#;
+    let fs = MemFs::from_files([(FILE, later)]);
+    let newer = at(bundled() + 1);
+    updated(&fs, &newer, Older::Refuse, Mode::Write)
+        .await
+        .unwrap();
+    assert_eq!(
+        left(&fs).await,
+        later,
+        "a newer haest's catalog was replaced"
+    );
+    updated(&fs, &newer, Older::Write, Mode::Write)
+        .await
+        .unwrap();
     assert_eq!(left(&fs).await, newer);
 }

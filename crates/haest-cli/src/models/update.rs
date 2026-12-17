@@ -58,7 +58,7 @@ pub(super) async fn update(
     older: Older,
     mode: Mode,
 ) -> anyhow::Result<String> {
-    let new = Catalog::superseding(downloaded)
+    let new = Catalog::from_published_if_newer(downloaded)
         .context("the downloaded models.json is not a catalog haest takes; nothing written")?;
     let Some(new) = new else {
         return Ok(format!(
@@ -66,9 +66,9 @@ pub(super) async fn update(
             shown(Catalog::bundled().revision())
         ));
     };
-    let (file, broken) = match in_use(fs, path).await {
-        Ok(file) => (file, None),
-        Err(why) => (None, Some(why)),
+    let (file, broken) = match on_disk(fs, path, older).await {
+        Ok(found) => found,
+        Err(refusal) => return Ok(refusal),
     };
     let in_use = InUse {
         source: if file.is_some() {
@@ -124,15 +124,47 @@ impl InUse<'_> {
     }
 }
 
-/// The catalog at `path` the next start would install: `None` when there
-/// is none or it is no newer than the bundled one, why when it is broken.
-async fn in_use(fs: &dyn Fs, path: &Path) -> Result<Option<Catalog>, String> {
-    let read = read_text_if_present(fs, path).await;
-    let text = read.map_err(|e| report(&e))?;
-    let Some(text) = text else {
-        return Ok(None);
+/// What is at the downloaded catalog's path.
+enum OnDisk {
+    /// The catalog the next start installs; `None` when there is none or
+    /// it is no newer than the bundled one.
+    Usable(Option<Catalog>),
+    /// A catalog of a later format: a newer haest wrote it.
+    Later { format: u32 },
+    /// One that cannot be used, and why.
+    Broken(String),
+}
+
+/// The catalog at `path` a download is weighed against (`None`: the
+/// bundled one) and why a file there cannot be used; or, for one a newer
+/// haest wrote that `older` does not replace, what refuses to.
+async fn on_disk(
+    fs: &dyn Fs,
+    path: &Path,
+    older: Older,
+) -> Result<(Option<Catalog>, Option<String>), String> {
+    match read(fs, path).await {
+        OnDisk::Usable(file) => Ok((file, None)),
+        OnDisk::Later { format } if older == Older::Refuse => Err(format!(
+            "{} is catalog format {format}, written by a newer haest. Nothing written (--force replaces it).",
+            path.display()
+        )),
+        OnDisk::Later { format } => Ok((None, Some(format!("format {format}, a newer haest's")))),
+        OnDisk::Broken(why) => Ok((None, Some(why))),
+    }
+}
+
+async fn read(fs: &dyn Fs, path: &Path) -> OnDisk {
+    let text = match read_text_if_present(fs, path).await {
+        Ok(Some(text)) => text,
+        Ok(None) => return OnDisk::Usable(None),
+        Err(e) => return OnDisk::Broken(report(&e)),
     };
-    Catalog::superseding(&text).map_err(|e: PublishedCatalogError| report(&e))
+    match Catalog::from_published_if_newer(&text) {
+        Ok(file) => OnDisk::Usable(file),
+        Err(PublishedCatalogError::NewerFormat { format, .. }) => OnDisk::Later { format },
+        Err(e) => OnDisk::Broken(report(&e)),
+    }
 }
 
 /// `downloaded` written to `path`, its dir made, synced to storage before

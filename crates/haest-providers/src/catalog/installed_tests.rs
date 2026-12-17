@@ -34,30 +34,32 @@ fn only_a_strictly_newer_revision_takes_the_bundled_ones_place() {
 }
 
 /// A file no newer than the bundled catalog is read no further than its
-/// revision: one left by an older haest, in a shape this one does not
-/// read, or of a later format, never stops it. One that would win is read
-/// whole, and refused when it cannot be used.
+/// format and revision: one left by an older haest, in a shape this one
+/// does not read, never stops it. One that would win is read whole, and
+/// refused when it cannot be used.
 #[test]
-fn superseding_reads_a_file_no_newer_no_further_than_its_revision() {
+fn a_file_no_newer_is_read_no_further_than_its_format_and_revision() {
     let bundled = Catalog::bundled().revision().unwrap();
-    let stale = format!(r#"{{"revision": {bundled}, "format": 99, "groups": "an old shape"}}"#);
-    assert!(Catalog::superseding(&stale).unwrap().is_none());
+    let stale = format!(r#"{{"revision": {bundled}, "format": 1, "groups": "an old shape"}}"#);
+    assert!(Catalog::from_published_if_newer(&stale).unwrap().is_none());
     let newer = bundled_at(bundled + 1);
     let mut file: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
     file["revision"] = (bundled + 1).into();
-    let read = Catalog::superseding(&file.to_string()).unwrap().unwrap();
+    let read = Catalog::from_published_if_newer(&file.to_string())
+        .unwrap()
+        .unwrap();
     assert_eq!(read.revision(), newer.revision());
     file["groups"] = "an old shape".into();
     assert!(matches!(
-        Catalog::superseding(&file.to_string()),
+        Catalog::from_published_if_newer(&file.to_string()),
         Err(PublishedCatalogError::Parse { .. })
     ));
     assert!(matches!(
-        Catalog::superseding("<html>"),
+        Catalog::from_published_if_newer("<html>"),
         Err(PublishedCatalogError::Parse { .. })
     ));
     assert!(matches!(
-        Catalog::superseding(r#"{"groups": "any"}"#),
+        Catalog::from_published_if_newer(r#"{"groups": "any"}"#),
         Err(PublishedCatalogError::NoRevision)
     ));
 }
@@ -76,6 +78,22 @@ fn a_later_format_is_refused_as_one() {
         Err(PublishedCatalogError::NewerFormat { format, supported })
             if format == FORMAT + 1 && supported == FORMAT
     ));
+    // A later format may retype or drop `revision`: the format is read
+    // first and alone, so it is refused as a later format all the same.
+    for later in [r#"{"format": 2, "revision": "x"}"#, r#"{"format": 2}"#] {
+        for read in [
+            Catalog::from_published(later).err(),
+            Catalog::from_published_if_newer(later).err(),
+        ] {
+            assert!(
+                matches!(
+                    read,
+                    Some(PublishedCatalogError::NewerFormat { format: 2, .. })
+                ),
+                "{later}: {read:?}"
+            );
+        }
+    }
     let mut file: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
     file.as_object_mut().unwrap().remove("format");
     assert!(Catalog::from_published(&file.to_string()).is_ok());

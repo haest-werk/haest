@@ -369,11 +369,14 @@ pub trait Fs: Send + Sync {
     /// `write_whole`, which a sync would slow.
     ///
     /// The default is [`Fs::write_whole`]: a store with nothing to sync
-    /// (memory, a host's own) has nothing to add.
+    /// (memory, a host's own) has nothing to add. A wrapper over another
+    /// `Fs` forwards it, as it forwards `write_whole`: the default would
+    /// take the wrapper's own `write_whole`, and the sync would be lost.
     ///
     /// # Errors
     ///
-    /// [`Fs::write_whole`]'s, and a sync the disk refuses.
+    /// [`Fs::write_whole`]'s, and a sync the disk refuses (a disk that
+    /// cannot sync a directory at all is no error: the file is in place).
     async fn write_whole_synced(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.write_whole(path, data).await
     }

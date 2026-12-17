@@ -127,8 +127,8 @@ terminal's question apart from an approval (Fixes, below).
   30 s at most, and haest connects directly: it does not use
   `HTTPS_PROXY`), refuses one that does not parse, has no revision, lists
   no default model or is not newer than the bundled one ("already at
-  revision N"), refuses one older than the catalog downloaded before
-  unless `--force`, prints what it changes (the default model; rows
+  revision N"), refuses one older than the catalog downloaded before, or
+  to replace one a newer haest wrote (a later format), unless `--force`, prints what it changes (the default model; rows
   added, dropped, changed in price, window, efforts, input or any other
   fact; aliases whose spec moves; why a broken file there is replaced) and
   writes it atomically to `<config dir>/catalog/models.json`, synced to
@@ -142,14 +142,14 @@ terminal's question apart from an approval (Fixes, below).
   `haest models aliases --adopt [--overwrite] [--dry-run]` downloads the
   proposed aliases (`{"format": 1, "aliases": {...}}` at `catalog_url`),
   checks each (a key of an alias this haest does not read is passed
-  over), and writes them into `[model_aliases]` of the user's config.toml
+  over; two names that differ only in case are refused), and writes them into `[model_aliases]` of the user's config.toml
   as `{ family, tier }`, every other line kept and the file synced to
   storage; an alias the user already has, in any case (`Opus` is
   `opus`), is kept and listed unless `--overwrite`, which replaces it
   whole. Only these two commands use the network (RS-PUB-15).
   - haest-providers: `Catalog::revision`, `Catalog::bundled`,
     `Catalog::builtin_source`, `Catalog::from_published`,
-    `Catalog::superseding` (a downloaded file read as the catalog that
+    `Catalog::from_published_if_newer` (a downloaded file read as the catalog that
     takes the bundled one's place, or `None`), `Catalog::install` (a
     set-once override `Catalog::builtin` returns for the rest of the
     process), `CatalogSource`, `PublishedCatalogError` (with
@@ -1263,7 +1263,7 @@ terminal's question apart from an approval (Fixes, below).
   or `ConfigError::CatalogFormat`; a `match` with a `_` arm is unaffected.
 - haest-gui: a config, or a downloaded catalog, that does not load stops
   it with the error, as it stops `haest`. It ran on the default control
-  dir, saying nothing.
+  dir, saying nothing. `--replay` reads no settings.
 - haest ships no model aliases. Builds since T70 resolved `haiku`,
   `opus`, `glm` and the rest from aliases.json compiled in; now a name
   that is neither a spec, a model id of the catalog nor one of the user's

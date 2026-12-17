@@ -33,7 +33,7 @@ pub(crate) async fn install(
         Ok(None) => return Ok(()),
         Err(source) => return Err(ConfigError::CatalogRead { path, source }),
     };
-    let catalog = match Catalog::superseding(&text) {
+    let catalog = match Catalog::from_published_if_newer(&text) {
         Ok(Some(catalog)) => catalog,
         Ok(None) => return Ok(()),
         Err(PublishedCatalogError::NewerFormat { format, supported }) => {
