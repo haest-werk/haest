@@ -2,8 +2,6 @@
 //! registry can use
 //! ([`ModelResolver::model_spec_for`]).
 
-use std::convert::Infallible;
-
 use haest_core::provider::{ModelError, ModelResolver, ResolvedModel, parse_model_spec};
 
 use super::{ProviderRegistry, built::Kept};
@@ -56,48 +54,69 @@ impl ModelResolver for ProviderRegistry {
     /// over, and any other error a spec's resolve fails with: a provider
     /// whose key the host failed to read is never passed over for the next.
     fn model_spec_for(&self, name: &str, current: Option<&str>) -> Result<String, ModelError> {
-        let Ok(spec) =
-            self.first_usable(name, current, |spec| Ok::<_, Infallible>(self.usable(spec)));
-        spec
+        let found = self.first_usable(name, current, |spec| self.usable(spec).into());
+        found.expect("a resolve tells of every spec, so this walk never ends untold")
     }
 
-    /// The spec [`model_spec_for`](Self::model_spec_for) gives now, by the
-    /// same walk over the same specs, each told from what the registry
-    /// keeps of its provider: built (by an earlier resolve, or the host's
-    /// own), or found without its key by the last resolve that tried it
-    /// (passed over, as a resolve passes it over). A built provider counts
-    /// as it was built, though its key may have changed since (a resolve
-    /// would build it again).
+    /// The spec [`model_spec_for`](Self::model_spec_for) gives, by the same
+    /// walk over the same specs, each told from what the registry kept of
+    /// its provider's last try: built (or the host's own), or found without
+    /// its key (passed over, as a resolve passes it over). A key that
+    /// changed since a try is seen only by the next resolve.
     ///
-    /// None where `model_spec_for` would fail, and where the walk reaches
-    /// a spec whose provider no resolve has tried yet, or whose last try
-    /// failed for a reason other than a missing key (a key command that
-    /// failed): only a resolve, which asks for the key, tells. A spec is
-    /// itself, as `model_spec_for` gives it.
+    /// None where that walk fails, and where it reaches a spec whose
+    /// provider no resolve has tried yet, or whose last try failed for a
+    /// reason other than a missing key (a key command that failed): only a
+    /// resolve, which asks for the key, tells. A spec is itself, as
+    /// `model_spec_for` gives it.
     fn peek_model_spec(&self, name: &str, current: Option<&str>) -> Option<String> {
-        let spec = self.first_usable(name, current, |spec| self.usable_kept(spec));
-        spec.ok()?.ok()
+        self.first_usable(name, current, |spec| self.usable_kept(spec))?
+            .ok()
     }
 }
 
-/// A spec [`ProviderRegistry::usable_kept`] cannot tell about: its provider
-/// was never tried.
-struct Untried;
+/// What a check says of one spec, as
+/// [`first_usable`](ProviderRegistry::first_usable) walks them.
+enum Check {
+    /// It can be used: the walk ends on it.
+    Usable,
+    /// Passed over for the next: its provider has no key or is not here.
+    Skip(ModelError),
+    /// The walk ends failed with this (a key command that failed is never
+    /// passed over for the next provider).
+    Stop(ModelError),
+    /// Only trying its provider tells, and the check does not try it: the
+    /// provider was never tried, or its last try failed for a reason other
+    /// than a missing key. The walk ends with nothing.
+    Untold,
+}
+
+impl From<Result<(), ModelError>> for Check {
+    fn from(usable: Result<(), ModelError>) -> Self {
+        match usable {
+            Ok(()) => Self::Usable,
+            Err(e @ (ModelError::MissingKey { .. } | ModelError::UnknownProvider { .. })) => {
+                Self::Skip(e)
+            }
+            Err(e) => Self::Stop(e),
+        }
+    }
+}
 
 impl ProviderRegistry {
     /// The first of the specs `name` stands for, best first (the provider
     /// of `current` first where it serves the same model), that `check`
-    /// finds usable, passing over one whose provider has no key or is not
-    /// here; a spec is itself. `check` may give up on a spec (`Err`), and
-    /// so then does the walk: the one walk `/model` and a peek both take.
-    fn first_usable<U>(
+    /// finds [`Usable`](Check::Usable); a spec is itself. None when `check`
+    /// says [`Untold`](Check::Untold) first. The one walk `/model` and a
+    /// peek both take.
+    fn first_usable(
         &self,
         name: &str,
         current: Option<&str>,
-        check: impl Fn(&str) -> Result<Result<(), ModelError>, U>,
-    ) -> Result<Result<String, ModelError>, U> {
+        check: impl Fn(&str) -> Check,
+    ) -> Option<Result<String, ModelError>> {
         if name.contains(':') {
-            return Ok(parse_model_spec(name).map(|_| name.to_owned()));
+            return Some(parse_model_spec(name).map(|_| name.to_owned()));
         }
         let known = self.setup.aliases.snapshot();
         let catalog = Catalog::builtin();
@@ -108,22 +127,21 @@ impl ProviderRegistry {
             let words = aliases::words(catalog, &known);
             let close = spelling::nearest(name, words.iter().map(String::as_str), 2);
             let suggestions = close.into_iter().take(3).map(str::to_owned).collect();
-            return Ok(Err(ModelError::UnknownModel {
+            return Some(Err(ModelError::UnknownModel {
                 name: name.to_owned(),
                 suggestions,
             }));
         };
         let mut tried = Vec::new();
         for spec in specs {
-            match check(&spec)? {
-                Ok(()) => return Ok(Ok(spec)),
-                Err(e @ (ModelError::MissingKey { .. } | ModelError::UnknownProvider { .. })) => {
-                    tried.push((spec, e));
-                }
-                Err(e) => return Ok(Err(e)),
+            match check(&spec) {
+                Check::Usable => return Some(Ok(spec)),
+                Check::Skip(e) => tried.push((spec, e)),
+                Check::Stop(e) => return Some(Err(e)),
+                Check::Untold => return None,
             }
         }
-        Ok(Err(ModelError::NoProvider {
+        Some(Err(ModelError::NoProvider {
             name: name.to_owned(),
             tried,
         }))
@@ -137,26 +155,25 @@ impl ProviderRegistry {
         self.keyed(provider, |env| self.setup.keys.as_ref().key(env).is_some())
     }
 
-    /// [`usable`](Self::usable) told from what the cache keeps: no provider
-    /// built, no key asked. `Err` when `spec`'s provider was never tried
-    /// (or its last try failed for a reason other than a missing key).
-    fn usable_kept(&self, spec: &str) -> Result<Result<(), ModelError>, Untried> {
+    /// [`usable`](Self::usable) told from what the cache keeps of the last
+    /// try of `spec`'s provider: no provider built, no key asked. The host's
+    /// own providers are never in the cache (a resolve takes them as they
+    /// are).
+    fn usable_kept(&self, spec: &str) -> Check {
         let provider = match parse_model_spec(spec) {
             Ok((provider, _)) => provider,
-            Err(e) => return Ok(Err(e)),
+            Err(e) => return Check::Stop(e),
         };
-        if self.setup.providers.contains_key(provider) {
-            return Ok(Ok(()));
-        }
         let kept = self.built().get(provider).cloned();
         match kept {
-            Some(Kept::Built(b)) => Ok(self.keyed(provider, |env| b.had(env))),
-            Some(Kept::NoKey(key)) => Ok(Err(ModelError::MissingKey {
+            Some(Kept::Built(b)) => self.keyed(provider, |env| b.had(env)).into(),
+            Some(Kept::NoKey(key)) => Check::Skip(ModelError::MissingKey {
                 provider: provider.to_owned(),
                 key,
-            })),
-            None if self.names().iter().any(|n| n == provider) => Err(Untried),
-            None => Ok(Err(self.unknown(provider))),
+            }),
+            None if self.setup.providers.contains_key(provider) => Check::Usable,
+            None if self.names().iter().any(|n| n == provider) => Check::Untold,
+            None => Check::Skip(self.unknown(provider)),
         }
     }
 

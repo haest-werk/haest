@@ -65,11 +65,27 @@ pub(crate) struct RuntimeParent {
 }
 
 impl RuntimeParent {
-    /// The aliases a subagent can run on now, by name: found once, and
-    /// again only after the aliases change (`/alias`). The Agent tool is
-    /// listed before every model call, and its text stays the same from
-    /// call to call: no resolving each time, and a key that fails for a
-    /// moment does not move the cached prompt.
+    /// The aliases a subagent can run on now, found the one time: each
+    /// resolved, which builds its providers and asks for their keys. The
+    /// build does it with subagents on, so no listing of the Agent tool
+    /// (an inventory a peer asks among them) is ever the first.
+    pub(crate) fn find_usable_aliases(&self) {
+        let (current, _) = self.default_model();
+        let resolved = (self.aliases).resolved(self.deps.models().as_ref(), Some(&current));
+        let names = resolved.usable().map(str::to_owned).collect();
+        let found = (resolved.iter().map(|(a, _)| a.clone()).collect(), names);
+        *self.usable.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+    }
+
+    /// The aliases a subagent can run on now, by name, as found at build
+    /// ([`find_usable_aliases`](Self::find_usable_aliases)). After the
+    /// aliases change (`/alias`), told again from what the models already
+    /// know ([`peek_model_spec`](haest_core::ModelResolver::peek_model_spec)):
+    /// the Agent tool is listed before every model call and in every
+    /// inventory a peer asks, so listing it never builds a provider or asks
+    /// for a key (`/alias` itself resolved the alias it set). Its text stays
+    /// the same from call to call while the aliases do, and a key that fails
+    /// for a moment does not move the cached prompt.
     fn usable_aliases(&self) -> Vec<String> {
         let aliases = self.aliases.aliases();
         let mut usable = self.usable.lock().unwrap_or_else(PoisonError::into_inner);
@@ -78,9 +94,11 @@ impl RuntimeParent {
         {
             return names.clone();
         }
-        let (current, _) = self.default_model();
-        let resolved = (self.aliases).resolved(self.deps.models().as_ref(), Some(&current));
-        let names: Vec<String> = resolved.usable().map(str::to_owned).collect();
+        let ((current, _), models) = (self.default_model(), self.deps.models());
+        let names: Vec<String> = (aliases.iter())
+            .filter(|a| models.peek_model_spec(a.name(), Some(&current)).is_some())
+            .map(|a| a.name().to_owned())
+            .collect();
         *usable = Some((aliases, names.clone()));
         names
     }

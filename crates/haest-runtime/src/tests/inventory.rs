@@ -123,11 +123,12 @@ async fn the_inventory_lists_each_alias_with_what_model_would_switch_to() {
     rt.shut_down().await;
 }
 
-/// Answering an inventory builds no provider and asks for no key: a peer
+/// Answering an inventory builds no provider and asks for no key, with
+/// subagents on (the Agent tool, listed in it, names the aliases a subagent
+/// can run on), and after `/alias` and `/unalias` change the aliases: a peer
 /// asks after every turn, and a key command may wait half a minute for a
-/// touch. An alias on a provider no resolve has tried has no spec; once
-/// `/model` tried it, the one `/model` picks, a provider found without its
-/// key passed over as `/model` passes it over.
+/// touch. A provider found without its key is passed over as `/model`
+/// passes it over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -139,34 +140,43 @@ async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
         }
     };
     let aliases = ModelAliases::new();
-    aliases.set_alias("routed", ["openrouter:v/m"]).unwrap();
     let fallback = ["anthropic:m", "openrouter:v/m"];
     aliases.set_alias("fallback", fallback).unwrap();
     let main = "beta:main";
     let registry = serving(ProviderRegistry::new(keys), &Model::new("haiku"), &["beta"]);
-    // No Agent tool: listing it tries every alias's providers.
-    let s = Settings {
-        agents: false,
-        ..settings(main, None)
-    };
-    let mut rt = built_from(Arc::new(MemFs::new()), s, registry, aliases)
+    let s = settings(main, None);
+    assert!(s.agents, "the Agent tool is listed");
+    let rt = built_from(Arc::new(MemFs::new()), s, registry, aliases)
         .await
         .unwrap();
     let asks = || asked.lock().unwrap().len();
 
     let before = asks();
-    assert_eq!(spec(&rt, "routed"), None, "OpenRouter not tried yet");
-    assert_eq!(spec(&rt, "fallback"), None, "Anthropic not tried yet");
-    assert_eq!(asks(), before, "{:?}", asked.lock().unwrap());
-
-    let switched = rt.set_model_spec("fallback").unwrap();
-    assert_eq!(switched, "openrouter:v/m", "no Anthropic key");
-    rt.set_model_spec(main).unwrap();
-    let before = asks();
     assert_eq!(spec(&rt, "fallback").as_deref(), Some("openrouter:v/m"));
-    assert_eq!(spec(&rt, "routed").as_deref(), Some("openrouter:v/m"));
-    assert_eq!(asks(), before, "{:?}", asked.lock().unwrap());
+    no_key_asked(&asked, before);
+
+    crate::alias::alias(&rt, "x openrouter:v/m").await;
+    let before = asks();
+    assert_eq!(spec(&rt, "x").as_deref(), Some("openrouter:v/m"));
+    no_key_asked(&asked, before);
+
+    crate::alias::unalias(&rt, "x").await;
+    let before = asks();
+    assert!(
+        crate::inventory::of(&rt)
+            .aliases
+            .iter()
+            .all(|a| a.name != "x")
+    );
+    no_key_asked(&asked, before);
     rt.shut_down().await;
+}
+
+/// No key asked of the key source since it had been asked `before` times.
+#[track_caller]
+fn no_key_asked(asked: &Mutex<Vec<String>>, before: usize) {
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), before, "{asked:?}");
 }
 
 /// The spec the inventory lists for the alias `name`.

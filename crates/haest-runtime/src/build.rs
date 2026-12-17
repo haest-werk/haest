@@ -415,7 +415,7 @@ where
     let loops = s
         .loops
         .then(|| LoopHub::new(shared.clock().clone(), sender.clone()));
-    let subagents = RuntimeParent {
+    let parent = RuntimeParent {
         hooks: hooks.clone(),
         deps: shared.clone(),
         tools: wrapped.clone(),
@@ -426,8 +426,11 @@ where
         fs: fs.clone(),
         aliases: aliases.clone(),
         usable: Mutex::default(),
+    };
+    if s.agents {
+        parent.find_usable_aliases();
     }
-    .hub();
+    let subagents = parent.hub();
     // A subagent's background job tells that subagent of its end while it runs.
     if let Some(jobs) = &jobs {
         jobs.set_subagents(&subagents);
