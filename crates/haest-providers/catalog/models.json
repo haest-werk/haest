@@ -691,10 +691,10 @@
           }
         },
         {
-          "spec": "openrouter:meta/muse-ember-1.1:free",
-          "label": "Muse Ember 1.1 (free)",
+          "spec": "openrouter:meta/muse-ember-1.1",
+          "label": "Muse Ember 1.1",
           "family": "meta",
-          "tier": "ember-free",
+          "tier": "ember",
           "generation": 1.1,
           "input": [
             "text",
@@ -1734,10 +1734,10 @@
           "contextWindow": 1048576
         },
         {
-          "spec": "opencode-go:muse-ember-1.1-free",
-          "label": "Muse Ember 1.1 (free)",
+          "spec": "opencode-go:muse-ember-1.1",
+          "label": "Muse Ember 1.1",
           "family": "meta",
-          "tier": "ember-free",
+          "tier": "ember",
           "generation": 1.1,
           "input": [
             "text",

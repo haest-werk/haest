@@ -214,10 +214,10 @@ Off for every model unless something opts it in, at every level: a catalog row o
 
 ```text
 config.toml   [quiet_nudge]
-              exclude = ["opencode-go:muse-ember-1.1-free"]
+              exclude = ["opencode-go:muse-ember-1.1"]
               include = ["openrouter:z-ai/*"]
-variable      HAEST_QUIET_NUDGE='{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1-free"] }'
-flag          --quiet-nudge '{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1-free"] }'
+variable      HAEST_QUIET_NUDGE='{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1"] }'
+flag          --quiet-nudge '{ include = ["openrouter:z-ai/*"], exclude = ["opencode-go:muse-ember-1.1"] }'
 ```
 
 ## Context

@@ -47,7 +47,7 @@ async fn an_openai_responses_entry_posts_to_its_server_and_keeps_the_phase() {
         ProviderRegistry::new(keys(&[("GO_KEY", "go-key")])).with_custom(entries(go_entry())),
         &t,
     );
-    let r = reg.resolve("go:muse-ember-1.1-free").unwrap();
+    let r = reg.resolve("go:muse-ember-1.1").unwrap();
     assert_eq!(r.provider().id(), "go");
     let req = request_with(r.model(), vec![Message::user("hi")]).with_routing_key("session-1");
     let (_, answer) = collect(r.provider().stream(req)).await;
@@ -60,7 +60,7 @@ async fn an_openai_responses_entry_posts_to_its_server_and_keeps_the_phase() {
     assert_eq!(sent.header("authorization"), Some("Bearer go-key"));
     assert_eq!(sent.header("user-agent"), Some("haest-test"));
     assert_eq!(sent.header("x-opencode-session"), Some("session-1"));
-    assert_eq!(t.last_body()["model"], "muse-ember-1.1-free");
+    assert_eq!(t.last_body()["model"], "muse-ember-1.1");
     assert_eq!(t.last_body()["input"][0]["role"], "user");
 
     let phase = answer.content.iter().find_map(|p| match p {
