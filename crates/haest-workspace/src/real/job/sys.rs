@@ -44,13 +44,24 @@ pub(super) fn set_signals() {
 }
 
 /// `cmd`'s process gets [`GROUP_SIGNALS`] at their default, not the
-/// wrapper's ignore, which exec would hand down.
+/// wrapper's ignore, which exec would hand down. On Linux it is also
+/// killed once the wrapper is gone (`PR_SET_PDEATHSIG`): a wrapper killed
+/// for good (`kill -9`, the OOM killer) takes the command with it, rather
+/// than leave it running with no lease and no cap. Only the command (the
+/// job's bash): what it started does not inherit the death signal, and
+/// runs on until it prints (SIGPIPE: nothing reads the pipe) or ends.
+///
+/// The death signal fires when the THREAD that spawned the child exits,
+/// not the process: spawn `cmd` from the wrapper's main thread, which
+/// lives until the job's end. macOS has nothing like it.
 #[expect(
     unsafe_code,
     reason = "pre_exec: the dispositions reset between fork and exec, where only the child changes"
 )]
 pub(super) fn command_signals(cmd: &mut Command) {
-    let reset = || {
+    #[cfg(target_os = "linux")]
+    let wrapper = libc::pid_t::try_from(std::process::id()).unwrap_or(libc::pid_t::MAX);
+    let reset = move || {
         for sig in GROUP_SIGNALS {
             // SAFETY: signal(2) is async-signal-safe, and SIG_DFL installs
             // no handler; `sig` is a valid, catchable signal number.
@@ -58,12 +69,34 @@ pub(super) fn command_signals(cmd: &mut Command) {
                 return Err(io::Error::last_os_error());
             }
         }
+        #[cfg(target_os = "linux")]
+        dies_with(wrapper)?;
         Ok(())
     };
     // SAFETY: the hook runs in the forked child before exec, where only
-    // async-signal-safe calls may run: it calls signal(2) alone, reads
-    // errno, the child's own, and allocates nothing.
+    // async-signal-safe calls may run: it calls signal(2), prctl(2) and
+    // getppid(2) alone, reads errno, the child's own, and allocates
+    // nothing (an io::Error of an errno holds no allocation).
     unsafe {
         cmd.pre_exec(reset);
     }
+}
+
+/// In the forked child, before exec: SIGKILL once `wrapper`, its parent,
+/// is gone. A wrapper that died between the fork and this call sends
+/// nothing: the child is then not run (ESRCH).
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "prctl(2), getppid(2): std sets no death signal")]
+fn dies_with(wrapper: libc::pid_t) -> io::Result<()> {
+    let kill = libc::c_ulong::try_from(libc::SIGKILL).unwrap_or_default();
+    // SAFETY: prctl(2) with PR_SET_PDEATHSIG takes the signal by value and
+    // touches no memory of ours; it is async-signal-safe.
+    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, kill, 0, 0, 0) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: getppid(2) takes no arguments and cannot fail.
+    if unsafe { libc::getppid() } != wrapper {
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    Ok(())
 }

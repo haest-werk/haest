@@ -11,11 +11,14 @@ use super::*;
 /// default, so the job still ends with its command's code. macOS reaps
 /// only for a process that ignored SIGCHLD itself, not for one handed the
 /// ignore through exec, so there this passes with or without the default.
+/// The starter is bash: dash (Debian's `sh`) hands down no ignored
+/// SIGCHLD.
 #[tokio::test]
 async fn a_wrapper_handed_an_ignored_sigchld_still_gets_its_commands_code() {
     let own = crate::testing::own::wrapper();
-    let ignoring = JobWrapper::new("/bin/sh").with_args(
-        ["-c", "trap '' CHLD; exec \"$@\"", "sh"]
+    let bash = exec::which("bash", Path::new("/"), &env()).unwrap();
+    let ignoring = JobWrapper::new(bash).with_args(
+        ["-c", "trap '' CHLD; exec \"$@\"", "bash"]
             .map(OsString::from)
             .into_iter()
             .chain([own.program.into_os_string()])
@@ -47,4 +50,22 @@ async fn the_command_gets_the_groups_signals_at_their_default() {
         end_of(&job).await,
         DetachedState::Exited(128 + libc::SIGUSR1)
     );
+}
+
+/// Linux: a wrapper killed for good (`kill -9`, the OOM killer) takes its
+/// command with it (`PR_SET_PDEATHSIG`), which would run on with no lease
+/// and no cap. Only the wrapper is killed here, not its group.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[expect(
+    unsafe_code,
+    reason = "kill(2) of the wrapper alone; std kills only a Child"
+)]
+async fn a_wrapper_killed_for_good_takes_its_command_with_it() {
+    let job = start(&format!("echo $$ > cmd; {RUNS_ON}"), HOUR).await;
+    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    let wrapper = libc::pid_t::try_from(job.process.pid).unwrap();
+    // SAFETY: kill(2) takes plain integers and touches no memory of ours.
+    assert_eq!(unsafe { libc::kill(wrapper, libc::SIGKILL) }, 0);
+    assert!(gone(cmd).await, "the command runs on without its wrapper");
 }
