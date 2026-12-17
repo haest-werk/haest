@@ -34,14 +34,19 @@ use watchdog::Watchdog;
 /// [`RealWorkspace::with_job_wrapper`](crate::RealWorkspace::with_job_wrapper)
 /// takes it: `program`, its leading `args`, then the job's own arguments.
 /// The program runs [`run_job_wrapper`] with the job's arguments, as the
-/// `haest` command does for `haest __job <args>`.
+/// `haest` command does for `haest --job-wrapper <args>`.
+///
+/// Make the leading arguments a flag the program's older builds refuse,
+/// never a word: a job may start whatever build is at the path by then,
+/// and an older one that reads a word as its input runs it.
 ///
 /// ```
 /// use haest_workspace::JobWrapper;
 ///
 /// # fn main() -> std::io::Result<()> {
-/// // This binary, which serves `<binary> __job <args>` with `run_job_wrapper`.
-/// let wrapper = JobWrapper::new(std::env::current_exe()?).with_args(["__job"]);
+/// // This binary, which serves `<binary> --job-wrapper <args>` with
+/// // `run_job_wrapper`.
+/// let wrapper = JobWrapper::new(std::env::current_exe()?).with_args(["--job-wrapper"]);
 /// # let _ = wrapper;
 /// # Ok(())
 /// # }
@@ -62,7 +67,7 @@ impl JobWrapper {
         }
     }
 
-    /// The arguments that go before the job's own (`__job`).
+    /// The arguments that go before the job's own (`--job-wrapper`).
     #[must_use]
     pub fn with_args(self, args: impl IntoIterator<Item = impl Into<OsString>>) -> Self {
         Self {
@@ -122,7 +127,7 @@ pub enum JobWrapperError {
 ///
 /// fn main() -> ExitCode {
 ///     let mut args = std::env::args_os();
-///     if args.nth(1).is_some_and(|a| a == "__job") {
+///     if args.nth(1).is_some_and(|a| a == "--job-wrapper") {
 ///         let why = haest_workspace::run_job_wrapper(args);
 ///         eprintln!("{why}");
 ///         return ExitCode::from(2);

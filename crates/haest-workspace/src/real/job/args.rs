@@ -1,13 +1,23 @@
 //! The job wrapper's arguments: what the real workspace's detach gives it,
 //! and what it takes back. ONE layout, written and read here.
 //!
-//! A contract between two binaries: a haest replaced on disk while it runs
-//! (an upgrade) starts the new binary's wrapper with its own arguments,
-//! so a layout only ever gains a new argument at its end, and a wrapper
-//! takes one it does not know as no harm. Likewise the files: an older
-//! wrapper still running and a newer haest that takes its job on talk
-//! only through the job's files, whose formats are the detach module's
-//! contract.
+//! A contract between two binaries. A haest replaced on disk while it runs
+//! starts whatever binary is at its path as the wrapper: after an upgrade
+//! a newer wrapper gets this layout, after a downgrade an older one gets a
+//! newer layout. So:
+//!
+//! - The [`NAMES`] are the layout's first arguments, in their order, for
+//!   good: none is removed, moved or given another meaning.
+//! - A new argument goes at the end, and has a default a wrapper takes
+//!   when it is absent (the arguments of a haest before it): the job runs
+//!   as it ran before the argument was added. Only the [`NAMES`] are
+//!   required.
+//! - A wrapper takes arguments past the ones it knows (a newer haest's) as
+//!   no harm, and leaves them alone.
+//!
+//! Likewise the files: an older wrapper still running and a newer haest
+//! that takes its job on talk only through the job's files, whose formats
+//! are the detach module's contract.
 
 use std::{
     ffi::OsString,
@@ -49,7 +59,9 @@ pub(crate) struct Job {
     pub(crate) bash: PathBuf,
 }
 
-/// The arguments' names, in their order.
+/// The required arguments' names, in their order: the first layout, kept
+/// whole for good (the module's doc). An argument added later is not one
+/// of them: it goes after them, with a default.
 const NAMES: [&str; 9] = [
     "exit file",
     "lease file",

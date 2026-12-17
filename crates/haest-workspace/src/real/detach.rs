@@ -3,7 +3,7 @@
 //!
 //! The job runs under the job wrapper ([`run_job_wrapper`]), a program the
 //! host names ([`JobWrapper`]; the `haest` command's own binary, as `haest
-//! __job`), in its own process group: one process, which never starts
+//! --job-wrapper`), in its own process group: one process, which never starts
 //! another once the job's command runs, so a full process table cannot
 //! stop its lease or its cap. A host that names none gets no detach. The
 //! wrapper runs the command as `bash -c` does for any job, its child, so it

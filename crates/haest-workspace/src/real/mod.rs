@@ -134,7 +134,7 @@ impl RealWorkspace {
 
     /// EXPERIMENTAL: jobs detach ([`Workspace::detach`]), each run under
     /// `wrapper`: a program that serves [`run_job_wrapper`] (the `haest`
-    /// command names its own binary, as `haest __job`). Without it the
+    /// command names its own binary, as `haest --job-wrapper`). Without it the
     /// workspace detaches nothing, and a durable run's job runs on pipes.
     /// Name the program by a path that stays valid while haest runs (an
     /// absolute one): a job is started in its own cwd.

@@ -141,8 +141,8 @@ fn working_dir(args: &Args) -> Result<PathBuf, String> {
 }
 
 fn main() -> ExitCode {
-    // A durable job's wrapper (`haest __job`), before anything else starts:
-    // it lives as long as its job.
+    // A durable job's wrapper (`haest --job-wrapper`), before the command
+    // line is parsed or anything else starts: it lives as long as its job.
     if let Some(args) = job::wrapper_args(std::env::args_os()) {
         return job::run(args);
     }
