@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::real::testing::mkfifo;
+use crate::real::testing::{mkfifo, release};
 
 #[tokio::test]
 async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
@@ -117,6 +117,19 @@ impl HeldCut {
         self.detach.cuts(&self.job.files).await.unwrap()
     }
 
+    /// Waits (up to [`LATE`]) until the count says `done` cuts are done.
+    async fn settled(&self, done: u64) {
+        let deadline = Instant::now() + LATE;
+        while self.cuts().await != Cuts::Settled(done) {
+            assert!(
+                Instant::now() < deadline,
+                "{done} cuts never counted done: {:?}",
+                self.cuts().await
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Each call of the wrapper's stand-in tool `name` so far, a line each.
     fn log(&self, name: &str) -> String {
         std::fs::read_to_string(self.gate(&format!("{name}.log"))).unwrap_or_default()
@@ -182,15 +195,7 @@ async fn the_watchdog_counts_each_cut_once_it_is_done() {
         );
         drop(gate);
     }
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while held.cuts().await != Cuts::Settled(1) {
-        assert!(
-            Instant::now() < deadline,
-            "the cut was never counted done: {:?}",
-            held.cuts().await
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    held.settled(1).await;
 }
 
 /// A cut a kill broke off never ends: once the end is written it counts as
@@ -254,8 +259,9 @@ async fn a_cut_past_the_lock_tries_does_not_hold_the_end() {
 }
 
 /// The cut's last count byte found no room (a full disk; here the count is
-/// a dir for a moment): the watchdog adds it at its next look, so the count
-/// reads under way until then, never for good.
+/// a link into a dir that is not there, for a moment): the watchdog adds it
+/// at its next look, so the count reads under way until then, never for
+/// good.
 #[tokio::test]
 async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
@@ -265,44 +271,39 @@ async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
     let count = held.job.files.dir().join("cuts");
     let aside = count.with_extension("aside");
     std::fs::rename(&count, &aside).unwrap();
-    std::fs::create_dir(&count).unwrap();
+    // Put back by one rename over the link: a look of the watchdog between
+    // two steps would find no count, make a new one and lose it to the
+    // rename.
+    std::os::unix::fs::symlink(held.gate("nowhere/cuts"), &count).unwrap();
     // Held in the cut, the watchdog sleeps no more till it is over.
     let sleeps = held.log("sleep").lines().count();
     drop(after);
     until(|| held.log("sleep"), |log| log.lines().count() > sleeps).await;
-    std::fs::remove_dir(&count).unwrap();
     std::fs::rename(&aside, &count).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while held.cuts().await != Cuts::Settled(1) {
-        assert!(Instant::now() < deadline, "the cut's end was never counted");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    held.settled(1).await;
 }
 
 /// Once a reader waits at the FIFO `path` (`read -r _ < path`), its write
-/// end: the reader goes on once that is dropped. Opened without blocking (no
-/// reader yet: ENXIO, tried again), so a reader that never comes fails the
-/// test instead of hanging it.
+/// end: the reader goes on once that is dropped. The open blocks until the
+/// reader comes, so the wait ends at that event however late a loaded
+/// machine makes it. A reader not there within [`LATE`] fails the test,
+/// the open let go ([`release`]) so the test ends instead of hanging.
 async fn waiting_at(path: &Path) -> std::fs::File {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let opened = std::fs::OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(path);
-        match opened {
-            Ok(fifo) => return fifo,
-            Err(e) if e.raw_os_error() == Some(libc::ENXIO) && Instant::now() < deadline => {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            Err(e) => panic!("nothing ever waited at {}: {e}", path.display()),
-        }
-    }
+    let opening = tokio::task::spawn_blocking({
+        let path = path.to_path_buf();
+        move || std::fs::OpenOptions::new().write(true).open(path)
+    });
+    let Ok(opened) = tokio::time::timeout(LATE, opening).await else {
+        release(path);
+        panic!("nothing ever waited at {} in {LATE:?}", path.display());
+    };
+    let opened = opened.expect("the open's thread panicked");
+    opened.unwrap_or_else(|e| panic!("cannot open {}: {e}", path.display()))
 }
 
-/// Waits (10 s at most) until what `read` gives holds `done`.
+/// Waits (up to [`LATE`]) until what `read` gives holds `done`.
 async fn until(read: impl Fn() -> String, done: impl Fn(&str) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + LATE;
     while !done(&read()) {
         assert!(Instant::now() < deadline, "never came: {:?}", read());
         tokio::time::sleep(Duration::from_millis(10)).await;
