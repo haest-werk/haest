@@ -21,8 +21,8 @@ use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_settings::QueuedInput;
 use haest_tools::{Job, JobStatus, SubagentEvent};
 use haest_wire::{
-    CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound, Path,
-    SubagentStarted, TaskInfo, TaskState,
+    Commands, CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound,
+    Path, SubagentStarted, TaskInfo, TaskState,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -220,6 +220,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// no subagent kinds.
     fn inventory(&self) -> Inventory {
         crate::inventory::of(self)
+    }
+
+    /// The slash commands and skills it answers, with what each says of
+    /// itself ([`Commands`] lists the parts).
+    fn commands(&self) -> Commands {
+        crate::command_list::of(self)
     }
 
     /// For this process: the settings stay the record.

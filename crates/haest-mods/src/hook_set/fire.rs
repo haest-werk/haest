@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::HookSet;
 use crate::{
+    CommandHelp,
     api::{Before, Mod, ModToolCall, Step, TurnEnd},
     env::ModEnv,
     fold,
@@ -131,6 +132,11 @@ impl Mod for HookSet {
     /// Hooks answer no slash command.
     fn commands(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Hooks answer no slash command.
+    fn command_help(&self, _name: &str) -> Option<CommandHelp> {
+        None
     }
 
     /// Hooks answer no slash command.

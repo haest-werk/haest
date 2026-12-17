@@ -192,6 +192,8 @@ mod aside;
 mod build;
 mod caps;
 mod code;
+#[cfg(feature = "session")]
+mod command_list;
 mod commands;
 #[cfg(feature = "durable")]
 mod durable;

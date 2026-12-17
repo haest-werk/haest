@@ -57,7 +57,9 @@ use haest_core::{
     error::BoxError,
     tool::{ToolContext, ToolOutput, ToolSource},
 };
-use haest_mods::{__private::fold, Before, Event, Mod, ModEnv, ModToolCall, Step, TurnEnd};
+use haest_mods::{
+    __private::fold, Before, CommandHelp, Event, Mod, ModEnv, ModToolCall, Step, TurnEnd,
+};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -299,6 +301,11 @@ impl Mod for JsMod {
 
     fn commands(&self) -> Vec<String> {
         JsMeta::lock(&self.meta).commands.clone()
+    }
+
+    /// A mod file registers a command by name alone: it says nothing of it.
+    fn command_help(&self, _name: &str) -> Option<CommandHelp> {
+        None
     }
 
     async fn command(

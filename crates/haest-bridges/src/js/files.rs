@@ -15,7 +15,7 @@ use haest_core::{
     fs::FsRef,
     tool::{ToolContext, ToolOutput},
 };
-use haest_mods::{Before, Mod, ModEnv, ModToolCall, Mods, Step, TurnEnd};
+use haest_mods::{Before, CommandHelp, Mod, ModEnv, ModToolCall, Mods, Step, TurnEnd};
 #[cfg(doc)]
 use haest_settings::ModReload;
 use tokio_util::sync::CancellationToken;
@@ -238,6 +238,10 @@ impl Mod for ModFiles {
 
     fn commands(&self) -> Vec<String> {
         Mod::commands(&self.mods())
+    }
+
+    fn command_help(&self, name: &str) -> Option<CommandHelp> {
+        Mod::command_help(&self.mods(), name)
     }
 
     async fn command(

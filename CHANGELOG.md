@@ -1137,6 +1137,32 @@ terminal's question apart from an approval (Fixes, below).
   cannot tell about included. So the list misses an alias whose every
   provider is not here or was last found without its key; and one found
   so whose key a `/model` has found since, until the aliases next change.
+- A `commands` request (`{"v":1,"id":"..","type":"commands"}`): the slash
+  commands and skills the conversation answers, with what each says of
+  itself, for a peer's command completion and skill browser. The
+  `inventory` lists them by name only and stays that way, since a peer
+  asks for it after every turn and a user's skills may say a lot. The
+  reply is `{"commands": [...], "skills": [...]}`: each command its
+  `name`, `about` and `args` (each left out when it says none), and
+  `from` (`haest` or `mod`), haest's own in `BUILTIN_COMMANDS`' order,
+  then each mod's; each skill found, the ones only the model may pick
+  included, its `name`, `source` (`user`, `project`, `plugin`,
+  `builtin`), `plugin`, `description`, `userInvocable`, `modelInvocable`,
+  `argumentHint`, `allowedTools` and `path` (`plugin`, `argumentHint` and
+  `allowedTools` left out when it has none, `path` for a built-in skill,
+  which has no file). The text is raw: a peer escapes it for display.
+  Answered as `inventory` is, after a running turn, on a watch-only
+  connection too; a haest before this refuses it as a frame that is not
+  a request.
+  - haest-wire: `Request::Commands`, `Commands`, `CommandInfo`,
+    `CommandFrom`, `SkillInfo`, `SkillSource`.
+  - haest-session: `Backend::commands` and `Driven::commands` (provided:
+    an empty list), `SessionHandle::commands`.
+  - haest-mods: `Mod::command_help` (provided: None), `CommandHelp`
+    (`about`, `args`), `Mods::command_help` (asked of the mod that runs
+    the command). `PlanMod` describes `/plan` there; haest-acp's command
+    list reads it instead of words of its own, and still says "A mod's
+    command" for a mod that describes nothing.
 
 ### Breaking changes
 

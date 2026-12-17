@@ -172,6 +172,9 @@ impl Backend for Hooked {
     async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
         self.inner.inventory().await
     }
+    async fn commands(&self) -> Result<haest_wire::Commands, SessionError> {
+        self.inner.commands().await
+    }
     async fn side_question(
         &self,
         question: &str,

@@ -111,6 +111,15 @@ pub enum Request {
     /// or an idle tick runs, it is answered once that ends, as
     /// [`History`](Self::History) is.
     Inventory,
+    /// The slash commands and skills the conversation answers, with what
+    /// each says of itself: the reply's result is a
+    /// [`Commands`](crate::Commands). Asked when a peer needs them (its
+    /// command completion, its skill browser), never with every
+    /// [`Inventory`](Self::Inventory): a user's skills may say a lot. Asked
+    /// while a turn, a host's job or an idle tick runs, it is answered once
+    /// that ends, as [`History`](Self::History) is. A haest before this
+    /// request refuses it as a frame that is not a request.
+    Commands,
     /// Ask the conversation's model `question` beside the conversation: one
     /// model call with the conversation as it stands now as its context,
     /// then `history`, then the question, with no tools. The reply's result

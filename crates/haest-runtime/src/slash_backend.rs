@@ -14,7 +14,7 @@ use haest_core::{
 use haest_session::{
     Backend, Control, History, Input, Meta, SessionError, SessionHandle, Subscription,
 };
-use haest_wire::{Answer, Inventory, Origin, Snapshot};
+use haest_wire::{Answer, Commands, Inventory, Origin, Snapshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -208,6 +208,10 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
 
     async fn inventory(&self) -> Result<Inventory, SessionError> {
         Backend::inventory(&self.session).await
+    }
+
+    async fn commands(&self) -> Result<Commands, SessionError> {
+        Backend::commands(&self.session).await
     }
 
     async fn side_question(

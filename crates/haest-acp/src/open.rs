@@ -23,7 +23,7 @@ use agent_client_protocol::{
     },
 };
 use haest_core::{Message, ToolSourceRef, error::report, task_board::Task};
-use haest_mods::{PLAN_COMMAND, PlanMod, approval_preview};
+use haest_mods::{Mods, PlanMod, approval_preview};
 use haest_runtime::{
     BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError,
     SlashBackend, build,
@@ -205,19 +205,25 @@ fn commands(rt: &Runtime<HubUi>) -> Vec<AvailableCommand> {
             }
         })
         .collect();
-    for name in rt.mods().commands() {
-        let what = if name == PLAN_COMMAND {
-            "Plan mode: haest reads and plans, and changes nothing until /plan off"
-        } else {
-            "A mod's command"
-        };
-        out.push(offered(&name, what, "arguments"));
-    }
+    let mods = rt.mods();
+    out.extend(mods.commands().iter().map(|name| mod_command(mods, name)));
     for skill in rt.skills().list().into_iter().filter(|s| s.user_invocable) {
         let hint = skill.argument_hint.as_deref().unwrap_or("arguments");
         out.push(offered(&skill.name, &skill.description, hint));
     }
     out
+}
+
+/// The mods' command `name`, as its mod describes it
+/// ([`Mods::command_help`]); one whose mod says nothing is "A mod's
+/// command", taking "arguments".
+fn mod_command(mods: &Mods, name: &str) -> AvailableCommand {
+    let help = mods.command_help(name);
+    let about = help
+        .as_ref()
+        .map_or("A mod's command", |h| h.about.as_str());
+    let hint = help.as_ref().and_then(|h| h.args.as_deref());
+    offered(name, about, hint.unwrap_or("arguments"))
 }
 
 /// A command a mod or a skill offers: its `name`, what it does (`about`)
@@ -245,5 +251,39 @@ mod tests {
         assert!(!said.contains(['\u{202e}', '\u{3164}']), "{said}");
         assert_eq!(said.matches(r"\\u{202e}").count(), 2, "{said}");
         assert!(said.contains(r"\\u{3164}"), "{said}");
+    }
+
+    /// A host that shows the human nothing and denies every ask.
+    struct Silent;
+
+    #[async_trait::async_trait]
+    impl haest_mods::ModUi for Silent {
+        async fn ask(
+            &self,
+            _: haest_mods::ApprovalRequest,
+            _: &tokio_util::sync::CancellationToken,
+        ) -> haest_mods::ApprovalDecision {
+            haest_mods::ApprovalDecision::Deny
+        }
+        fn info(&self, _: &str) {}
+    }
+
+    /// `/plan` is offered with what plan mode itself says of it (its
+    /// words and its input's hint), not words of the client's own.
+    #[test]
+    fn plans_command_is_offered_as_plan_mode_describes_it() {
+        use haest_core::workspace::WorkspaceMode;
+        use haest_mods::{Mod, ModEnv, PLAN_COMMAND};
+
+        let env = ModEnv::new("/project", WorkspaceMode::Sandbox, Silent);
+        let mods = Mods::new(env, [PlanMod::new()]);
+        let help = PlanMod::new().command_help(PLAN_COMMAND).unwrap();
+        let command = serde_json::to_value(mod_command(&mods, PLAN_COMMAND)).unwrap();
+        assert_eq!(command["description"], help.about.as_str(), "{command}");
+        assert_eq!(
+            command["input"]["hint"],
+            help.args.unwrap().as_str(),
+            "{command}"
+        );
     }
 }

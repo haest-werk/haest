@@ -10,7 +10,7 @@ use haest_core::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use crate::env::ModEnv;
+use crate::{CommandHelp, env::ModEnv};
 
 /// One tool call as a mod sees it, in `tool.before` and `tool.after`.
 ///
@@ -243,6 +243,13 @@ pub trait Mod: Send + Sync {
     /// The slash commands this mod answers, without the `/`.
     fn commands(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// What one of [`Mod::commands`] says of itself, for a host's command
+    /// list: `name` comes without its `/`. None (the default) says nothing,
+    /// and a host shows the name alone.
+    fn command_help(&self, _name: &str) -> Option<CommandHelp> {
+        None
     }
 
     /// Run one of [`Mod::commands`]: Some text goes to the model; None = the mod

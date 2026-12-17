@@ -315,6 +315,14 @@ pub trait Driven: Send + 'static {
         haest_wire::Inventory::default()
     }
 
+    /// The slash commands and skills it answers, with what each says of
+    /// itself ([`Commands`](haest_wire::Commands) lists the parts). Asked
+    /// between turns, on the session's driver: it must not block. Default:
+    /// an empty one.
+    fn commands(&self) -> haest_wire::Commands {
+        haest_wire::Commands::default()
+    }
+
     /// The messages, oldest first.
     fn history(&self) -> Vec<Message>;
 

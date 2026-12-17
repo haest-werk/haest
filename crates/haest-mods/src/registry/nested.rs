@@ -21,6 +21,7 @@ use super::{
     call::{INTERRUPTED, Judged},
 };
 use crate::{
+    CommandHelp,
     api::{Before, Mod, ModToolCall, Step, TurnEnd},
     env::ModEnv,
 };
@@ -154,6 +155,10 @@ impl Mod for Mods {
 
     fn commands(&self) -> Vec<String> {
         Mods::commands(self)
+    }
+
+    fn command_help(&self, name: &str) -> Option<CommandHelp> {
+        Mods::command_help(self, name)
     }
 
     /// A command none of its mods answers any more (they changed since the
