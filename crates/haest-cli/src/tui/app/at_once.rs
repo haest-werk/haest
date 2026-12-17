@@ -1,6 +1,6 @@
 //! What the pane hands the REPL at once while a turn runs (T68): the lines
-//! typed, and a stop typed after them, on one channel, so the stop reaches
-//! the conversation after the lines do.
+//! typed, and every interrupt (Ctrl+C, Esc, a hang-up), on one channel, so
+//! an interrupt reaches the conversation after the lines typed before it.
 
 use super::{App, Screen};
 use crate::tui::keys::Act;
@@ -8,13 +8,14 @@ use crate::tui::keys::Act;
 /// What the pane hands the REPL at once while a turn runs
 /// ([`Request::SendAtOnce`](super::Request::SendAtOnce)), in the order the
 /// keys came.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(in crate::tui) enum AtOnce {
     /// A line for the conversation, to join the running turn.
     Line(String),
-    /// The human stopped what runs (Ctrl+C, Esc): raised as the terminal's
-    /// SIGINT once every line before it is sent (`Steered::recv`).
-    Stop,
+    /// The human interrupted what runs (Ctrl+C, Esc), or the terminal
+    /// hung up: raised as the terminal's SIGINT once every line before it
+    /// is sent (`Steered::recv`).
+    Interrupt,
 }
 
 impl<S: Screen> App<S> {
@@ -38,15 +39,16 @@ impl<S: Screen> App<S> {
         }
     }
 
-    /// The human stops what runs: the stop goes where lines go at once,
-    /// behind those sent before it, so the conversation holds each of them
-    /// when it stops the turn and gives them back unread (T57). Raised
-    /// here instead, the stop could reach the conversation first, and a
-    /// line it got after the stop would run as a turn of its own.
-    /// [`Act::Interrupt`] (the caller raises it) when nothing takes it.
-    pub(in crate::tui) fn stop(&self) -> Act {
+    /// The interrupt (Ctrl+C, Esc, a hang-up while something runs): it
+    /// goes where lines go at once, behind those sent before it, so the
+    /// conversation holds each of them when it stops the turn and gives
+    /// them back unread (T57). Raised here instead, it could reach the
+    /// conversation first, and a line it got after the stop would run as a
+    /// turn of its own. [`Act::Interrupt`] (the caller raises it) when
+    /// nothing takes it.
+    pub(in crate::tui) fn interrupt(&self) -> Act {
         match &self.at_once {
-            Some(to) if to.send(AtOnce::Stop).is_ok() => Act::Nothing,
+            Some(to) if to.send(AtOnce::Interrupt).is_ok() => Act::Nothing,
             _ => Act::Interrupt,
         }
     }

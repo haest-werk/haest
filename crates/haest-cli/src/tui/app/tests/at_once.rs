@@ -45,7 +45,7 @@ fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     running(&mut app);
     typed(&mut app, "next");
     enter(&mut app);
-    assert_eq!(sent.try_recv().unwrap(), AtOnce::Line("next".into()));
+    assert!(matches!(sent.try_recv(), Ok(AtOnce::Line(l)) if l == "next"));
     assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
     typed(&mut app, "/compact");
     enter(&mut app);
@@ -80,34 +80,42 @@ fn a_blank_line_typed_while_a_turn_runs_is_dropped() {
     assert!(!pane(&app).contains("queued"), "{}", pane(&app));
     typed(&mut app, "next");
     enter(&mut app);
-    assert_eq!(sent.try_recv().unwrap(), AtOnce::Line("next".into()));
+    assert!(matches!(sent.try_recv(), Ok(AtOnce::Line(l)) if l == "next"));
 }
 
-/// Ctrl+C or Esc after a line sent at once: the stop goes the same way,
-/// behind the line, and the pane raises nothing ahead of it, so the
-/// conversation holds the line when it stops the turn and gives it back
-/// unread (T57). Raised by the pane, the stop could overtake the line,
-/// which then ran as a turn of its own. Once nothing takes lines at once,
-/// the stop is the pane's to raise.
+/// Ctrl+C, Esc or a hang-up after a line sent at once: the interrupt goes
+/// the same way, behind the line, and the pane raises nothing ahead of it,
+/// so the conversation holds the line when it stops the turn and gives it
+/// back unread (T57). Raised by the pane, the interrupt could overtake the
+/// line, which then ran as a turn of its own. Once nothing takes lines at
+/// once, the interrupt is the pane's to raise.
 #[test]
-fn a_stop_after_a_line_sent_at_once_goes_behind_it() {
-    let stops = [
-        (KeyCode::Char('c'), KeyModifiers::CONTROL),
-        (KeyCode::Esc, KeyModifiers::NONE),
+fn an_interrupt_after_a_line_sent_at_once_goes_behind_it() {
+    type Interrupt = fn(&mut App<TestBackend>) -> Act;
+    let interrupts: [(&str, Interrupt); 3] = [
+        ("Ctrl+C", |app| {
+            key(app, KeyCode::Char('c'), KeyModifiers::CONTROL)
+        }),
+        ("Esc", |app| key(app, KeyCode::Esc, KeyModifiers::NONE)),
+        ("hang-up", |app| app.lost()),
     ];
-    for (code, mods) in stops {
+    for (name, interrupt) in interrupts {
         let mut app = app(40, 10);
         let (tx, mut sent) = mpsc::unbounded_channel();
         app.request(Request::SendAtOnce(tx)).unwrap();
         running(&mut app);
         typed(&mut app, "typed ahead");
         enter(&mut app);
-        assert_eq!(key(&mut app, code, mods), Act::Nothing, "{code:?}");
-        let line = AtOnce::Line("typed ahead".into());
-        assert_eq!(sent.try_recv().ok(), Some(line), "{code:?}");
-        assert_eq!(sent.try_recv().ok(), Some(AtOnce::Stop), "{code:?}");
+        assert_eq!(interrupt(&mut app), Act::Nothing, "{name}");
+        let line = sent.try_recv();
+        assert!(
+            matches!(&line, Ok(AtOnce::Line(l)) if l == "typed ahead"),
+            "{name}: {line:?}"
+        );
+        let next = sent.try_recv();
+        assert!(matches!(next, Ok(AtOnce::Interrupt)), "{name}: {next:?}");
         drop(sent);
-        assert_eq!(key(&mut app, code, mods), Act::Interrupt, "{code:?}");
+        assert_eq!(interrupt(&mut app), Act::Interrupt, "{name}");
     }
 }
 

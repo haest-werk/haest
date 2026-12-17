@@ -22,7 +22,7 @@ pub(super) enum Act {
     /// Ctrl+C while a turn or a command runs, or an approval waits, and Esc
     /// while a turn or a command runs: the interrupt the terminal sends in
     /// line mode (`run.rs` acts on it). Only where no lines go at once:
-    /// there the stop goes behind them (`App::stop`).
+    /// there it goes behind them (`App::interrupt`).
     Interrupt,
     /// Ctrl+Z, anywhere: haest stops as it does in line mode, the pane off
     /// the screen meanwhile (`drive.rs`).
@@ -45,7 +45,7 @@ impl<S: Screen> App<S> {
             // The human stops everything: what they typed meanwhile never
             // runs, it goes back where they type (T57).
             self.typed_back();
-            return Ok(self.stop());
+            return Ok(self.interrupt());
         }
         if ctrl && key.code == KeyCode::Char('c') {
             // At the prompt: the line is dropped, as rustyline drops it.
@@ -97,8 +97,9 @@ impl<S: Screen> App<S> {
     /// terminal closed), and what runs is stopped as Ctrl+C stops it. The
     /// pane then ends, and the prompt reads the end of its input.
     pub(super) fn lost(&mut self) -> Act {
+        // Behind a line sent at once just before, as Ctrl+C goes.
         let act = if self.busy() {
-            Act::Interrupt
+            self.interrupt()
         } else {
             Act::Nothing
         };

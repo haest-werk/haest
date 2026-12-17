@@ -57,8 +57,9 @@ pub(super) enum Request {
     /// From now on a line typed while no read waits (a turn runs) goes
     /// here at once, unless it is a slash command or something typed before
     /// it waits for the read (T68): the REPL sends it to the conversation,
-    /// to join the turn at its next step. A stop typed after such lines
-    /// goes this way too, behind them (`keys.rs`).
+    /// to join the turn at its next step. From then on every interrupt
+    /// (Ctrl+C, Esc, a hang-up while something runs) goes this way too,
+    /// behind the lines sent before it (`App::interrupt`).
     SendAtOnce(UnboundedSender<AtOnce>),
     /// The slash commands Tab completes.
     Commands(Vec<String>),

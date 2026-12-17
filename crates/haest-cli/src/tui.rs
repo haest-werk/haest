@@ -32,6 +32,7 @@ mod pane;
 mod restore;
 mod screen;
 mod status;
+mod steered;
 mod transcript;
 
 use std::{
@@ -55,9 +56,10 @@ pub(crate) use self::{
     handle::{Handoff, PaneHandle},
     restore::between_frames,
     status::StatusRow,
+    steered::{GiveBack, Steered},
 };
 use self::{
-    app::{App, AtOnce, Request},
+    app::{App, Request},
     composer::Composer,
     inline::Inline,
     screen::Live,
@@ -277,51 +279,6 @@ impl Tui {
             while let Ok(handoff) = rest.try_recv() {
                 term.replay(handoff);
             }
-        }
-    }
-}
-
-/// The lines typed in the pane while no read waits, as they are typed
-/// ([`Tui::steered`]), and the way back into the composer for one the
-/// conversation gives back unread.
-pub(crate) struct Steered {
-    lines: UnboundedReceiver<AtOnce>,
-    back: GiveBack,
-}
-
-impl Steered {
-    /// The next line typed; None once the pane is gone. A stop typed after
-    /// lines (Ctrl+C, Esc) is raised here, as the terminal's SIGINT, when
-    /// the line after them is asked for: the caller sends each line before
-    /// it asks for the next, so the conversation holds every line typed
-    /// before the stop when the stop reaches it. Cancel-safe.
-    pub(crate) async fn recv(&mut self) -> Option<String> {
-        loop {
-            match self.lines.recv().await? {
-                AtOnce::Line(line) => return Some(line),
-                AtOnce::Stop => drive::interrupt(),
-            }
-        }
-    }
-
-    /// Where a line given back goes.
-    pub(crate) fn back(&self) -> GiveBack {
-        self.back.clone()
-    }
-}
-
-/// Text given back unread into the composer ([`Tui::give_back`]), from
-/// any task; nothing once the pane is gone.
-#[derive(Clone)]
-pub(crate) struct GiveBack(Option<UnboundedSender<Request>>);
-
-impl GiveBack {
-    /// `text`, sent as the `sent`th turn, into the composer, among the
-    /// texts given back before it in the order sent.
-    pub(crate) fn give_back(&self, sent: u64, text: &str) {
-        if let Some(requests) = &self.0 {
-            let text = text.to_owned();
-            let _ = requests.send(Request::GiveBack { sent, text });
         }
     }
 }
