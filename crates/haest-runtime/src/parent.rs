@@ -58,7 +58,8 @@ pub(crate) struct RuntimeParent {
     /// beside the session's own ([`sidechains`](SubagentParent::sidechains)).
     pub(crate) fs: FsRef,
     /// The model aliases: the Agent tool's `model` names the ones a
-    /// subagent can run on now.
+    /// subagent can run on now, and those whose provider was never tried
+    /// ([`usable_aliases`](Self::usable_aliases)).
     pub(crate) aliases: ModelAliases,
     /// Each alias, as the Agent tool was last listed with it, and whether
     /// the tool names it.
@@ -76,9 +77,9 @@ impl RuntimeParent {
     /// never tried) is named: a subagent sent to it fails with the reason,
     /// where leaving it out would hide every alias of a provider the
     /// conversation has not used yet. So one found unusable before is named
-    /// again once a `/model` has found its key. A resolver that knows no
-    /// names (a host's own, on the trait's default) names none: none would
-    /// run. The tool is listed before every model call and in every
+    /// again once a `/model` has found its key. A resolver on the trait's
+    /// default peek (a host's own that knows no names) names none: it
+    /// cannot tell any without building a provider. The tool is listed before every model call and in every
     /// inventory a peer asks, and a key command may wait for a touch, so
     /// listing it never builds a provider or asks for a key. Its text stays
     /// the same from call to call while the aliases do, and a key that
@@ -88,8 +89,10 @@ impl RuntimeParent {
         let mut usable = self.usable.lock().unwrap_or_else(PoisonError::into_inner);
         if !usable.iter().map(|(was, _)| was).eq(&aliases) {
             let ((current, _), models) = (self.default_model(), self.deps.models());
-            // A resolver that knows names tells a spec as itself; the
-            // default tells nothing, not even that.
+            // GUARD, not a resolution: the contract on
+            // `ModelResolver::peek_model_spec_for` says a resolver that
+            // knows names tells a spec as itself; the default tells
+            // nothing, not even that, and then no alias is named.
             let knows_names = matches!(models.peek_model_spec_for(&current, None), Ok(Some(_)));
             let named = |a: &Alias| match usable.iter().find(|(was, _)| was == a) {
                 Some((_, true)) => true,

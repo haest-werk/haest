@@ -76,7 +76,9 @@ async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
     let mut rt = built_from(fs, s, registry, aliases, BuildOptions::default())
         .await
         .unwrap();
+    // Tried by a `/model`, then back: the peeks below run on beta.
     assert_eq!(rt.set_model_spec("fallback").unwrap(), "openrouter:v/m");
+    rt.set_model_spec("beta:main").unwrap();
 
     let before = keys.asks();
     assert_eq!(spec(&rt, "fallback").as_deref(), Some("openrouter:v/m"));

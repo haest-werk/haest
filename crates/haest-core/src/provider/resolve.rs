@@ -307,9 +307,16 @@ pub trait ModelResolver: Send + Sync {
     /// appeared, or went) is seen only by the next `model_spec_for`. For a
     /// peer that only looks (a model picker), never for a switch.
     ///
-    /// `Ok(Some(spec))`: the spec it picks. `Ok(None)`: it cannot tell
-    /// without trying a provider. The default knows nothing and gives
-    /// `Ok(None)`: a resolver that knows names overrides both.
+    /// `Ok(Some(spec))`: the spec it picks; a spec (it has a `:`) is
+    /// itself. `Ok(None)`: it cannot tell without trying a provider. The
+    /// default knows nothing and gives `Ok(None)` for every name, a spec
+    /// included.
+    ///
+    /// A resolver that overrides [`model_spec_for`](Self::model_spec_for)
+    /// must override this too, and tell a spec as itself. A host reads the
+    /// default as a resolver that knows no names: haest's runtime then
+    /// offers its subagents no model alias, since it cannot tell any of
+    /// them without building a provider.
     ///
     /// # Errors
     ///

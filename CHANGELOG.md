@@ -3154,8 +3154,11 @@ terminal's question apart from an approval (Fixes, below).
   Agent tool's aliases are now told from what the models already know,
   as an inventory tells them: no provider is built and no key asked for.
   An alias whose provider was never tried is offered; a subagent sent to
-  it fails with the reason. A host's resolver that knows no names still
-  offers none.
+  it fails with the reason. A host's own resolver on the default
+  `ModelResolver::peek_model_spec_for` (one that knows no names) now
+  offers none: before, one that serves every spec on one model offered
+  every alias. A resolver that overrides `model_spec_for` must override
+  `peek_model_spec_for` too (haest-core's docs now say so).
 - haest-runtime: WebFetch's prompt model stayed on the settings' model
   (and that provider's key) after a `/model` switch or a resume on a
   saved model, where a subagent's default model followed the switch. It
