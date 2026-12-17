@@ -99,7 +99,10 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
         .thread_name("haest-gui-link")
         .enable_all()
         .build()?;
-    let dir = runtime.block_on(link::control_dir(args.control_dir.clone()));
+    let loaded = runtime
+        .block_on(link::load_settings())
+        .map_err(|e| anyhow::anyhow!("haest's settings do not load: {}", report(&e)))?;
+    let dir = (args.control_dir.clone()).unwrap_or_else(|| loaded.config.control_dir());
     let replaying = args.replay.is_some();
     let (link, events) = match &args.replay {
         Some(path) => {

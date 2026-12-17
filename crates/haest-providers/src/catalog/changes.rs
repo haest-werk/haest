@@ -8,18 +8,20 @@ use haest_core::catalog::ModelInfo;
 use super::Catalog;
 use crate::{ModelAliases, aliases::alias_specs};
 
-/// What a new catalog changes against the one in use: the rows it adds and
-/// drops, the rows whose price, context window, reasoning efforts or input
-/// changed, and the aliases whose first spec moves (an alias that names a
-/// family and a tier follows the newest generation).
+/// What a new catalog changes against the one in use: the default model
+/// when it moves, the rows it adds and drops, the rows whose price, context
+/// window, reasoning efforts or input changed (or, failing those, any other
+/// fact of the row), and the aliases whose first spec moves (an alias that
+/// names a family and a tier follows the newest generation).
 ///
-/// Shown, it is a line each, or one line saying nothing changed.
+/// Shown, it is a line each, or one line saying nothing changed: that line
+/// is never shown for two catalogs whose models differ in anything.
 ///
 /// # Examples
 ///
 /// ```
 /// use haest_core::error::BoxError;
-/// use haest_providers::{Catalog, CatalogChanges, ModelAliases};
+/// use haest_providers::{Catalog, ModelAliases, __private::CatalogChanges};
 ///
 /// # fn main() -> Result<(), BoxError> {
 /// let row = |spec: &str| format!(r#"{{"spec": "{spec}", "label": "M", "input": ["text"], "contextWindow": 1000}}"#);
@@ -32,8 +34,9 @@ use crate::{ModelAliases, aliases::alias_specs};
 /// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct CatalogChanges {
+    /// The default model, before and after, when it moves.
+    default_model: Option<(String, String)>,
     added: Vec<String>,
     dropped: Vec<String>,
     /// A row's spec, and what of it changed.
@@ -49,6 +52,9 @@ enum Part {
     Window,
     Efforts,
     Input,
+    /// None of the above, and yet the row differs (its label, family, tier,
+    /// generation, cache facts, a reasoning fact other than its efforts).
+    Other,
 }
 
 impl Part {
@@ -58,13 +64,15 @@ impl Part {
             Self::Window => "context window",
             Self::Efforts => "efforts",
             Self::Input => "input",
+            Self::Other => "other facts",
         }
     }
 
-    /// What of `old` is not as in `new`.
+    /// What of `old` is not as in `new`: empty only when the rows are
+    /// equal.
     fn changed(old: &ModelInfo, new: &ModelInfo) -> Vec<Self> {
         let efforts = |r: &ModelInfo| r.reasoning.as_ref().map(|r| r.efforts.clone());
-        [
+        let named: Vec<Self> = [
             (Self::Price, old.pricing != new.pricing),
             (Self::Window, old.context_window != new.context_window),
             (Self::Efforts, efforts(old) != efforts(new)),
@@ -72,7 +80,12 @@ impl Part {
         ]
         .into_iter()
         .filter_map(|(part, differs)| differs.then_some(part))
-        .collect()
+        .collect();
+        if named.is_empty() && old != new {
+            vec![Self::Other]
+        } else {
+            named
+        }
     }
 }
 
@@ -99,7 +112,10 @@ impl CatalogChanges {
             .map(|name| (name.clone(), first(old, name), first(new, name)))
             .filter(|(_, from, to)| from != to)
             .collect();
+        let default_model = (old.default_model() != new.default_model())
+            .then(|| (old.default_model.clone(), new.default_model.clone()));
         Self {
+            default_model,
             added: now.difference(&was).cloned().collect(),
             dropped: was.difference(&now).cloned().collect(),
             changed,
@@ -110,12 +126,17 @@ impl CatalogChanges {
     /// Whether nothing changes.
     pub fn is_empty(&self) -> bool {
         let Self {
+            default_model,
             added,
             dropped,
             changed,
             moved,
         } = self;
-        added.is_empty() && dropped.is_empty() && changed.is_empty() && moved.is_empty()
+        default_model.is_none()
+            && added.is_empty()
+            && dropped.is_empty()
+            && changed.is_empty()
+            && moved.is_empty()
     }
 }
 
@@ -123,6 +144,9 @@ impl fmt::Display for CatalogChanges {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_empty() {
             return writeln!(f, "  no model or alias changes");
+        }
+        if let Some((from, to)) = &self.default_model {
+            writeln!(f, "  default model: {from} -> {to}")?;
         }
         for spec in &self.added {
             writeln!(f, "  + {spec}")?;
@@ -190,5 +214,24 @@ mod tests {
         );
         assert_eq!(changes.moved, [moved]);
         assert!(CatalogChanges::between(&new, &new, &aliases).is_empty());
+    }
+
+    /// A row that differs only in a fact none of the named parts covers, or
+    /// a default model that moves, is a change: "no changes" is never said
+    /// of two catalogs that differ.
+    #[test]
+    fn any_other_difference_and_a_new_default_are_changes_too() {
+        let old = catalog(vec![row("a:v-1", 1.0), row("a:v-2", 2.0)]);
+        let mut relabelled = row("a:v-1", 1.0);
+        relabelled.label = "Renamed".into();
+        let mut new = catalog(vec![relabelled, row("a:v-2", 2.0)]);
+        let none = ModelAliases::new();
+        let changes = CatalogChanges::between(&old, &new, &none);
+        assert_eq!(changes.changed, [("a:v-1".to_string(), vec![Part::Other])]);
+        new = catalog(vec![row("a:v-2", 2.0), row("a:v-1", 1.0)]);
+        let changes = CatalogChanges::between(&old, &new, &none);
+        let moved = Some(("a:v-1".to_string(), "a:v-2".to_string()));
+        assert_eq!(changes.default_model, moved);
+        assert!(!changes.is_empty());
     }
 }

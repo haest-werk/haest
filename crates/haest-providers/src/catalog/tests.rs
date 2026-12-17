@@ -61,6 +61,8 @@ fn unread(json: &str) -> Vec<String> {
     let catalog = Catalog::from_json(json).unwrap();
     let read = serde_json::json!({
         "revision": catalog.revision(),
+        // Read by `from_published` before the rest: the format it is in.
+        "format": installed::FORMAT,
         "defaultModel": catalog.default_model(),
         "groups": catalog.groups(),
     });

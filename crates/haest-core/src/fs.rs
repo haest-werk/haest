@@ -361,6 +361,22 @@ pub trait Fs: Send + Sync {
     async fn write_whole(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.write(path, data).await
     }
+    /// [`Fs::write_whole`], and on a disk the bytes and the new name reach
+    /// storage before it returns: the new file is synced before it is
+    /// renamed over the old one, and its directory after. For the files a
+    /// crash must never leave empty and that are written seldom (the user's
+    /// config.toml, a downloaded catalog); the tools' writes take
+    /// `write_whole`, which a sync would slow.
+    ///
+    /// The default is [`Fs::write_whole`]: a store with nothing to sync
+    /// (memory, a host's own) has nothing to add.
+    ///
+    /// # Errors
+    ///
+    /// [`Fs::write_whole`]'s, and a sync the disk refuses.
+    async fn write_whole_synced(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.write_whole(path, data).await
+    }
     /// Add `data` to the end of the file, creating it when it is missing.
     /// The session log writes every record this way.
     ///

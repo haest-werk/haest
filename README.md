@@ -123,7 +123,8 @@ carbon = { family = "google", tier = "carbon" }   # the newest Gemini Carbon
 
 `haest models update` downloads a newer model catalog (new models, prices, context
 windows) without a new haest, shows what it changes, and every haest runs on it from
-its next start; `--dry-run` only shows. haest never downloads one on its own.
+its next start; `--dry-run` only shows, and `--force` writes a download older than
+the one you have. haest never downloads one on its own.
 
 The banner has haest's mascot beside it: a chestnut horse or a chess knight, picked
 at random each start. Now and then something else shows up.

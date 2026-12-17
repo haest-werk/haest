@@ -10,7 +10,37 @@ fn specs(list: &[&str]) -> Vec<String> {
 fn edited(config: &str, edit: impl FnOnce(&mut AliasFile) -> bool) -> (String, bool) {
     let mut file = AliasFile::parse(config).unwrap();
     let had = edit(&mut file);
-    (file.to_string(), had)
+    (file.text(), had)
+}
+
+/// `/alias Opus` and `/unalias OPUS` reach the user's `opus`: one alias a
+/// name, whatever its case, as the loader reads them.
+#[test]
+fn a_name_in_another_case_is_the_same_alias() {
+    let config = "[model_aliases]\nOpus = \"a:mine\"\nkeep = \"k:k\"\n";
+    let file = AliasFile::parse(config).unwrap();
+    assert!(file.contains("opus") && file.contains("OPUS"));
+    let (text, had) = edited(config, |f| f.set_specs("opus", &specs(&["a:new"])));
+    assert!(had);
+    let table: DocumentMut = text.parse().unwrap();
+    let aliases = table["model_aliases"].as_table().unwrap();
+    assert!(aliases.get("Opus").is_none(), "{text}");
+    assert_eq!(aliases["opus"].as_str(), Some("a:new"));
+    let (text, had) = edited(config, |f| f.remove("OPUS"));
+    assert!(had);
+    assert!(!text.contains("Opus") && text.contains("keep"), "{text}");
+}
+
+/// Its Debug names the aliases and nothing else of the file, which may
+/// hold a key or a token.
+#[test]
+fn its_debug_shows_the_alias_names_and_hides_the_rest_of_the_file() {
+    let config = "broker_url = \"https://me:hunter2@broker\"\n[env]\nKEY = \"sk-secret\"\n[model_aliases]\nfast = \"a:b\"\n";
+    let shown = format!("{:?}", AliasFile::parse(config).unwrap());
+    assert!(shown.contains("fast"), "{shown}");
+    for secret in ["hunter2", "sk-secret", "broker_url", "KEY"] {
+        assert!(!shown.contains(secret), "{shown}");
+    }
 }
 
 #[test]

@@ -6,30 +6,20 @@ use std::{fmt, io, path::Path};
 
 use haest_core::fs::{Fs, read_text_if_present};
 use haest_providers::ModelSelector;
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
+use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value, value};
 
 /// The `[model_aliases]` table of a config.toml's text, to be edited in
 /// place: every other line of the file is kept as written, comments
-/// included. Shown, it is the file's text.
+/// included.
 ///
-/// # Examples
+/// A name is one alias whatever its case, as haest-providers'
+/// `ModelAliases` reads them: `Opus` is the alias `opus`, and setting
+/// `opus` replaces it.
 ///
-/// ```
-/// use haest_providers::ModelSelector;
-/// use haest_runtime::AliasFile;
-///
-/// # fn main() -> Result<(), haest_runtime::AliasFileError> {
-/// let mut file = AliasFile::parse("# mine\nmodel = \"a:b\"\n")?;
-/// let opus = ModelSelector::new("anthropic").with_tier("opus");
-/// assert!(!file.set_selector("opus", &opus), "it had no opus before");
-/// assert!(file.contains("opus"));
-/// let text = file.to_string();
-/// assert!(text.starts_with("# mine\nmodel = \"a:b\"\n"));
-/// assert!(text.contains("opus = { family = \"anthropic\", tier = \"opus\" }"));
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Debug, Clone)]
+/// It holds the whole file (keys, a broker URL, hook headers): its `Debug`
+/// shows only the alias names, and nothing outside the crate shows its
+/// text.
+#[derive(Clone)]
 pub struct AliasFile {
     doc: DocumentMut,
 }
@@ -104,7 +94,10 @@ impl AliasFile {
         Self::parse(text.as_deref().unwrap_or(""))
     }
 
-    /// Writes the text to `path` through `fs`, its dir made when missing.
+    /// Writes the text to `path` through `fs`, its dir made when missing,
+    /// on the disk by the whole write that reaches storage before it
+    /// returns ([`Fs::write_whole_synced`]): a crash never leaves the
+    /// user's config.toml empty or cut short.
     ///
     /// # Errors
     ///
@@ -117,19 +110,19 @@ impl AliasFile {
         if let Some(dir) = path.parent() {
             fs.create_dir_all(dir).await.map_err(failed)?;
         }
-        fs.write_whole(path, self.doc.to_string().as_bytes())
+        fs.write_whole_synced(path, self.text().as_bytes())
             .await
             .map_err(failed)
     }
 
-    /// Whether `[model_aliases]` sets `name`, as written.
+    /// Whether `[model_aliases]` sets `name`, in any case.
     pub fn contains(&self, name: &str) -> bool {
         let table = self.doc.get("model_aliases").and_then(Item::as_table_like);
-        table.is_some_and(|t| t.contains_key(name))
+        table.is_some_and(|t| !same_name(t, name).is_empty())
     }
 
     /// Sets `name` to `specs`: one spec as a string, more as a list, best
-    /// first. Whether it had `name` before.
+    /// first. Whether it had `name` before, in any case (that one goes).
     pub fn set_specs(&mut self, name: &str, specs: &[String]) -> bool {
         let entry = match specs {
             [one] => value(one.as_str()),
@@ -139,7 +132,7 @@ impl AliasFile {
     }
 
     /// Sets `name` to `{ family = "...", tier = "..." }`. Whether it had
-    /// `name` before.
+    /// `name` before, in any case (that one goes).
     pub fn set_selector(&mut self, name: &str, selector: &ModelSelector) -> bool {
         let mut entry = InlineTable::new();
         entry.insert("family", selector.family().into());
@@ -149,17 +142,22 @@ impl AliasFile {
         self.insert(name, value(Value::InlineTable(entry)))
     }
 
-    /// Takes `name` away, and the table with it when it was the last.
-    /// Whether it had `name`.
+    /// Takes `name` away, in any case, and the table with it when it was
+    /// the last. Whether it had `name`.
     pub fn remove(&mut self, name: &str) -> bool {
         let Some(table) = self.table() else {
             return false;
         };
-        let had = table.remove(name).is_some();
+        let had = take_same_name(table, name);
         if table.is_empty() {
             self.doc.remove("model_aliases");
         }
         had
+    }
+
+    /// The file's text, as [`write`](Self::write) puts it.
+    pub(crate) fn text(&self) -> String {
+        self.doc.to_string()
     }
 
     fn insert(&mut self, name: &str, entry: Item) -> bool {
@@ -167,20 +165,49 @@ impl AliasFile {
             self.doc.insert("model_aliases", Item::Table(Table::new()));
         }
         let table = self.table().expect("model_aliases was made a table above");
-        table.insert(name, entry).is_some()
+        // The name as given keeps its line; another spelling of it goes.
+        let others: Vec<String> = (same_name(table, name).into_iter())
+            .filter(|key| key != name)
+            .collect();
+        others.iter().for_each(|key| _ = table.remove(key));
+        table.insert(name, entry).is_some() || !others.is_empty()
     }
 
     /// `[model_aliases]`, when there is one (a table, as [`parse`](Self::parse) checked).
-    fn table(&mut self) -> Option<&mut dyn toml_edit::TableLike> {
+    fn table(&mut self) -> Option<&mut dyn TableLike> {
         self.doc
             .get_mut("model_aliases")
             .and_then(Item::as_table_like_mut)
     }
+
+    fn names(&self) -> Vec<String> {
+        let table = self.doc.get("model_aliases").and_then(Item::as_table_like);
+        table.map_or_else(Vec::new, |t| t.iter().map(|(k, _)| k.to_owned()).collect())
+    }
 }
 
-impl fmt::Display for AliasFile {
+/// The keys of `table` that are `name` in any case.
+fn same_name(table: &dyn TableLike, name: &str) -> Vec<String> {
+    (table.iter())
+        .map(|(key, _)| key)
+        .filter(|key| key.eq_ignore_ascii_case(name))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Takes every key of `table` that is `name` in any case; whether there was one.
+fn take_same_name(table: &mut dyn TableLike, name: &str) -> bool {
+    let keys = same_name(table, name);
+    keys.iter().for_each(|key| _ = table.remove(key));
+    !keys.is_empty()
+}
+
+/// Only the alias names: the rest of the file may hold keys and tokens.
+impl fmt::Debug for AliasFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.doc.fmt(f)
+        f.debug_struct("AliasFile")
+            .field("model_aliases", &self.names())
+            .finish_non_exhaustive()
     }
 }
 

@@ -267,9 +267,7 @@ mod users_in_a_row_tests;
 
 pub use aliases::{Alias, AliasError, ModelAliases, ModelSelector, ResolvedAliases};
 pub use anthropic::{AnthropicOptions, AnthropicProvider};
-pub use catalog::{
-    Catalog, CatalogChanges, CatalogInstallError, CatalogSource, PublishedCatalogError,
-};
+pub use catalog::{Catalog, CatalogInstallError, CatalogSource, PublishedCatalogError};
 pub use compat::{CompatFlavor, CompatOptions, CompatProvider};
 pub use facts::CatalogFacts;
 pub use registry::{
@@ -283,6 +281,9 @@ pub use routing::{
     parse_routing,
 };
 pub use send::{HEADERS_TIMEOUT, STALL_TIMEOUT};
+
+#[doc(hidden)]
+pub mod __private;
 
 /// A tool result's text as every dialect sends it: never empty.
 pub(crate) fn result_text(msg: &haest_core::messages::ToolResultMessage) -> &str {

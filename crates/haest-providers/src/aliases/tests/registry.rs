@@ -202,6 +202,7 @@ fn without_the_users_aliases_there_are_none() {
     let reg = ProviderRegistry::new(keys(&["ANTHROPIC_API_KEY"]));
     let e = reg.model_spec_for("haiku", None).unwrap_err();
     assert!(matches!(&e, ModelError::UnknownModel { .. }), "{e:?}");
+    // The one test of the words: requirement D fixes the literal command.
     assert!(report(&e).contains("haest models aliases --adopt"), "{e}");
     // A model id is no alias, and needs none.
     assert_eq!(

@@ -3,15 +3,12 @@
 //! config.toml as `{ family, tier }`, every other line kept. haest has no
 //! aliases of its own: this is how a user takes the proposed ones.
 
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 use anyhow::{Context, bail};
 use haest::{
-    config::Loaded,
-    core::fs::Fs,
-    providers::{ModelAliases, ModelSelector},
-    runtime::AliasFile,
-    workspace::RealFs,
+    config::Loaded, core::fs::Fs, providers::__private::proposed_aliases,
+    runtime::__private::AliasFile, workspace::RealFs,
 };
 
 use super::{Mode, fetch};
@@ -54,9 +51,9 @@ pub(super) async fn run(
 }
 
 /// `proposal` (an aliases.json's text) checked whole, then each alias set
-/// in `[model_aliases]` of the config.toml at `path` (one the file has
-/// kept, unless `overwrite`), and the file written unless `mode` is a dry
-/// run. A proposal with one bad alias writes nothing.
+/// in `[model_aliases]` of the config.toml at `path` (one the file has, in
+/// any case, kept unless `overwrite`), and the file written unless `mode`
+/// is a dry run. A proposal with one bad alias writes nothing.
 pub(super) async fn adopt(
     fs: &dyn Fs,
     path: &Path,
@@ -64,15 +61,9 @@ pub(super) async fn adopt(
     overwrite: Overwrite,
     mode: Mode,
 ) -> anyhow::Result<Adopted> {
-    let proposed: BTreeMap<String, ModelSelector> = serde_json::from_str(proposal)
-        .context("the downloaded aliases.json is not haest's alias proposal; nothing written")?;
     // Each checked as the loader will read it back, before a line is written.
-    let check = ModelAliases::new();
-    for (name, selector) in &proposed {
-        check
-            .set_selector_alias(name, selector.clone())
-            .context("the downloaded aliases.json has an alias haest refuses; nothing written")?;
-    }
+    let proposed = proposed_aliases(proposal)
+        .context("the downloaded aliases.json cannot be adopted; nothing written")?;
     let mut file = AliasFile::read(fs, path)
         .await
         .with_context(|| format!("{} cannot take the aliases", path.display()))?;

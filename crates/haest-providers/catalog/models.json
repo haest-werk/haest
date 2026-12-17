@@ -1,5 +1,6 @@
 {
   "revision": 1,
+  "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
     {

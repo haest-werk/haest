@@ -1,6 +1,9 @@
 //! The downloaded catalog: what is accepted, and which one wins.
 
-use super::{Catalog, CatalogInstallError, CatalogSource, PublishedCatalogError, installed::newer};
+use super::{
+    Catalog, CatalogInstallError, CatalogSource, PublishedCatalogError,
+    installed::{FORMAT, supersedes_bundled},
+};
 
 const BUNDLED: &str = include_str!("../../catalog/models.json");
 
@@ -20,10 +23,62 @@ fn the_bundled_catalog_has_a_revision() {
 
 #[test]
 fn only_a_strictly_newer_revision_takes_the_bundled_ones_place() {
-    assert!(newer(Some(4), Some(3)));
-    assert!(!newer(Some(3), Some(3)), "a tie stays bundled");
-    assert!(!newer(Some(2), Some(3)), "an older one stays bundled");
-    assert!(!newer(None, Some(3)));
+    let bundled = Catalog::bundled().revision();
+    assert!(supersedes_bundled(bundled.map(|r| r + 1)));
+    assert!(!supersedes_bundled(bundled), "a tie stays bundled");
+    assert!(
+        !supersedes_bundled(bundled.map(|r| r - 1)),
+        "an older one stays bundled"
+    );
+    assert!(!supersedes_bundled(None));
+}
+
+/// A file no newer than the bundled catalog is read no further than its
+/// revision: one left by an older haest, in a shape this one does not
+/// read, or of a later format, never stops it. One that would win is read
+/// whole, and refused when it cannot be used.
+#[test]
+fn superseding_reads_a_file_no_newer_no_further_than_its_revision() {
+    let bundled = Catalog::bundled().revision().unwrap();
+    let stale = format!(r#"{{"revision": {bundled}, "format": 99, "groups": "an old shape"}}"#);
+    assert!(Catalog::superseding(&stale).unwrap().is_none());
+    let newer = bundled_at(bundled + 1);
+    let mut file: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
+    file["revision"] = (bundled + 1).into();
+    let read = Catalog::superseding(&file.to_string()).unwrap().unwrap();
+    assert_eq!(read.revision(), newer.revision());
+    file["groups"] = "an old shape".into();
+    assert!(matches!(
+        Catalog::superseding(&file.to_string()),
+        Err(PublishedCatalogError::Parse { .. })
+    ));
+    assert!(matches!(
+        Catalog::superseding("<html>"),
+        Err(PublishedCatalogError::Parse { .. })
+    ));
+    assert!(matches!(
+        Catalog::superseding(r#"{"groups": "any"}"#),
+        Err(PublishedCatalogError::NoRevision)
+    ));
+}
+
+/// A models.json of a later format is refused as one, before its shape is
+/// read: a newer haest reads it. One without a `format` is format 1.
+#[test]
+fn a_later_format_is_refused_as_one() {
+    let mut file: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
+    assert_eq!(file["format"], FORMAT, "the bundled file says its format");
+    file["format"] = (FORMAT + 1).into();
+    file["groups"] = "a new shape".into();
+    let refused = Catalog::from_published(&file.to_string());
+    assert!(matches!(
+        refused,
+        Err(PublishedCatalogError::NewerFormat { format, supported })
+            if format == FORMAT + 1 && supported == FORMAT
+    ));
+    let mut file: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
+    file.as_object_mut().unwrap().remove("format");
+    assert!(Catalog::from_published(&file.to_string()).is_ok());
 }
 
 /// A download without a revision, whose default is none of its rows, or

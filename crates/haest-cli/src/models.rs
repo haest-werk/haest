@@ -25,10 +25,13 @@ pub(crate) enum ModelsAction {
         /// Show what the download changes; write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Write the download even when it is older than the catalog downloaded before (a mirror that lags).
+        #[arg(long)]
+        force: bool,
     },
     /// List your model aliases and what each runs on now; --adopt writes the ones haest proposes into your config.toml.
     Aliases {
-        /// Download the aliases haest proposes (aliases.json at catalog_url) and write each into the model_aliases table of your config.toml as { family, tier }, every other line kept. One you already have is kept and listed.
+        /// Download the aliases haest proposes (aliases.json at catalog_url) and write each into the model_aliases table of your config.toml as { family, tier }, every other line kept. One you already have, in any case, is kept and listed.
         #[arg(long)]
         adopt: bool,
         /// With --adopt: replace an alias you already have by the proposed one.
@@ -69,7 +72,9 @@ pub(crate) async fn run(action: Option<ModelsAction>, loaded: &Loaded) -> anyhow
             let overwrite = adopt::Overwrite::of(overwrite);
             adopt::run(loaded, overwrite, Mode::of(dry_run)).await
         }
-        Some(ModelsAction::Update { dry_run }) => update::run(loaded, Mode::of(dry_run)).await,
+        Some(ModelsAction::Update { dry_run, force }) => {
+            update::run(loaded, update::Older::of(force), Mode::of(dry_run)).await
+        }
     }
 }
 

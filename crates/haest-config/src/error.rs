@@ -107,6 +107,22 @@ pub enum ConfigError {
         #[source]
         source: PublishedCatalogError,
     },
+    /// The catalog `haest models update` downloaded, newer than the bundled
+    /// one, is of a later `format` than this haest reads: a newer haest
+    /// downloaded it. Its `Display` names both ways out.
+    #[error(
+        "the downloaded model catalog {} is format {format}, and this haest reads format {supported}: a newer haest runs on it, or delete {} to run on this one's own catalog",
+        path.display(),
+        dir_of(path).display()
+    )]
+    CatalogFormat {
+        /// The file.
+        path: PathBuf,
+        /// Its `format`.
+        format: u32,
+        /// The one this haest reads.
+        supported: u32,
+    },
 }
 
 /// The dir `path` is in: the downloaded catalog's own.

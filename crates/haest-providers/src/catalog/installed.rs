@@ -8,7 +8,14 @@ use std::{
     sync::{LazyLock, OnceLock},
 };
 
+use serde::Deserialize;
+
 use super::Catalog;
+
+/// The models.json `format` this haest reads. A file of a later one is a
+/// shape it may misread: refused, never guessed at. One without a
+/// `format` is format 1.
+pub(super) const FORMAT: u32 = 1;
 
 const BUNDLED: &str = include_str!("../../catalog/models.json");
 
@@ -34,19 +41,12 @@ pub enum CatalogSource {
     Downloaded,
 }
 
-impl CatalogSource {
-    /// `bundled` or `downloaded`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Bundled => "bundled",
-            Self::Downloaded => "downloaded",
-        }
-    }
-}
-
 impl fmt::Display for CatalogSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str(match self {
+            Self::Bundled => "bundled",
+            Self::Downloaded => "downloaded",
+        })
     }
 }
 
@@ -60,6 +60,17 @@ pub enum PublishedCatalogError {
         /// Where the JSON broke, or what it lacks.
         #[source]
         source: serde_json::Error,
+    },
+    /// Its `format` is a later one than this haest reads: a newer haest
+    /// reads it.
+    #[error(
+        "models.json is format {format}, and this haest reads format {supported}: a newer haest reads it"
+    )]
+    NewerFormat {
+        /// The file's `format`.
+        format: u32,
+        /// The one this haest reads.
+        supported: u32,
     },
     /// It has no `revision`, so it cannot be told newer or older than the
     /// bundled catalog.
@@ -117,23 +128,54 @@ impl Catalog {
     }
 
     /// A models.json as haest publishes it, what `haest models update`
-    /// downloads: the catalog's shape ([`from_json`](Self::from_json)), with
-    /// a `revision`, and a `defaultModel` that is one of its rows.
+    /// downloads: of a `format` this haest reads, the catalog's shape
+    /// ([`from_json`](Self::from_json)), with a `revision`, and a
+    /// `defaultModel` that is one of its rows.
     ///
     /// # Errors
     ///
     /// A [`PublishedCatalogError`] saying which of those it is not.
     pub fn from_published(json: &str) -> Result<Self, PublishedCatalogError> {
-        let catalog =
-            Self::from_json(json).map_err(|source| PublishedCatalogError::Parse { source })?;
-        if catalog.revision.is_none() {
+        let head = Head::of(json)?;
+        if head.format > FORMAT {
+            let (format, supported) = (head.format, FORMAT);
+            return Err(PublishedCatalogError::NewerFormat { format, supported });
+        }
+        if head.revision.is_none() {
             return Err(PublishedCatalogError::NoRevision);
         }
+        let catalog =
+            Self::from_json(json).map_err(|source| PublishedCatalogError::Parse { source })?;
         if catalog.model(catalog.default_model()).is_none() {
             let default_model = catalog.default_model.clone();
             return Err(PublishedCatalogError::DefaultNotListed { default_model });
         }
         Ok(catalog)
+    }
+
+    /// A downloaded models.json read as the catalog that takes the bundled
+    /// one's place: `None` when its revision is not strictly greater than
+    /// the bundled one's (only its `revision` is read then, so a file left
+    /// from an older haest, in a shape this one no longer reads, never stops
+    /// it), else the catalog, read as [`from_published`](Self::from_published)
+    /// reads it. What a host installs at start ([`install`](Self::install)),
+    /// and what `haest models update` weighs a download and the file in use
+    /// by.
+    ///
+    /// # Errors
+    ///
+    /// [`PublishedCatalogError::Parse`] when not even its `revision` can be
+    /// read, [`PublishedCatalogError::NoRevision`] when it has none (it
+    /// cannot be told older); for one that would win, any
+    /// [`from_published`](Self::from_published) error.
+    pub fn superseding(json: &str) -> Result<Option<Self>, PublishedCatalogError> {
+        let Some(revision) = Head::of(json)?.revision else {
+            return Err(PublishedCatalogError::NoRevision);
+        };
+        if !supersedes_bundled(Some(revision)) {
+            return Ok(None);
+        }
+        Self::from_published(json).map(Some)
     }
 
     /// Makes this catalog [`builtin`](Self::builtin)'s for the rest of the
@@ -151,7 +193,7 @@ impl Catalog {
     /// ends.
     pub fn install(self) -> Result<CatalogSource, CatalogInstallError> {
         let offered = self.revision;
-        if INSTALLED.get().is_none() && !newer(offered, Self::bundled().revision) {
+        if INSTALLED.get().is_none() && !supersedes_bundled(offered) {
             return Ok(CatalogSource::Bundled);
         }
         // Only a catalog newer than the bundled one, so with a revision, is
@@ -165,9 +207,29 @@ impl Catalog {
     }
 }
 
-/// Whether a catalog of revision `offered` takes the place of one of
-/// `bundled`: strictly newer. A tie or an older one does not, nor one
-/// without a revision.
-pub(super) fn newer(offered: Option<u64>, bundled: Option<u64>) -> bool {
-    offered.is_some() && offered > bundled
+/// Whether a catalog of revision `offered` takes the bundled one's place:
+/// strictly newer. A tie or an older one does not, nor one without a
+/// revision (`None` is below every revision).
+pub(super) fn supersedes_bundled(offered: Option<u64>) -> bool {
+    offered > Catalog::bundled().revision
+}
+
+/// What of a models.json says whether it is read at all: its `revision`
+/// and `format`, every other key left unread.
+#[derive(Deserialize)]
+struct Head {
+    #[serde(default)]
+    revision: Option<u64>,
+    #[serde(default = "first_format")]
+    format: u32,
+}
+
+fn first_format() -> u32 {
+    1
+}
+
+impl Head {
+    fn of(json: &str) -> Result<Self, PublishedCatalogError> {
+        serde_json::from_str(json).map_err(|source| PublishedCatalogError::Parse { source })
+    }
 }

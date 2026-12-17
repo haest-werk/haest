@@ -246,7 +246,6 @@ mod ui;
 mod web_search;
 mod world;
 
-pub use alias_file::{AliasFile, AliasFileError};
 pub use build::build;
 #[cfg(feature = "durable")]
 pub use error::WakeError;
@@ -266,3 +265,13 @@ pub use slash::{BUILTIN_COMMANDS, BuiltinCommand, Slash};
 pub use slash_backend::SlashBackend;
 pub use ui::Ui;
 pub use world::{WorkspaceError, World, kill_jobs, release_jobs};
+
+/// What the haest command shares with this crate, and nothing a host
+/// needs: not part of the API, and not covered by semver. It changes in
+/// any release.
+#[doc(hidden)]
+pub mod __private {
+    /// The `[model_aliases]` editor `/alias`, `/unalias` and `haest models
+    /// aliases --adopt` share.
+    pub use crate::alias_file::{AliasFile, AliasFileError};
+}

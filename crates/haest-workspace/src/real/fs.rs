@@ -195,7 +195,13 @@ impl Fs for RealFs {
     /// so a write the disk stops partway leaves it as it was; where a new
     /// file would not stand in for it, they go in place (`replace.rs`).
     async fn write_whole(&self, path: &Path, data: &[u8]) -> io::Result<()> {
-        super::replace::put_file(path, data).await
+        super::replace::put_file(path, data, super::replace::Durability::Cached).await
+    }
+
+    /// As `write_whole`, the new file synced before its rename and its
+    /// directory after (`replace.rs`).
+    async fn write_whole_synced(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        super::replace::put_file(path, data, super::replace::Durability::Synced).await
     }
 
     async fn exists(&self, path: &Path) -> bool {

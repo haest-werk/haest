@@ -320,19 +320,17 @@ async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
     rt.shut_down().await;
 }
 
-/// A name that is no alias fails the build, `haiku` too while the user
-/// has not adopted it (haest has no aliases of its own), and the refusal
-/// names the command that adopts them.
+/// A name that is no alias fails the build as an unknown model, `haiku`
+/// too while the user has not adopted it (haest has no aliases of its
+/// own). What the refusal says is haest-providers' registry test's.
 #[tokio::test]
 async fn a_start_on_a_name_nothing_serves_fails_the_build() {
     let model = Model::new("haiku");
     for (name, aliases) in [("hiaku", claude_aliases()), ("haiku", ModelAliases::new())] {
         let failed = built(settings(name, None), &model, &["anthropic"], aliases).await;
-        let Err(BuildError::Model(e @ ModelError::UnknownModel { .. })) = failed else {
+        let Err(BuildError::Model(ModelError::UnknownModel { .. })) = failed else {
             panic!("{name}: {:?}", failed.err());
         };
-        let shown = haest_core::error::report(&e);
-        assert!(shown.contains("haest models aliases --adopt"), "{shown}");
     }
     let failed = built(
         settings("grok", None),

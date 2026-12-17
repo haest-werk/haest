@@ -98,3 +98,31 @@ async fn a_symlink_is_written_through_in_place() {
     assert_eq!(names(&here), ["link.txt"]);
     assert_eq!(names(&there), ["Target.txt"]);
 }
+
+/// The synced whole write (a config.toml, a downloaded catalog) puts the
+/// bytes as the whole write does: a file replaced with its mode and no new
+/// file left beside it, a symlinked one (a dotfiles checkout) written
+/// through. That they reach storage first no test can see.
+#[tokio::test]
+async fn the_synced_write_replaces_a_file_as_the_whole_write_does() {
+    let t = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(t.path()).unwrap();
+    let real = root.join("config.toml");
+    fs::write(&real, "model = \"a:b\"\n").unwrap();
+    fs::set_permissions(&real, Permissions::from_mode(0o600)).unwrap();
+    RealFs
+        .write_whole_synced(&real, b"model = \"a:c\"\n")
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(&real).unwrap(), "model = \"a:c\"\n");
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o7777,
+        0o600
+    );
+    assert_eq!(names(&root), ["config.toml"]);
+    let link = root.join("linked.toml");
+    symlink(&real, &link).unwrap();
+    RealFs.write_whole_synced(&link, b"x = 1\n").await.unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(&real).unwrap(), "x = 1\n");
+}

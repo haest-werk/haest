@@ -4,6 +4,7 @@
 //! [`model_spec_for`](haest_core::ModelResolver::model_spec_for)).
 
 mod pick;
+mod proposal;
 mod selector;
 mod shown;
 #[cfg(test)]
@@ -17,6 +18,7 @@ use std::{
 use haest_core::provider::{ModelError, ModelResolver, parse_model_spec};
 
 pub(crate) use pick::{Aliases, alias_specs, candidates, words};
+pub use proposal::{ProposalError, proposed_aliases};
 pub use selector::ModelSelector;
 pub use shown::{Alias, AliasError, ResolvedAliases};
 

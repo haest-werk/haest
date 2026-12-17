@@ -7,7 +7,10 @@ use std::path::PathBuf;
 use haest_core::error::report;
 use haest_providers::ModelAliases;
 
-use crate::{AliasFile, AliasFileError, Runtime, Ui};
+use crate::{
+    Runtime, Ui,
+    alias_file::{AliasFile, AliasFileError},
+};
 
 /// What `/alias` with a bad line says.
 const USAGE: &str = "Usage: /alias (list them), /alias <name> (show one), /alias <name> <provider:model> [<provider:model> ...] (set one, best first)";

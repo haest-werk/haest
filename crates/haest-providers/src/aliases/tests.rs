@@ -8,7 +8,10 @@ use crate::Catalog;
 const PROPOSAL: &str = include_str!("../../catalog/aliases.json");
 
 fn proposal() -> BTreeMap<String, ModelSelector> {
-    serde_json::from_str(PROPOSAL).unwrap()
+    super::proposed_aliases(PROPOSAL)
+        .unwrap()
+        .into_iter()
+        .collect()
 }
 
 /// The proposal adopted, as a user who ran `--adopt` has it.

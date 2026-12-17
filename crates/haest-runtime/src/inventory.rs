@@ -43,12 +43,12 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     };
     let aliases = rt.model_aliases().aliases();
     offered.aliases = aliases.into_iter().map(alias).collect();
-    offered.catalog = catalog();
+    offered.catalog = Some(catalog());
     offered
 }
 
-/// The catalog haest runs on, whole; None for one without a revision.
-fn catalog() -> Option<CatalogInfo> {
+/// The catalog haest runs on, whole.
+fn catalog() -> CatalogInfo {
     let catalog = Catalog::builtin();
     let source = match Catalog::builtin_source() {
         CatalogSource::Downloaded => WireSource::Downloaded,
@@ -59,5 +59,10 @@ fn catalog() -> Option<CatalogInfo> {
     let groups = groups
         .collect::<Result<_, _>>()
         .expect("a catalog group serializes");
-    Some(CatalogInfo::new(catalog.revision()?, source, groups))
+    // The bundled catalog has one (a test holds it to it), and only one
+    // newer than it, so with one too, is ever installed.
+    let revision = catalog
+        .revision()
+        .expect("haest's own catalog has a revision");
+    CatalogInfo::new(revision, source, groups)
 }

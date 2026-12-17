@@ -118,46 +118,60 @@ terminal's question apart from an approval (Fixes, below).
     (1.1, then the first); `spark` is Muse Spark Open.
 
 - A model catalog that updates without a new haest, and aliases adopted on
-  request. models.json carries a `revision` (its first key, 1 today).
-  `haest models update [--dry-run]` downloads models.json from the new
-  `catalog_url` setting (user scope only, since prices drive the spending
-  caps; default
-  `https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-providers/catalog`),
-  refuses one that does not parse, has no revision, lists no default
-  model or is not newer than the bundled one ("already at revision N"),
-  prints what it changes (rows added, dropped, changed in price, window,
-  efforts or input; aliases whose spec moves) and writes it atomically to
-  `<config dir>/catalog/models.json`. Every haest (cli, acp, gui) loads it
-  at start in place of the bundled catalog, whole, when its revision is
-  strictly greater; a tie or an older one keeps the bundled catalog. A file
-  there that cannot be read or parsed fails the load, naming the file and
-  both fixes (`haest models update`, or delete the directory) (RS-INT-11).
+  request. models.json carries a `revision` (its first key, 1 today) and a
+  `format` (1; a reader refuses a later one, saying a newer haest reads
+  it). `haest models update [--dry-run] [--force]` downloads models.json
+  from the new `catalog_url` setting (user scope only, since prices drive
+  the spending caps; default
+  `https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-providers/catalog`;
+  30 s at most, and haest connects directly: it does not use
+  `HTTPS_PROXY`), refuses one that does not parse, has no revision, lists
+  no default model or is not newer than the bundled one ("already at
+  revision N"), refuses one older than the catalog downloaded before
+  unless `--force`, prints what it changes (the default model; rows
+  added, dropped, changed in price, window, efforts, input or any other
+  fact; aliases whose spec moves; why a broken file there is replaced) and
+  writes it atomically to `<config dir>/catalog/models.json`, synced to
+  storage before the rename. Every haest (cli, acp, gui) loads it at start
+  in place of the bundled catalog, whole, when its revision is strictly
+  greater; a tie or an older one keeps the bundled catalog and is read no
+  further than its revision, so a file an older haest left never stops a
+  newer one. A newer file that cannot be read, parsed or used fails the
+  load, naming the file and both fixes (`haest models update`, or delete
+  the directory; for a later format, a newer haest) (RS-INT-11).
   `haest models aliases --adopt [--overwrite] [--dry-run]` downloads the
-  proposed aliases (aliases.json at `catalog_url`), checks each, and writes
-  them into `[model_aliases]` of the user's config.toml as `{ family, tier
-  }`, every other line kept; an alias the user already has is kept and
-  listed unless `--overwrite`. Only these two commands use the network
-  (RS-PUB-15).
+  proposed aliases (`{"format": 1, "aliases": {...}}` at `catalog_url`),
+  checks each (a key of an alias this haest does not read is passed
+  over), and writes them into `[model_aliases]` of the user's config.toml
+  as `{ family, tier }`, every other line kept and the file synced to
+  storage; an alias the user already has, in any case (`Opus` is
+  `opus`), is kept and listed unless `--overwrite`, which replaces it
+  whole. Only these two commands use the network (RS-PUB-15).
   - haest-providers: `Catalog::revision`, `Catalog::bundled`,
     `Catalog::builtin_source`, `Catalog::from_published`,
-    `Catalog::install` (a set-once override `Catalog::builtin` returns for
-    the rest of the process), `CatalogSource`, `CatalogChanges`,
-    `PublishedCatalogError`, `CatalogInstallError`; `ModelSelector`,
+    `Catalog::superseding` (a downloaded file read as the catalog that
+    takes the bundled one's place, or `None`), `Catalog::install` (a
+    set-once override `Catalog::builtin` returns for the rest of the
+    process), `CatalogSource`, `PublishedCatalogError` (with
+    `NewerFormat`), `CatalogInstallError`; `ModelSelector`,
     `ModelAliases::set_selector_alias`, `AliasError::EmptySelector`.
+  - haest-core: `Fs::write_whole_synced`, a provided method (default:
+    `write_whole`); haest-workspace's `RealFs` syncs the new file before
+    its rename and the directory after. The tools' writes keep
+    `write_whole`.
   - haest-config: `Config::catalog_url`, `Config::DEFAULT_CATALOG_URL`,
     `Config::catalog_file`, `Loader::with_downloaded_catalog` (on in
-    `Loader::standard`), `ConfigError::CatalogRead` and
-    `ConfigError::Catalog`; a `[model_aliases]` entry may be a
-    `{ family, tier }` table (tier optional).
-  - haest-runtime: `AliasFile` and `AliasFileError`, the config.toml
-    editor `/alias`, `/unalias` and `--adopt` share.
+    `Loader::standard`), `ConfigError::CatalogRead`,
+    `ConfigError::Catalog` and `ConfigError::CatalogFormat`; a
+    `[model_aliases]` entry may be a `{ family, tier }` table (tier
+    optional).
+  - haest-runtime: `/alias` and `/unalias` reach an alias written in
+    another case (`/unalias OPUS` takes `opus` away), as the loader reads
+    them.
   - haest-wire: `Inventory::catalog` (skipped when absent), a
     `CatalogInfo` `{"revision", "source": "bundled" | "downloaded",
     "groups"}` with the groups as models.json writes them, and
     `CatalogSource`.
-  - haest-gui: loads the settings even with `--control-dir`, so it runs
-    on the downloaded catalog too, and says on stderr why a config does
-    not load (it said nothing).
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
@@ -1241,6 +1255,15 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-config: `Loader::standard` reads one more file,
+  `<config dir>/catalog/models.json`, and installs it as the
+  process-wide `Catalog::builtin` when it is newer than the bundled
+  catalog (`Loader::with_downloaded_catalog(false)` turns that off). A
+  load can now fail with `ConfigError::CatalogRead`, `ConfigError::Catalog`
+  or `ConfigError::CatalogFormat`; a `match` with a `_` arm is unaffected.
+- haest-gui: a config, or a downloaded catalog, that does not load stops
+  it with the error, as it stops `haest`. It ran on the default control
+  dir, saying nothing.
 - haest ships no model aliases. Builds since T70 resolved `haiku`,
   `opus`, `glm` and the rest from aliases.json compiled in; now a name
   that is neither a spec, a model id of the catalog nor one of the user's

@@ -60,6 +60,10 @@ impl Fs for Noted {
         self.note(Write::Whole, path);
         self.mem.write_whole(path, data).await
     }
+    async fn write_whole_synced(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.note(Write::Whole, path);
+        self.mem.write_whole_synced(path, data).await
+    }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.mem.append(path, data).await
     }

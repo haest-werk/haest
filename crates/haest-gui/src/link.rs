@@ -416,32 +416,25 @@ fn why_not(e: &TransportError) -> String {
     }
 }
 
-/// The control dir `haest ctl` uses: `--control-dir`, else what haest's own
-/// settings say (`control_dir`, else `<data_dir>/control`), loaded exactly
-/// as the `haest` command loads them. The settings load either way: it
-/// installs the catalog `haest models update` downloaded, which the model
-/// picker lists. A config that does not load says why on stderr.
-pub async fn control_dir(flag: Option<PathBuf>) -> PathBuf {
+/// haest's own settings, loaded exactly as the `haest` command loads them:
+/// the control dir `haest ctl` uses (`control_dir`, else
+/// `<data_dir>/control`), and the catalog `haest models update`
+/// downloaded, installed for the process (the model picker lists it).
+///
+/// # Errors
+///
+/// The load's: a config, or a downloaded catalog, that cannot be used.
+/// The app says so and stops, as `haest` does, never running on defaults
+/// in their place.
+pub async fn load_settings() -> Result<haest::config::Loaded, haest::config::ConfigError> {
     let env: Vec<(String, String)> = std::env::vars().collect();
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let defaults = haest::settings::Settings::bare(cwd, &home);
     let no_flags: [(&str, &str); 0] = [];
-    let loaded = haest::config::Loader::standard(defaults, env, no_flags)
+    haest::config::Loader::standard(defaults, env, no_flags)
         .load(&haest::workspace::RealFs)
-        .await;
-    if let Err(e) = &loaded {
-        #[expect(clippy::print_stderr, reason = "the app's own error line")]
-        {
-            eprintln!("haest-gui: {}", report(e));
-        }
-    }
-    match (flag, loaded) {
-        (Some(dir), _) => dir,
-        (None, Ok(loaded)) => loaded.config.control_dir(),
-        // A config that does not load: the default place.
-        (None, Err(_)) => PathBuf::from(home).join(".local/share/haest/control"),
-    }
+        .await
 }
 
 #[cfg(test)]

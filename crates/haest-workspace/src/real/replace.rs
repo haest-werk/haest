@@ -38,7 +38,8 @@ use super::write;
 /// which a write into the file takes away as well.
 const KEPT: u32 = 0o1777;
 
-/// Put `bytes` at the real path `real`, whole or not at all.
+/// Put `bytes` at the real path `real`, whole or not at all; with
+/// [`Durability::Synced`], on storage before it returns.
 ///
 /// It is written in place where a new file would not stand in for the one
 /// there: another name links to it, or it is not a regular file (a
@@ -50,10 +51,11 @@ const KEPT: u32 = 0o1777;
 /// Anything else that stops the new file (a full disk, an owner or group
 /// the run may not give it, a rename the disk refuses) fails the write, the
 /// new file removed and the real one as it was. The new file is removed on a drop as well.
-pub(crate) async fn put_file(real: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) async fn put_file(real: &Path, bytes: &[u8], sync: Durability) -> io::Result<()> {
     let old = match tokio::fs::symlink_metadata(real).await {
         Ok(m) if m.nlink() > 1 || !m.file_type().is_file() => {
-            return write::write(real, bytes).await;
+            write::write(real, bytes).await?;
+            return sync.in_place(real).await;
         }
         Ok(m) => {
             // Opened to write as an in-place write opens it, but nothing is
@@ -79,15 +81,47 @@ pub(crate) async fn put_file(real: &Path, bytes: &[u8]) -> io::Result<()> {
     let (file, path) = match made {
         Ok(new) => new.into_parts(),
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            return write::write(real, bytes).await;
+            write::write(real, bytes).await?;
+            return sync.in_place(real).await;
         }
         Err(e) => return Err(e),
     };
     let kept = old.map(|m| (m.mode() & KEPT, m.uid(), m.gid()));
     let data = bytes.to_vec();
-    blocking(move || fill(file, &data, kept)).await?;
+    blocking(move || fill(file, &data, kept, sync)).await?;
     let real = real.to_owned();
-    blocking(move || path.persist(real).map_err(|e| e.error)).await
+    blocking(move || {
+        let dir = real.parent().map(Path::to_owned);
+        path.persist(&real).map_err(|e| e.error)?;
+        match (sync, dir) {
+            // The rename reaches storage too: the directory holds it.
+            (Durability::Synced, Some(dir)) => File::open(dir)?.sync_all(),
+            _ => Ok(()),
+        }
+    })
+    .await
+}
+
+/// Whether a whole write waits for storage
+/// ([`Fs::write_whole_synced`](haest_core::fs::Fs::write_whole_synced)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Durability {
+    /// Left in the system's cache, as every other write: the tools' writes.
+    Cached,
+    /// The bytes synced before the rename, the directory after.
+    Synced,
+}
+
+impl Durability {
+    /// After a write in place: the file synced, where it is a regular file
+    /// (a FIFO or a device is not opened again).
+    async fn in_place(self, real: &Path) -> io::Result<()> {
+        if self == Self::Cached || !tokio::fs::metadata(real).await?.is_file() {
+            return Ok(());
+        }
+        let real = real.to_owned();
+        blocking(move || File::open(real)?.sync_all()).await
+    }
 }
 
 /// The sandbox's `bytes` into the new `file`, then the mode, owner and
@@ -97,11 +131,19 @@ pub(crate) async fn put_file(real: &Path, bytes: &[u8]) -> io::Result<()> {
 /// (another user's file, a group it is not in) fails the write. Closed with
 /// close(2)'s answer (`write.rs`): an NFS server out of room says so only
 /// there.
-fn fill(mut file: File, bytes: &[u8], kept: Option<(u32, u32, u32)>) -> io::Result<()> {
+fn fill(
+    mut file: File,
+    bytes: &[u8],
+    kept: Option<(u32, u32, u32)>,
+    sync: Durability,
+) -> io::Result<()> {
     file.write_all(bytes)?;
     if let Some((mode, uid, gid)) = kept {
         std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
         file.set_permissions(Permissions::from_mode(mode))?;
+    }
+    if sync == Durability::Synced {
+        file.sync_all()?;
     }
     write::close(file)
 }
