@@ -15,6 +15,16 @@ use super::{LoopHub, text};
 /// same.
 const DELAY_SECONDS: (u64, u64) = (60, 3600);
 
+/// `prompt` without a leading `/loop` command word, trimmed.
+fn without_loop_command(prompt: &str) -> &str {
+    let prompt = prompt.trim();
+    prompt
+        .strip_prefix("/loop")
+        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        .unwrap_or(prompt)
+        .trim()
+}
+
 /// The `ScheduleWakeup` tool over the conversation's loops.
 #[derive(Clone)]
 pub(crate) struct ScheduleWakeupTool(pub(crate) LoopHub);
@@ -80,7 +90,7 @@ impl Tool for ScheduleWakeupTool {
         // Claude Code's models pass the /loop input to re-enter its skill:
         // here the loop itself runs it again, so the command goes.
         let prompt = opt_str(&input, "prompt")?
-            .map(|p| p.trim().strip_prefix("/loop ").unwrap_or(p.trim()).trim())
+            .map(without_loop_command)
             .filter(|p| !p.is_empty());
         if prompt.is_none() && !loops.self_paced() {
             return Err(ToolError::Input(

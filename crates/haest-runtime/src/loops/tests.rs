@@ -58,7 +58,7 @@ async fn a_fixed_loop_runs_on_its_slots_and_makes_none_up() {
     now.store(T0 + 5 * MIN, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1);
-    hub.at_turn_end(false);
+    hub.turn_over();
 
     // A long turn held the session past three slots: one run, then the next slot.
     now.store(T0 + 27 * MIN, Ordering::Relaxed);
@@ -82,8 +82,8 @@ async fn a_fixed_loops_slots_are_skipped_while_its_last_run_is_unread() {
     assert_eq!(hub.list()[0].runs, 2, "a skipped run is not counted");
     assert_eq!(hub.next_due_in(), Some(MIN), "the next slot is still kept");
 
-    // A wound-down turn read it too: the next slot runs.
-    assert_eq!(hub.at_turn_end(true), TurnEnd::Pass);
+    // Any turn that took it in read it: the next slot runs.
+    hub.turn_over();
     now.store(T0 + 3 * MIN, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1);
@@ -113,22 +113,13 @@ async fn an_unscheduled_self_paced_loop_is_reminded_once_then_ended() {
     let (hub, _, _queue) = hub();
     let (task, _) = hub.start("until green", Pace::SelfPaced).unwrap();
     assert!(!hub.armed(), "nothing scheduled yet");
-    assert_eq!(
-        hub.at_turn_end(true),
-        TurnEnd::Pass,
-        "a wound-down turn is let be"
-    );
-    assert!(matches!(hub.at_turn_end(false), TurnEnd::Remind(_)));
-    match hub.at_turn_end(false) {
+    assert!(matches!(hub.at_turn_end(), TurnEnd::Remind(_)));
+    match hub.at_turn_end() {
         TurnEnd::Ended(ended) => assert_eq!(ended.id, task.id),
         other => panic!("not ended: {other:?}"),
     }
     assert!(hub.list().is_empty());
-    assert_eq!(
-        hub.at_turn_end(false),
-        TurnEnd::Pass,
-        "no loop: nothing to say"
-    );
+    assert_eq!(hub.at_turn_end(), TurnEnd::Pass, "no loop: nothing to say");
 }
 
 #[tokio::test]
@@ -139,16 +130,16 @@ async fn a_wakeup_sustains_a_self_paced_loop_across_turns() {
         // The run's turn schedules the next before it ends: no reminder.
         hub.wake_in(2 * MIN, None).unwrap();
         assert!(hub.armed());
-        assert_eq!(hub.at_turn_end(false), TurnEnd::Pass, "turn {turn}");
+        assert_eq!(hub.at_turn_end(), TurnEnd::Pass, "turn {turn}");
         now.store(T0 + turn * 2 * MIN, Ordering::Relaxed);
         hub.fire_due();
         assert_eq!(runs(&mut queue), 1, "turn {turn}");
         assert!(!hub.armed(), "fired: the model schedules the next");
     }
     // A reminder answered by a wakeup starts the count over.
-    assert!(matches!(hub.at_turn_end(false), TurnEnd::Remind(_)));
+    assert!(matches!(hub.at_turn_end(), TurnEnd::Remind(_)));
     hub.wake_in(MIN, None).unwrap();
-    assert_eq!(hub.at_turn_end(false), TurnEnd::Pass);
+    assert_eq!(hub.at_turn_end(), TurnEnd::Pass);
     assert_eq!(hub.list()[0].runs, 4);
 }
 
@@ -215,6 +206,17 @@ async fn schedule_wakeup_clamps_its_delay_and_drops_a_loop_command() {
         .unwrap();
     assert_eq!(hub.next_due_in(), Some(60 * MIN), "clamped down to an hour");
     assert_eq!(hub.list()[0].prompt, "watch it", "kept when left out");
+    wakeup(
+        &hub,
+        serde_json::json!({"delaySeconds": 60, "prompt": " /loop "}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        hub.list()[0].prompt,
+        "watch it",
+        "a bare /loop is no prompt"
+    );
 }
 
 #[tokio::test]

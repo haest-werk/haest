@@ -27,8 +27,9 @@ pub(crate) fn loop_command<U: Ui>(rt: &Runtime<U>, args: &str) -> Slash {
         (Some("stop"), Some("all"), None) => {
             say(&format!("Stopped {} loop(s).", loops.stop_all()));
         }
-        // `stop` and an id is the command; `/loop stop the server` is a prompt.
-        (Some("stop"), Some(id), None) if is_id(id) => match loops.stop(id) {
+        // `stop` and one word is the command (a typo is no new loop);
+        // `/loop stop the server` is a prompt.
+        (Some("stop"), Some(id), None) => match loops.stop(id) {
             Some(task) => say(&format!("Stopped loop {}.", task.id)),
             None => rt
                 .hooks()
@@ -37,12 +38,6 @@ pub(crate) fn loop_command<U: Ui>(rt: &Runtime<U>, args: &str) -> Slash {
         _ => return start(rt, loops, args),
     }
     Slash::Done
-}
-
-/// Whether `word` has a loop id's shape, `loop-<n>`.
-fn is_id(word: &str) -> bool {
-    word.strip_prefix("loop-")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A new loop on `args`, its first run sent now.

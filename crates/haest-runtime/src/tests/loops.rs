@@ -279,7 +279,7 @@ async fn loop_runs_count_against_the_gate_and_ride_with_the_humans_turn() {
 }
 
 #[tokio::test]
-async fn loop_lists_and_stops_and_a_stop_with_no_id_is_a_prompt() {
+async fn loop_lists_and_stops_and_only_a_longer_stop_is_a_prompt() {
     let _wall = FakeWallClock::install(T0);
     let model = ScriptedProvider::new([text_answer("One."), wakeup(60), text_answer("Watching.")]);
     let mut rt = built(settings(true, "anthropic:claude-haiku-5-5"), &model).await;
@@ -297,9 +297,12 @@ async fn loop_lists_and_stops_and_a_stop_with_no_id_is_a_prompt() {
     assert_eq!(rt.ui().warnings().len(), 1, "usage, nothing started");
     assert_eq!(rt.slash("/loop stop loop-99", &cancel).await, Slash::Done);
     assert_eq!(rt.ui().warnings().len(), 2, "no such loop");
+    assert_eq!(rt.slash("/loop stop loop1", &cancel).await, Slash::Done);
+    assert_eq!(rt.ui().warnings().len(), 3, "a typo starts nothing");
+    assert_eq!(loops.list()[0].id, id, "and stops nothing");
     assert_eq!(loops.list().len(), 1);
 
-    // `stop` and words that are no id: a self-paced loop on that prompt.
+    // `stop` and a sentence: a self-paced loop on that prompt.
     typed_loop(&mut rt, "stop the server when it idles").await;
     assert_eq!(loops.list().len(), 2);
     assert_eq!(
@@ -329,5 +332,26 @@ async fn with_loops_off_a_loop_skill_file_takes_the_command() {
         "{said:?}"
     );
     assert!(rt.ui().warnings().is_empty(), "{:?}", rt.ui().warnings());
+    rt.shut_down().await;
+}
+
+/// A run whose turn fails (here the provider has nothing left to say) was
+/// still read: the loop's next slot runs, it is not skipped as unread.
+#[tokio::test]
+async fn a_fixed_loop_runs_on_after_a_run_whose_turn_failed() {
+    let wall = FakeWallClock::install(T0);
+    let model = ScriptedProvider::new([text_answer("First.")]);
+    let mut rt = built(settings(true, "anthropic:claude-haiku-5-5"), &model).await;
+    typed_loop(&mut rt, "1m ping").await;
+    let loops = rt.loops.clone().unwrap();
+    for (slot, runs) in [(1, 2), (2, 3)] {
+        wall.set(T0 + slot * MIN);
+        Driven::idle_tick(&mut rt, &CancellationToken::new()).await;
+        while let Some(input) = rt.next_agent_turn() {
+            let end = rt.run(input, &mut |_: LoopEvent| {}).await;
+            assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+        }
+        assert_eq!(loops.list()[0].runs, runs, "slot {slot}");
+    }
     rt.shut_down().await;
 }

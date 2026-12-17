@@ -19,8 +19,9 @@ them on, and the `claude` and `full` profiles have it on.
 | `/loop stop loop-2` | ends one loop |
 | `/loop stop all` | ends every loop |
 
-`/loop stop` followed by anything other than a loop id or `all` is a prompt
-like any other: `/loop stop the server when it idles` starts a loop.
+`/loop stop` with one word after it always means stopping that loop, and a
+mistyped id is an error. With more words it is a prompt like any other:
+`/loop stop the server when it idles` starts a loop.
 
 An interval is a number and `s`, `m`, `h` or `d` (`30s`, `5m`, `2h`, `1d`),
 first, or `every <number> <unit>` last (`every 5 minutes`). Seconds round up
@@ -66,7 +67,8 @@ If a turn of the loop ends with neither, haest reminds the model once, in
 the same turn. If the turn still ends without either, the loop ends and you
 are told. See [How a turn ends](turn-end.md#loops).
 
-A turn that you stop (Esc) or that runs out of its budget is not reminded.
+A turn that you stop (Esc), that fails, or that runs out of its budget is not
+reminded.
 The loop then waits unscheduled, and the next turn that ends on its own,
 whatever it was about, gets the reminder. `/loop stop` ends it at once.
 

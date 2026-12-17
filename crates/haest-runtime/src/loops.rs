@@ -61,9 +61,10 @@ pub(crate) struct LoopTask {
     pub(crate) runs: u32,
     /// The turn end that found it unscheduled reminded the model once.
     reminded: bool,
-    /// A run of it went into the inbox and no turn has ended since: a fixed
-    /// loop's next slot is skipped, so its runs never pile up unread (the
-    /// gate holds them for the human, a prompt that does not give way).
+    /// A run of it went into the inbox and no turn of main's took it in
+    /// yet: a fixed loop's next slot is skipped, so its runs never pile up
+    /// unread (the gate holds them for the human, a prompt that does not
+    /// give way).
     unread: bool,
 }
 
@@ -229,17 +230,19 @@ impl LoopHub {
         held(&self.state).tasks.iter().any(|t| t.next.is_some())
     }
 
-    /// A turn of main's ends on its own: every run it read is read now,
-    /// and, unless it `wound_down`, a self-paced loop nothing schedules is
-    /// reminded once, then ended.
-    pub(crate) fn at_turn_end(&self, wound_down: bool) -> TurnEnd {
-        let mut s = held(&self.state);
-        for t in &mut s.tasks {
+    /// A turn of main's is over, however it ended (an answer, an error,
+    /// the human's stop, a cap): every run waiting went into it, so none is
+    /// unread now.
+    pub(crate) fn turn_over(&self) {
+        for t in &mut held(&self.state).tasks {
             t.unread = false;
         }
-        if wound_down {
-            return TurnEnd::Pass;
-        }
+    }
+
+    /// A turn of main's ends on its own (not wound down): a self-paced loop
+    /// nothing schedules is reminded once, then ended.
+    pub(crate) fn at_turn_end(&self) -> TurnEnd {
+        let mut s = held(&self.state);
         let Some(at) = (s.tasks.iter()).position(|t| t.pace == Pace::SelfPaced && t.next.is_none())
         else {
             return TurnEnd::Pass;
