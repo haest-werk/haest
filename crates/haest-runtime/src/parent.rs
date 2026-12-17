@@ -162,9 +162,7 @@ impl SubagentParent for RuntimeParent {
 
     /// The `subagent_model` setting's model, else main's current one.
     fn default_model(&self) -> (String, Option<Effort>) {
-        let spec = (self.hooks.settings().subagent_model_spec.clone())
-            .unwrap_or_else(|| self.hooks.model_spec());
-        (spec, self.hooks.effort())
+        (self.hooks.subagent_default_spec(), self.hooks.effort())
     }
 
     fn jobs(&self) -> Option<JobHub> {

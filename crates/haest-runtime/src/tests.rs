@@ -334,6 +334,7 @@ mod deferral;
 mod descriptions;
 #[cfg(feature = "durable")]
 mod durable;
+mod fetch_model;
 mod history_file;
 mod hooks;
 #[cfg(feature = "session")]

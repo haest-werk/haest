@@ -3156,6 +3156,11 @@ terminal's question apart from an approval (Fixes, below).
   An alias whose provider was never tried is offered; a subagent sent to
   it fails with the reason. A host's resolver that knows no names still
   offers none.
+- haest-runtime: WebFetch's prompt model stayed on the settings' model
+  (and that provider's key) after a `/model` switch or a resume on a
+  saved model, where a subagent's default model followed the switch. It
+  now runs on the same model a subagent starts on: the `subagent_model`
+  setting's, else the conversation's current one.
 
 ## 0.11.1 (2026-12-05)
 

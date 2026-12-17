@@ -1,8 +1,9 @@
 //! WebFetch's prompt model (T94 S8, review fixes M4/S1/S2/N2/N3): one
-//! model call, no tools, on the runtime's resolver. The spec is read from
-//! the settings per call (the subagent model when one is set, else the
-//! conversation's -- the same resolution a subagent's default model uses,
-//! so a mid-session model switch reaches it). The page sits between
+//! model call, no tools, on the runtime's resolver. The spec is read per
+//! call, as a subagent's default model is
+//! ([`RuntimeHooks::subagent_default_spec`]): the subagent model when one
+//! is set, else the conversation's current one, so a `/model` switch or a
+//! resume's saved model reaches it. The page sits between
 //! per-call random markers as data, never instructions. Its spend comes
 //! back in the answer's usage: the WebFetch tool books it as its own
 //! `cost_usd`, so the calling turn (and a subagent's budget) sees it like
@@ -45,24 +46,15 @@ pub(crate) struct FetchModel {
     session_id: String,
 }
 
-/// The spec a session's prompt runs follow: the subagent model when one
-/// is set, else the conversation's (the same resolution a subagent's
-/// default model uses).
-fn session_spec(hooks: &RuntimeHooks) -> String {
-    let s = hooks.settings();
-    s.subagent_model_spec
-        .clone()
-        .unwrap_or_else(|| s.model_spec.clone())
-}
-
 /// The prompt model for a conversation: built once, resolving its spec
-/// and price from `hooks`' settings on every call.
+/// ([`subagent_default_spec`](RuntimeHooks::subagent_default_spec)) and
+/// price from `hooks` on every call.
 pub(crate) fn fetch_model(models: ModelResolverRef, hooks: RuntimeHooks) -> WebFetchModelRef {
     let spec_hooks = hooks.clone();
     FetchModel {
         models,
         session_id: hooks.store().session_id().to_string(),
-        spec_of: Arc::new(move || session_spec(&spec_hooks)),
+        spec_of: Arc::new(move || spec_hooks.subagent_default_spec()),
         pricing_of: Arc::new(move |spec| hooks.pricing(spec)),
     }
     .into()
@@ -134,8 +126,9 @@ impl WebFetchModel for FetchModel {
     }
 }
 
-/// The closure form's spec source is the hooks' settings; the test below
-/// drives the same shape over a scripted resolver.
+/// The closure form's spec source is the hooks (`tests::fetch_model`
+/// drives it over a built conversation); the tests below drive the same
+/// shape over a scripted resolver.
 #[cfg(test)]
 mod tests {
     use haest_core::{

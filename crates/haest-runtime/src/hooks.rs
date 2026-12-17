@@ -210,6 +210,15 @@ impl RuntimeHooks {
         held(&self.0.model_spec).clone()
     }
 
+    /// The model a subagent starts on unless its call names one, and
+    /// WebFetch's prompt model: the `subagent_model` setting's, else the
+    /// conversation's current one ([`model_spec`](Self::model_spec)), so a
+    /// `/model` switch or a resume's saved model reaches both.
+    pub(crate) fn subagent_default_spec(&self) -> String {
+        let set = self.settings().subagent_model_spec.clone();
+        set.unwrap_or_else(|| self.model_spec())
+    }
+
     pub(crate) fn set_model_spec(&self, spec: &str) {
         *held(&self.0.model_spec) = spec.to_string();
     }
