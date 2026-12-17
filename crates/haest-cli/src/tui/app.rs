@@ -4,6 +4,7 @@
 //! the terminal.
 
 mod asking;
+mod at_once;
 
 use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
@@ -14,7 +15,7 @@ use tokio::sync::{
     oneshot,
 };
 
-pub(super) use self::asking::Asking;
+pub(super) use self::{asking::Asking, at_once::AtOnce};
 use super::{
     answer::Answer,
     composer::Composer,
@@ -56,8 +57,9 @@ pub(super) enum Request {
     /// From now on a line typed while no read waits (a turn runs) goes
     /// here at once, unless it is a slash command or something typed before
     /// it waits for the read (T68): the REPL sends it to the conversation,
-    /// to join the turn at its next step.
-    SendAtOnce(UnboundedSender<String>),
+    /// to join the turn at its next step. A stop typed after such lines
+    /// goes this way too, behind them (`keys.rs`).
+    SendAtOnce(UnboundedSender<AtOnce>),
     /// The slash commands Tab completes.
     Commands(Vec<String>),
     /// A line for the history.
@@ -82,7 +84,7 @@ pub(super) struct App<S: Screen> {
     pub(super) typed: VecDeque<Typed>,
     /// Where a line typed while no read waits goes at once, once the REPL
     /// asked ([`Request::SendAtOnce`]).
-    at_once: Option<UnboundedSender<String>>,
+    at_once: Option<UnboundedSender<AtOnce>>,
     /// How many times the human stopped ([`Self::typed_back`]), and how
     /// many it was when the prompt last asked to read: a line that read
     /// was given before a stop since goes back with the lines the stop
@@ -252,26 +254,6 @@ impl<S: Screen> App<S> {
         };
         self.typed.push_back(kept);
         Ok(())
-    }
-
-    /// `line`, typed while no read waits, to where lines go at once
-    /// ([`Request::SendAtOnce`]) while a turn runs, and into the history
-    /// as a line read is; back when no turn runs (the prompt has not
-    /// opened, a question is asked, a quit is decided: the line waits
-    /// for the read, as before), when it is not a message (blank, or a
-    /// slash command, which runs between turns: never text for the
-    /// model), when something typed before it is kept (it runs after
-    /// that, never ahead: a line after `/clear` is not read in the
-    /// context `/clear` wipes) or nothing takes it.
-    fn send_at_once(&mut self, line: String) -> Result<(), String> {
-        let message = !line.trim().is_empty() && !line.trim_start().starts_with('/');
-        match &self.at_once {
-            Some(to) if message && self.typed.is_empty() && self.ticking() => {
-                self.composer.remember(&line);
-                to.send(line).map_err(|lost| lost.0)
-            }
-            _ => Err(line),
-        }
     }
 
     /// The lines typed while the prompt did not read, never sent, go back

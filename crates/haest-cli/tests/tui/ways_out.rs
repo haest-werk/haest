@@ -92,12 +92,16 @@ fn ctrl_c_mid_turn_puts_the_lines_typed_back_in_the_composer_unrun() {
         let child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
         answer_the_panes_questions(&mut pty);
         pty.type_keys("wait for go\r");
-        let _tool = tool_running(&child, "until");
+        let _tool = steered::waiting_for_go(&pty, &child);
         pty.type_keys("typed ahead\r");
         pty.type_keys("half");
         if let Some(key) = key {
+            // At once: the stop comes after the line, wherever it is.
             pty.type_keys(key);
         } else {
+            // Made `go` before the conversation holds the line, the tool's
+            // step could end first: a third call would read the line.
+            steered::typed_ahead_counted(&pty);
             std::fs::File::create(home.0.join("w/go")).unwrap();
         }
         let done = |s: &str| {

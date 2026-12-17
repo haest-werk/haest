@@ -21,7 +21,8 @@ pub(super) enum Act {
     Nothing,
     /// Ctrl+C while a turn or a command runs, or an approval waits, and Esc
     /// while a turn or a command runs: the interrupt the terminal sends in
-    /// line mode (`run.rs` acts on it).
+    /// line mode (`run.rs` acts on it). Only where no lines go at once:
+    /// there the stop goes behind them (`App::stop`).
     Interrupt,
     /// Ctrl+Z, anywhere: haest stops as it does in line mode, the pane off
     /// the screen meanwhile (`drive.rs`).
@@ -44,7 +45,7 @@ impl<S: Screen> App<S> {
             // The human stops everything: what they typed meanwhile never
             // runs, it goes back where they type (T57).
             self.typed_back();
-            return Ok(Act::Interrupt);
+            return Ok(self.stop());
         }
         if ctrl && key.code == KeyCode::Char('c') {
             // At the prompt: the line is dropped, as rustyline drops it.

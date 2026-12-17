@@ -4,7 +4,34 @@
 //! of its own once the turn ended. Stopping the turn before it landed puts
 //! it back in the composer (`ways_out.rs`).
 
-use super::*;
+use super::{support::reaped::Watched, *};
+
+/// The tool `child`'s turn runs, waiting for the file `go` (`until [ -e
+/// go ]`), once the pane shows it: then the pane knows the turn runs, and
+/// a line typed goes to the conversation at once; before, it would wait
+/// in the pane for the next read, and run as a turn of its own.
+pub(super) fn waiting_for_go(pty: &Pty, child: &Reaped) -> Watched {
+    let tool = tool_running(child, "until");
+    let running = pty.drawn(0, Duration::from_secs(30), |s| {
+        shown(s).contains("until [ -e go ]")
+    });
+    assert!(
+        running,
+        "the pane never showed the tool:\n{}",
+        shown(&pty.screen())
+    );
+    tool
+}
+
+/// Waits until the conversation holds "typed ahead", counted in the
+/// status row: before that, the turn's next step can come first, and the
+/// line lands at the step after.
+pub(super) fn typed_ahead_counted(pty: &Pty) {
+    let counted = pty.wait_for(Duration::from_secs(30), |s| {
+        shown(s).contains("queued  typed ahead")
+    });
+    assert!(counted, "never counted:\n{}", shown(&pty.screen()));
+}
 
 /// haest in the pane in `home`, with bash, over `model`: a turn waits on
 /// the file `go` in the workspace, and "typed ahead" is typed while its
@@ -16,12 +43,9 @@ fn typed_while_the_tool_runs(home: &Home, model: &FakeModel, answer: &str) -> St
     let child = haest_in_the_pane(home, &["--tools", "bash"], &end);
     answer_the_panes_questions(&mut pty);
     pty.type_keys("wait for go\r");
-    let _tool = tool_running(&child, "until");
+    let _tool = waiting_for_go(&pty, &child);
     pty.type_keys("typed ahead\r");
-    let counted = pty.wait_for(Duration::from_secs(30), |s| {
-        shown(s).contains("queued  typed ahead")
-    });
-    assert!(counted, "never counted:\n{}", shown(&pty.screen()));
+    typed_ahead_counted(&pty);
     std::fs::File::create(home.0.join("w/go")).unwrap();
     let answered = pty.wait_for(Duration::from_secs(30), |s| {
         let rows = shown(s);

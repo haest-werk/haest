@@ -1877,6 +1877,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-cli: in the TUI's pane, a line sent while a turn runs and then
+  Ctrl+C or Esc comes back into the composer unrun, as T57 says, also
+  when haest is busy. The line went to the conversation on one task and
+  the stop on another (the SIGINT watch), so the stop could get there
+  first; the conversation then took the line as a new message and ran it
+  as a turn of its own. The stop now goes the same way as the lines,
+  behind them.
 - haest-core, haest-runtime, haest-tools: the human's message no longer
   disappears into another sender's (T177). A background job's notice
   that arrived in the same step as the human's steered line, or that the

@@ -57,7 +57,7 @@ pub(crate) use self::{
     status::StatusRow,
 };
 use self::{
-    app::{App, Request},
+    app::{App, AtOnce, Request},
     composer::Composer,
     inline::Inline,
     screen::Live,
@@ -285,14 +285,23 @@ impl Tui {
 /// ([`Tui::steered`]), and the way back into the composer for one the
 /// conversation gives back unread.
 pub(crate) struct Steered {
-    lines: UnboundedReceiver<String>,
+    lines: UnboundedReceiver<AtOnce>,
     back: GiveBack,
 }
 
 impl Steered {
-    /// The next line typed; None once the pane is gone.
+    /// The next line typed; None once the pane is gone. A stop typed after
+    /// lines (Ctrl+C, Esc) is raised here, as the terminal's SIGINT, when
+    /// the line after them is asked for: the caller sends each line before
+    /// it asks for the next, so the conversation holds every line typed
+    /// before the stop when the stop reaches it. Cancel-safe.
     pub(crate) async fn recv(&mut self) -> Option<String> {
-        self.lines.recv().await
+        loop {
+            match self.lines.recv().await? {
+                AtOnce::Line(line) => return Some(line),
+                AtOnce::Stop => drive::interrupt(),
+            }
+        }
     }
 
     /// Where a line given back goes.

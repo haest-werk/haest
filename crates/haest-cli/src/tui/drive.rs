@@ -201,7 +201,7 @@ fn stop(app: &mut App<Live>) -> io::Result<()> {
 
 /// Ctrl+C as the terminal sends it in line mode: this process gets SIGINT,
 /// and whatever waits for it (`run.rs`) acts.
-fn interrupt() {
+pub(super) fn interrupt() {
     #[expect(
         unsafe_code,
         reason = "raise(3): the SIGINT the terminal sends in line mode"

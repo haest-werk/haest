@@ -45,7 +45,7 @@ fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     running(&mut app);
     typed(&mut app, "next");
     enter(&mut app);
-    assert_eq!(sent.try_recv().unwrap(), "next");
+    assert_eq!(sent.try_recv().unwrap(), AtOnce::Line("next".into()));
     assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
     typed(&mut app, "/compact");
     enter(&mut app);
@@ -80,7 +80,35 @@ fn a_blank_line_typed_while_a_turn_runs_is_dropped() {
     assert!(!pane(&app).contains("queued"), "{}", pane(&app));
     typed(&mut app, "next");
     enter(&mut app);
-    assert_eq!(sent.try_recv().unwrap(), "next");
+    assert_eq!(sent.try_recv().unwrap(), AtOnce::Line("next".into()));
+}
+
+/// Ctrl+C or Esc after a line sent at once: the stop goes the same way,
+/// behind the line, and the pane raises nothing ahead of it, so the
+/// conversation holds the line when it stops the turn and gives it back
+/// unread (T57). Raised by the pane, the stop could overtake the line,
+/// which then ran as a turn of its own. Once nothing takes lines at once,
+/// the stop is the pane's to raise.
+#[test]
+fn a_stop_after_a_line_sent_at_once_goes_behind_it() {
+    let stops = [
+        (KeyCode::Char('c'), KeyModifiers::CONTROL),
+        (KeyCode::Esc, KeyModifiers::NONE),
+    ];
+    for (code, mods) in stops {
+        let mut app = app(40, 10);
+        let (tx, mut sent) = mpsc::unbounded_channel();
+        app.request(Request::SendAtOnce(tx)).unwrap();
+        running(&mut app);
+        typed(&mut app, "typed ahead");
+        enter(&mut app);
+        assert_eq!(key(&mut app, code, mods), Act::Nothing, "{code:?}");
+        let line = AtOnce::Line("typed ahead".into());
+        assert_eq!(sent.try_recv().ok(), Some(line), "{code:?}");
+        assert_eq!(sent.try_recv().ok(), Some(AtOnce::Stop), "{code:?}");
+        drop(sent);
+        assert_eq!(key(&mut app, code, mods), Act::Interrupt, "{code:?}");
+    }
 }
 
 /// A line typed after a kept slash command waits behind it, never sent
