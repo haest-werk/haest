@@ -74,7 +74,7 @@ Examples:
 # ~/.config/haest/config.toml
 [quiet_nudge]
 include = ["openrouter:z-ai/*"]               # nudge these as well
-exclude = ["opencode-go:muse-ember-1.1-free"] # never nudge this one
+exclude = ["opencode-go:muse-ember-1.1"]      # never nudge this one
 ```
 
 ```bash

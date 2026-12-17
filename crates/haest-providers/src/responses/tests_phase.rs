@@ -77,7 +77,7 @@ async fn a_commentary_note_before_a_call_keeps_its_phase() {
             "item": {"type": "function_call", "call_id": "call_1", "name": "Bash", "arguments": "{}"}}),
         completed(),
     ]);
-    let msg = fold("muse-ember-1.1-free", &events).await;
+    let msg = fold("muse-ember-1.1", &events).await;
     assert_eq!(
         msg.content,
         [
@@ -174,7 +174,7 @@ fn an_unlabelled_text_gets_its_phase_from_its_place() {
     ];
     let want = vec![said("commentary"), None, said("final_answer")];
     assert_eq!(sent_phases(&history, "go", "gpt-5.5"), want);
-    assert_eq!(sent_phases(&history, "go", "muse-ember-1.1-free"), want);
+    assert_eq!(sent_phases(&history, "go", "muse-ember-1.1"), want);
 }
 
 /// Muse models refuse a commentary item replayed while a call of the same
@@ -197,7 +197,7 @@ fn a_muse_model_gets_no_commentary_phase_after_a_call_of_the_same_answer() {
     let all = vec![c.clone(), c.clone(), f.clone(), c.clone()];
     let muse = vec![c.clone(), None, f, c];
     assert_eq!(sent_phases(&history, "go", "gpt-5.5"), all);
-    assert_eq!(sent_phases(&history, "go", "muse-ember-1.1-free"), muse);
+    assert_eq!(sent_phases(&history, "go", "muse-ember-1.1"), muse);
     assert_eq!(sent_phases(&history, "go", "meta/Muse-Spark"), muse);
     assert_eq!(sent_phases(&history, "meta", "some-model"), muse);
     assert_eq!(sent_phases(&history, "go", "amuse-1"), all);
@@ -216,6 +216,6 @@ fn the_request_body_applies_the_muse_rule_for_its_model() {
         build_responses_body(&ResponsesOptions::new("go", "k"), &req)
     };
     let text_item = |body: Value| body["input"][1].clone();
-    assert_eq!(text_item(body("muse-ember-1.1-free")).get("phase"), None);
+    assert_eq!(text_item(body("muse-ember-1.1")).get("phase"), None);
     assert_eq!(text_item(body("gpt-5.5"))["phase"], "commentary");
 }

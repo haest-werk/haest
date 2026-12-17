@@ -381,7 +381,7 @@
           "type": "string"
         },
         "model": {
-          "description": "provider:model to run it on, or a model alias: astra, astra-pro, carbon, command, deepseek, deepseek-flash, ember, ember-free, ergo, fable, fugu, fugu-max, glm, glm-flash, grok, haiku, hydrogen, inkling, kimi, luna, mimo, mimo-flash, minimax, minimax-flash, mistral-large, neon, opus, qwen, qwen-flash, sol, sol-pro, sonnet, spark, step, terra, terra-pro, wonder (optional; defaults to yours)",
+          "description": "provider:model to run it on, or a model alias: astra, astra-pro, carbon, command, deepseek, deepseek-flash, ember, ergo, fable, fugu, fugu-max, glm, glm-flash, grok, haiku, hydrogen, inkling, kimi, luna, mimo, mimo-flash, minimax, minimax-flash, mistral-large, neon, opus, qwen, qwen-flash, sol, sol-pro, sonnet, spark, step, terra, terra-pro, wonder (optional; defaults to yours)",
           "type": "string"
         },
         "name": {

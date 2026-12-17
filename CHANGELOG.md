@@ -87,10 +87,8 @@ terminal's question apart from an approval (Fixes, below).
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
     now; `haest models --aliases` lists only them.
-  - Meta's Muse (T179): `ember` is paid Muse Ember, `ember-free` the free
-    1.1 endpoints (OpenRouter's `:free`, opencode-go's `-free`; their
-    catalog rows are tier `ember-free` now, so the newer generation no
-    longer makes `ember` pick a rate-limited free endpoint), `spark` is
+  - Meta's Muse (T179): `ember` is Muse Ember, the paid 1.1 first
+    (OpenRouter, then opencode-go), then the first Muse Ember; `spark` is
     Muse Spark Open.
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
@@ -390,8 +388,9 @@ terminal's question apart from an approval (Fixes, below).
   gives TaskStop its job hub. The runtime wires its
   subagent-or-conversation model for WebFetch and charges it to the
   conversation's ledger.
-- haest-providers: the catalog lists Meta's Muse Ember 1.1 (free): `openrouter:meta/muse-ember-1.1:free`
-  in the Meta group and `opencode-go:muse-ember-1.1-free` in the OpenCode Go group.
+- haest-providers: the catalog lists Meta's Muse Ember 1.1: `openrouter:meta/muse-ember-1.1`
+  in the Meta group and `opencode-go:muse-ember-1.1` in the OpenCode Go group (both
+  providers retired the free `:free` and `-free` ids on 2026-12-17).
   Window, inputs and effort levels are each provider's own; OpenCode Go publishes no
   `mandatory`, so the row copies the OpenRouter one.
 - haest-core: a turn ends on a reply with no tool call, as Claude Code's

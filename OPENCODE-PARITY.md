@@ -195,7 +195,7 @@ pay. Chat Completions is the honest route for accounting.
 
 ## Route C: OpenAI Responses (Muse models)
 
-Use this for the Muse models (`muse-ember-1.1-free` and the rest). They speak
+Use this for the Muse models (`muse-ember-1.1` and the rest). They speak
 the Responses API and mark an assistant message as a progress note
 (`phase: "commentary"`) or the answer (`"final_answer"`). Chat Completions
 drops that mark. `"type": "openai-responses"` keeps it: haest stores it on the

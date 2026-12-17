@@ -41,16 +41,20 @@ fn every_builtin_alias_names_catalog_rows_one_per_provider_and_generation() {
     }
 }
 
-/// `ember` is paid Muse Ember, never the free 1.1 endpoints its newer
-/// generation would otherwise pick first (rate-limited); those are
-/// `ember-free` (T179).
+/// `ember` is Muse Ember, newest generation first: the 1.1 rows on each
+/// provider, then the first Muse Ember, which has no generation. The free
+/// 1.1 endpoints T179 kept out of it are retired.
 #[test]
-fn ember_is_the_paid_row_and_ember_free_the_free_ones() {
+fn ember_is_the_newest_muse_ember_first() {
     let a = ModelAliases::new();
-    assert_eq!(specs(&a, "ember", None), ["openrouter:meta/muse-ember"]);
-    let free = specs(&a, "ember-free", None);
-    assert_eq!(free.len(), 2, "{free:?}");
-    assert!(free.iter().all(|s| s.contains("free")), "{free:?}");
+    assert_eq!(
+        specs(&a, "ember", None),
+        [
+            "openrouter:meta/muse-ember-1.1",
+            "opencode-go:muse-ember-1.1",
+            "openrouter:meta/muse-ember"
+        ]
+    );
     assert_eq!(
         specs(&a, "spark", None),
         ["openrouter:meta/muse-spark-open"]

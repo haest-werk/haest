@@ -56,15 +56,15 @@ fn an_entrys_nudge_text_end_stands_in_place_of_the_rows() {
         "gw": {"type": "openai-responses", "baseURL": "https://gw.example.com/v1",
                "nudgeTextEnd": {"muse-ember-2": true}},
         "opencode-go": {"type": "openai-responses", "baseURL": "https://opencode.ai/zen/go/v1",
-                        "nudgeTextEnd": {"muse-ember-1.1-free": false}},
+                        "nudgeTextEnd": {"muse-ember-1.1": false}},
     }));
     let facts = CatalogFacts::new(file);
 
     assert!(facts.nudge_text_end("gw:muse-ember-2"));
     assert!(!facts.nudge_text_end("gw:other"), "not named, no row: off");
-    assert!(!facts.nudge_text_end("opencode-go:muse-ember-1.1-free"));
+    assert!(!facts.nudge_text_end("opencode-go:muse-ember-1.1"));
     assert!(facts.nudge_text_end("openrouter:meta/muse-ember"));
-    let row = facts.model_info("opencode-go:muse-ember-1.1-free").unwrap();
+    let row = facts.model_info("opencode-go:muse-ember-1.1").unwrap();
     assert!(!row.nudge_text_end, "the row carries the entry's say");
 }
 
