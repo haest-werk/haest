@@ -77,8 +77,11 @@ impl ModelResolver for ProviderRegistry {
     /// # Errors
     ///
     /// The error `model_spec_for` would fail with, by what the registry
-    /// kept: [`ModelError::NoProvider`] when every spec is passed over.
-    fn peek_model_spec(
+    /// kept: [`ModelError::BadSpec`] for a spec with nothing before its
+    /// `:`; [`ModelError::UnknownModel`] for a short name it does not
+    /// know; [`ModelError::NoProvider`] when every spec is passed over
+    /// (each provider not here, or its key found missing).
+    fn peek_model_spec_for(
         &self,
         name: &str,
         current: Option<&str>,

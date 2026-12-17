@@ -80,28 +80,26 @@ impl RuntimeParent {
 
     /// The aliases the Agent tool names, by name: those found usable at
     /// build ([`find_usable_aliases`](Self::find_usable_aliases)), each kept
-    /// as it was while it is unchanged; an alias added or changed since
-    /// (`/alias`, `/unalias`) is told from what the models already know
-    /// ([`peek_model_spec`](haest_core::ModelResolver::peek_model_spec)),
+    /// named while it is unchanged. When the aliases change (`/alias`,
+    /// `/unalias`), every alias not kept named is told from what the models
+    /// already know
+    /// ([`peek_model_spec_for`](haest_core::ModelResolver::peek_model_spec_for)),
     /// named unless that says no provider here serves it (one it cannot
-    /// tell about is named: a call on it fails with the reason). The tool
-    /// is listed before every model call and in every inventory a peer
-    /// asks, so listing it never builds a provider or asks for a key. Its
-    /// text stays the same from call to call while the aliases do, and a
-    /// key that fails for a moment does not move the cached prompt.
+    /// tell about is named: a call on it fails with the reason); so one
+    /// found unusable before is named again once a `/model` has found its
+    /// key. The tool is listed before every model call and in every
+    /// inventory a peer asks, so listing it never builds a provider or asks
+    /// for a key. Its text stays the same from call to call while the
+    /// aliases do, and a key that fails for a moment does not move the
+    /// cached prompt.
     fn usable_aliases(&self) -> Vec<String> {
         let aliases = self.aliases.aliases();
         let mut usable = self.usable.lock().unwrap_or_else(PoisonError::into_inner);
-        let same = usable.len() == aliases.len()
-            && usable
-                .iter()
-                .zip(&aliases)
-                .all(|((was, _), now)| was == now);
-        if !same {
+        if !usable.iter().map(|(was, _)| was).eq(&aliases) {
             let ((current, _), models) = (self.default_model(), self.deps.models());
             let named = |a: &Alias| match usable.iter().find(|(was, _)| was == a) {
-                Some((_, named)) => *named,
-                None => models.peek_model_spec(a.name(), Some(&current)).is_ok(),
+                Some((_, true)) => true,
+                _ => (models.peek_model_spec_for(a.name(), Some(&current))).is_ok(),
             };
             // Collected first: `named` reads the list it replaces.
             let now = (aliases.into_iter())

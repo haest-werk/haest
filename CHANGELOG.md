@@ -1118,7 +1118,7 @@ terminal's question apart from an approval (Fixes, below).
   and when nothing here serves it. No frame announces a change: a peer
   asks again after a `/model`, an `/alias` or a turn. An inventory with
   none, and one from an older haest, has no `aliases` key, and reads as
-  none. In haest-core, `ModelResolver::peek_model_spec(name, current)`, a
+  none. In haest-core, `ModelResolver::peek_model_spec_for(name, current)`, a
   provided method: what `model_spec_for` gives by what the resolver
   already knows from its last tries, told without building a provider or
   asking for a key, as `Result<Option<String>, ModelError>`: `Ok(Some)`
@@ -1130,13 +1130,13 @@ terminal's question apart from an approval (Fixes, below).
   find the ones the Agent tool names, as the tool's first listing did
   before; it may block on key commands up to their timeout. After that,
   listing the tool (an inventory lists it) never builds a provider or
-  reads a key: an alias unchanged since keeps its place in the list, and
-  one added or changed (`/alias`, `/unalias`) is named unless what the
-  conversation knows says nothing here serves it (each provider not here,
-  or its key found missing), one it cannot tell about included. So the
-  list can still miss: an alias found unusable at build, until it
-  changes; and an alias added or changed whose providers were all found
-  unusable when it was.
+  reads a key: an alias named stays named while it is unchanged, and when
+  the aliases change (`/alias`, `/unalias`) every other alias is told
+  again, named unless what the conversation knows says nothing here
+  serves it (each provider not here, or its key found missing), one it
+  cannot tell about included. So the list misses an alias whose every
+  provider is not here or was last found without its key; and one found
+  so whose key a `/model` has found since, until the aliases next change.
 
 ### Breaking changes
 

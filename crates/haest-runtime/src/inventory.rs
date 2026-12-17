@@ -13,7 +13,7 @@ use crate::{Runtime, Ui};
 /// `anvil` setting asks, and every model alias with the spec `/model`
 /// would switch to now, where the registry can tell without building a
 /// provider or asking for a key
-/// ([`peek_model_spec`](haest_core::ModelResolver::peek_model_spec)): a
+/// ([`peek_model_spec_for`](haest_core::ModelResolver::peek_model_spec_for)): a
 /// peer asks this after every turn, and a key command may wait half a
 /// minute for a touch. Its Agent tool names no subagent kinds.
 pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
@@ -34,7 +34,7 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     let alias = |a: Alias| {
         // Absent both when it would fail and when it is unknown until tried.
         let spec = models
-            .peek_model_spec(a.name(), Some(current))
+            .peek_model_spec_for(a.name(), Some(current))
             .ok()
             .flatten();
         AliasInfo::new(a.name(), spec).with_user(a.is_user())

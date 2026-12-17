@@ -17,7 +17,7 @@ pub(super) enum Kept {
     /// The provider it built.
     Built(Arc<Built>),
     /// The build found the key it names missing. Only
-    /// [`peek_model_spec`](haest_core::ModelResolver::peek_model_spec)
+    /// [`peek_model_spec_for`](haest_core::ModelResolver::peek_model_spec_for)
     /// goes by it, to pass the provider over as a resolve would without
     /// asking again; a resolve always asks again.
     NoKey(String),
@@ -68,7 +68,7 @@ impl ProviderRegistry {
 
     /// `name`'s build failed with `e`: the provider built before (`was`)
     /// is let go, as the key source no longer answers what built it, and a
-    /// missing key is kept for `peek_model_spec`. One another resolve built
+    /// missing key is kept for `peek_model_spec_for`. One another resolve built
     /// since stays.
     pub(super) fn failed(&self, name: &str, was: Option<&Arc<Built>>, e: &ModelError) {
         let mut map = self.built();

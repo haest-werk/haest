@@ -1,4 +1,4 @@
-//! `peek_model_spec`: what `model_spec_for` gives, told from what the
+//! `peek_model_spec_for`: what `model_spec_for` gives, told from what the
 //! registry keeps, never by asking the key source.
 
 use std::sync::{Arc, Mutex};
@@ -41,7 +41,7 @@ fn a_peek_tells_what_the_last_resolve_found_and_asks_no_key() {
     let registry = registry.with_aliases(aliases);
 
     assert!(
-        matches!(registry.peek_model_spec("fast", None), Ok(None)),
+        matches!(registry.peek_model_spec_for("fast", None), Ok(None)),
         "none tried"
     );
     assert_eq!(keys.asks(), 0);
@@ -50,7 +50,7 @@ fn a_peek_tells_what_the_last_resolve_found_and_asks_no_key() {
     assert_eq!(picked, "openrouter:v/m");
     let asks = keys.asks();
     assert_eq!(
-        registry.peek_model_spec("fast", None).unwrap(),
+        registry.peek_model_spec_for("fast", None).unwrap(),
         Some(picked)
     );
     assert_eq!(keys.asks(), asks, "a peek asks no key");
@@ -58,7 +58,7 @@ fn a_peek_tells_what_the_last_resolve_found_and_asks_no_key() {
     *keys.openrouter.lock().unwrap() = None;
     assert!(registry.model_spec_for("fast", None).is_err());
     let asks = keys.asks();
-    let gone = registry.peek_model_spec("fast", None);
+    let gone = registry.peek_model_spec_for("fast", None);
     assert!(
         matches!(gone, Err(ModelError::NoProvider { .. })),
         "key gone: {gone:?}"

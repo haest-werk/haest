@@ -112,7 +112,7 @@ async fn the_inventory_lists_each_alias_with_what_model_would_switch_to() {
     assert!(offered.aliases.iter().any(|a| !a.user), "haest's own too");
     // On no provider yet, the user's own order would have it on alpha.
     let models = rt.agent().deps().shared().models();
-    let unplaced = models.peek_model_spec("both", None).unwrap();
+    let unplaced = models.peek_model_spec_for("both", None).unwrap();
     assert_eq!(unplaced.as_deref(), Some("alpha:m"));
     for alias in &offered.aliases {
         let switched = rt.set_model_spec(&alias.name).ok();

@@ -125,6 +125,64 @@ async fn an_alias_named_stays_named_while_it_is_unchanged() {
     rt.shut_down().await;
 }
 
+/// An alias found unusable is told again when the aliases change: once a
+/// `/model` has found its key, the Agent tool names it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alias_found_unusable_is_named_once_its_key_is_found() {
+    let keys = Keys::with(&[]);
+    let aliases = ModelAliases::new();
+    aliases.set_alias("routed", ["openrouter:v/m"]).unwrap();
+    let registry = serving(keys.registry(), &Model::new("haiku"), &["beta"]);
+    let fs = Arc::new(MemFs::new());
+    let s = settings("beta:main", None);
+    let mut rt = built_from(fs, s, registry, aliases, BuildOptions::default())
+        .await
+        .unwrap();
+    assert!(!agent_names(&rt, "routed"), "no key at build");
+
+    keys.held
+        .lock()
+        .unwrap()
+        .insert("OPENROUTER_API_KEY".into(), "k".into());
+    rt.set_model_spec("routed").unwrap();
+    crate::alias::alias(&rt, "x beta:m").await;
+    assert!(agent_names(&rt, "routed"), "its key found since");
+    rt.shut_down().await;
+}
+
+/// An alias set straight on the aliases after build, on a provider never
+/// tried, is listed with no spec (unknown until tried) and named to the
+/// Agent tool, asking no key. Set again under the same name with other
+/// specs, it is told afresh: a provider nothing here serves is not named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alias_on_a_provider_never_tried_is_named_and_told_afresh_when_changed() {
+    let keys = Keys::with(&["OPENROUTER_API_KEY"]);
+    let registry = serving(keys.registry(), &Model::new("haiku"), &["beta"]);
+    let fs = Arc::new(MemFs::new());
+    let s = settings("beta:main", None);
+    let rt = built_from(
+        fs,
+        s,
+        registry,
+        ModelAliases::new(),
+        BuildOptions::default(),
+    )
+    .await
+    .unwrap();
+
+    let before = keys.asks();
+    rt.model_aliases().set_alias("m", ["mistral:x"]).unwrap();
+    assert_eq!(spec(&rt, "m"), None, "mistral never tried");
+    assert!(agent_names(&rt, "m"), "unknown is named");
+    keys.none_since(before);
+
+    rt.model_aliases().set_alias("m", ["nowhere:x"]).unwrap();
+    assert_eq!(spec(&rt, "m"), None);
+    assert!(!agent_names(&rt, "m"), "the changed alias told afresh");
+    keys.none_since(before);
+    rt.shut_down().await;
+}
+
 /// Two providers.json entries, each with the key it names.
 fn alpha_and_beta() -> CustomProviders {
     let entry = |key: &str| serde_json::json!({"type": "openai", "baseURL": "http://127.0.0.1:9/v1", "apiKeyEnv": key});

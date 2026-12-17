@@ -307,20 +307,15 @@ pub trait ModelResolver: Send + Sync {
     /// appeared, or went) is seen only by the next `model_spec_for`. For a
     /// peer that only looks (a model picker), never for a switch.
     ///
-    /// `Ok(Some(spec))`: the spec it picks. `Ok(None)`: unknown until a
-    /// provider is tried, when `model_spec_for`'s walk over the specs
-    /// would reach, before one it can use, a provider never tried or whose
-    /// last try failed other than for a missing key. The default knows
-    /// nothing and gives `Ok(None)`: a resolver that knows names overrides
-    /// both.
+    /// `Ok(Some(spec))`: the spec it picks. `Ok(None)`: it cannot tell
+    /// without trying a provider. The default knows nothing and gives
+    /// `Ok(None)`: a resolver that knows names overrides both.
     ///
     /// # Errors
     ///
     /// The [`ModelError`] `model_spec_for` would fail with, by what it
-    /// knows: [`ModelError::NoProvider`] when nothing here serves it (each
-    /// provider not here, or its key found missing), and the others it
-    /// documents.
-    fn peek_model_spec(
+    /// knows.
+    fn peek_model_spec_for(
         &self,
         name: &str,
         current: Option<&str>,
