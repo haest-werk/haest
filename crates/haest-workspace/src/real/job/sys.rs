@@ -26,14 +26,19 @@ pub(super) fn leads_its_group() -> bool {
 }
 
 /// The wrapper ignores [`GROUP_SIGNALS`], so a signal to the job's group
-/// does not end it before the job's end is written.
+/// does not end it before the job's end is written; and it takes SIGCHLD
+/// at its default whatever its starter left it, since an ignored SIGCHLD
+/// (handed down through exec) reaps the command before the wrapper can
+/// wait for its exit status.
 #[expect(unsafe_code, reason = "signal(2); std sets no signal disposition")]
-pub(super) fn ignore_group_signals() {
-    for sig in GROUP_SIGNALS {
-        // SAFETY: SIG_IGN installs no handler, so no code of ours runs on
-        // the signal; `sig` is a valid, catchable signal number.
+pub(super) fn set_signals() {
+    let ignored = GROUP_SIGNALS.map(|sig| (sig, libc::SIG_IGN));
+    for (sig, disposition) in ignored.into_iter().chain([(libc::SIGCHLD, libc::SIG_DFL)]) {
+        // SAFETY: SIG_IGN and SIG_DFL install no handler, so no code of
+        // ours runs on the signal; `sig` is a valid, catchable signal
+        // number.
         unsafe {
-            libc::signal(sig, libc::SIG_IGN);
+            libc::signal(sig, disposition);
         }
     }
 }

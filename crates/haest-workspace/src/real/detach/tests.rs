@@ -10,6 +10,7 @@ use super::*;
 mod cap;
 mod gone;
 mod lease;
+mod sigchld;
 mod squeeze;
 
 /// The environment a job gets: the test's own PATH, so `sleep` is found.

@@ -20,7 +20,7 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     path::PathBuf,
-    process::{Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus},
     sync::mpsc,
     thread,
     time::Duration,
@@ -140,7 +140,7 @@ pub fn run_job_wrapper(args: impl IntoIterator<Item = OsString>) -> JobWrapperEr
     if !sys::leads_its_group() {
         return JobWrapperError::NotGroupLeader;
     }
-    sys::ignore_group_signals();
+    sys::set_signals();
     match Watchdog::start(&job) {
         Ok(watchdog) => {
             let ran = run_command(&job);
@@ -167,7 +167,7 @@ fn run_command(job: &Job) -> Ran {
         Err(e) => return Ran::not_run(job, "open the job's output file", &e),
     };
     let mut cmd = Command::new(&job.bash);
-    cmd.arg("-c").arg(&job.command).stdin(Stdio::inherit());
+    cmd.arg("-c").arg(&job.command);
     sys::default_group_signals(&mut cmd);
     let writer = match through_writer(&mut cmd, &out) {
         Ok(writer) => Some(writer),
@@ -180,8 +180,9 @@ fn run_command(job: &Job) -> Ran {
     };
     let child = cmd.spawn();
     // Our copies of the pipe's write end go now, so the writer reads the
-    // pipe's end once the job's processes close theirs.
-    drop(cmd);
+    // pipe's end once the job's processes close theirs; the file is the
+    // writer's from here.
+    drop((cmd, out));
     match child.and_then(|mut c| c.wait()) {
         Ok(status) => Ran {
             code: code_of(status),
