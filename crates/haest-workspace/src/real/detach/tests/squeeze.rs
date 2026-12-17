@@ -9,7 +9,8 @@
 //! under a process limit (RLIMIT_NPROC) a little over what the user runs,
 //! then a filler of its own, under a limit a little over the job's, starts
 //! processes that hold the user's count past both and keeps it there. The
-//! job, and nothing else, cannot fork, for as long as the test holds it.
+//! job, and nothing else, cannot fork, for as long as the test holds it;
+//! the test checks it, with a fork of its own under the job's limit.
 //! Every process the test starts is in a group it kills as it ends; the
 //! filler's holders end in a minute by themselves too.
 //!
@@ -25,11 +26,6 @@ use std::{
 use haest_core::testing::{in_a_copy, mkfifo, waiting_at};
 
 use super::*;
-
-/// How long the squeeze is held before the job's lease is let go: past
-/// the bash wrapper's fork retries (1 + 2 + 4 + 8 seconds), so a watchdog
-/// that forks has given up by then.
-const FORK_RETRIES: Duration = Duration::from_secs(17);
 
 /// The job's room over the user's count at its start: its wrapper, its
 /// threads and its command, with other processes starting meanwhile.
@@ -98,7 +94,11 @@ async fn squeezed_job() {
     pid_in(&cwd, "cmd").await;
 
     let filler = Filler::start(limit + MARGIN);
-    tokio::time::sleep(FORK_RETRIES).await;
+    let squeezed = cannot_fork_under(limit);
+    // Two looks under the squeeze at least: the one that cuts, then the
+    // one that ends the job. A watchdog that forks retries its fork for
+    // seconds at each (bash: about 15, then it gives up and exits), past
+    // each wait here.
     drop(waiting_at(&cwd.join("go"), LATE).await);
     let cut = settled_cut(&small, &job).await;
     drop(held);
@@ -106,10 +106,25 @@ async fn squeezed_job() {
     let group_gone = !job.group.runs();
     drop(filler);
     assert_eq!(
-        (cut, state, group_gone),
-        (true, DetachedState::Expired, true),
-        "under the squeeze: (the cap held, the job ended as, its group is gone)"
+        (squeezed, cut, state, group_gone),
+        (true, true, DetachedState::Expired, true),
+        "(nothing could fork under the job's limit, the cap held, the job ended as, its group is gone)"
     );
+}
+
+/// Whether a process under the process limit `limit` cannot fork: the
+/// squeeze holds. A process that may run past its limit (root, Linux's
+/// CAP_SYS_RESOURCE or CAP_SYS_ADMIN) forks, and the test fails rather
+/// than pass for nothing.
+fn cannot_fork_under(limit: u64) -> bool {
+    let _limit = Limit::to(limit);
+    match Command::new("true").stdin(Stdio::null()).spawn() {
+        Ok(mut forked) => {
+            let _ = forked.wait();
+            false
+        }
+        Err(e) => e.raw_os_error() == Some(libc::EAGAIN),
+    }
 }
 
 /// Whether the job's output was cut back under its cap within

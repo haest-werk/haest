@@ -7,7 +7,11 @@ use super::*;
 #[tokio::test]
 async fn a_job_whose_lease_nobody_renews_kills_itself() {
     let job = start(&format!("echo $$ > cmd; {RUNS_ON}"), Duration::from_secs(1)).await;
+    // Held until the command runs: a loaded machine that starts it late
+    // does not see its lease end first.
+    let held = Held::of(&job);
     let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    drop(held);
     let late = Instant::now() + LATE;
     let state = end_by(&job, late).await;
     let runs_on = !gone_by(cmd, late).await;
