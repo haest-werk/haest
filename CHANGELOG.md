@@ -87,9 +87,8 @@ terminal's question apart from an approval (Fixes, below).
     names the aliases a subagent can run on now.
   - haest-cli: `haest models` lists the aliases and what each runs on
     now; `haest models --aliases` lists only them.
-  - Meta's Muse (T179): `ember` is Muse Ember, the paid 1.1 first
-    (OpenRouter, then opencode-go), then the first Muse Ember; `spark` is
-    Muse Spark Open.
+  - Meta's Muse (T179): `ember` is Muse Ember, newest generation first
+    (1.1, then the first); `spark` is Muse Spark Open.
 
 - haest-tools: `JobStatus::TimedOut` (T168), a job killed when its own
   timeout ran out (a Monitor's, or a Bash call's that yielded into a
