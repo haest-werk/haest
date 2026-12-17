@@ -32,7 +32,11 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     offered.anvil = anvil.into_iter().map(String::from).collect();
     let (models, current) = (rt.agent().deps().shared().models(), rt.agent().model_spec());
     let alias = |a: Alias| {
-        let spec = models.peek_model_spec(a.name(), Some(current));
+        // Absent both when it would fail and when it is unknown until tried.
+        let spec = models
+            .peek_model_spec(a.name(), Some(current))
+            .ok()
+            .flatten();
         AliasInfo::new(a.name(), spec).with_user(a.is_user())
     };
     let aliases = rt.model_aliases().aliases();

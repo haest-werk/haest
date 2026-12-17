@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use haest_core::ModelResolver;
+use haest_core::{ModelError, ModelResolver};
 
 use crate::{ModelAliases, ProviderRegistry};
 
@@ -21,8 +21,9 @@ impl Keys {
 }
 
 /// A walk passes Anthropic over (no key), then takes OpenRouter. The peek
-/// says nothing until a resolve tried them, then what that resolve found;
-/// once OpenRouter's key is gone and a resolve found it gone, nothing.
+/// cannot tell until a resolve tried them, then gives what that resolve
+/// found; once OpenRouter's key is gone and a resolve found it gone, it
+/// fails as the resolve did: no provider.
 #[test]
 fn a_peek_tells_what_the_last_resolve_found_and_asks_no_key() {
     let keys = Keys::default();
@@ -39,18 +40,28 @@ fn a_peek_tells_what_the_last_resolve_found_and_asks_no_key() {
         .unwrap();
     let registry = registry.with_aliases(aliases);
 
-    assert_eq!(registry.peek_model_spec("fast", None), None, "none tried");
+    assert!(
+        matches!(registry.peek_model_spec("fast", None), Ok(None)),
+        "none tried"
+    );
     assert_eq!(keys.asks(), 0);
 
     let picked = registry.model_spec_for("fast", None).unwrap();
     assert_eq!(picked, "openrouter:v/m");
     let asks = keys.asks();
-    assert_eq!(registry.peek_model_spec("fast", None), Some(picked));
+    assert_eq!(
+        registry.peek_model_spec("fast", None).unwrap(),
+        Some(picked)
+    );
     assert_eq!(keys.asks(), asks, "a peek asks no key");
 
     *keys.openrouter.lock().unwrap() = None;
     assert!(registry.model_spec_for("fast", None).is_err());
     let asks = keys.asks();
-    assert_eq!(registry.peek_model_spec("fast", None), None, "key gone");
+    let gone = registry.peek_model_spec("fast", None);
+    assert!(
+        matches!(gone, Err(ModelError::NoProvider { .. })),
+        "key gone: {gone:?}"
+    );
     assert_eq!(keys.asks(), asks, "a peek asks no key");
 }

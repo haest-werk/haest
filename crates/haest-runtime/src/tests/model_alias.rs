@@ -99,7 +99,7 @@ async fn built_on(
     aliases: ModelAliases,
 ) -> Result<Runtime<Recorded>, BuildError> {
     let registry = serving(ProviderRegistry::new(|_: &str| None), model, providers);
-    built_from(fs, settings, registry, aliases).await
+    built_from(fs, settings, registry, aliases, BuildOptions::default()).await
 }
 
 /// `registry`, where `providers` serve too: each is `model`.
@@ -111,13 +111,14 @@ pub(super) fn serving(
     (providers.iter()).fold(registry, |r, name| r.with_provider(*name, model.clone()))
 }
 
-/// A conversation over `registry` with `aliases`; `/alias` saves in the
-/// user's config.toml.
+/// A conversation over `registry` with `aliases`, opened as `opts` says;
+/// `/alias` saves in the user's config.toml.
 pub(super) async fn built_from(
     fs: Arc<MemFs>,
     settings: Settings,
     registry: ProviderRegistry,
     aliases: ModelAliases,
+    opts: BuildOptions,
 ) -> Result<Runtime<Recorded>, BuildError> {
     let world = World::files(fs);
     let file = settings.config_dir.join("config.toml");
@@ -125,7 +126,7 @@ pub(super) async fn built_from(
         .with_models(registry.with_aliases(aliases.clone()))
         .with_model_aliases(aliases)
         .with_alias_file(file);
-    build(inputs, Recorded::default(), Deny, BuildOptions::default()).await
+    build(inputs, Recorded::default(), Deny, opts).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

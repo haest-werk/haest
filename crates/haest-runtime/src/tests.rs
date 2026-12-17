@@ -339,6 +339,8 @@ mod idle;
 #[cfg(feature = "session")]
 mod inventory;
 #[cfg(feature = "session")]
+mod inventory_keys;
+#[cfg(feature = "session")]
 mod jobs_wire;
 mod kept_subagents;
 #[cfg(feature = "session")]

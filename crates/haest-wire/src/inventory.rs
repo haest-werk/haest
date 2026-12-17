@@ -122,8 +122,10 @@ pub struct AliasInfo {
     /// the conversation knows from its last try of each provider, at the
     /// moment of the reply; told without trying one (no key is read). A key
     /// that changed since a try is seen only by the next `/model`. None
-    /// (absent) until a provider the alias may run on has been tried, and
-    /// when, as far as the conversation knows, no provider here serves it.
+    /// (absent) when `/model`'s walk over the alias's specs reaches a
+    /// provider not tried yet, or one whose last try failed other than for
+    /// a missing key, before one it can use; and when nothing here serves
+    /// it.
     ///
     /// No frame announces a change: a peer asks for the inventory again
     /// after a `/model`, an `/alias` or a turn.

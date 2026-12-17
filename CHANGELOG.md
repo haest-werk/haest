@@ -1112,20 +1112,31 @@ terminal's question apart from an approval (Fixes, below).
   (present, true, for one the user set). Answering never tries a
   provider or reads a key (a peer asks after every turn, and a key
   command may wait for a touch); a key that changed since a try is seen
-  only by the next `/model`. The `spec` is absent until a provider the
-  alias may run on has been tried, and when, as far as the conversation
-  knows, nothing here serves it. No frame announces a change: a peer asks
-  again after a `/model`, an `/alias` or a turn. An inventory with none,
-  and one from an older haest, has no `aliases` key, and reads as none.
-  In haest-core, `ModelResolver::peek_model_spec(name, current)`, a
-  provided method (default None): the spec `model_spec_for` picks by what
-  the resolver already knows from its last tries, told without building
-  a provider or asking for a key; `ProviderRegistry` tells it from the
-  providers it built and the keys its last resolves found missing. In
-  haest-runtime, with subagents on, the aliases the Agent tool names are
-  found at build (each resolved, as the first listing of the tool did
-  before), and after an alias change by what the models already know, so
-  listing the tool (an inventory lists it) never builds a provider.
+  only by the next `/model`. The `spec` is absent when `/model`'s walk
+  over the alias's specs reaches a provider not tried yet, or one whose
+  last try failed other than for a missing key, before one it can use;
+  and when nothing here serves it. No frame announces a change: a peer
+  asks again after a `/model`, an `/alias` or a turn. An inventory with
+  none, and one from an older haest, has no `aliases` key, and reads as
+  none. In haest-core, `ModelResolver::peek_model_spec(name, current)`, a
+  provided method: what `model_spec_for` gives by what the resolver
+  already knows from its last tries, told without building a provider or
+  asking for a key, as `Result<Option<String>, ModelError>`: `Ok(Some)`
+  the spec, `Ok(None)` unknown until a provider is tried (the default),
+  `Err` what `model_spec_for` would fail with. `ProviderRegistry` tells
+  it from the providers it built and the keys its last resolves found
+  missing. In haest-runtime, with subagents on, `build` resolves every
+  alias on the model the conversation starts on (a resume's saved one) to
+  find the ones the Agent tool names, as the tool's first listing did
+  before; it may block on key commands up to their timeout. After that,
+  listing the tool (an inventory lists it) never builds a provider or
+  reads a key: an alias unchanged since keeps its place in the list, and
+  one added or changed (`/alias`, `/unalias`) is named unless what the
+  conversation knows says nothing here serves it (each provider not here,
+  or its key found missing), one it cannot tell about included. So the
+  list can still miss: an alias found unusable at build, until it
+  changes; and an alias added or changed whose providers were all found
+  unusable when it was.
 
 ### Breaking changes
 

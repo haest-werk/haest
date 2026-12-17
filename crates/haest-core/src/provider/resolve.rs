@@ -300,20 +300,33 @@ pub trait ModelResolver: Send + Sync {
         Ok(name.to_owned())
     }
 
-    /// The spec [`model_spec_for`](Self::model_spec_for) picks for `name`,
-    /// by what the resolver already knows from its last tries of each
-    /// provider, told without side effects: no provider is built, no key is
-    /// asked for, nothing blocks. A key that changed since a try (one that
+    /// What [`model_spec_for`](Self::model_spec_for) gives for `name`, by
+    /// what the resolver already knows from its last try of each provider,
+    /// told without side effects: no provider is built, no key is asked
+    /// for, nothing blocks. A key that changed since a try (one that
     /// appeared, or went) is seen only by the next `model_spec_for`. For a
     /// peer that only looks (a model picker), never for a switch.
     ///
-    /// None where, by what it knows, `model_spec_for` would fail, and where
-    /// only trying a provider could tell (it was never tried). The default
-    /// knows nothing and gives None: a resolver that knows names overrides
+    /// `Ok(Some(spec))`: the spec it picks. `Ok(None)`: unknown until a
+    /// provider is tried, when `model_spec_for`'s walk over the specs
+    /// would reach, before one it can use, a provider never tried or whose
+    /// last try failed other than for a missing key. The default knows
+    /// nothing and gives `Ok(None)`: a resolver that knows names overrides
     /// both.
-    fn peek_model_spec(&self, name: &str, current: Option<&str>) -> Option<String> {
+    ///
+    /// # Errors
+    ///
+    /// The [`ModelError`] `model_spec_for` would fail with, by what it
+    /// knows: [`ModelError::NoProvider`] when nothing here serves it (each
+    /// provider not here, or its key found missing), and the others it
+    /// documents.
+    fn peek_model_spec(
+        &self,
+        name: &str,
+        current: Option<&str>,
+    ) -> Result<Option<String>, ModelError> {
         let _ = (name, current);
-        None
+        Ok(None)
     }
 }
 

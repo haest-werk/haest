@@ -3,11 +3,11 @@
 //! failed with its reason, the ANVIL kinds its human is asked with, and
 //! the model aliases with what each runs on now.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use haest_core::{fs::MemFs, skills::SkillSources};
 use haest_mcp::{McpServerConfig, McpTransport};
-use haest_providers::{ModelAliases, ProviderRegistry};
+use haest_providers::ModelAliases;
 use haest_session::{Hub, start};
 use haest_settings::{AnvilKinds, Settings};
 use haest_wire::McpState;
@@ -15,10 +15,9 @@ use rmcp::ServiceExt;
 
 use super::{
     Gateway, hardcoded,
-    model_alias::{self, Model, built_from, serving, settings},
+    model_alias::{self, Model, settings},
     session::{Echo, built},
 };
-use crate::{Runtime, Ui};
 
 #[tokio::test]
 async fn the_inventory_lists_what_the_conversation_offers() {
@@ -113,7 +112,7 @@ async fn the_inventory_lists_each_alias_with_what_model_would_switch_to() {
     assert!(offered.aliases.iter().any(|a| !a.user), "haest's own too");
     // On no provider yet, the user's own order would have it on alpha.
     let models = rt.agent().deps().shared().models();
-    let unplaced = models.peek_model_spec("both", None);
+    let unplaced = models.peek_model_spec("both", None).unwrap();
     assert_eq!(unplaced.as_deref(), Some("alpha:m"));
     for alias in &offered.aliases {
         let switched = rt.set_model_spec(&alias.name).ok();
@@ -121,67 +120,4 @@ async fn the_inventory_lists_each_alias_with_what_model_would_switch_to() {
         rt.set_model_spec(main).unwrap();
     }
     rt.shut_down().await;
-}
-
-/// Answering an inventory builds no provider and asks for no key, with
-/// subagents on (the Agent tool, listed in it, names the aliases a subagent
-/// can run on), and after `/alias` and `/unalias` change the aliases: a peer
-/// asks after every turn, and a key command may wait half a minute for a
-/// touch. A provider found without its key is passed over as `/model`
-/// passes it over.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_inventory_builds_no_provider_and_asks_for_no_key() {
-    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
-    let keys = {
-        let asked = asked.clone();
-        move |name: &str| {
-            asked.lock().unwrap().push(name.to_owned());
-            (name == "OPENROUTER_API_KEY").then(|| "sk-or".to_owned())
-        }
-    };
-    let aliases = ModelAliases::new();
-    let fallback = ["anthropic:m", "openrouter:v/m"];
-    aliases.set_alias("fallback", fallback).unwrap();
-    let main = "beta:main";
-    let registry = serving(ProviderRegistry::new(keys), &Model::new("haiku"), &["beta"]);
-    let s = settings(main, None);
-    assert!(s.agents, "the Agent tool is listed");
-    let rt = built_from(Arc::new(MemFs::new()), s, registry, aliases)
-        .await
-        .unwrap();
-    let asks = || asked.lock().unwrap().len();
-
-    let before = asks();
-    assert_eq!(spec(&rt, "fallback").as_deref(), Some("openrouter:v/m"));
-    no_key_asked(&asked, before);
-
-    crate::alias::alias(&rt, "x openrouter:v/m").await;
-    let before = asks();
-    assert_eq!(spec(&rt, "x").as_deref(), Some("openrouter:v/m"));
-    no_key_asked(&asked, before);
-
-    crate::alias::unalias(&rt, "x").await;
-    let before = asks();
-    assert!(
-        crate::inventory::of(&rt)
-            .aliases
-            .iter()
-            .all(|a| a.name != "x")
-    );
-    no_key_asked(&asked, before);
-    rt.shut_down().await;
-}
-
-/// No key asked of the key source since it had been asked `before` times.
-#[track_caller]
-fn no_key_asked(asked: &Mutex<Vec<String>>, before: usize) {
-    let asked = asked.lock().unwrap();
-    assert_eq!(asked.len(), before, "{asked:?}");
-}
-
-/// The spec the inventory lists for the alias `name`.
-fn spec<U: Ui>(rt: &Runtime<U>, name: &str) -> Option<String> {
-    let offered = crate::inventory::of(rt);
-    let entry = offered.aliases.into_iter().find(|a| a.name == name);
-    entry.unwrap().spec
 }
