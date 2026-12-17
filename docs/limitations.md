@@ -137,19 +137,19 @@ Sessions:
   its command does, and what it left running in its group (`server &`) is
   killed with it, a second later at most. A TERM, HUP, INT, QUIT, USR1,
   USR2, PIPE or ALRM sent to the job's group is the command's to answer:
-  the wrapper, its watchdog and its output writer outlive it. Any other
-  signal sent to the group (KILL, or one not named here) can end them
-  with the command: a command that outlives it then runs on with no
-  lease, or (only the writer killed) dies at its next print, reported as
-  `exited with code 141`. Each job runs under a small bash wrapper with a watchdog and an
-  output writer beside it: three processes more; their tools (`sleep`,
-  `mkfifo`, `cat`) come from `/bin:/usr/bin`, then the job's PATH. The
-  wrapper waits for its writer in steps of `sleep 0.05`: a `sleep` that
-  takes no fractions (some busybox builds) does not wait, and the end of
-  the output can be lost. A writer that dies before it opens the pipe
-  leaves the wrapper waiting for it, the job running its lease out without
-  running its command (not seen). A job whose wrapper ended before haest
-  looked at it (it ran and exited within microseconds of its start) is
+  the job's wrapper outlives it. Any other signal sent to the group (KILL,
+  or one not named here) can end the wrapper with the command: a command
+  that outlives it then runs on with no lease and no cap, gets SIGPIPE at
+  its next print (nothing writes its output any more), and its end is not
+  known. Each job runs under one wrapper process beside its command
+  (`haest __job`; a host that embeds haest names its own, and one that
+  names none detaches no job, so its durable jobs run on pipes and die
+  with it). Once the command runs, the wrapper starts no process, so a
+  full process table does not stop its lease or its cap. A wrapper that
+  cannot start its watchdog thread does not run the command: the job
+  ends `exited with code 126`, its output saying why. A job whose
+  wrapper ended before haest looked at it (it ran and exited within
+  microseconds of its start) is
   reported as not started (not seen in 640 starts). A haest killed between
   a job's start and its record of the process leaves a job that runs on
   until its lease, reported as not known. A pid the system hands to
