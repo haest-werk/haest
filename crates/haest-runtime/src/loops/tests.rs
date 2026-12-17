@@ -243,3 +243,6 @@ async fn schedule_wakeup_refuses_what_it_cannot_schedule() {
         .unwrap();
     assert!(hub.list().is_empty(), "stop wins over the rest");
 }
+
+mod cron;
+mod kept;

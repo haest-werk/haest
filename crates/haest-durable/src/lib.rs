@@ -135,7 +135,8 @@
 //! - [`TimerWaker`] lives in the process: nothing wakes a waiting
 //!   conversation while no process runs it; the next one that does arms it
 //!   again, and a wait whose time passed goes on at once. Schedules (cron)
-//!   are not built.
+//!   are haest-runtime's loops, which keep their own `tool_state` records
+//!   in this file and are timed by the session, not by a waker.
 //! - Background jobs, as built: a job's told end is noted without waiting
 //!   for the disk, so a kill right after main took it in may tell it
 //!   again. A read is noted so too: one lost to a kill shows its output

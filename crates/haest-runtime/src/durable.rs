@@ -405,7 +405,8 @@ impl Durable {
         end
     }
 
-    fn run_store(&self) -> RunStoreRef {
+    /// The session's run store, shared: what a tool records through.
+    pub(crate) fn run_store(&self) -> RunStoreRef {
         RunStoreRef::new(self.session.store().clone())
     }
 }

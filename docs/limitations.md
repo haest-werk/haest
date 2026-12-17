@@ -92,7 +92,10 @@ Sessions:
   `run::Waker` a host may replace): nothing wakes a conversation while no
   haest runs it, and after the clock steps or the machine sleeps a ring
   may come up to a minute late. Wait is offered to
-  main only, never to a subagent. Schedules (cron) are not built.
+  main only, never to a subagent. A schedule (cron) is a loop
+  (docs/loop.md), kept in the session file under `durable` and timed by
+  the session's idle tick, not by the waker: it fires only while a
+  haest runs the conversation, and a resume makes a run it missed once.
 - A durable turn's background jobs (EXPERIMENTAL) outlive haest: with the
   `durable` setting on, Bash's `run_in_background` starts the job with its
   output going to a file beside the session file (`<id>.d/jobs/`), not a

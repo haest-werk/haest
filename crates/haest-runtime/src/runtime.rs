@@ -567,6 +567,13 @@ impl<U> Runtime<U> {
     pub async fn clear(&mut self) -> Result<(), SessionFileError> {
         let ui = self.hooks.ui().clone();
         let store = new_session(&self.fs, self.hooks.settings(), ui).await?;
+        // A loop runs a prompt of the old conversation: none goes on. Each
+        // is ended before the switch, so with durable turns its end is in
+        // the old session's file and a resume of it brings none back.
+        let stopped = self
+            .loops
+            .as_ref()
+            .map_or(0, crate::loops::LoopHub::stop_all);
         self.hooks.swap_store(store);
         #[cfg(feature = "durable")]
         if let Some(durable) = self.durable.as_mut() {
@@ -584,11 +591,6 @@ impl<U> Runtime<U> {
         self.subagents.clear_kept();
         self.board.restore(Vec::new());
         self.hooks.ui().tasks(&[]);
-        // A loop runs a prompt of the old conversation: none goes on.
-        let stopped = self
-            .loops
-            .as_ref()
-            .map_or(0, crate::loops::LoopHub::stop_all);
         if stopped > 0 {
             self.hooks
                 .info(&format!("Stopped {stopped} loop(s) with the old session."));

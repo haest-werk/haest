@@ -1464,6 +1464,7 @@ name = "haest-runtime"
 version = "0.11.1"
 dependencies = [
  "async-trait",
+ "chrono",
  "futures",
  "haest-bridges",
  "haest-code",
@@ -1481,6 +1482,7 @@ dependencies = [
  "haest-workspace",
  "libc",
  "rmcp",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

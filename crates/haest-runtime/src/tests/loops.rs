@@ -355,3 +355,6 @@ async fn a_fixed_loop_runs_on_after_a_run_whose_turn_failed() {
     }
     rt.shut_down().await;
 }
+
+#[cfg(feature = "durable")]
+mod kept;

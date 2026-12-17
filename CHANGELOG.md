@@ -14,6 +14,23 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- Cron jobs and durable loops (T184, PLAN D107). With `loops` on, the model
+  gets Claude Code's `CronCreate` (`cron`, `prompt`, `recurring`,
+  `durable`), `CronDelete` (`id`) and `CronList`: a prompt scheduled on a
+  5-field cron expression in local time (`*/5 * * * *`, `3 9 * * 1-5`),
+  recurring (7 days, like every loop) or one-shot (`recurring: false`). A
+  job is a loop: `/loop` lists and stops it, and `CronList`/`CronDelete`
+  see `/loop`'s loops too. With `durable` on, every loop (fixed,
+  self-paced, cron) is kept in the session file (`tool_state` records
+  under the run key `loops`) and a resume brings it back: a run missed
+  while haest was not running is made once, between turns; a one-shot job
+  that came due meanwhile is not run, and the model asks you about it
+  (Claude Code's rule, verified live). With `durable` off, loops stay in
+  memory as before. Session file: new `tool_state` records (key `loops`),
+  which older readers skip. User docs: docs/loop.md.
+  - haest-runtime: chrono (`clock`) is a new dependency, for the local
+    time zone.
+
 - Loops (T182, PLAN D106): Claude Code's `/loop` and `ScheduleWakeup`,
   behind the `loops` setting (off in bare, on in the `claude` and `full`
   profiles; `HAEST_LOOPS`, `--loops`). `/loop 5m check the deploy` (or
@@ -31,8 +48,7 @@ terminal's question apart from an approval (Fixes, below).
   scheduling its next run is reminded once, then the loop ends and the
   human is told; a scheduled run keeps the quiet nudge away and `-p`
   waiting. A built-in `loop` skill turns "loop until ..." into a
-  self-paced loop. Not yet: `CronCreate`/`CronDelete`/`CronList` and cron
-  expressions. User docs: docs/loop.md.
+  self-paced loop. User docs: docs/loop.md.
   - haest-settings: `Settings::loops`.
   - haest-runtime: `BUILTIN_COMMANDS` lists `loop`; `ScheduleWakeup` is
     main's alone, beside Wait and StopCode.

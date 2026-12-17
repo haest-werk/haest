@@ -33,7 +33,7 @@ use crate::{
     hooks::{MainHooks, Wakers},
     image::image_options,
     inbox,
-    loops::{LoopHub, ScheduleWakeupTool},
+    loops::{CronCreateTool, CronDeleteTool, CronListTool, LoopHub, ScheduleWakeupTool},
     mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
@@ -411,10 +411,16 @@ where
             "This haest was built without sessions (haest-runtime's `session` feature): a loop runs once, never again.",
         );
     }
-    // The conversation's loops fire into the inbox, on main's clock.
+    // The conversation's loops fire into the inbox, on main's clock; with
+    // durable turns on, each is kept in the session file too (D107).
     let loops = s
         .loops
         .then(|| LoopHub::new(shared.clock().clone(), sender.clone()));
+    #[cfg(feature = "durable")]
+    let loops = match (loops, &durable) {
+        (Some(loops), Some(durable)) => Some(loops.with_records(durable.run_store())),
+        (loops, _) => loops,
+    };
     let subagents = RuntimeParent {
         hooks: hooks.clone(),
         deps: shared.clone(),
@@ -447,9 +453,14 @@ where
         Some(programs) => main_only.with(StopCodeTool::new(programs.clone())),
         None => main_only,
     };
-    // ScheduleWakeup, with loops on: only main is woken again.
+    // ScheduleWakeup and the Cron tools, with loops on: only main is woken
+    // again.
     let main_only = match &loops {
-        Some(loops) => main_only.with(ScheduleWakeupTool(loops.clone())),
+        Some(loops) => main_only
+            .with(ScheduleWakeupTool(loops.clone()))
+            .with(CronCreateTool(loops.clone()))
+            .with(CronDeleteTool(loops.clone()))
+            .with(CronListTool(loops.clone())),
         None => main_only,
     };
     let main_only = ModTools::wrap(&mods, main_only);
@@ -548,6 +559,11 @@ where
         }
         if !durable.turn_open() {
             subagents.stop_awaiting();
+        }
+        // Its loops (D107): each goes on as it stood, a run missed
+        // meanwhile made at the first idle tick.
+        if let Some(records) = records {
+            crate::loops::restore(&hooks, loops.as_ref(), records);
         }
         // And main's Code programs in the background: one still running
         // then runs again, its subagents that ended answering from their

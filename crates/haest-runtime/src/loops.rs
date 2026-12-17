@@ -1,28 +1,45 @@
-//! Loops (PLAN D106): a prompt that runs again on an interval (`/loop 5m
-//! check the deploy`), or self-paced, where the model asks for its next run
-//! with `ScheduleWakeup` before it ends its turn. [`LoopHub`] holds them for
-//! the conversation's life (in memory, gone with the process) and fires a
-//! due one into the inbox, between turns only, as Claude Code fires its
-//! jobs only while the session is idle: its turn then counts against
-//! `max_agent_turns` as any turn nobody typed.
+//! Loops (PLAN D106, D107): a prompt that runs again on an interval
+//! (`/loop 5m check the deploy`), on a cron expression's matches
+//! (`CronCreate`), or self-paced, where the model asks for its next run with
+//! `ScheduleWakeup` before it ends its turn. [`LoopHub`] holds them for the
+//! conversation's life and fires a due one into the inbox, between turns
+//! only, as Claude Code fires its jobs only while the session is idle: its
+//! turn then counts against `max_agent_turns` as any turn nobody typed.
+//! With durable turns on, every loop is also kept in the session file
+//! (record.rs), and a resume brings them back; with them off, a loop lives
+//! in memory and goes with the process.
 //!
 //! The rest of the loop is elsewhere: `/loop` (command.rs), the
-//! `ScheduleWakeup` tool (wakeup.rs), the `loop` skill (skill.rs), what the
-//! model reads (text.rs), the idle tick that fires them (session.rs), and
-//! the one check at a self-paced loop's turn end (hooks/before_call.rs).
+//! `ScheduleWakeup` tool (wakeup.rs), the Cron tools (cron_tools.rs) and
+//! their expressions (cron.rs), the `loop` skill (skill.rs), what the model
+//! reads (text.rs), the idle tick that fires them (session.rs), and the one
+//! check at a self-paced loop's turn end (hooks/before_call.rs).
 
 mod command;
+mod cron;
+mod cron_tools;
 mod interval;
+mod record;
 mod skill;
 mod text;
 mod wakeup;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use haest_core::deps::ClockRef;
+use haest_core::{
+    deps::ClockRef,
+    run::{RunStoreRef, ToolRecord},
+};
 use haest_tools::Inbox;
 
-pub(crate) use self::{command::loop_command, skill::loop_skill, wakeup::ScheduleWakeupTool};
+use self::record::Records;
+pub(crate) use self::{
+    command::loop_command,
+    cron::Cron,
+    cron_tools::{CronCreateTool, CronDeleteTool, CronListTool},
+    skill::loop_skill,
+    wakeup::ScheduleWakeupTool,
+};
 use crate::inbox::InboxSender;
 
 /// How long a loop lives: it runs one last time at its first run due after
@@ -36,28 +53,46 @@ pub(crate) const LOOP_LIFE_DAYS: u64 = 7;
 pub(crate) const MAX_LOOPS: usize = 20;
 
 /// How a loop's next run is decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Pace {
     /// Every so many milliseconds, from when it was started.
     Every(u64),
     /// When the model asks (`ScheduleWakeup`); at most one such loop.
     SelfPaced,
+    /// At the matches of a cron expression, on the local wall clock; at its
+    /// next match only, then it ends, when not `recurring`.
+    Cron { cron: Cron, recurring: bool },
+}
+
+impl Pace {
+    /// It runs once, then ends: a one-shot cron loop.
+    fn once(&self) -> bool {
+        matches!(
+            self,
+            Self::Cron {
+                recurring: false,
+                ..
+            }
+        )
+    }
 }
 
 /// One loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoopTask {
-    /// `loop-<n>`, what `/loop stop` takes.
+    /// `loop-<n>`, what `/loop stop` and `CronDelete` take.
     pub(crate) id: String,
     /// What each run sends the model.
     pub(crate) prompt: String,
     pub(crate) pace: Pace,
-    /// When its life ends ([`LOOP_LIFE_MS`] after it started), ms since the epoch.
+    /// When its life ends ([`LOOP_LIFE_MS`] after it started), ms since the
+    /// epoch; never for a one-shot loop, which ends with its run.
     pub(crate) expires: u64,
     /// Its next run, ms since the epoch; None while a self-paced loop waits
     /// for the model to schedule one.
     pub(crate) next: Option<u64>,
-    /// How many runs it made, the first one included.
+    /// How many runs it made: `/loop`'s first run included, none yet for a
+    /// cron loop just created.
     pub(crate) runs: u32,
     /// The turn end that found it unscheduled reminded the model once.
     reminded: bool,
@@ -79,17 +114,36 @@ pub(crate) enum TurnEnd {
     Ended(LoopTask),
 }
 
+/// The wall clock a cron expression is read on.
+#[derive(Debug, Clone, Copy)]
+enum Zone {
+    /// The machine's time zone, daylight saving included.
+    Local,
+    /// A fixed offset, so a test reads the same anywhere.
+    #[cfg(test)]
+    Fixed(chrono::FixedOffset),
+}
+
+impl Zone {
+    fn next(self, cron: &Cron, after: u64) -> Option<u64> {
+        match self {
+            Self::Local => cron.next_after(after, &chrono::Local),
+            #[cfg(test)]
+            Self::Fixed(zone) => cron.next_after(after, &zone),
+        }
+    }
+}
+
 /// The conversation's loops: a cheap `Clone` whose clones are the one hub.
-/// Main's hooks, its `ScheduleWakeup` and the runtime hold it; a subagent
-/// never does.
+/// Main's hooks, its `ScheduleWakeup` and Cron tools and the runtime hold
+/// it; a subagent never does.
 #[derive(Clone)]
 pub(crate) struct LoopHub {
     state: Arc<Mutex<State>>,
     clock: ClockRef,
-    #[cfg_attr(
-        not(any(feature = "session", test)),
-        expect(dead_code, reason = "only a session's idle tick fires the loops")
-    )]
+    zone: Zone,
+    /// Where each loop is kept, with durable turns on.
+    records: Option<Records>,
     inbox: InboxSender,
 }
 
@@ -101,22 +155,32 @@ struct State {
 }
 
 impl State {
-    /// A new loop on `prompt` from `now`, its first run counted.
-    fn add(&mut self, now: u64, prompt: &str, pace: Pace) -> Result<&mut LoopTask, TooMany> {
+    /// A new loop on `prompt` from `now`, its next run at `next`, having
+    /// made `runs` already.
+    fn add(
+        &mut self,
+        now: u64,
+        prompt: &str,
+        pace: Pace,
+        next: Option<u64>,
+        runs: u32,
+    ) -> Result<&mut LoopTask, TooMany> {
         if self.tasks.len() >= MAX_LOOPS {
             return Err(TooMany);
         }
         self.last_id += 1;
+        let expires = if pace.once() {
+            u64::MAX
+        } else {
+            now.saturating_add(LOOP_LIFE_MS)
+        };
         self.tasks.push(LoopTask {
             id: format!("loop-{}", self.last_id),
             prompt: prompt.to_string(),
             pace,
-            expires: now.saturating_add(LOOP_LIFE_MS),
-            next: match pace {
-                Pace::Every(every) => Some(now.saturating_add(every)),
-                Pace::SelfPaced => None,
-            },
-            runs: 1,
+            expires,
+            next,
+            runs,
             reminded: false,
             unread: false,
         });
@@ -125,7 +189,8 @@ impl State {
 }
 
 /// Only this file's code runs under the lock (never the inbox, never the
-/// UI), so a poisoned one is a bug here.
+/// UI; a record is queued for the session file's writer, never awaited),
+/// so a poisoned one is a bug here.
 fn held(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().expect("the loop hub's lock poisoned")
 }
@@ -134,23 +199,78 @@ fn held(state: &Mutex<State>) -> MutexGuard<'_, State> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TooMany;
 
+/// Why `CronCreate` started no loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CronRefused {
+    /// [`MAX_LOOPS`] run already.
+    TooMany,
+    /// The expression matches no minute ahead (`0 0 30 2 *`).
+    NeverRuns,
+}
+
+/// What a resume brought back ([`LoopHub::restore`]).
+#[derive(Debug, Default)]
+pub(crate) struct Restored {
+    /// The loops that go on, each as it stood.
+    pub(crate) going_on: Vec<LoopTask>,
+    /// The one-shot loops whose run came while nothing ran: ended, and
+    /// handed to the model to ask the human about.
+    pub(crate) missed: Vec<LoopTask>,
+    /// Records that did not read as a loop (a newer haest's): skipped.
+    pub(crate) unreadable: usize,
+}
+
 impl LoopHub {
     /// No loops yet; `clock` tells their times, a run goes into `inbox`.
     pub(crate) fn new(clock: ClockRef, inbox: InboxSender) -> Self {
         Self {
             state: Arc::default(),
             clock,
+            zone: Zone::Local,
+            records: None,
             inbox,
         }
+    }
+
+    /// Every loop kept in `store` (the conversation's session file, durable
+    /// turns on) from now on: as it starts, as each run changes it, and as
+    /// it ends.
+    pub(crate) fn with_records(mut self, store: RunStoreRef) -> Self {
+        self.records = Some(Records::new(store));
+        self
+    }
+
+    /// Cron expressions read on `zone`'s wall clock, not the machine's.
+    #[cfg(test)]
+    fn with_zone(mut self, zone: chrono::FixedOffset) -> Self {
+        self.zone = Zone::Fixed(zone);
+        self
     }
 
     pub(crate) fn now(&self) -> u64 {
         self.clock.now_ms()
     }
 
+    /// Whether a loop started now is kept in the session file.
+    pub(crate) fn durable(&self) -> bool {
+        self.records.is_some()
+    }
+
+    fn kept(&self, task: &LoopTask) {
+        if let Some(records) = &self.records {
+            records.kept(task);
+        }
+    }
+
+    fn ended(&self, task: &LoopTask) {
+        if let Some(records) = &self.records {
+            records.ended(&task.id);
+        }
+    }
+
     /// A new loop on `prompt`: its first run is the caller's to make now
-    /// (counted here), the next as `pace` says. A self-paced one replaces
-    /// the one there was, returned second.
+    /// (counted here), the next as `pace` says (fixed or self-paced). A
+    /// self-paced one replaces the one there was, returned second.
     pub(crate) fn start(
         &self,
         prompt: &str,
@@ -160,11 +280,39 @@ impl LoopHub {
         let mut s = held(&self.state);
         let replaced = match pace {
             Pace::SelfPaced => take_self_paced(&mut s.tasks),
-            Pace::Every(_) => None,
+            Pace::Every(_) | Pace::Cron { .. } => None,
+        };
+        if let Some(old) = &replaced {
+            self.ended(old);
+        }
+        let next = match pace {
+            Pace::Every(every) => Some(now.saturating_add(every)),
+            Pace::SelfPaced => None,
+            Pace::Cron { ref cron, .. } => self.zone.next(cron, now),
         };
         // A replaced loop made room, so only a fixed one can find none.
-        s.add(now, prompt, pace)
-            .map(|task| (task.clone(), replaced))
+        let task = s.add(now, prompt, pace, next, 1)?.clone();
+        self.kept(&task);
+        Ok((task, replaced))
+    }
+
+    /// A new cron loop on `prompt` (`CronCreate`): it runs first at the
+    /// expression's next match, nothing now.
+    pub(crate) fn schedule(
+        &self,
+        prompt: &str,
+        cron: Cron,
+        recurring: bool,
+    ) -> Result<LoopTask, CronRefused> {
+        let now = self.now();
+        let next = self.zone.next(&cron, now).ok_or(CronRefused::NeverRuns)?;
+        let mut s = held(&self.state);
+        let pace = Pace::Cron { cron, recurring };
+        let task = (s.add(now, prompt, pace, Some(next), 0))
+            .map_err(|TooMany| CronRefused::TooMany)?
+            .clone();
+        self.kept(&task);
+        Ok(task)
     }
 
     /// The self-paced loop's next run, `delay_ms` from now, on `prompt`
@@ -182,14 +330,16 @@ impl LoopHub {
         let started = at.is_none();
         let task = match at {
             Some(at) => &mut s.tasks[at],
-            None => s.add(now, prompt.unwrap_or_default(), Pace::SelfPaced)?,
+            None => s.add(now, prompt.unwrap_or_default(), Pace::SelfPaced, None, 1)?,
         };
         if let Some(prompt) = prompt {
             task.prompt = prompt.to_string();
         }
         task.next = Some(now.saturating_add(delay_ms));
         task.reminded = false;
-        Ok((task.clone(), started))
+        let task = task.clone();
+        self.kept(&task);
+        Ok((task, started))
     }
 
     /// Whether a self-paced loop runs.
@@ -202,19 +352,27 @@ impl LoopHub {
 
     /// End the self-paced loop, if there is one.
     pub(crate) fn stop_self_paced(&self) -> Option<LoopTask> {
-        take_self_paced(&mut held(&self.state).tasks)
+        let task = take_self_paced(&mut held(&self.state).tasks)?;
+        self.ended(&task);
+        Some(task)
     }
 
     /// End the loop `id`.
     pub(crate) fn stop(&self, id: &str) -> Option<LoopTask> {
         let tasks = &mut held(&self.state).tasks;
         let at = tasks.iter().position(|t| t.id == id)?;
-        Some(tasks.remove(at))
+        let task = tasks.remove(at);
+        self.ended(&task);
+        Some(task)
     }
 
     /// End every loop: how many there were.
     pub(crate) fn stop_all(&self) -> usize {
-        std::mem::take(&mut held(&self.state).tasks).len()
+        let tasks = std::mem::take(&mut held(&self.state).tasks);
+        for task in &tasks {
+            self.ended(task);
+        }
+        tasks.len()
     }
 
     /// Every loop, oldest first.
@@ -222,10 +380,10 @@ impl LoopHub {
         held(&self.state).tasks.clone()
     }
 
-    /// Whether a loop will run again by itself: a fixed one, or a self-paced
-    /// one whose next run is scheduled. The conversation can then still be
-    /// woken, so a text reply is no real end (no quiet nudge), and a host
-    /// that settles when idle (`-p`) waits.
+    /// Whether a loop will run again by itself: a fixed or cron one, or a
+    /// self-paced one whose next run is scheduled. The conversation can
+    /// then still be woken, so a text reply is no real end (no quiet
+    /// nudge), and a host that settles when idle (`-p`) waits.
     pub(crate) fn armed(&self) -> bool {
         held(&self.state).tasks.iter().any(|t| t.next.is_some())
     }
@@ -249,10 +407,48 @@ impl LoopHub {
         };
         let task = &mut s.tasks[at];
         if task.reminded {
-            return TurnEnd::Ended(s.tasks.remove(at));
+            let task = s.tasks.remove(at);
+            self.ended(&task);
+            return TurnEnd::Ended(task);
         }
         task.reminded = true;
         TurnEnd::Remind(text::reminder(task))
+    }
+
+    /// The loops a resumed session kept (its `records`, D107), back in this
+    /// hub as they stood when last recorded, their ids going on from the
+    /// highest one used. A run due while nothing ran is due now, so the
+    /// first idle tick makes it: one run for every slot a fixed or cron
+    /// loop missed, the self-paced loop's scheduled run, a loop's last run
+    /// when its life ended meanwhile. A one-shot cron loop whose run came
+    /// meanwhile is not run: it ends, and the model is handed it to ask the
+    /// human whether to run it now (Claude Code's rule for its missed
+    /// one-shot tasks). Recorded as ended at once, so it is not handed
+    /// again.
+    pub(crate) fn restore(&self, records: &[ToolRecord]) -> Restored {
+        let now = self.now();
+        let kept = record::read(records);
+        let mut restored = Restored {
+            unreadable: kept.unreadable,
+            ..Restored::default()
+        };
+        let mut s = held(&self.state);
+        s.last_id = s.last_id.max(kept.last_id);
+        for task in kept.tasks {
+            let missed = task.pace.once() && task.next.is_some_and(|n| n <= now);
+            if missed {
+                self.ended(&task);
+                restored.missed.push(task);
+            } else if s.tasks.len() < MAX_LOOPS && !s.tasks.iter().any(|t| t.id == task.id) {
+                restored.going_on.push(task.clone());
+                s.tasks.push(task);
+            }
+        }
+        drop(s);
+        if !restored.missed.is_empty() {
+            self.inbox.submit(text::missed(&restored.missed));
+        }
+        restored
     }
 }
 
@@ -271,10 +467,11 @@ impl LoopHub {
     }
 
     /// Every run that is due goes into the inbox, between turns. A fixed
-    /// loop's next run is its first time slot after now (a slot missed
-    /// while a turn ran is not made up), and a slot that comes while its
-    /// last run is unread is skipped; a self-paced one waits for the model
-    /// again. A loop past its life runs this once more, and ends.
+    /// or cron loop's next run is its first time slot after now (a slot
+    /// missed while a turn ran is not made up), and a slot that comes while
+    /// its last run is unread is skipped; a self-paced one waits for the
+    /// model again; a one-shot one ends. A loop past its life runs this
+    /// once more, and ends.
     pub(crate) fn fire_due(&self) {
         for text in self.take_due() {
             self.inbox.submit(text);
@@ -290,22 +487,92 @@ impl LoopHub {
             let Some(next) = t.next.filter(|n| *n <= now) else {
                 return true;
             };
-            let last = now >= t.expires;
-            if let Pace::Every(every) = t.pace {
-                let behind = now.saturating_sub(next) / every.max(1) + 1;
-                t.next = Some(next.saturating_add(behind.saturating_mul(every)));
-                if t.unread && !last {
-                    return true;
+            let mut last = now >= t.expires || t.pace.once();
+            let slotted = match &t.pace {
+                Pace::Every(every) => {
+                    let behind = now.saturating_sub(next) / every.max(&1) + 1;
+                    t.next = Some(next.saturating_add(behind.saturating_mul(*every)));
+                    true
                 }
-            } else {
-                t.next = None;
+                Pace::Cron {
+                    cron,
+                    recurring: true,
+                } => {
+                    t.next = self.zone.next(cron, now);
+                    // No match ahead: this run is its last.
+                    last |= t.next.is_none();
+                    true
+                }
+                Pace::Cron { .. } | Pace::SelfPaced => {
+                    t.next = None;
+                    false
+                }
+            };
+            if slotted && t.unread && !last {
+                self.kept(t);
+                return true;
             }
             t.runs += 1;
             t.unread = true;
             runs.push(text::run(t, now, last));
+            if last {
+                self.ended(t);
+            } else {
+                self.kept(t);
+            }
             !last
         });
         runs
+    }
+}
+
+/// A resumed session's loops back in `loops` (its `records`, D107), the
+/// human told of each: which go on and when they run next, which one-shot
+/// loops were missed. With loops off now, none goes on, and the human is
+/// told how many the session kept.
+#[cfg(feature = "durable")]
+pub(crate) fn restore(
+    hooks: &crate::RuntimeHooks,
+    loops: Option<&LoopHub>,
+    records: &[ToolRecord],
+) {
+    let Some(loops) = loops else {
+        let kept = record::read(records).tasks.len();
+        if kept > 0 {
+            hooks.warn(&format!(
+                "This session kept {kept} loop(s), and loops are off now (the `loops` setting): none goes on."
+            ));
+        }
+        return;
+    };
+    let restored = loops.restore(records);
+    let now = loops.now();
+    for t in &restored.going_on {
+        let when = match t.next {
+            Some(n) if n <= now => {
+                "its run due while haest was not running is made next, between turns".to_string()
+            }
+            Some(n) => format!("next run in {}", text::span(n - now)),
+            None => "it waits for the model to schedule its next run".to_string(),
+        };
+        hooks.info(&format!(
+            "Loop {} ({}) goes on: {when}.",
+            t.id,
+            text::pace(t)
+        ));
+    }
+    for t in &restored.missed {
+        hooks.info(&format!(
+            "One-shot loop {} ({}) came due while haest was not running: it ended unrun, and the model asks you whether to run it now.",
+            t.id,
+            text::pace(t)
+        ));
+    }
+    if restored.unreadable > 0 {
+        hooks.warn(&format!(
+            "{} loop record(s) in this session do not read as a loop (a newer haest's?): skipped.",
+            restored.unreadable
+        ));
     }
 }
 

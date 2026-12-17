@@ -1,9 +1,10 @@
 # Loops
 
 A loop runs a prompt again and again in the same conversation: on an
-interval you name, or self-paced, where the model decides after each run
-when the next one comes. It is Claude Code's `/loop`, and its
-`ScheduleWakeup` tool takes Claude Code's parameters.
+interval you name, on a cron expression, or self-paced, where the model
+decides after each run when the next one comes. It is Claude Code's
+`/loop`, and its `ScheduleWakeup`, `CronCreate`, `CronDelete` and
+`CronList` tools take Claude Code's parameters.
 
 Loops are off by default. The [`loops`](settings.md#loops) setting turns
 them on, and the `claude` and `full` profiles have it on.
@@ -76,24 +77,79 @@ A model may call `ScheduleWakeup` without `/loop` too, for example to check
 back on something later. That starts a self-paced loop. There is one
 self-paced loop at a time: a new one replaces the old one, and you are told.
 
+## Cron jobs
+
+Ask in your own words ("every weekday at 9, summarize the open PRs",
+"remind me at 14:30 to check the deploy") and the model schedules it with
+`CronCreate`, on a 5-field cron expression in your local time zone:
+
+| Expression | Runs |
+| --- | --- |
+| `*/5 * * * *` | every 5 minutes |
+| `7 * * * *` | hourly, at minute 7 |
+| `3 9 * * 1-5` | weekdays at 09:03 |
+| `30 14 28 2 *` with `recurring: false` | once, Feb 28 at 14:30, then it is gone |
+
+The fields are minute, hour, day of month, month and day of week. Each
+takes `*`, a number, a range (`1-5`), a list (`1,15`), a step (`*/15`,
+`1-30/2`) and month or weekday names (`jan`, `mon`). Sunday is 0 or 7.
+When both the day of month and the day of week are given (neither is
+`*`), a day that matches either runs, as in Vixie cron. A time that a
+daylight-saving change skips is skipped, and one it repeats runs once.
+
+A cron job is a loop like the others, with an id such as `loop-3`:
+`/loop` lists it and `/loop stop` ends it. `CronList` shows the model every
+loop, `/loop`'s included, and `CronDelete` ends one by its id. A new job
+makes no run until its first match. A recurring job lives 7 days, as every
+loop does; a one-shot job (`recurring: false`) runs once at its next
+match and ends.
+
+haest runs a job at its minute. Claude Code moves each recurring job up to
+half its period later, so that jobs from many users do not hit the API at
+the same instant; haest does not (PLAN D106). The tool's description asks
+the model to pick a minute other than :00 and :30 when your request is
+approximate, as Claude Code's does.
+
+## Loops that survive a restart
+
+With the [`durable`](settings.md#durable) setting on, every loop (fixed,
+self-paced and cron) is kept in the session file as it starts, as each run
+changes it, and as it ends. Resuming the session brings each loop back as
+it stood, with the same id, and haest tells you which ones go on:
+
+- A fixed, cron or self-paced loop whose run came due while haest was not
+  running makes that run once, between turns, right after the resume (or
+  after the turn the resume goes on with). Then it goes on at its next
+  slot. A night of missed slots is one run, not hundreds. Claude Code does
+  the same with a recurring job when it starts again.
+- A loop whose 7 days ended meanwhile makes its last run, and ends.
+- A one-shot job that came due meanwhile is not run. It ends, and the
+  model is told to ask you whether to run it now, as Claude Code does with
+  a missed one-shot task.
+
+`CronCreate`'s `durable` parameter does not decide this: the `durable`
+setting does, the same for every loop, and the tool's answer says which
+applies. With `durable` off, a loop lives in the running conversation
+only and a resumed session has none, whatever `durable` the model asked
+for.
+
+A record is written as the loop changes and not waited for: if haest is
+killed right after a run, that run may be made again at the resume.
+
 ## Limits
 
 - A loop lives 7 days. Its first run due after that is its last, and then
-  it ends.
-- A conversation holds at most 20 loops.
-- Loops live in the running conversation only. Nothing is saved: a resumed
-  session has none.
-- `/clear` ends every loop and says so.
+  it ends. A one-shot cron job ends with its run.
+- A conversation holds at most 20 loops, cron jobs included.
+- Without `durable`, loops live in the running conversation only. Nothing
+  is saved: a resumed session has none.
+- `/clear` ends every loop and says so. With `durable`, a resume of the old
+  session brings none of them back either.
 - With loops off, `/loop` is free: a skill or mod of your own named `loop`
   takes it. With none, `/loop` says loops are off.
 - Only the conversation's own agent loops. A subagent has no
-  `ScheduleWakeup`.
-- The model can end only a self-paced loop. A fixed loop that you started
-  ends with `/loop stop`, or after 7 days.
-
-## Not in this version
-
-Claude Code's `CronCreate`, `CronDelete` and `CronList` tools and 5-field
-cron expressions (`0 9 * * 1-5`) are planned for a later version (PLAN
-D106). Until then the model cannot start or stop a fixed loop, and a loop's
-cadence is an interval, never a time of day.
+  `ScheduleWakeup` and no Cron tools.
+- The model can end any loop with `CronDelete`. Its description says a
+  loop you started with `/loop` ends there only when you ask.
+- `/loop` itself takes an interval, never a cron expression: ask the model
+  for a time of day.
