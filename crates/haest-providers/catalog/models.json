@@ -1098,7 +1098,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": true,
             "efforts": [
