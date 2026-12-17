@@ -1144,9 +1144,12 @@ terminal's question apart from an approval (Fixes, below).
   asks for it after every turn and a user's skills may say a lot. The
   reply is `{"commands": [...], "skills": [...]}`: each command its
   `name`, `about` and `args` (each left out when it says none), and
-  `from` (`haest` or `mod`), haest's own in `BUILTIN_COMMANDS`' order,
-  then each mod's; each skill found, the ones only the model may pick
-  included, its `name`, `source` (`user`, `project`, `plugin`,
+  `from` (`haest` or `mod`), as `/<name>` runs them: haest's own in
+  `BUILTIN_COMMANDS`' order, then each mod's that none of haest's takes
+  (a mod's `/model` never runs; with loops off, a mod's or a skill's
+  `/loop` runs in place of haest's); each skill found, the ones only the
+  model may pick included, `userInvocable` false for one a command of the
+  same name takes, its `name`, `source` (`user`, `project`, `plugin`,
   `builtin`), `plugin`, `description`, `userInvocable`, `modelInvocable`,
   `argumentHint`, `allowedTools` and `path` (`plugin`, `argumentHint` and
   `allowedTools` left out when it has none, `path` for a built-in skill,
@@ -1157,12 +1160,15 @@ terminal's question apart from an approval (Fixes, below).
   - haest-wire: `Request::Commands`, `Commands`, `CommandInfo`,
     `CommandFrom`, `SkillInfo`, `SkillSource`.
   - haest-session: `Backend::commands` and `Driven::commands` (provided:
-    an empty list), `SessionHandle::commands`.
-  - haest-mods: `Mod::command_help` (provided: None), `CommandHelp`
-    (`about`, `args`), `Mods::command_help` (asked of the mod that runs
-    the command). `PlanMod` describes `/plan` there; haest-acp's command
-    list reads it instead of words of its own, and still says "A mod's
-    command" for a mod that describes nothing.
+    an empty list); a `SessionHandle` answers it through `Backend` alone.
+  - haest-mods: `Mod::command_help` (provided: None) and `CommandHelp`
+    (`about`, `args`). `Mods` answers it through `Mod` alone, from the
+    mod that runs the command (the later one, when two answer it).
+    `PlanMod` describes `/plan` there; haest-acp's command list reads it
+    instead of words of its own, and still says "A mod's command" for a
+    mod that describes nothing. `Mods::commands` repeats `Mod::commands`
+    under the same name (RS-PUB-10): it goes in 0.12, and `Mods` answers
+    through `Mod` then.
 
 ### Breaking changes
 

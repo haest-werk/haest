@@ -213,3 +213,41 @@ async fn a_nested_mods_tools_hidden_tools_and_commands_are_the_outer_ones() {
     let planned = mods.command("/plan", "the move").await;
     assert!(matches!(planned, CommandOutcome::Prompt(t) if t.contains("the move")));
 }
+
+/// A mod that answers `x`, saying `about` of it.
+struct Describes(&'static str);
+
+#[async_trait]
+impl Mod for Describes {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn commands(&self) -> Vec<String> {
+        vec!["x".into()]
+    }
+    fn command_help(&self, _name: &str) -> Option<crate::CommandHelp> {
+        Some(crate::CommandHelp::new(self.0))
+    }
+}
+
+/// Two mods that answer the same command: what it says of itself is the
+/// later mod's, the one that runs it, `/` or not, flat or nested; a command
+/// none answers says nothing.
+#[test]
+fn a_commands_help_is_the_mod_s_that_runs_it() {
+    let haest = env(TestUi::new(), WorkspaceMode::Sandbox);
+    let two = || {
+        [
+            ModRef::new(Describes("first")),
+            ModRef::new(Describes("later")),
+        ]
+    };
+    let flat = Mods::new(haest.clone(), two());
+    for mods in [flat, nested(&haest, two())] {
+        for name in ["x", "/x"] {
+            let help = Mod::command_help(&mods, name).map(|h| h.about);
+            assert_eq!(help.as_deref(), Some("later"), "{name}");
+        }
+        assert_eq!(Mod::command_help(&mods, "y"), None);
+    }
+}

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use haest_core::{Tools, error::BoxError};
 
 use crate::{
-    CommandHelp,
     api::{Mod, ModRef},
     decision::system_text,
     env::ModEnv,
@@ -236,13 +235,6 @@ impl Mods {
     /// Whether a mod answers the slash command `name` (with or without its `/`).
     pub fn has_command(&self, name: &str) -> bool {
         self.command_owner(name).is_some()
-    }
-
-    /// What the slash command `name` (with or without its `/`) says of
-    /// itself ([`Mod::command_help`]), asked of the mod that runs it; None
-    /// when that mod says nothing, or no mod answers it.
-    pub fn command_help(&self, name: &str) -> Option<CommandHelp> {
-        self.command_owner(name)?.command_help(bare(name))
     }
 
     /// Run a mod's slash command: `name` with or without its `/`, `args` the

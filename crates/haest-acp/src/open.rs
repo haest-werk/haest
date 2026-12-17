@@ -23,7 +23,7 @@ use agent_client_protocol::{
     },
 };
 use haest_core::{Message, ToolSourceRef, error::report, task_board::Task};
-use haest_mods::{Mods, PlanMod, approval_preview};
+use haest_mods::{Mod, Mods, PlanMod, approval_preview};
 use haest_runtime::{
     BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError,
     SlashBackend, build,
@@ -215,10 +215,10 @@ fn commands(rt: &Runtime<HubUi>) -> Vec<AvailableCommand> {
 }
 
 /// The mods' command `name`, as its mod describes it
-/// ([`Mods::command_help`]); one whose mod says nothing is "A mod's
+/// ([`Mod::command_help`]); one whose mod says nothing is "A mod's
 /// command", taking "arguments".
 fn mod_command(mods: &Mods, name: &str) -> AvailableCommand {
-    let help = mods.command_help(name);
+    let help = Mod::command_help(mods, name);
     let about = help
         .as_ref()
         .map_or("A mod's command", |h| h.about.as_str());
@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn plans_command_is_offered_as_plan_mode_describes_it() {
         use haest_core::workspace::WorkspaceMode;
-        use haest_mods::{Mod, ModEnv, PLAN_COMMAND};
+        use haest_mods::{ModEnv, PLAN_COMMAND};
 
         let env = ModEnv::new("/project", WorkspaceMode::Sandbox, Silent);
         let mods = Mods::new(env, [PlanMod::new()]);

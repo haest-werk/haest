@@ -26,7 +26,8 @@ use crate::words::{lenient, word_enum};
 #[non_exhaustive]
 pub struct Commands {
     /// The slash commands a turn's text may start with: haest's own, then
-    /// the mods'. A skill is one too ([`skills`](Self::skills)).
+    /// the mods' that none of haest's takes. A skill is one too
+    /// ([`skills`](Self::skills)).
     pub commands: Vec<CommandInfo>,
     /// Every skill found, the ones only the model may pick included
     /// ([`SkillInfo::user_invocable`] false); `/<name>` runs one a person
@@ -143,7 +144,9 @@ pub struct SkillInfo {
     pub plugin: Option<String>,
     /// What it is for; may be empty.
     pub description: String,
-    /// A person may run it as a command (`/<name>`).
+    /// A person may run it as a command (`/<name>`): false when its file
+    /// says so, and when a command of the same name (haest's or a mod's)
+    /// runs in its place.
     pub user_invocable: bool,
     /// The model may pick it on its own when a request matches the
     /// description.
@@ -156,10 +159,10 @@ pub struct SkillInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
     /// Its `SKILL.md`, an absolute path (a path not in UTF-8 has each
-    /// undecodable byte as U+FFFD); empty (absent) for a built-in skill,
+    /// undecodable byte as U+FFFD); None (absent) for a built-in skill,
     /// which has no file.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl SkillInfo {
@@ -180,7 +183,7 @@ impl SkillInfo {
             model_invocable: true,
             argument_hint: None,
             allowed_tools: None,
-            path: String::new(),
+            path: None,
         }
     }
 
@@ -225,7 +228,7 @@ impl SkillInfo {
     /// Its `SKILL.md`, an absolute path.
     #[must_use]
     pub fn with_path(mut self, path: impl Into<String>) -> Self {
-        self.path = path.into();
+        self.path = Some(path.into());
         self
     }
 }

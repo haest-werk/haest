@@ -293,18 +293,6 @@ impl<D: Driven> SessionHandle<D> {
         self.ask(Command::Inventory).await
     }
 
-    /// The slash commands and skills the conversation answers, with what
-    /// each says of itself ([`Driven::commands`]). Asked during a turn, a
-    /// host's job ([`with`](Self::with)) or an idle tick, it answers when
-    /// that ends, as [`inventory`](Self::inventory) does.
-    ///
-    /// # Errors
-    ///
-    /// [`SessionError::Closed`].
-    pub async fn commands(&self) -> Result<haest_wire::Commands, SessionError> {
-        self.ask(Command::Commands).await
-    }
-
     /// End the conversation: the running turn is stopped, then everything it
     /// started is stopped and its session saved. Returns once that is done
     /// (at once when it has already ended). A durable turn stopped so is
@@ -465,7 +453,8 @@ where
     Box::new(f)
 }
 
-/// Each method is the handle's own.
+/// Each method is the handle's own, except [`commands`](Backend::commands),
+/// which the handle has only here.
 #[async_trait]
 impl<D: Driven> Backend for SessionHandle<D> {
     fn meta(&self) -> Meta {
@@ -504,8 +493,9 @@ impl<D: Driven> Backend for SessionHandle<D> {
         SessionHandle::inventory(self).await
     }
 
+    /// [`Driven::commands`], on the driver.
     async fn commands(&self) -> Result<haest_wire::Commands, SessionError> {
-        SessionHandle::commands(self).await
+        self.ask(Command::Commands).await
     }
 
     async fn side_question(
