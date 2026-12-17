@@ -24,7 +24,7 @@ fn job(dir: &Path, cap: u64) -> Job {
 
 /// The watch of `job`, stopped or not.
 fn watch(job: &Job, stopped: bool) -> Watch {
-    Watch::new(job, Arc::new(AtomicBool::new(stopped)))
+    Watch::new(job, Arc::new(AtomicBool::new(stopped))).unwrap()
 }
 
 /// What the job prints: appended, as its writer appends.
@@ -82,7 +82,8 @@ fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
     let job = job(dir.path(), 1000);
     print(&job, &"x".repeat(2000));
     let note = note(job.cap);
-    let file = note_over_start(&job.output, &note).unwrap();
+    let file = watch(&job, false).out;
+    assert!(note_over_start(&file, &note));
     // A reader that sees the file shrink and starts over never reads old
     // output first: the line is in place before the file is cut back.
     assert!(text(&job).starts_with("[haest:"));
@@ -195,7 +196,109 @@ fn a_stopped_watchdog_begins_no_cut() {
     let dir = tempfile::tempdir().unwrap();
     let job = job(dir.path(), 1000);
     print(&job, &"x".repeat(2000));
-    assert_eq!(watch(&job, true).cut(), Cut::None);
+    assert_eq!(watch(&job, true).cut(), Cut::NotBegun);
     assert!(!job.cuts.exists(), "a count byte was added");
     assert_eq!(fs::metadata(&job.output).unwrap().len(), 2000);
+}
+
+/// An output file whose name is gone (unlinked, or another file renamed
+/// over it) is still the job's, which still writes to it: the watch holds
+/// it open, and cuts it past its cap.
+#[test]
+fn a_look_cuts_the_jobs_file_past_its_cap_once_its_name_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let job = job(dir.path(), 1000);
+    let mut w = watch(&job, false);
+    let mut writer = OpenOptions::new().append(true).open(&job.output).unwrap();
+    fs::remove_file(&job.output).unwrap();
+    writer.write_all("x".repeat(2000).as_bytes()).unwrap();
+    assert!(!w.look());
+    assert_eq!(fs::read_to_string(&job.cuts).unwrap(), "xx", "no cut");
+    assert_eq!(w.out.metadata().unwrap().len(), note(1000).len() as u64);
+}
+
+/// Once the end stopped it, a look does nothing: it neither ends the job
+/// (its end is written) nor adds a count byte a cut still owes (the count
+/// is settled).
+#[test]
+fn a_stopped_watch_neither_expires_nor_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = job(dir.path(), 1000);
+    job.lease_looks = 1;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let mut w = Watch::new(&job, stopped.clone()).unwrap();
+    fs::write(&job.lease, "1").unwrap();
+    assert!(!w.look());
+    fs::write(&job.cuts, "x").unwrap();
+    fs::create_dir(job.lock()).unwrap();
+    w.open = true;
+    stopped.store(true, Ordering::SeqCst);
+    assert!(!w.look(), "a stopped watch's lease ran out");
+    assert_eq!(fs::read_to_string(&job.cuts).unwrap(), "x", "a count byte");
+}
+
+/// The end waits for a cut under way: it writes the job's end only once
+/// the cut is done and has let go of the lock, and the count then reads
+/// done. The test steps the cut and the end's tries at the lock in turn.
+#[test]
+fn the_end_waits_for_a_cut_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = job(dir.path(), 1000);
+    job.lock_tries = u32::MAX;
+    print(&job, &"x".repeat(2000));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let w = Watch::new(&job, stopped.clone()).unwrap();
+    fs::create_dir(job.lock()).unwrap();
+    assert!(w.begin());
+    cut_file(&w.out, &w.note);
+    let (waiting, at_the_lock) = std::sync::mpsc::channel();
+    let (go, gone_on) = std::sync::mpsc::channel::<()>();
+    let end = std::thread::spawn({
+        let job = job.clone();
+        move || {
+            let watchdog = Watchdog::of(stopped);
+            end::finish(&job, "0", &watchdog, || {
+                let _ = waiting.send(());
+                let _ = gone_on.recv();
+            })
+        }
+    });
+    at_the_lock.recv().unwrap();
+    assert!(!job.exit.exists(), "the end was written during the cut");
+    assert_eq!(w.close(), Cut::Done);
+    fs::remove_dir(job.lock()).unwrap();
+    drop(go);
+    assert!(end.join().unwrap(), "the end did not take the lock");
+    assert_eq!(fs::read_to_string(&job.exit).unwrap(), "0\n");
+    assert_eq!(fs::read_to_string(&job.cuts).unwrap(), "xx");
+    assert!(!job.lock().exists(), "the end kept the lock");
+}
+
+/// A cut that holds the lock past the end's tries does not hold the end:
+/// the end is written, the lock let go, and the cut, once its file is cut,
+/// adds no count byte. The count reads not done ([`Detach::cuts`] of an
+/// ended job).
+///
+/// [`Detach::cuts`]: haest_core::workspace::Detach::cuts
+#[test]
+fn a_cut_past_the_ends_tries_does_not_hold_the_end_and_counts_nothing_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = job(dir.path(), 1000);
+    job.lock_tries = 2;
+    print(&job, &"x".repeat(2000));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let w = Watch::new(&job, stopped.clone()).unwrap();
+    fs::create_dir(job.lock()).unwrap();
+    assert!(w.begin());
+    let took = end::finish(&job, "0", &Watchdog::of(stopped), || {});
+    assert!(!took);
+    assert_eq!(fs::read_to_string(&job.exit).unwrap(), "0\n");
+    assert!(!job.lock().exists(), "the end kept the cut's lock");
+    cut_file(&w.out, &w.note);
+    assert_eq!(w.close(), Cut::Done);
+    assert_eq!(
+        fs::read_to_string(&job.cuts).unwrap(),
+        "x",
+        "counted after the end"
+    );
 }

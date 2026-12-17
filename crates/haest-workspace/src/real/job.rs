@@ -29,6 +29,8 @@ use std::{
 pub(crate) use args::{Job, LOCK_TRIES};
 
 use watchdog::Watchdog;
+#[cfg(test)]
+pub(crate) use watchdog::{PANIC_MARK, WATCHDOG_FAILED};
 
 /// EXPERIMENTAL: the program a detached job runs under, as
 /// [`RealWorkspace::with_job_wrapper`](crate::RealWorkspace::with_job_wrapper)
@@ -77,29 +79,27 @@ impl JobWrapper {
     }
 }
 
-/// Why [`run_job_wrapper`] did not run a job.
+/// Why [`run_job_wrapper`] did not run a job, as its message says: the
+/// arguments are not the ones the real workspace's detach gives it, or
+/// this process does not lead a process group of its own.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum JobWrapperError {
-    /// It was not given the arguments the real workspace's detach gives it:
-    /// it is not run by hand.
-    #[error("the job wrapper takes {expected} arguments, not {got}: the real workspace starts it")]
-    Arguments {
-        /// How many it takes.
-        expected: usize,
-        /// How many it got.
-        got: usize,
-    },
+#[error(transparent)]
+pub struct JobWrapperError(Refusal);
+
+/// [`JobWrapperError`]'s causes. Private: no caller acts on one; each says
+/// itself.
+#[derive(Debug, thiserror::Error)]
+enum Refusal {
+    /// It was not given the arguments the detach gives it: it is not run
+    /// by hand.
+    #[error(
+        "the job wrapper takes at least {expected} arguments, not {got}: the real workspace starts it"
+    )]
+    Arguments { expected: usize, got: usize },
     /// The argument `name` is not the number it must be.
     #[error("the job wrapper's {name} is not a number: {value:?}")]
-    Number {
-        /// Which argument.
-        name: &'static str,
-        /// What it was.
-        value: OsString,
-    },
-    /// It does not lead a process group of its own: its end kills its whole
-    /// group, which would be its starter's.
+    Number { name: &'static str, value: OsString },
+    /// Its end kills its whole group, which would be its starter's.
     #[error("the job wrapper must lead a process group of its own: its end kills that group")]
     NotGroupLeader,
 }
@@ -109,18 +109,22 @@ pub enum JobWrapperError {
 /// [`JobWrapper`]'s own). A host whose
 /// [`RealWorkspace`](crate::RealWorkspace) detaches jobs
 /// ([`with_job_wrapper`](crate::RealWorkspace::with_job_wrapper)) serves
-/// them with this, first thing in `main`, before it starts a runtime or
-/// reads its config: the wrapper lives as long as its job, so it should
-/// cost little memory.
+/// them with this, first thing in `main`, before it parses its command
+/// line, starts a runtime or reads its config: the wrapper lives as long
+/// as its job, so it should cost little memory.
 ///
 /// Returns only when it cannot run the job (the arguments are not the
-/// detach's, or this process does not lead its own process group). Once
-/// the job started it does not return: its end kills its process group,
-/// this process included. It blocks until then.
+/// detach's, or this process does not lead its own process group). Where
+/// the arguments name the job's exit and output files, it ends the job
+/// first, as a command bash cannot run (126), and says why in its output:
+/// the detach hands the wrapper no stderr. Once the job started it does
+/// not return: its end kills its process group, this process included. It
+/// blocks until then.
 ///
-/// The arguments are positional and only ever gain new ones at their end:
-/// a haest replaced on disk while it runs starts the new binary's wrapper
-/// with its own arguments.
+/// The arguments are positional: their first layout stays as it is, and
+/// a new one goes at its end with a default for when it is absent. A
+/// haest replaced on disk while it runs starts whatever binary is at its
+/// path, with its own arguments.
 ///
 /// ```no_run
 /// use std::process::ExitCode;
@@ -138,21 +142,30 @@ pub enum JobWrapperError {
 /// ```
 #[must_use = "it returns only why it could not run the job"]
 pub fn run_job_wrapper(args: impl IntoIterator<Item = OsString>) -> JobWrapperError {
-    let job = match Job::parse(args) {
-        Ok(job) => job,
-        Err(e) => return e,
+    let args: Vec<OsString> = args.into_iter().collect();
+    let refused = match Job::parse(&args) {
+        Ok(job) if sys::leads_its_group() => run(&job),
+        Ok(_) => JobWrapperError(Refusal::NotGroupLeader),
+        Err(e) => e,
     };
-    if !sys::leads_its_group() {
-        return JobWrapperError::NotGroupLeader;
+    // No group is killed: this process may not lead one.
+    if let Some(ends) = args::Ends::of(&args) {
+        end::note(&ends.output, &refused.to_string());
+        end::write_end(&ends.exit, "126");
     }
+    refused
+}
+
+/// The job, run to its end, which kills this process's group.
+fn run(job: &Job) -> ! {
     sys::set_signals();
-    match Watchdog::start(&job) {
+    match Watchdog::start(job) {
         Ok(watchdog) => {
-            let ran = run_command(&job);
-            end::end(&job, ran.code, ran.writer, &watchdog)
+            let ran = run_command(job);
+            end::end(job, ran.code, ran.writer, &watchdog)
         }
         // No watchdog, no lease: the command is not run at all.
-        Err(e) => end::refused(&job, "start the job's watchdog", &e),
+        Err(e) => end::refused(job, "start the job's watchdog", &e),
     }
 }
 
@@ -163,22 +176,40 @@ struct Ran {
     writer: Option<mpsc::Receiver<()>>,
 }
 
+impl Ran {
+    /// `what` failed with `e`: said in the output file where it can be,
+    /// and the command's code is `code`.
+    fn failed(
+        job: &Job,
+        what: &str,
+        e: &io::Error,
+        code: i32,
+        writer: Option<mpsc::Receiver<()>>,
+    ) -> Self {
+        end::say(job, what, e);
+        Self { code, writer }
+    }
+}
+
 /// Runs the job's command as `bash -c` does, its output through a pipe to
 /// a writer thread that appends it to the output file; where no pipe or
 /// thread can be had, into the file itself. Waits for the command to end.
+/// The command is spawned from this thread, which lives for the whole job
+/// (see [`sys::command_signals`]).
 fn run_command(job: &Job) -> Ran {
     let out = match job.output() {
         Ok(out) => out,
-        Err(e) => return Ran::not_run(job, "open the job's output file", &e),
+        Err(e) => return Ran::failed(job, "open the job's output file", &e, 126, None),
     };
     let mut cmd = Command::new(&job.bash);
     cmd.arg("-c").arg(&job.command);
-    sys::default_group_signals(&mut cmd);
+    sys::command_signals(&mut cmd);
     let writer = match through_writer(&mut cmd, &out) {
         Ok(writer) => Some(writer),
         Err(_) => {
             if let Err(e) = into_file(&mut cmd, &out) {
-                return Ran::not_run(job, "give the job's command its output", &e);
+                let what = "give the job's command its output";
+                return Ran::failed(job, what, &e, 126, None);
             }
             None
         }
@@ -194,28 +225,19 @@ fn run_command(job: &Job) -> Ran {
             writer,
         },
         Err(e) => {
-            end::say(job, &format!("run {}", job.bash.display()), &e);
-            Ran {
-                code: if e.kind() == io::ErrorKind::NotFound {
-                    127
-                } else {
-                    126
-                },
+            // As bash: 127 for a program not found, 126 for one not run.
+            let code = if e.kind() == io::ErrorKind::NotFound {
+                127
+            } else {
+                126
+            };
+            Ran::failed(
+                job,
+                &format!("run {}", job.bash.display()),
+                &e,
+                code,
                 writer,
-            }
-        }
-    }
-}
-
-impl Ran {
-    /// The command was not run: `what` failed with `e`, said in the
-    /// output file where it can be, and the job ends as a command bash
-    /// cannot run does (126).
-    fn not_run(job: &Job, what: &str, e: &io::Error) -> Self {
-        end::say(job, what, e);
-        Self {
-            code: 126,
-            writer: None,
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ mod gone;
 mod lease;
 mod sigchld;
 mod squeeze;
+mod watchdog;
 
 /// The environment a job gets: the test's own PATH, so `sleep` is found.
 fn env() -> ChildEnv {

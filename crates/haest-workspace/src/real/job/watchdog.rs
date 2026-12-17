@@ -32,15 +32,23 @@ pub(super) struct Watchdog {
 }
 
 impl Watchdog {
-    /// Starts `job`'s watchdog on a thread of its own.
+    /// Starts `job`'s watchdog on a thread of its own. A panic on it ends
+    /// the job ([`watch_over`]): without it, nothing holds the lease or the
+    /// cap.
     pub(super) fn start(job: &Job) -> io::Result<Self> {
         let stopped = Arc::new(AtomicBool::new(false));
-        let watch = Watch::new(job, stopped.clone());
+        let watch = Watch::new(job, stopped.clone())?;
         thread::Builder::new()
             .name("haest-job-watchdog".into())
             .stack_size(STACK)
-            .spawn(move || watch.run())?;
+            .spawn(move || watch_over(watch))?;
         Ok(Self { stopped })
+    }
+
+    /// A watchdog whose thread is a test's own steps.
+    #[cfg(test)]
+    pub(super) fn of(stopped: Arc<AtomicBool>) -> Self {
+        Self { stopped }
     }
 
     /// No cut begins from now on, and a cut under way adds no count byte.
@@ -50,6 +58,22 @@ impl Watchdog {
         self.stopped.store(true, Ordering::SeqCst);
     }
 }
+
+/// The watchdog thread's body: [`Watch::run`], and, should it panic before
+/// the end stopped it, the job's end (the command killed, 128 + 9) with
+/// why in its output.
+fn watch_over(watch: Watch) {
+    let (job, stopped) = (watch.job.clone(), watch.stopped.clone());
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch.run()));
+    if ran.is_err() && !stopped.load(Ordering::SeqCst) {
+        end::note(&job.output, WATCHDOG_FAILED);
+        end::end_with(&job.exit, &(128 + libc::SIGKILL).to_string());
+    }
+}
+
+/// What the output says of a job whose watchdog panicked.
+pub(crate) const WATCHDOG_FAILED: &str =
+    "the job's watchdog failed, so the job was killed: nothing held its lease or its cap";
 
 /// The line a cut writes over the file's start.
 pub(super) fn note(cap: u64) -> Vec<u8> {
@@ -66,21 +90,33 @@ struct Watch {
     note: Vec<u8>,
     stopped: Arc<AtomicBool>,
     lease: Lease,
+    /// The output file, opened as the watch starts: its size and its cut
+    /// are the file the job writes to, even once its name is unlinked or
+    /// taken by another.
+    out: File,
     /// A cut whose last count byte found no room: the lock stays held
     /// until a look adds it.
     open: bool,
 }
 
 impl Watch {
-    fn new(job: &Job, stopped: Arc<AtomicBool>) -> Self {
-        Self {
+    fn new(job: &Job, stopped: Arc<AtomicBool>) -> io::Result<Self> {
+        let out = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&job.output)?;
+        Ok(Self {
             job: job.clone(),
             lock: job.lock(),
             note: note(job.cap),
             stopped,
             lease: Lease::new(job.lease_looks),
+            out,
             open: false,
-        }
+        })
     }
 
     fn stopped(&self) -> bool {
@@ -90,18 +126,24 @@ impl Watch {
     fn run(mut self) {
         loop {
             thread::sleep(LOOK);
+            if self.look() && !self.stopped() {
+                end::expire(&self.job);
+            }
             if self.stopped() {
                 return;
-            }
-            if self.look() {
-                end::expire(&self.job);
             }
         }
     }
 
     /// One look: whether the lease ran out. Else it adds the count byte a
-    /// cut still owes, or cuts the file once it is past its cap.
+    /// cut still owes, or cuts the file once it is past its cap. Once the
+    /// end stopped the watch, nothing.
     fn look(&mut self) -> bool {
+        #[cfg(test)]
+        panic_for_a_test(&self.job);
+        if self.stopped() {
+            return false;
+        }
         if self.lease.look(read_lease(&self.job.lease)) {
             return true;
         }
@@ -112,7 +154,7 @@ impl Watch {
             }
             return false;
         }
-        let size = fs::metadata(&self.job.output).map_or(0, |m| m.len());
+        let size = self.out.metadata().map_or(0, |m| m.len());
         if size > self.job.cap && fs::create_dir(&self.lock).is_ok() {
             self.open = self.cut() == Cut::Open;
             if !self.open {
@@ -124,11 +166,21 @@ impl Watch {
 
     /// One cut, under the lock: see [`Cut`].
     fn cut(&self) -> Cut {
-        // The end took the lock and let it go meanwhile: the job is over.
-        if self.stopped() || !mark(&self.job.cuts) {
-            return Cut::None;
+        if !self.begin() {
+            return Cut::NotBegun;
         }
-        cut_file(&self.job.output, &self.note);
+        cut_file(&self.out, &self.note);
+        self.close()
+    }
+
+    /// A cut's first count byte, unless the end has the job (it took the
+    /// lock and let it go meanwhile); whether the cut begins.
+    fn begin(&self) -> bool {
+        !self.stopped() && mark(&self.job.cuts)
+    }
+
+    /// A cut's last count byte, once the file is cut.
+    fn close(&self) -> Cut {
         if self.stopped() {
             // The end gave up waiting for this cut: it stays counted as
             // not done.
@@ -142,11 +194,24 @@ impl Watch {
     }
 }
 
+/// The marker a test's command carries to have its watchdog panic.
+#[cfg(test)]
+pub(crate) const PANIC_MARK: &str = "haest-test-watchdog-panics";
+
+/// A test's job whose command carries [`PANIC_MARK`]: its watchdog
+/// panics, as a bug in it would.
+#[cfg(test)]
+fn panic_for_a_test(job: &Job) {
+    let marked = job.command.to_str().is_some_and(|c| c.contains(PANIC_MARK));
+    assert!(!marked, "a test's job asked its watchdog to panic");
+}
+
 /// What a cut left.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Cut {
-    /// None began: its first count byte found no room.
-    None,
+    /// None began: its first count byte found no room, or the end has the
+    /// job.
+    NotBegun,
     /// It is over; the lock is let go.
     Done,
     /// The file is cut, but its last count byte found no room: the lock
@@ -154,29 +219,20 @@ pub(super) enum Cut {
     Open,
 }
 
-/// The file at `path` cut back to `note`: the note written over its start,
-/// then the file cut down to it. What the job appends meanwhile lands after
-/// the note or goes with what came before it, never ahead of it. Errors
-/// leave the file as they find it: the next look tries again.
-pub(super) fn cut_file(path: &Path, note: &[u8]) {
-    if let Some(file) = note_over_start(path, note) {
-        cut_to_note(&file, note);
+/// `file` cut back to `note`: the note written over its start, then the
+/// file cut down to it. What the job appends meanwhile lands after the note
+/// or goes with what came before it, never ahead of it. Errors leave the
+/// file as they find it: the next look tries again.
+pub(super) fn cut_file(file: &File, note: &[u8]) {
+    if note_over_start(file, note) {
+        cut_to_note(file, note);
     }
 }
 
-/// The cut's first step: `note` written over the start of the file at
-/// `path`; the file, if it was.
-pub(super) fn note_over_start(path: &Path, note: &[u8]) -> Option<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)
-        .ok()?;
-    file.write_all_at(note, 0).ok()?;
-    Some(file)
+/// The cut's first step: `note` written over the start of `file`; whether
+/// it was.
+pub(super) fn note_over_start(file: &File, note: &[u8]) -> bool {
+    file.write_all_at(note, 0).is_ok()
 }
 
 /// The cut's second step: the file down to the note at its start.

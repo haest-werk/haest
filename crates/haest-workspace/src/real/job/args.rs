@@ -24,10 +24,10 @@ use std::{
     fs::{File, OpenOptions},
     io,
     os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
-use super::JobWrapperError;
+use super::{JobWrapperError, Refusal};
 
 /// How many times, 0.05 s apart (two seconds at most), the wrapper tries
 /// the cut lock after the command ends before it writes the job's end
@@ -92,23 +92,20 @@ impl Job {
 
     /// The job [`to_args`](Self::to_args) gave. More arguments than it
     /// knows are a newer haest's, and left alone.
-    pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, JobWrapperError> {
-        let args: Vec<OsString> = args.into_iter().collect();
-        let got = args.len();
-        if got < NAMES.len() {
-            return Err(JobWrapperError::Arguments {
+    pub(crate) fn parse(args: &[OsString]) -> Result<Self, JobWrapperError> {
+        let Ok([exit, lease, looks, command, output, cap, cuts, tries, bash]) =
+            <&[OsString; NAMES.len()]>::try_from(args.get(..NAMES.len()).unwrap_or(args))
+        else {
+            return Err(JobWrapperError(Refusal::Arguments {
                 expected: NAMES.len(),
-                got,
-            });
-        }
-        let mut args = args.into_iter();
-        let [exit, lease, looks, command, output, cap, cuts, tries, bash] =
-            std::array::from_fn(|_| args.next().unwrap_or_default());
+                got: args.len(),
+            }));
+        };
         Ok(Self {
             exit: exit.into(),
             lease: lease.into(),
             lease_looks: number(NAMES[2], looks)?,
-            command,
+            command: command.clone(),
             output: output.into(),
             cap: number(NAMES[5], cap)?,
             cuts: cuts.into(),
@@ -127,18 +124,49 @@ impl Job {
     /// The output file, opened to append (made, the owner's alone, if it
     /// went missing).
     pub(super) fn output(&self) -> io::Result<File> {
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .open(&self.output)
+        open_output(&self.output)
     }
 }
 
+/// The output file at `path`, opened to append (made, the owner's alone,
+/// if it is not there).
+pub(super) fn open_output(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)
+}
+
+/// Where a job's end and its output go, as far as its arguments say: what
+/// a wrapper that refuses the job writes to.
+pub(super) struct Ends {
+    pub(super) exit: PathBuf,
+    pub(super) output: PathBuf,
+}
+
+impl Ends {
+    /// The exit and output files `args` name, when there are that many.
+    pub(super) fn of(args: &[OsString]) -> Option<Self> {
+        Some(Self {
+            exit: args.first()?.into(),
+            output: args.get(OUTPUT)?.into(),
+        })
+    }
+}
+
+/// Where the output file is among the [`NAMES`].
+const OUTPUT: usize = 4;
+
 /// `value`, the argument `name`, as a number.
-fn number<T: std::str::FromStr>(name: &'static str, value: OsString) -> Result<T, JobWrapperError> {
-    value
-        .to_str()
-        .and_then(|v| v.parse().ok())
-        .ok_or(JobWrapperError::Number { name, value })
+fn number<T: std::str::FromStr>(
+    name: &'static str,
+    value: &OsString,
+) -> Result<T, JobWrapperError> {
+    value.to_str().and_then(|v| v.parse().ok()).ok_or_else(|| {
+        JobWrapperError(Refusal::Number {
+            name,
+            value: value.clone(),
+        })
+    })
 }

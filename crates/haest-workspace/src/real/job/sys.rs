@@ -49,7 +49,7 @@ pub(super) fn set_signals() {
     unsafe_code,
     reason = "pre_exec: the dispositions reset between fork and exec, where only the child changes"
 )]
-pub(super) fn default_group_signals(cmd: &mut Command) {
+pub(super) fn command_signals(cmd: &mut Command) {
     let reset = || {
         for sig in GROUP_SIGNALS {
             // SAFETY: signal(2) is async-signal-safe, and SIG_DFL installs
