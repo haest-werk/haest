@@ -23,10 +23,12 @@ pub(crate) fn loop_command<U: Ui>(rt: &Runtime<U>, args: &str) -> Slash {
     let mut words = args.split_whitespace();
     match (words.next(), words.next(), words.next()) {
         (None, ..) => say(&listed(loops)),
+        (Some("stop"), None, _) => rt.hooks().error(LOOP_USAGE),
         (Some("stop"), Some("all"), None) => {
             say(&format!("Stopped {} loop(s).", loops.stop_all()));
         }
-        (Some("stop"), Some(id), None) => match loops.stop(id) {
+        // `stop` and an id is the command; `/loop stop the server` is a prompt.
+        (Some("stop"), Some(id), None) if is_id(id) => match loops.stop(id) {
             Some(task) => say(&format!("Stopped loop {}.", task.id)),
             None => rt
                 .hooks()
@@ -35,6 +37,12 @@ pub(crate) fn loop_command<U: Ui>(rt: &Runtime<U>, args: &str) -> Slash {
         _ => return start(rt, loops, args),
     }
     Slash::Done
+}
+
+/// Whether `word` has a loop id's shape, `loop-<n>`.
+fn is_id(word: &str) -> bool {
+    word.strip_prefix("loop-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A new loop on `args`, its first run sent now.
@@ -67,9 +75,10 @@ fn start<U: Ui>(rt: &Runtime<U>, loops: &LoopHub, args: &str) -> Slash {
         ));
     }
     rt.hooks().info(&format!(
-        "Loop {} started, {}: it runs now, ends after 7 days, and /loop stop {} ends it sooner.",
+        "Loop {} started, {}: it runs now, ends after {} days, and /loop stop {} ends it sooner.",
         task.id,
         text::pace(&task),
+        super::LOOP_LIFE_DAYS,
         task.id
     ));
     Slash::Send(text::first_run(&task))

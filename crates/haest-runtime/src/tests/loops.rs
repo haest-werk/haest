@@ -35,8 +35,15 @@ fn settings(loops: bool, model_spec: &str) -> Settings {
 }
 
 async fn built(settings: Settings, model: &ScriptedProvider) -> Runtime<Arc<Recorded>> {
-    let inputs =
-        RuntimeInputs::new(settings, World::files(MemFs::new())).with_models(model.resolver());
+    built_on(MemFs::new(), settings, model).await
+}
+
+async fn built_on(
+    fs: MemFs,
+    settings: Settings,
+    model: &ScriptedProvider,
+) -> Runtime<Arc<Recorded>> {
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(model.resolver());
     build(
         inputs,
         Arc::new(Recorded::default()),
@@ -268,5 +275,59 @@ async fn loop_runs_count_against_the_gate_and_ride_with_the_humans_turn() {
     let landed = (model.requests()[2].messages.iter().skip(4))
         .any(|m| matches!(m, Message::User(u) if u.content.contains("ping")));
     assert!(landed, "the held run landed with the human's message");
+    rt.shut_down().await;
+}
+
+#[tokio::test]
+async fn loop_lists_and_stops_and_a_stop_with_no_id_is_a_prompt() {
+    let _wall = FakeWallClock::install(T0);
+    let model = ScriptedProvider::new([text_answer("One."), wakeup(60), text_answer("Watching.")]);
+    let mut rt = built(settings(true, "anthropic:claude-haiku-5-5"), &model).await;
+    let cancel = CancellationToken::new();
+    typed_loop(&mut rt, "5m one").await;
+    let loops = rt.loops.clone().unwrap();
+    let id = loops.list()[0].id.clone();
+
+    assert_eq!(rt.slash("/loop", &cancel).await, Slash::Done);
+    assert!(
+        rt.ui().infos().last().is_some_and(|i| i.contains(&id)),
+        "listed"
+    );
+    assert_eq!(rt.slash("/loop stop", &cancel).await, Slash::Done);
+    assert_eq!(rt.ui().warnings().len(), 1, "usage, nothing started");
+    assert_eq!(rt.slash("/loop stop loop-99", &cancel).await, Slash::Done);
+    assert_eq!(rt.ui().warnings().len(), 2, "no such loop");
+    assert_eq!(loops.list().len(), 1);
+
+    // `stop` and words that are no id: a self-paced loop on that prompt.
+    typed_loop(&mut rt, "stop the server when it idles").await;
+    assert_eq!(loops.list().len(), 2);
+    assert_eq!(
+        rt.slash(&format!("/loop stop {id}"), &cancel).await,
+        Slash::Done
+    );
+    assert_eq!(loops.list().len(), 1);
+    rt.shut_down().await;
+}
+
+/// With loops off, `/loop` is anyone's: a skill file of that name runs.
+#[tokio::test]
+async fn with_loops_off_a_loop_skill_file_takes_the_command() {
+    let fs = MemFs::from_files([(
+        "/h/.claude/skills/loop/SKILL.md",
+        "---\nname: loop\ndescription: my own loop\n---\n\nMy own loop body.\n",
+    )]);
+    let s = Settings {
+        skills: haest_core::skills::SkillSources::ALL,
+        ..settings(false, "anthropic:claude-haiku-5-5")
+    };
+    let model = ScriptedProvider::new([]);
+    let mut rt = built_on(fs, s, &model).await;
+    let said = rt.slash("/loop 5m check", &CancellationToken::new()).await;
+    assert!(
+        matches!(&said, Slash::Send(text) if text.contains("My own loop body")),
+        "{said:?}"
+    );
+    assert!(rt.ui().warnings().is_empty(), "{:?}", rt.ui().warnings());
     rt.shut_down().await;
 }

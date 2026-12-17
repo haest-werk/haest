@@ -1,7 +1,7 @@
 //! What a loop tells the model and the human: a run's message, the
 //! reminder at a self-paced loop's turn end, and how long a span is.
 
-use super::{LoopTask, Pace};
+use super::{LOOP_LIFE_DAYS, LoopTask, Pace};
 
 /// `90m` as a person reads it: `1h 30m`, `2d`, `45s`.
 pub(crate) fn span(ms: u64) -> String {
@@ -39,7 +39,7 @@ const NEXT_RUN: &str = "Before you end this turn, call ScheduleWakeup to run the
 )]
 pub(super) fn run(task: &LoopTask, now: u64, last: bool) -> String {
     let life = if last {
-        "its last run: the loop ended after 7 days".to_string()
+        format!("its last run: the loop ended after {LOOP_LIFE_DAYS} days")
     } else {
         format!("ends in {}", span(task.expires.saturating_sub(now)))
     };
@@ -65,7 +65,7 @@ pub(super) fn first_run(task: &LoopTask) -> String {
     let ask = match task.pace {
         Pace::SelfPaced => NEXT_RUN.to_string(),
         Pace::Every(every) => format!(
-            "It runs again every {} for 7 days; the user stops it with /loop stop {}.",
+            "It runs again every {} for {LOOP_LIFE_DAYS} days; the user stops it with /loop stop {}.",
             span(every),
             task.id
         ),

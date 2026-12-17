@@ -19,6 +19,9 @@ them on, and the `claude` and `full` profiles have it on.
 | `/loop stop loop-2` | ends one loop |
 | `/loop stop all` | ends every loop |
 
+`/loop stop` followed by anything other than a loop id or `all` is a prompt
+like any other: `/loop stop the server when it idles` starts a loop.
+
 An interval is a number and `s`, `m`, `h` or `d` (`30s`, `5m`, `2h`, `1d`),
 first, or `every <number> <unit>` last (`every 5 minutes`). Seconds round up
 to whole minutes, and the shortest interval is a minute. `check every PR`
@@ -45,8 +48,10 @@ loop's and not something you just typed.
   as a background subagent's answer does (`wake_on_arrival`).
 - **It counts as a turn nobody typed.** It counts against
   [`max_agent_turns`](settings.md#max_agent_turns). Past that cap, the run is
-  held for your next message and you are told. While the cap holds turns, a
-  fixed loop's later runs are skipped, so a night of runs does not pile up.
+  held for your next message and you are told.
+- **Runs do not pile up.** While a fixed loop's run waits unread (held by
+  the cap, or behind a turn), the loop's next time slots are skipped, so a
+  night of runs comes to one message, not hundreds.
 - **`-p` waits.** A print-mode run with a loop scheduled keeps running until
   the loop ends (Ctrl+C stops it).
 
@@ -61,6 +66,10 @@ If a turn of the loop ends with neither, haest reminds the model once, in
 the same turn. If the turn still ends without either, the loop ends and you
 are told. See [How a turn ends](turn-end.md#loops).
 
+A turn that you stop (Esc) or that runs out of its budget is not reminded.
+The loop then waits unscheduled, and the next turn that ends on its own,
+whatever it was about, gets the reminder. `/loop stop` ends it at once.
+
 A model may call `ScheduleWakeup` without `/loop` too, for example to check
 back on something later. That starts a self-paced loop. There is one
 self-paced loop at a time: a new one replaces the old one, and you are told.
@@ -73,6 +82,8 @@ self-paced loop at a time: a new one replaces the old one, and you are told.
 - Loops live in the running conversation only. Nothing is saved: a resumed
   session has none.
 - `/clear` ends every loop and says so.
+- With loops off, `/loop` is free: a skill or mod of your own named `loop`
+  takes it. With none, `/loop` says loops are off.
 - Only the conversation's own agent loops. A subagent has no
   `ScheduleWakeup`.
 - The model can end only a self-paced loop. A fixed loop that you started

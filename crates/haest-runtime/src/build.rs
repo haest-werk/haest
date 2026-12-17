@@ -17,7 +17,7 @@ use haest_core::{
     ledger::Ledger,
     now_ms,
     session::SessionRecord,
-    skills::{SkillScanRoots, Skills, skills_in},
+    skills::{InlineSkills, SkillScanRoots, Skills, skills_in},
     task_board::TaskBoard,
     threshold::Thresholds,
 };
@@ -66,7 +66,8 @@ async fn find(
     // Skill bodies are read from the host's Fs: a user skill lives outside
     // any sandbox mount. With loops on, haest's `loop` skill is beside them.
     let builtin = s.loops.then(crate::loops::loop_skill);
-    let skills = Skills::new(fs.clone()).with_builtin(Vec::from_iter(builtin));
+    let skills =
+        Skills::new(fs.clone()).with_builtin(builtin.into_iter().collect::<InlineSkills>());
     skills.replace(skills_in(fs.as_ref(), &skill_roots).await);
     let skill_dirs = skill_roots.dirs();
     let remedies = hooks.remedies();

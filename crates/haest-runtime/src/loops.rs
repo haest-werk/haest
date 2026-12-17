@@ -27,7 +27,10 @@ use crate::inbox::InboxSender;
 
 /// How long a loop lives: it runs one last time at its first run due after
 /// this, then ends (Claude Code's recurring jobs: 7 days).
-pub(crate) const LOOP_LIFE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub(crate) const LOOP_LIFE_MS: u64 = LOOP_LIFE_DAYS * 24 * 60 * 60 * 1000;
+
+/// [`LOOP_LIFE_MS`] in days, as the texts say it.
+pub(crate) const LOOP_LIFE_DAYS: u64 = 7;
 
 /// The most loops a conversation holds at once.
 pub(crate) const MAX_LOOPS: usize = 20;
@@ -58,6 +61,10 @@ pub(crate) struct LoopTask {
     pub(crate) runs: u32,
     /// The turn end that found it unscheduled reminded the model once.
     reminded: bool,
+    /// A run of it went into the inbox and no turn has ended since: a fixed
+    /// loop's next slot is skipped, so its runs never pile up unread (the
+    /// gate holds them for the human, a prompt that does not give way).
+    unread: bool,
 }
 
 /// What a turn's end makes of a self-paced loop ([`LoopHub::at_turn_end`]).
@@ -110,6 +117,7 @@ impl State {
             },
             runs: 1,
             reminded: false,
+            unread: false,
         });
         Ok(self.tasks.last_mut().expect("just pushed"))
     }
@@ -153,13 +161,9 @@ impl LoopHub {
             Pace::SelfPaced => take_self_paced(&mut s.tasks),
             Pace::Every(_) => None,
         };
-        match s.add(now, prompt, pace) {
-            Ok(task) => Ok((task.clone(), replaced)),
-            Err(too_many) => {
-                s.tasks.extend(replaced);
-                Err(too_many)
-            }
-        }
+        // A replaced loop made room, so only a fixed one can find none.
+        s.add(now, prompt, pace)
+            .map(|task| (task.clone(), replaced))
     }
 
     /// The self-paced loop's next run, `delay_ms` from now, on `prompt`
@@ -225,12 +229,35 @@ impl LoopHub {
         held(&self.state).tasks.iter().any(|t| t.next.is_some())
     }
 
+    /// A turn of main's ends on its own: every run it read is read now,
+    /// and, unless it `wound_down`, a self-paced loop nothing schedules is
+    /// reminded once, then ended.
+    pub(crate) fn at_turn_end(&self, wound_down: bool) -> TurnEnd {
+        let mut s = held(&self.state);
+        for t in &mut s.tasks {
+            t.unread = false;
+        }
+        if wound_down {
+            return TurnEnd::Pass;
+        }
+        let Some(at) = (s.tasks.iter()).position(|t| t.pace == Pace::SelfPaced && t.next.is_none())
+        else {
+            return TurnEnd::Pass;
+        };
+        let task = &mut s.tasks[at];
+        if task.reminded {
+            return TurnEnd::Ended(s.tasks.remove(at));
+        }
+        task.reminded = true;
+        TurnEnd::Remind(text::reminder(task))
+    }
+}
+
+/// Firing: a session's idle tick asks when and fires (session.rs).
+#[cfg(any(feature = "session", test))]
+impl LoopHub {
     /// Milliseconds from now to the next run, 0 when one is due; None when
     /// nothing is scheduled.
-    #[cfg_attr(
-        not(any(feature = "session", test)),
-        expect(dead_code, reason = "only a session's idle tick fires the loops")
-    )]
     pub(crate) fn next_due_in(&self) -> Option<u64> {
         let next = held(&self.state)
             .tasks
@@ -242,27 +269,17 @@ impl LoopHub {
 
     /// Every run that is due goes into the inbox, between turns. A fixed
     /// loop's next run is its first time slot after now (a slot missed
-    /// while a turn ran is not made up); a self-paced one waits for the
-    /// model again. A loop past its life runs this once more, and ends.
-    /// With `hold_fixed` (the inbox's gate holds turns for the human), a
-    /// fixed loop's due run is skipped instead, so a night of ticks does
-    /// not pile up for the human's next message.
-    #[cfg_attr(
-        not(any(feature = "session", test)),
-        expect(dead_code, reason = "only a session's idle tick fires the loops")
-    )]
-    pub(crate) fn fire_due(&self, hold_fixed: bool) {
-        for text in self.take_due(hold_fixed) {
+    /// while a turn ran is not made up), and a slot that comes while its
+    /// last run is unread is skipped; a self-paced one waits for the model
+    /// again. A loop past its life runs this once more, and ends.
+    pub(crate) fn fire_due(&self) {
+        for text in self.take_due() {
             self.inbox.submit(text);
         }
     }
 
     /// [`fire_due`](Self::fire_due)'s runs, as the model reads them.
-    #[cfg_attr(
-        not(any(feature = "session", test)),
-        expect(dead_code, reason = "only a session's idle tick fires the loops")
-    )]
-    fn take_due(&self, hold_fixed: bool) -> Vec<String> {
+    fn take_due(&self) -> Vec<String> {
         let now = self.now();
         let mut s = held(&self.state);
         let mut runs = Vec::new();
@@ -274,33 +291,18 @@ impl LoopHub {
             if let Pace::Every(every) = t.pace {
                 let behind = now.saturating_sub(next) / every.max(1) + 1;
                 t.next = Some(next.saturating_add(behind.saturating_mul(every)));
-                if hold_fixed && !last {
+                if t.unread && !last {
                     return true;
                 }
             } else {
                 t.next = None;
             }
             t.runs += 1;
+            t.unread = true;
             runs.push(text::run(t, now, last));
             !last
         });
         runs
-    }
-
-    /// A turn of main's ends on its own (not wound down): a self-paced loop
-    /// nothing schedules is reminded once, then ended.
-    pub(crate) fn at_turn_end(&self) -> TurnEnd {
-        let mut s = held(&self.state);
-        let Some(at) = (s.tasks.iter()).position(|t| t.pace == Pace::SelfPaced && t.next.is_none())
-        else {
-            return TurnEnd::Pass;
-        };
-        let task = &mut s.tasks[at];
-        if task.reminded {
-            return TurnEnd::Ended(s.tasks.remove(at));
-        }
-        task.reminded = true;
-        TurnEnd::Remind(text::reminder(task))
     }
 }
 

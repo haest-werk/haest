@@ -598,12 +598,11 @@ impl<U> Runtime<U> {
 
     /// The loops' runs that are due, into the inbox, a turn each
     /// ([`LoopHub::fire_due`](crate::loops::LoopHub::fire_due)): between
-    /// turns only. While the inbox's gate holds turns for the human, a
-    /// fixed loop's runs are skipped.
+    /// turns only.
     #[cfg(feature = "session")]
     pub(crate) fn fire_loops(&self) {
         if let Some(loops) = &self.loops {
-            loops.fire_due(self.inbox.held() > 0);
+            loops.fire_due();
         }
     }
 

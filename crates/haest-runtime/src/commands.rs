@@ -1,7 +1,7 @@
 //! [`Runtime::command`]: a slash command the conversation's mods or skills
 //! answer.
 
-use haest_core::skills::load_skill_body;
+use haest_core::skills::{SkillSet, SkillSource, load_skill_body};
 use haest_mods::CommandOutcome;
 
 use crate::{Runtime, Ui};
@@ -27,7 +27,13 @@ impl<U: Ui + 'static> Runtime<U> {
         let Some(skill) = self.skills.list().into_iter().find(|s| s.name == name) else {
             return CommandOutcome::Unknown;
         };
-        match load_skill_body(self.fs.as_ref(), &skill, Some(args)).await {
+        // A built-in skill has no file: the set holds its body.
+        let body = if skill.source == SkillSource::Builtin {
+            self.skills.load(name, Some(args)).await
+        } else {
+            load_skill_body(self.fs.as_ref(), &skill, Some(args)).await
+        };
+        match body {
             Ok(body) => CommandOutcome::Prompt(body),
             Err(e) => {
                 self.hooks

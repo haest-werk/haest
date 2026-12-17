@@ -217,16 +217,14 @@ impl Skills {
     /// Every skill held, the ones the model may not pick included: the
     /// files, then each built-in one no file's name takes.
     pub fn list(&self) -> Vec<Skill> {
-        let mut list = self.held().clone();
-        let own: Vec<Skill> = self
-            .builtin
-            .skills()
-            .iter()
-            .filter(|b| !list.iter().any(|s| s.name == b.card.name))
-            .map(builtin_skill)
-            .collect();
-        list.extend(own);
-        list
+        let files = self.held();
+        let own: Vec<Skill> = self.unshadowed(&files).map(builtin_skill).collect();
+        files.iter().cloned().chain(own).collect()
+    }
+
+    /// The built-in skills no file of `files` takes the name of.
+    fn unshadowed<'a>(&'a self, files: &'a [Skill]) -> impl Iterator<Item = &'a InlineSkill> {
+        (self.builtin.skills().iter()).filter(|b| !files.iter().any(|s| s.name == b.card.name))
     }
 
     /// Hold `skills` in place of the list: every clone sees them at once.
@@ -255,14 +253,16 @@ impl fmt::Debug for Skills {
     }
 }
 
-/// A built-in skill as [`Skills::list`] lists it: no file, so no path.
+/// A built-in skill as [`Skills::list`] lists it: no file, so no path; the
+/// model's to load (a host that offers a person the same name offers its
+/// own command).
 fn builtin_skill(b: &InlineSkill) -> Skill {
     Skill {
         name: b.card.name.clone(),
         source: super::SkillSource::Builtin,
         plugin: None,
         description: b.card.description.clone(),
-        user_invocable: true,
+        user_invocable: false,
         model_invocable: true,
         argument_hint: None,
         allowed_tools: None,
@@ -278,10 +278,7 @@ impl SkillSet for Skills {
             .filter(|s| s.model_invocable)
             .map(Skill::card)
             .collect();
-        let own = (self.builtin.skills().iter())
-            .filter(|b| !files.iter().any(|s| s.name == b.card.name))
-            .map(|b| b.card.clone());
-        cards.extend(own);
+        cards.extend(self.unshadowed(&files).map(|b| b.card.clone()));
         cards
     }
 

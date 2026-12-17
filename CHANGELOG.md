@@ -25,8 +25,8 @@ terminal's question apart from an approval (Fixes, below).
   `/clear` ends every one and says so. A run is a turn of its own, fired
   into the inbox between turns only (never steered into a running one, as
   Claude Code fires its jobs only while idle), counted against
-  `max_agent_turns`; while that gate holds turns, a fixed loop's runs are
-  skipped. A loop lives 7 days (its first run due after that is its last),
+  `max_agent_turns`; while a fixed loop's run waits unread (the gate holds
+  it, or a turn runs), its next slots are skipped. A loop lives 7 days (its first run due after that is its last),
   20 at most, in memory only. A self-paced turn that ends with nothing
   scheduling its next run is reminded once, then the loop ends and the
   human is told; a scheduled run keeps the quiet nudge away and `-p`

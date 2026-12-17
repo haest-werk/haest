@@ -31,8 +31,10 @@ impl Tool for ScheduleWakeupTool {
 
     fn description(&self) -> String {
         format!(
-            "Schedule when a self-paced loop runs again, or end it. Use it when the user wants something repeated until a goal is met or checked again later (\"loop until the tests pass\", \"keep checking the deploy\", \"check back on this in 20 minutes\", /loop with no interval): do the work now, then call this before you end your turn; the prompt arrives again after the delay as a turn of its own, between turns only. With no self-paced loop running, this starts one. Each run is a per-turn choice: a run that should not continue ends the loop with `stop: true` (the loop's normal end), and a turn that ends with neither is reminded once, then the loop ends. The delay is clamped to {}-{} seconds; pick it from what you saw (a quiet wait longer, lots in flight shorter). Do NOT schedule a wakeup to wait for a subagent, a Monitor or a background job you started: their news wakes you without it. A loop ends after 7 days.",
-            DELAY_SECONDS.0, DELAY_SECONDS.1
+            "Schedule when a self-paced loop runs again, or end it. Use it when the user wants something repeated until a goal is met or checked again later (\"loop until the tests pass\", \"keep checking the deploy\", \"check back on this in 20 minutes\", /loop with no interval): do the work now, then call this before you end your turn; the prompt arrives again after the delay as a turn of its own, between turns only. With no self-paced loop running, this starts one. Each run is a per-turn choice: a run that should not continue ends the loop with `stop: true` (the loop's normal end), and a turn that ends with neither is reminded once, then the loop ends. The delay is clamped to {}-{} seconds; pick it from what you saw (a quiet wait longer, lots in flight shorter). Do NOT schedule a wakeup to wait for a subagent, a Monitor or a background job you started: their news wakes you without it. A loop ends after {} days.",
+            DELAY_SECONDS.0,
+            DELAY_SECONDS.1,
+            super::LOOP_LIFE_DAYS
         )
     }
 
@@ -48,7 +50,7 @@ impl Tool for ScheduleWakeupTool {
                 "prompt": {"type": "string", "description": "What the next run sends you, complete on its own: the goal and when the loop is done (say: stop with ScheduleWakeup stop: true and tell the user). Required unless `stop` is true; the loop's own prompt when left out."},
                 "reason": {"type": "string", "description": "One short sentence on why this delay; the user sees it."},
                 "stop": {"type": "boolean", "description": "true ends the self-paced loop now: no further runs. Every other field is ignored."},
-                "noop": {"type": "boolean", "description": "true when this run changed nothing (\"still waiting\"), false when it did something worth keeping."}
+                "noop": {"type": "boolean", "description": "Informational: true when this run changed nothing (\"still waiting\"), false when it did something worth keeping. It changes nothing about the loop."}
             },
             "additionalProperties": false
         })
@@ -78,8 +80,8 @@ impl Tool for ScheduleWakeupTool {
         // Claude Code's models pass the /loop input to re-enter its skill:
         // here the loop itself runs it again, so the command goes.
         let prompt = opt_str(&input, "prompt")?
-            .map(|p| p.trim().strip_prefix("/loop ").unwrap_or(p.trim()))
-            .filter(|p| !p.trim().is_empty());
+            .map(|p| p.trim().strip_prefix("/loop ").unwrap_or(p.trim()).trim())
+            .filter(|p| !p.is_empty());
         if prompt.is_none() && !loops.self_paced() {
             return Err(ToolError::Input(
                 "give `prompt`: what the next run sends you".into(),

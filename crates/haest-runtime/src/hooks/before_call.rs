@@ -110,18 +110,18 @@ impl AgentHooks for MainHooks {
             .await
     }
 
-    /// A self-paced loop nothing schedules is reminded once, then ended
-    /// (PLAN D106), before the runtime's and the mods' say; a turn that
-    /// winds down is left alone.
+    /// The loops' runs this turn read are read (PLAN D106), and a
+    /// self-paced loop nothing schedules is reminded once, then ended,
+    /// before the runtime's and the mods' say; a turn that winds down is
+    /// not reminded.
     async fn before_turn_end(
         &self,
         agent: &mut Agent,
         outcome: &TurnOutcome,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, BoxError> {
-        let loops = self.wakers.as_ref().and_then(|w| w.loops.as_ref());
-        if let Some(loops) = loops.filter(|_| outcome.wound_down.is_none()) {
-            match loops.at_turn_end() {
+        if let Some(loops) = self.wakers.as_ref().and_then(|w| w.loops.as_ref()) {
+            match loops.at_turn_end(outcome.wound_down.is_some()) {
                 TurnEnd::Remind(text) => return Ok(Some(text)),
                 TurnEnd::Ended(task) => self.hooks.warn(&format!(
                     "Loop {} ended: the model scheduled no next run (ScheduleWakeup).",

@@ -149,7 +149,8 @@ impl<U: Ui + 'static> Runtime<U> {
             }
             "btw" => btw(self, args, cancel).await,
             "clear" => clear(self).await,
-            "loop" => return crate::loops::loop_command(self, args),
+            // With loops off, a skill or mod of that name takes `/loop`.
+            "loop" if self.loops.is_some() => return crate::loops::loop_command(self, args),
             "skills" => skills(self).await,
             "changes" => sandbox::show(self).await,
             "apply" => sandbox::apply(self).await,
@@ -158,6 +159,10 @@ impl<U: Ui + 'static> Runtime<U> {
             "help" => help(self),
             "exit" | "quit" => return Slash::Exit,
             _ => match self.command(name, args).await {
+                // Says loops are off, rather than send `/loop` to the model.
+                CommandOutcome::Unknown if name == "loop" => {
+                    return crate::loops::loop_command(self, args);
+                }
                 CommandOutcome::Unknown => return Slash::Send(line.to_string()),
                 CommandOutcome::Prompt(text) => return Slash::Send(text),
                 // Handled, or an outcome newer than this crate: the mod or
