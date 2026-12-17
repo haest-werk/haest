@@ -10,6 +10,7 @@ use super::*;
 mod cap;
 mod gone;
 mod lease;
+mod squeeze;
 
 /// The environment a job gets: the test's own PATH, so `sleep` is found.
 fn env() -> ChildEnv {
@@ -20,9 +21,9 @@ fn env() -> ChildEnv {
 fn detach() -> RealDetach {
     RealDetach {
         env: env(),
+        wrapper: crate::testing::own::wrapper(),
         cap: OUTPUT_CAP,
-        tool_dirs: TOOL_DIRS.to_string(),
-        lock_tries: LOCK_TRIES,
+        lock_tries: crate::real::job::LOCK_TRIES,
     }
 }
 
@@ -46,15 +47,6 @@ impl Started {
     }
 }
 
-/// The tool `name` in `dir`, a shell script of `body`: put first on a
-/// job's tools' PATH ([`RealDetach::tool_dirs`]), it stands in for the
-/// real one.
-fn stand_in(dir: &Path, name: &str, body: &str) {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 async fn start(command: &str, lease: Duration) -> Started {
     let dir = tempfile::tempdir().unwrap();
     let files = JobFiles::new(dir.path().join("job"));
@@ -67,8 +59,8 @@ async fn start(command: &str, lease: Duration) -> Started {
 
 /// How long a test waits for what a job does: each wait ends as soon as
 /// that is done. A job takes this long only when it is wrong. On a loaded
-/// machine one is late, by seconds: every step of a job is a process to
-/// start (the wrapper, its watchdog, the pipe's `cat`, the command).
+/// machine one is late, by seconds: the wrapper and the command are
+/// processes to start.
 const LATE: Duration = Duration::from_secs(30);
 
 /// A command that runs far past [`LATE`] unless haest ends it: a test that
@@ -264,6 +256,8 @@ fn the_real_workspace_detaches_only_where_the_system_says_when_a_process_started
     use haest_core::workspace::Workspace;
 
     let ws = crate::RealWorkspace::new(env());
+    assert!(ws.detach().is_none(), "no job wrapper, no detach");
+    let ws = ws.with_job_wrapper(crate::testing::own::wrapper());
     let knows = process::started(std::process::id()).is_some();
     assert_eq!(ws.detach().is_some(), knows);
     assert_eq!(
@@ -441,8 +435,10 @@ async fn an_end_written_first_is_never_written_over() {
     );
 }
 
+/// The wrapper needs no tool of the job's PATH but bash, which runs the
+/// command.
 #[tokio::test]
-async fn a_job_whose_path_has_no_cat_keeps_its_output() {
+async fn a_job_whose_path_has_only_bash_keeps_its_output() {
     let bin = tempfile::tempdir().unwrap();
     let bash = exec::which("bash", bin.path(), &env()).unwrap();
     std::os::unix::fs::symlink(&bash, bin.path().join("bash")).unwrap();
@@ -463,62 +459,6 @@ async fn a_job_whose_path_has_no_cat_keeps_its_output() {
     assert_eq!(
         (end, String::from_utf8_lossy(&out).as_ref()),
         (DetachedState::Exited(3), "hi\nthere\n")
-    );
-}
-
-/// A system whose own dirs hold no `sleep`, `mkfifo` or `cat` (NixOS,
-/// Guix): the wrapper finds them on the job's PATH, so its lease still
-/// holds and its output still goes through the pipe.
-#[tokio::test]
-async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
-    let none = tempfile::tempdir().unwrap();
-    let d = RealDetach {
-        tool_dirs: none.path().display().to_string(),
-        ..detach()
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let files = JobFiles::new(dir.path().join("job"));
-    let command =
-        format!("echo $$ > cmd; echo line-1; echo warning > /dev/stderr; echo line-2; {RUNS_ON}");
-    let process = d
-        .start(&command, dir.path(), &files, Duration::from_secs(2))
-        .await
-        .unwrap();
-    let job = Started::new(process, files, dir);
-    // Held until the command has run and printed: what it printed is all
-    // through the pipe before its lease ends the job.
-    let held = Held::of(&job);
-    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
-    let printed = async {
-        while !d
-            .read(&job.files, 0, 400)
-            .await
-            .unwrap()
-            .ends_with(b"line-2\n")
-        {
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    };
-    let late = Instant::now() + LATE;
-    let printed = tokio::time::timeout_at(late.into(), printed).await.is_ok();
-    drop(held);
-    let state = end_by(&job, late).await;
-    let runs_on = !gone_by(cmd, late).await;
-    let out = d.read(&job.files, 0, 400).await.unwrap();
-    assert_eq!(
-        (
-            printed,
-            runs_on,
-            state,
-            String::from_utf8_lossy(&out).as_ref()
-        ),
-        (
-            true,
-            false,
-            DetachedState::Expired,
-            "line-1\nwarning\nline-2\n"
-        ),
-        "after its lease: (printed, the command runs on, the job stands as, its output)"
     );
 }
 

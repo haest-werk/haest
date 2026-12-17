@@ -84,6 +84,15 @@ async fn the_second_ctrl_c_lands_the_turns_answers_before_haest_exits() {
     );
 }
 
+/// [`job_wrapper`]'s whole path in this test binary.
+const WRAPPER: &str = "run::interrupts::tests::job_wrapper";
+
+/// Run as a durable job's wrapper, this test binary serves it here.
+#[test]
+fn job_wrapper() {
+    haest::workspace::testing::serve_job_wrapper(WRAPPER);
+}
+
 /// A durable turn's job, started through Bash in `dir`: the hub, the
 /// job's process and its files, as its call recorded them.
 async fn durable_job(
@@ -110,7 +119,8 @@ async fn durable_job(
     let lease = Duration::from_secs(5);
     jobs.set_durable(Some(DurableJobs::new(dir.join("jobs")).with_lease(lease)));
     let path = std::env::var("PATH").unwrap_or_default();
-    let ws = RealWorkspace::new(ChildEnv::new([("PATH", path)]));
+    let ws = RealWorkspace::new(ChildEnv::new([("PATH", path)]))
+        .with_job_wrapper(haest::workspace::testing::job_wrapper(WRAPPER));
     let detach = ws.detach().unwrap();
     let (store, run) = (MemoryRunStore::new(), RunKey::new("s/1"));
     let ctx = ToolContext::new(dir, ws)

@@ -1,68 +1,45 @@
-//! The watchdog's lease: a job nobody renews ends itself.
-
-use haest_core::testing::{mkfifo, waiting_at};
+//! The watchdog's lease: a job nobody renews ends itself. Which look ends
+//! it is the watchdog's own tests' (`job::watchdog::tests`); here, a real
+//! job.
 
 use super::*;
 
-/// How many looks the lease test lets the watchdog take.
-const LOOKS: usize = 5;
-
-/// A job with a lease of two looks whose watchdog looks only when the
-/// test says: its `sleep`, found first on its tools' PATH, is a stand-in
-/// that waits at a gate of each look's own (`look-1`, `look-2`, ...)
-/// instead of the clock. Renewed before each of three looks it runs on;
-/// left alone, it ends at the second look, its last ([`LOOKS`]), and
-/// takes no look after it. However late a loaded machine makes
-/// either side, no look happens unasked.
 #[tokio::test]
 async fn a_job_whose_lease_nobody_renews_kills_itself() {
-    let dir = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let gates = dir.path().to_path_buf();
-    let gate = |n: usize| gates.join(format!("look-{n}"));
-    for n in 1..=LOOKS {
-        mkfifo(&gate(n));
-    }
-    // Counts its calls with builtins only, and ends 0 as `sleep` does, or
-    // the watchdog's `while sleep 1` stops.
-    let body = format!(
-        "n=0\nread -r n < '{dir}/looks'\nn=$((n + 1))\necho \"$n\" > '{dir}/looks'\n\
-         read -r _ < '{dir}/look-'\"$n\" || :\n",
-        dir = gates.display(),
+    let job = start(&format!("echo $$ > cmd; {RUNS_ON}"), Duration::from_secs(1)).await;
+    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    let late = Instant::now() + LATE;
+    let state = end_by(&job, late).await;
+    let runs_on = !gone_by(cmd, late).await;
+    assert_eq!(
+        (runs_on, state),
+        (false, DetachedState::Expired),
+        "after its lease: (the command runs on, the job stands as)"
     );
-    stand_in(tools.path(), "sleep", &body);
-    let detach = RealDetach {
-        tool_dirs: tools.path().display().to_string(),
-        ..detach()
-    };
-    let files = JobFiles::new(dir.path().join("job"));
-    let process = detach
-        .start(RUNS_ON, dir.path(), &files, Duration::from_secs(2))
-        .await
-        .unwrap();
-    let job = Started::new(process, files, dir);
+    assert!(gone(job.process.pid as i32).await, "the wrapper runs on");
+}
 
-    // Each renewal lands while the watchdog waits at the next look's gate:
-    // the look before is over, the next one reads it.
-    for n in 1..=3 {
-        let look = waiting_at(&gate(n), LATE).await;
-        detach.hold(&job.files).await.unwrap();
-        drop(look);
+/// Renewed past its lease's time, then let go: it runs while it is held,
+/// and ends once it is not. Held until the command has seen five seconds
+/// pass, past its lease of two (three looks): a hold that did nothing
+/// would have let it end.
+#[tokio::test]
+async fn a_renewed_lease_keeps_its_job() {
+    let job = start(
+        &format!("echo $$ > cmd; sleep 5; echo held > held; {RUNS_ON}"),
+        Duration::from_secs(2),
+    )
+    .await;
+    let held = Held::of(&job);
+    let cwd = job.files.dir().parent().unwrap().to_path_buf();
+    let cmd = pid_in(&cwd, "cmd").await;
+    let deadline = Instant::now() + LATE;
+    while !cwd.join("held").exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    let fourth = waiting_at(&gate(4), LATE).await;
-    assert_eq!(
-        detach.state(&job.process, &job.files).await,
-        DetachedState::Running,
-        "a renewed lease keeps it"
-    );
-    drop(fourth);
-    drop(waiting_at(&gate(5), LATE).await);
+    let state = detach().state(&job.process, &job.files).await;
+    drop(held);
+    assert_eq!(state, DetachedState::Running, "held, it ended");
     assert_eq!(end_of(&job).await, DetachedState::Expired);
-    assert!(gone(job.process.pid as i32).await);
-    let looks = std::fs::read_to_string(gates.join("looks")).unwrap();
-    assert_eq!(
-        looks.trim(),
-        LOOKS.to_string(),
-        "it ended at the second look nobody renewed, not later"
-    );
+    assert!(gone(cmd).await);
 }

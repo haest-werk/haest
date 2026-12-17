@@ -40,6 +40,7 @@ mod failed;
 mod front;
 mod highlight;
 mod history;
+mod job;
 mod markdown;
 mod models;
 mod modes;
@@ -139,8 +140,17 @@ fn working_dir(args: &Args) -> Result<PathBuf, String> {
     }
 }
 
+fn main() -> ExitCode {
+    // A durable job's wrapper (`haest __job`), before anything else starts:
+    // it lives as long as its job.
+    if let Some(args) = job::wrapper_args(std::env::args_os()) {
+        return job::run(args);
+    }
+    run()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn run() -> ExitCode {
     // Dropped last: whatever ends the run, the tools and MCP servers it
     // runs end too.
     let _children = signals::ChildrenEnd;

@@ -50,7 +50,8 @@ haest-core = { workspace = true, features = ["testing"] }
 # testing: the HTTP clients' tests send to `testing::Server` on 127.0.0.1.
 haest-http = { workspace = true, features = ["reqwest", "testing"] }
 # Background jobs are tested over the real workspace: real processes, a real process group.
-haest-workspace = { workspace = true }
+# testing: this test binary as a durable job's wrapper.
+haest-workspace = { workspace = true, features = ["testing"] }
 # A kept subagent's idle ticks under the `[cache]` setting's own policy
 # (keep_warm, keep_warm_minutes, compact_before_expire), T154.
 haest-settings = { workspace = true }

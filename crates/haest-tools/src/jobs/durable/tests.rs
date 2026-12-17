@@ -40,6 +40,15 @@ mod yielded;
 /// The lease of a test's jobs: one that leaks ends within seconds.
 const LEASE: Duration = Duration::from_secs(5);
 
+/// [`job_wrapper`]'s whole path in this test binary.
+const WRAPPER: &str = "jobs::durable::tests::job_wrapper";
+
+/// Run as a durable job's wrapper, this test binary serves it here.
+#[test]
+fn job_wrapper() {
+    haest_workspace::testing::serve_job_wrapper(WRAPPER);
+}
+
 /// A conversation's durable run, its job hub and its records.
 struct Rig {
     hub: JobHub,
@@ -64,7 +73,9 @@ impl Rig {
             store: MemoryRunStore::new(),
             run: RunKey::new("s1/1"),
             jobs_dir,
-            workspace: RealWorkspace::new(std::env::vars().collect()).into(),
+            workspace: RealWorkspace::new(std::env::vars().collect())
+                .with_job_wrapper(haest_workspace::testing::job_wrapper(WRAPPER))
+                .into(),
             dir,
             _tmp: tmp,
         }

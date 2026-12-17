@@ -94,7 +94,7 @@ durable = ["dep:haest-durable", "haest-runtime?/durable"]
 # (with the providers) a fake HTTP client and the providers' SSE bodies, and
 # (with `http`) an HTTP server on 127.0.0.1. For `dev-dependencies` only:
 # like every `testing` module and feature in haest, outside semver.
-testing = ["haest-core/testing", "haest-providers?/testing", "haest-http?/testing"]
+testing = ["haest-core/testing", "haest-providers?/testing", "haest-http?/testing", "haest-workspace?/testing"]
 
 [dependencies]
 haest-core = { workspace = true }

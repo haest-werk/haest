@@ -165,7 +165,7 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     let durable = loaded.config.settings.durable;
     // A parent over stdio types no slash command.
     let remedies = crate::remedy::remedies(!how.stdio, loaded.resolved.clone());
-    let inputs = haest::runtime_inputs(loaded).with_remedies(remedies);
+    let inputs = crate::job::with_wrapper(haest::runtime_inputs(loaded)).with_remedies(remedies);
     let opts = how.build_options(cli.build_options());
     let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, opts);
     let mut rt = match built.await {

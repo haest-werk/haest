@@ -10,6 +10,7 @@
 mod detach;
 mod exec;
 mod fs;
+mod job;
 mod lock;
 mod pipe;
 mod process;
@@ -26,6 +27,7 @@ use haest_core::{
 };
 
 pub use fs::RealFs;
+pub use job::{JobWrapper, JobWrapperError, run_job_wrapper};
 
 /// The real disk and the real `bash`: the workspace where the agent's edits
 /// land on disk at once and its commands are real programs.
@@ -116,6 +118,7 @@ pub use fs::RealFs;
 pub struct RealWorkspace {
     fs: FsRef,
     env: ChildEnv,
+    job_wrapper: Option<JobWrapper>,
 }
 
 impl RealWorkspace {
@@ -125,6 +128,23 @@ impl RealWorkspace {
         Self {
             fs: FsRef::new(RealFs),
             env,
+            job_wrapper: None,
+        }
+    }
+
+    /// EXPERIMENTAL: jobs detach ([`Workspace::detach`]), each run under
+    /// `wrapper`: a program that serves [`run_job_wrapper`] (the `haest`
+    /// command names its own binary, as `haest __job`). Without it the
+    /// workspace detaches nothing, and a durable run's job runs on pipes.
+    /// Name the program by a path that stays valid while haest runs (an
+    /// absolute one): a job is started in its own cwd.
+    ///
+    /// [`Workspace::detach`]: haest_core::workspace::Workspace::detach
+    #[must_use]
+    pub fn with_job_wrapper(self, wrapper: JobWrapper) -> Self {
+        Self {
+            job_wrapper: Some(wrapper),
+            ..self
         }
     }
 
@@ -232,16 +252,18 @@ impl Workspace for RealWorkspace {
     /// what it left in its group killed then, and a watchdog that kills the
     /// group once nothing renewed its lease for the lease's time. A job is
     /// found again by its pid and the time its process started, so a pid the
-    /// OS gave another process since is never signalled. macOS and Linux
-    /// (with `/proc`) only: elsewhere this is None, and a durable run's job
-    /// runs on pipes.
+    /// OS gave another process since is never signalled. Only with a job
+    /// wrapper ([`with_job_wrapper`](RealWorkspace::with_job_wrapper)), on
+    /// macOS and Linux (with `/proc`): elsewhere this is None, and a
+    /// durable run's job runs on pipes.
     fn detach(&self) -> Option<DetachRef> {
+        let wrapper = self.job_wrapper.clone()?;
         process::knows_starts().then(|| {
             DetachRef::new(detach::RealDetach {
                 env: self.env.clone(),
+                wrapper,
                 cap: detach::OUTPUT_CAP,
-                tool_dirs: detach::TOOL_DIRS.to_string(),
-                lock_tries: detach::LOCK_TRIES,
+                lock_tries: job::LOCK_TRIES,
             })
         })
     }

@@ -14,6 +14,22 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-workspace (EXPERIMENTAL, detach): `JobWrapper`,
+  `RealWorkspace::with_job_wrapper`, `run_job_wrapper` and
+  `JobWrapperError`: a durable run's detached job runs under a program the
+  host names, which serves `run_job_wrapper` with the arguments the
+  workspace gives it. One process per job, in Rust: the command's parent,
+  its output's writer and its watchdog (threads), which starts no process
+  once the command runs. A new `testing` feature has `job_wrapper` and
+  `serve_job_wrapper`, a test binary as the wrapper, for the tests of a
+  crate that starts durable jobs. haest-runtime:
+  `World::with_job_wrapper`, which the real workspace gets. haest-cli:
+  `haest __job <args>` (hidden) serves it, first thing in `main`, and
+  every durable run names it (on Linux as `/proc/self/exe`, so an upgrade
+  renamed over the binary does not break it). The arguments only grow at
+  their end, and the job's files keep their names and formats: an older
+  wrapper still running and a newer haest that takes its job on talk
+  only through them.
 - Gemini 4 Argon is listed again (`openrouter:google/gemini-4-argon`, a 1M
   window, efforts low, medium and high), with an `argon` alias in the
   proposed aliases (`haest models aliases --adopt`). The
@@ -1255,6 +1271,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-workspace (EXPERIMENTAL, detach): `RealWorkspace` detaches no
+  job unless the host names a job wrapper
+  (`RealWorkspace::with_job_wrapper`, or haest-runtime's
+  `World::with_job_wrapper`); without one `Workspace::detach` is None and
+  a durable run's background job runs on pipes, as on a system that cannot
+  find a job again. The bash wrapper is gone, with no fallback. `haest`
+  names its own binary, so nothing changes for it.
 - haest-config: `Loader::standard` reads one more file,
   `<config dir>/catalog/models.json`, and installs it as the
   process-wide `Catalog::builtin` when it is newer than the bundled
@@ -1877,6 +1900,16 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-workspace (F1): a detached job whose processes could not fork (a
+  full process table, a process limit) lost its lease and its output cap
+  and ran on for good. The bash wrapper's watchdog forked at every look
+  (`sleep`, `wc`, `$(...)`); bash retried for about 15 seconds, then gave
+  up and exited, while the job lived on. The job wrapper is now Rust, one
+  process, and starts no process once the job's command runs, so the
+  lease and the 64 MB cap hold under any squeeze. A job is also one
+  process, not three (wrapper, watchdog, `cat`), and needs no
+  tool of the system's (`sleep`, `mkfifo`, `cat`, `dd`, `wc`) beyond the
+  bash its command runs in.
 - haest-cli: in the TUI's pane, a line sent while a turn runs and then
   Ctrl+C or Esc comes back into the composer unrun, as T57 says, also
   when haest is busy. The line went to the conversation on one task and

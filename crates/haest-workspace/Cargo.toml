@@ -27,6 +27,12 @@ csv = "1"
 regex = "1"
 # The real disk's whole write: a new file beside the old, renamed over it.
 tempfile = "3"
+thiserror = { workspace = true }
+
+[features]
+# `testing`: a test binary as the job wrapper, for the tests of a crate
+# that starts durable jobs over the real workspace.
+testing = []
 
 [dev-dependencies]
 # testing: `in_a_copy`, for the tests that end every child; the FIFO gates

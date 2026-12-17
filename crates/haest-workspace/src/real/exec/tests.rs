@@ -19,10 +19,12 @@ use tokio::task::JoinHandle;
 
 use crate::RealWorkspace;
 
-/// The real workspace with this test's PATH, so `sleep` is found.
+/// The real workspace with this test's PATH, so `sleep` is found; its jobs
+/// detach under this test binary as their wrapper.
 fn real() -> Arc<RealWorkspace> {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
-    Arc::new(RealWorkspace::new(ChildEnv::new([("PATH", path)])))
+    let ws = RealWorkspace::new(ChildEnv::new([("PATH", path)]));
+    Arc::new(ws.with_job_wrapper(crate::testing::own::wrapper()))
 }
 
 /// `command` run in `dir`, on a task of its own.

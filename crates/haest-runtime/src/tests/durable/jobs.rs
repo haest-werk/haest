@@ -32,6 +32,20 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
+/// [`job_wrapper`]'s whole path in this test binary.
+const WRAPPER: &str = "tests::durable::jobs::job_wrapper";
+
+/// Run as a durable job's wrapper, this test binary serves it here.
+#[test]
+fn job_wrapper() {
+    haest_workspace::testing::serve_job_wrapper(WRAPPER);
+}
+
+/// This test binary as the job wrapper.
+fn wrapper() -> haest_workspace::JobWrapper {
+    haest_workspace::testing::job_wrapper(WRAPPER)
+}
+
 /// Every `<task-notification>` block (T172) in the user messages of the
 /// last of `requests`, which holds the whole history.
 fn notices(requests: &[ProviderRequest]) -> Vec<Notified> {
@@ -125,7 +139,7 @@ async fn built_with(
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let path = std::env::var("PATH").unwrap_or_default();
-    let world = World::disk(ChildEnv::new([("PATH", path)]));
+    let world = World::disk(ChildEnv::new([("PATH", path)])).with_job_wrapper(wrapper());
     let inputs = RuntimeInputs::new(settings, world).with_models(models);
     let opts = BuildOptions {
         resume,
@@ -226,7 +240,8 @@ impl Drop for Reap {
                 started.push((process, files));
             }
         }
-        let Some(detach) = RealWorkspace::new(ChildEnv::default()).detach() else {
+        let ws = RealWorkspace::new(ChildEnv::default()).with_job_wrapper(wrapper());
+        let Some(detach) = ws.detach() else {
             return;
         };
         tokio::task::block_in_place(|| {

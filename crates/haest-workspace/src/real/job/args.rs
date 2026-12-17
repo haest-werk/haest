@@ -1,0 +1,132 @@
+//! The job wrapper's arguments: what the real workspace's detach gives it,
+//! and what it takes back. ONE layout, written and read here.
+//!
+//! A contract between two binaries: a haest replaced on disk while it runs
+//! (an upgrade) starts the new binary's wrapper with its own arguments,
+//! so a layout only ever gains a new argument at its end, and a wrapper
+//! takes one it does not know as no harm. Likewise the files: an older
+//! wrapper still running and a newer haest that takes its job on talk
+//! only through the job's files, whose formats are the detach module's
+//! contract.
+
+use std::{
+    ffi::OsString,
+    fs::{File, OpenOptions},
+    io,
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+};
+
+use super::JobWrapperError;
+
+/// How many times, 0.05 s apart (two seconds at most), the wrapper tries
+/// the cut lock after the command ends before it writes the job's end
+/// anyway: a cut holding the lock past that is the documented exception
+/// (its truncation may still run until the wrapper kills the group).
+pub(crate) const LOCK_TRIES: u32 = 40;
+
+/// What a job is, as its wrapper gets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Job {
+    /// Where its end goes: an exit code, `expired` or `killed`.
+    pub(crate) exit: PathBuf,
+    /// The lease file its watching process rewrites to hold it.
+    pub(crate) lease: PathBuf,
+    /// How many of the watchdog's looks (one a second) the lease may stay
+    /// the same before the job is ended.
+    pub(crate) lease_looks: u64,
+    /// The command, run as `bash -c` runs it.
+    pub(crate) command: OsString,
+    /// The output file, appended to.
+    pub(crate) output: PathBuf,
+    /// How big the output file grows before it is cut back (bytes).
+    pub(crate) cap: u64,
+    /// The cut count file; its lock dir is beside it (`<cuts>.lock`).
+    pub(crate) cuts: PathBuf,
+    /// How many times the end tries the cut lock.
+    pub(crate) lock_tries: u32,
+    /// The bash the command runs in.
+    pub(crate) bash: PathBuf,
+}
+
+/// The arguments' names, in their order.
+const NAMES: [&str; 9] = [
+    "exit file",
+    "lease file",
+    "lease",
+    "command",
+    "output file",
+    "cap",
+    "cut count file",
+    "lock tries",
+    "bash",
+];
+
+impl Job {
+    /// The arguments the wrapper takes for this job, in [`NAMES`]' order.
+    pub(crate) fn to_args(&self) -> Vec<OsString> {
+        vec![
+            self.exit.clone().into(),
+            self.lease.clone().into(),
+            self.lease_looks.to_string().into(),
+            self.command.clone(),
+            self.output.clone().into(),
+            self.cap.to_string().into(),
+            self.cuts.clone().into(),
+            self.lock_tries.to_string().into(),
+            self.bash.clone().into(),
+        ]
+    }
+
+    /// The job [`to_args`](Self::to_args) gave. More arguments than it
+    /// knows are a newer haest's, and left alone.
+    pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, JobWrapperError> {
+        let args: Vec<OsString> = args.into_iter().collect();
+        let got = args.len();
+        if got < NAMES.len() {
+            return Err(JobWrapperError::Arguments {
+                expected: NAMES.len(),
+                got,
+            });
+        }
+        let mut args = args.into_iter();
+        let [exit, lease, looks, command, output, cap, cuts, tries, bash] =
+            std::array::from_fn(|_| args.next().unwrap_or_default());
+        Ok(Self {
+            exit: exit.into(),
+            lease: lease.into(),
+            lease_looks: number(NAMES[2], looks)?,
+            command,
+            output: output.into(),
+            cap: number(NAMES[5], cap)?,
+            cuts: cuts.into(),
+            lock_tries: number(NAMES[7], tries)?,
+            bash: bash.into(),
+        })
+    }
+
+    /// The cut lock: a dir beside the count, held by whoever cuts or ends.
+    pub(crate) fn lock(&self) -> PathBuf {
+        let mut lock = self.cuts.clone().into_os_string();
+        lock.push(".lock");
+        lock.into()
+    }
+
+    /// The output file, opened to append (made, the owner's alone, if it
+    /// went missing).
+    pub(super) fn output(&self) -> io::Result<File> {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(&self.output)
+    }
+}
+
+/// `value`, the argument `name`, as a number.
+fn number<T: std::str::FromStr>(name: &'static str, value: OsString) -> Result<T, JobWrapperError> {
+    value
+        .to_str()
+        .and_then(|v| v.parse().ok())
+        .ok_or(JobWrapperError::Number { name, value })
+}

@@ -147,9 +147,12 @@ mod bridge;
 mod overlay;
 mod real;
 mod sandbox;
+#[cfg(any(test, feature = "testing"))]
+#[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
+pub mod testing;
 
 pub use overlay::OverlayChanges;
-pub use real::{RealFs, RealWorkspace};
+pub use real::{JobWrapper, JobWrapperError, RealFs, RealWorkspace, run_job_wrapper};
 pub use sandbox::{MAX_SHELL_TIMEOUT, OpenSandboxError, SandboxMounts, SandboxWorkspace};
 
 use haest_core::workspace::{EXIT_NOT_FOUND, ExecResult, MAX_OUTPUT_BYTES};

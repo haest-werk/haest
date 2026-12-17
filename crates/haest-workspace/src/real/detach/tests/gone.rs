@@ -24,10 +24,11 @@ async fn gone_whole(group: &GroupGuard) -> bool {
 }
 
 /// The way jobs leaked: killed as they started. In its first milliseconds
-/// the wrapper forks its watchdog, its tools and its pipe's reader; a kill
-/// that missed the reader as it was forked left it waiting on the pipe for
-/// good, its wrapper and watchdog gone. Each try kills a little later
-/// (0 to 19 ms after the start returns), across those forks. A miss is
+/// the wrapper forks the job's command (under the bash wrapper this was
+/// replaced by, a kill that missed the pipe's reader as it was forked left
+/// it waiting on the pipe for good, its wrapper and watchdog gone). Each
+/// try kills a little later (0 to 19 ms after the start returns), across
+/// that fork. A miss is
 /// rare per try, so it tries many times; still, it can pass on a tree
 /// without the rounds (it cannot fail on one with them). The test below,
 /// whose job forks without pause, makes the miss likely.

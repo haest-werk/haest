@@ -1,18 +1,24 @@
 //! EXPERIMENTAL: the real workspace's detached jobs ([`Detach`]): a job a
 //! durable run starts, which outlives this process.
 //!
-//! The job runs under a small bash wrapper, in its own process group. The
-//! command's stdout and stderr go through a pipe to a `cat` that appends to
-//! the output file: a regular file would be cut short by a command that
-//! opens `/dev/stderr` itself (on Linux that reopens the file). The wrapper
-//! runs the command as `bash -c` does for any job; once it ends, the wrapper
-//! asks what the command left in its group (a `server &`) to stop (TERM),
-//! lets the pipe drain (a second at most), writes the exit code to the exit
-//! file, and kills the group: the job is over, so nothing of it runs on
-//! unseen. Beside the command it runs a watchdog that kills the group once
-//! the lease file stayed the same for the lease's time (a job whose
-//! conversation is never resumed does not run for good) and cuts the output
-//! file back once it grows past its cap.
+//! The job runs under the job wrapper ([`run_job_wrapper`]), a program the
+//! host names ([`JobWrapper`]; the `haest` command's own binary, as `haest
+//! __job`), in its own process group: one process, which never starts
+//! another once the job's command runs, so a full process table cannot
+//! stop its lease or its cap. A host that names none gets no detach. The
+//! wrapper runs the command as `bash -c` does for any job, its child, so it
+//! has the command's real exit status. The command's stdout and stderr go
+//! through a pipe to the wrapper's writer thread, which appends to the
+//! output file: a regular file would be cut short by a command that opens
+//! `/dev/stderr` itself (on Linux that reopens the file). Once the command
+//! ends, the wrapper asks what the command left in its group (a `server
+//! &`) to stop (TERM), lets the pipe drain (a second at most), writes the
+//! exit code to the exit file, and kills the group: the job is over, so
+//! nothing of it runs on unseen. Beside the command its watchdog thread
+//! looks once a second: it kills the group once the lease file stayed the
+//! same for the lease's time (a job whose conversation is never resumed
+//! does not run for good), and cuts the output file back once it grows
+//! past its cap.
 //!
 //! That cut writes its line (`[haest: ...]`) over the file's start, then
 //! cuts the file down to that line. What the job prints meanwhile lands
@@ -30,12 +36,13 @@
 //!
 //! A cut runs while the watchdog holds the lock dir beside the count
 //! (`cuts.lock`: one `mkdir` of it wins). Before the wrapper writes the
-//! exit file it takes the lock (two seconds at most), kills the watchdog
+//! exit file it takes the lock (two seconds at most), stops the watchdog
 //! and gives the lock back, so once the end is written no cut is under way,
 //! none begins, and the job's dir holds what it holds from then on. A cut
 //! that holds the lock past those two seconds (a disk that stalls) is the
-//! one exception: its `dd` may still run after the end is written, until
-//! the wrapper kills the group.
+//! one exception: its truncation may still run after the end is written,
+//! until the wrapper kills the group, and it adds no count byte after the
+//! end.
 //!
 //! A count byte the disk has no room for: without the first, no cut
 //! begins; without the last, the watchdog keeps the lock and adds it at its
@@ -46,17 +53,26 @@
 //! its size, but one whose offset is inside the file's line (or that the
 //! job printed past again) reads on from it.
 //!
-//! The wrapper, the watchdog and the `cat` outlive a TERM, HUP, INT, QUIT,
-//! USR1, USR2, PIPE or ALRM sent to the group (the command's `kill 0`, a
-//! supervisor's TERM): such a signal is the command's to answer, and the
-//! job still ends with its exit code and its lease. Any other signal sent to
-//! the group (KILL, which no process can catch, or one not named here) can
-//! end them with the command. Whoever writes the exit file first wins
-//! (`set -C`): the wrapper's code, the watchdog's `expired` or a kill's
-//! `killed`.
+//! The wrapper outlives a TERM, HUP, INT, QUIT, USR1, USR2, PIPE or ALRM
+//! sent to the group (the command's `kill 0`, a supervisor's TERM): such a
+//! signal is the command's to answer (it gets each at its default), and the
+//! job still ends with its exit code and its lease. Any other signal sent
+//! to the group (KILL, which no process can catch, or one not named here)
+//! can end it with the command. Whoever writes the exit file first wins
+//! (create-exclusive): the wrapper's code, the watchdog's `expired` or a
+//! kill's `killed`.
 //!
 //! Once a job has ended, its output file can be cut down to its end
 //! ([`Detach::cut`]): written whole beside it, then renamed over it.
+//!
+//! The files are a contract between versions: a wrapper started by an
+//! older haest runs on while a newer one takes its job on, and the two
+//! talk only through them. Their names and formats stay as they are: the
+//! exit file (`<code>`, `expired` or `killed`, and a newline, written
+//! create-exclusive), the lease file (any text; the watchdog compares its
+//! first line), the output file (appended to; cut back to the line above),
+//! the cut count file `cuts` (one byte as each cut begins, one once it is
+//! done) and its lock dir `cuts.lock`.
 
 use std::{
     io::{self, SeekFrom, Write},
@@ -74,93 +90,17 @@ use haest_core::{
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use super::{exec, process};
+use super::{
+    exec,
+    job::{Job, JobWrapper},
+    process,
+};
 
-/// The wrapper: `$1` the exit file, `$2` the lease file, `$3` the lease in
-/// seconds, `$4` the command, `$5` the output file, `$6` its cap in bytes,
-/// `$7` where the pipe's name goes while it opens, `$8` where its own tools
-/// are looked for first, `$9` the cut count file (its lock dir beside it,
-/// `$9.lock`), `$10` how many times it tries that lock, 0.05 s apart,
-/// before it writes the end anyway. Its stdout is the output file (appended), its stderr
-/// nothing: its own notices (bash's `Terminated` for a command a signal
-/// ended) are not the command's output.
-/// The watchdog looks every second; its tools, the writer's and the
-/// wrapper's come from the system's own dirs, then the job's PATH (a system
-/// that keeps them elsewhere, NixOS or Guix); the command keeps the job's
-/// PATH. Where no pipe can be made, the command writes to the file itself.
-const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9 lock_tries=${10}
-trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
-(
-  trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
-  PATH=$tools
-  last= idle=0 open=
-  printf -v note '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap"
-  while sleep 1; do
-    now=
-    read -r now < "$lease"
-    if [ "$now" != "$last" ]; then last=$now idle=0; else idle=$((idle + 1)); fi
-    if [ "$idle" -ge "$ttl" ]; then
-      (set -C; printf 'expired\n' > "$exit_file") 2>/dev/null
-      kill -KILL 0
-    fi
-    if [ -n "$open" ]; then
-      printf x >> "$cuts" && open= && rmdir "$cuts.lock"
-      continue
-    fi
-    size=$(wc -c < "$out")
-    if [ "${size:-0}" -gt "$cap" ] && mkdir "$cuts.lock"; then
-      if printf x >> "$cuts"; then
-        printf '%s' "$note" 1<> "$out"
-        dd if=/dev/null of="$out" bs=1 seek=${#note}
-        printf x >> "$cuts" || open=1
-      fi
-      [ -n "$open" ] || rmdir "$cuts.lock"
-    fi
-  done
-) </dev/null >/dev/null 2>&1 &
-watchdog=$!
-writer=
-PATH=$tools rm -f "$fifo"
-if PATH=$tools mkfifo -m 600 "$fifo" 2>/dev/null; then
-  ( trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM; PATH=$tools; exec cat < "$fifo" ) &
-  writer=$!
-  exec 3> "$fifo"
-  PATH=$tools rm -f "$fifo"
-  "$BASH" -c "$4" >&3 2>&3 3>&-
-  code=$?
-  exec 3>&-
-else
-  "$BASH" -c "$4" 2>&1
-  code=$?
-fi
-kill -TERM 0
-n=0
-while [ -n "$writer" ] && [ "$n" -lt 20 ] && kill -0 "$writer" 2>/dev/null; do
-  PATH=$tools sleep 0.05
-  n=$((n + 1))
-done
-n=0
-until PATH=$tools mkdir "$cuts.lock" 2>/dev/null || [ "$n" -ge "$lock_tries" ]; do
-  PATH=$tools sleep 0.05
-  n=$((n + 1))
-done
-kill -KILL "$watchdog" 2>/dev/null
-PATH=$tools rmdir "$cuts.lock" 2>/dev/null
-(set -C; printf '%s\n' "$code" > "$exit_file") 2>/dev/null
-kill -KILL 0
-"#;
+#[cfg(doc)]
+use super::job::run_job_wrapper;
 
 /// How big a job's output file grows before its watchdog cuts it back: 64 MB.
 pub(crate) const OUTPUT_CAP: u64 = 64 * 1024 * 1024;
-
-/// Where the wrapper looks for its own tools first: the system's dirs.
-pub(crate) const TOOL_DIRS: &str = "/bin:/usr/bin";
-
-/// How many times, 0.05 s apart (two seconds at most), the wrapper tries
-/// the cut lock after the command ends before it writes the job's end
-/// anyway: a cut holding the lock past that is the documented exception
-/// (its `dd` may still run until the wrapper kills the group).
-pub(crate) const LOCK_TRIES: u32 = 40;
 
 /// How long a kill waits for the job's process to be gone.
 const KILL_WAIT: Duration = Duration::from_secs(2);
@@ -170,13 +110,12 @@ const KILL_WAIT: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub(crate) struct RealDetach {
     pub(crate) env: ChildEnv,
+    /// The program each job runs under.
+    pub(crate) wrapper: JobWrapper,
     /// How big a job's output file grows before it is cut back (bytes).
     pub(crate) cap: u64,
-    /// Where the wrapper looks for its own tools first ([`TOOL_DIRS`]).
-    pub(crate) tool_dirs: String,
     /// How many times the wrapper tries the cut lock before writing the
-    /// job's end anyway ([`LOCK_TRIES`]); a test holding a cut sets more,
-    /// so its wait ends by event, not by clock.
+    /// job's end anyway ([`LOCK_TRIES`](super::job::LOCK_TRIES)).
     pub(crate) lock_tries: u32,
 }
 
@@ -229,30 +168,32 @@ impl Detach for RealDetach {
             }
         }
         std::fs::write(files.lease(), now_ms().to_string())?;
-        let out = std::fs::OpenOptions::new()
+        // There, empty, from the start: a reader finds no output, not none.
+        std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o600)
             .open(files.output())?;
         let bash = exec::which("bash", cwd, &self.env)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "bash: command not found"))?;
-        let mut cmd = tokio::process::Command::new(bash);
-        cmd.arg("-c")
-            .arg(WRAPPER)
-            .arg("haest-job")
-            .arg(files.exit())
-            .arg(files.lease())
-            .arg(lease.as_secs().max(1).to_string())
-            .arg(command)
-            .arg(files.output())
-            .arg(self.cap.to_string())
-            .arg(files.dir().join("pipe"))
-            .arg(&self.tool_dirs)
-            .arg(cut_count(files))
-            .arg(self.lock_tries.to_string())
+        let job = Job {
+            exit: files.exit(),
+            lease: files.lease(),
+            lease_looks: lease.as_secs().max(1),
+            command: command.into(),
+            output: files.output(),
+            cap: self.cap,
+            cuts: cut_count(files),
+            lock_tries: self.lock_tries,
+            bash,
+        };
+        let mut cmd = tokio::process::Command::new(&self.wrapper.program);
+        // Its own notices are not the command's output.
+        cmd.args(&self.wrapper.args)
+            .args(job.to_args())
             .current_dir(cwd)
             .stdin(Stdio::null())
-            .stdout(out)
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .env_clear()
             .envs(self.env.vars().iter().map(|(k, v)| (k, v)))

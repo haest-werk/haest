@@ -60,6 +60,8 @@ durable = ["dep:haest-durable"]
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }
+# testing: this test binary as a durable job's wrapper.
+haest-workspace = { workspace = true, features = ["testing"] }
 # rmcp: the session tests connect that server with McpHub::connect_transport.
 haest-mcp = { workspace = true, features = ["rmcp"] }
 # server: the session tests close a real MCP server over an in-memory duplex.

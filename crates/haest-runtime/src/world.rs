@@ -16,7 +16,9 @@ use haest_core::{
 use haest_mcp::{McpHub, McpServerConfig, McpTransport};
 use haest_settings::Settings;
 use haest_tools::{InboxRef, JobHub};
-use haest_workspace::{OpenSandboxError, RealFs, RealWorkspace, SandboxMounts, SandboxWorkspace};
+use haest_workspace::{
+    JobWrapper, OpenSandboxError, RealFs, RealWorkspace, SandboxMounts, SandboxWorkspace,
+};
 
 use crate::{RuntimeHooks, caps::sandbox_caps};
 
@@ -52,6 +54,8 @@ pub struct World {
     fs: FsRef,
     /// The environment of every process haest starts; None = it starts none.
     child_env: Option<ChildEnv>,
+    /// What a durable run's job runs under; None = no job detaches.
+    job_wrapper: Option<JobWrapper>,
 }
 
 impl World {
@@ -65,6 +69,7 @@ impl World {
         Self {
             fs: FsRef::new(RealFs),
             child_env: Some(child_env),
+            job_wrapper: None,
         }
     }
 
@@ -76,6 +81,19 @@ impl World {
         Self {
             fs: fs.into(),
             child_env: None,
+            job_wrapper: None,
+        }
+    }
+
+    /// EXPERIMENTAL: a durable run's background jobs detach from haest
+    /// and outlive it, each run under `wrapper`
+    /// ([`RealWorkspace::with_job_wrapper`]). Without it they run on pipes
+    /// and die with haest. Only the real workspace on the disk detaches.
+    #[must_use]
+    pub fn with_job_wrapper(self, wrapper: JobWrapper) -> Self {
+        Self {
+            job_wrapper: Some(wrapper),
+            ..self
         }
     }
 
@@ -227,7 +245,12 @@ pub(crate) async fn workspace_for(
     let ws = match (s.workspace, world.child_env_with(passed_env)) {
         (WorkspaceMode::Real, Some(env)) => {
             private_spill_dir(fs.as_ref(), spill).await?;
-            return Ok(RealWorkspace::new(env).into());
+            let real = RealWorkspace::new(env);
+            return Ok(match world.job_wrapper.clone() {
+                Some(wrapper) => real.with_job_wrapper(wrapper),
+                None => real,
+            }
+            .into());
         }
         (WorkspaceMode::Real, None) => return Err(WorkspaceError::RealNeedsDisk),
         (WorkspaceMode::Sandbox, None) => SandboxWorkspace::over(fs.clone()),
