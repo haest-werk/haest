@@ -10,7 +10,7 @@ use super::*;
 mod cap;
 mod gone;
 mod lease;
-mod sigchld;
+mod signals;
 mod squeeze;
 mod watchdog;
 
