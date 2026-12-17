@@ -31,7 +31,8 @@ thiserror = { workspace = true }
 
 [features]
 # `testing`: a test binary as the job wrapper, for the tests of a crate
-# that starts durable jobs over the real workspace.
+# that starts durable jobs over the real workspace. For `dev-dependencies`
+# only: like every `testing` module and feature in haest, outside semver.
 testing = []
 
 [dev-dependencies]

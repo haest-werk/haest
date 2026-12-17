@@ -1,9 +1,15 @@
 //! Which workspace, which processes, and what of the host's environment they get.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
-use haest_core::{Workspace, fs::MemFs, workspace::ExecOptions};
+use haest_core::{
+    Workspace,
+    fs::{MemFs, ensure_dir},
+    remedy::Remedies,
+    workspace::ExecOptions,
+};
 use haest_tools::NoInbox;
+use haest_workspace::RealWorkspace;
 
 use crate::testkit::{hooks, settings};
 

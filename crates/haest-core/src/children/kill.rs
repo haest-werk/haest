@@ -29,8 +29,11 @@ pub(crate) fn group_of(pid: u32) -> Option<libc::pid_t> {
 /// Elsewhere SIGKILL goes again until none of the group runs (a second at
 /// most), on a thread of its own, so the call returns after the first
 /// kill and blocks no async worker. Those rounds end with the process: one
-/// that exits at once keeps only the first kill. Where no thread can
-/// start, the rounds run in the call, so call it holding no lock.
+/// that exits at once keeps only the first kill, and so does a caller in
+/// the group it kills (a job's wrapper ending its own group), which the
+/// first SIGKILL ends: there, a member forking at that moment can escape.
+/// Where no thread can start, the rounds run in the call, so call it
+/// holding no lock.
 pub fn signal_group(pid: u32, sig: libc::c_int) {
     if let Some(pgid) = signal_once(pid, sig)
         && sig == libc::SIGKILL

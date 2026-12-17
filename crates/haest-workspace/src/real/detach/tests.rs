@@ -25,7 +25,6 @@ fn detach() -> RealDetach {
         env: env(),
         wrapper: crate::testing::own::wrapper(),
         cap: OUTPUT_CAP,
-        lock_tries: crate::real::job::LOCK_TRIES,
     }
 }
 

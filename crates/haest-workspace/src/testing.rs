@@ -1,5 +1,7 @@
 //! For the tests of a crate that starts durable jobs over the real
-//! workspace: the test binary itself as the job wrapper. A test binary has
+//! workspace: the test binary itself as the job wrapper. Not part of the
+//! API and not covered by semver, like every `testing` module in haest:
+//! for `dev-dependencies` only. A test binary has
 //! no `main` of its own to serve `run_job_wrapper` from, so the wrapper is
 //! the test binary running one test of its own, which serves it.
 //!

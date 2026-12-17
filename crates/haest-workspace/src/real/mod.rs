@@ -263,7 +263,6 @@ impl Workspace for RealWorkspace {
                 env: self.env.clone(),
                 wrapper,
                 cap: detach::OUTPUT_CAP,
-                lock_tries: job::LOCK_TRIES,
             })
         })
     }

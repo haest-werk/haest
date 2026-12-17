@@ -75,7 +75,7 @@
 //! done) and its lock dir `cuts.lock`.
 
 use std::{
-    io::{self, SeekFrom, Write},
+    io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Stdio,
@@ -88,11 +88,10 @@ use haest_core::{
     ChildEnv, now_ms,
     workspace::{Cuts, Detach, DetachedProcess, DetachedState, JobFiles},
 };
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use super::{
     exec,
-    job::{Job, JobWrapper},
+    job::{self, Job, JobWrapper},
     process,
 };
 
@@ -114,9 +113,6 @@ pub(crate) struct RealDetach {
     pub(crate) wrapper: JobWrapper,
     /// How big a job's output file grows before it is cut back (bytes).
     pub(crate) cap: u64,
-    /// How many times the wrapper tries the cut lock before writing the
-    /// job's end anyway ([`LOCK_TRIES`](super::job::LOCK_TRIES)).
-    pub(crate) lock_tries: u32,
 }
 
 /// How the exit file says the job ended; None while it says nothing (not
@@ -184,7 +180,7 @@ impl Detach for RealDetach {
             output: files.output(),
             cap: self.cap,
             cuts: cut_count(files),
-            lock_tries: self.lock_tries,
+            lock_tries: job::LOCK_TRIES,
             bash,
         };
         let mut cmd = tokio::process::Command::new(&self.wrapper.program);
@@ -260,38 +256,15 @@ impl Detach for RealDetach {
     }
 
     async fn read(&self, files: &JobFiles, from: u64, max: usize) -> io::Result<Vec<u8>> {
-        let mut file = match tokio::fs::File::open(files.output()).await {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e),
-        };
-        file.seek(SeekFrom::Start(from)).await?;
-        let mut bytes = Vec::new();
-        file.take(max as u64).read_to_end(&mut bytes).await?;
-        Ok(bytes)
+        read::read(files, from, max).await
     }
 
     async fn size(&self, files: &JobFiles) -> io::Result<u64> {
-        match tokio::fs::metadata(files.output()).await {
-            Ok(m) => Ok(m.len()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
-            Err(e) => Err(e),
-        }
+        read::size(files).await
     }
 
     async fn cuts(&self, files: &JobFiles) -> io::Result<Cuts> {
-        let marks = match tokio::fs::metadata(cut_count(files)).await {
-            Ok(m) => m.len(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
-            Err(e) => return Err(e),
-        };
-        // A cut a kill broke off never ends: once the end is written, it
-        // counts as not done.
-        Ok(if marks % 2 == 1 && ended(files).await.is_none() {
-            Cuts::UnderWay
-        } else {
-            Cuts::Settled(marks / 2)
-        })
+        read::cuts(files).await
     }
 
     async fn hold(&self, files: &JobFiles) -> io::Result<()> {
@@ -306,37 +279,10 @@ impl Detach for RealDetach {
     }
 
     async fn cut(&self, files: &JobFiles, from: u64, head: &[u8]) -> io::Result<u64> {
-        let mut old = tokio::fs::File::open(files.output()).await?;
-        old.seek(SeekFrom::Start(from)).await?;
-        // Written whole beside it, then renamed over it: a stop part way
-        // leaves the old file.
-        let part = files.dir().join("output.cut");
-        let mut new = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&part)
-            .await?;
-        let written = async {
-            new.write_all(head).await?;
-            let kept = tokio::io::copy(&mut old, &mut new).await?;
-            new.flush().await?;
-            io::Result::Ok(head.len() as u64 + kept)
-        }
-        .await;
-        let renamed = match written {
-            Ok(size) => tokio::fs::rename(&part, files.output())
-                .await
-                .map(|()| size),
-            Err(e) => Err(e),
-        };
-        if renamed.is_err() {
-            let _ = tokio::fs::remove_file(&part).await;
-        }
-        renamed
+        read::cut(files, from, head).await
     }
 }
 
+mod read;
 #[cfg(test)]
 mod tests;

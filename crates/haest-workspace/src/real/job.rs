@@ -53,7 +53,7 @@ pub(crate) use watchdog::{PANIC_MARK, WATCHDOG_FAILED};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct JobWrapper {
     pub(crate) program: PathBuf,
     pub(crate) args: Vec<OsString>,
