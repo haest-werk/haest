@@ -1,5 +1,5 @@
 {
-  "revision": 2,
+  "revision": 3,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -536,6 +536,46 @@
       "label": "Mistral",
       "models": [
         {
+          "spec": "openrouter:mistralai/mistral-5-nano",
+          "label": "Mistral 5 Nano",
+          "family": "mistralai",
+          "tier": "nano",
+          "generation": 5,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
+          "spec": "openrouter:mistralai/mistral-5-flash",
+          "label": "Mistral 5 Flash",
+          "family": "mistralai",
+          "tier": "flash",
+          "generation": 5,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
+            ]
+          }
+        },
+        {
           "spec": "openrouter:mistralai/mistral-large-4-0",
           "label": "Mistral Large 4",
           "family": "mistralai",
@@ -975,7 +1015,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 500000,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": false,
             "efforts": [
