@@ -1,5 +1,5 @@
 {
-  "revision": 3,
+  "revision": 4,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -1441,6 +1441,40 @@
             "minCacheableTokens": 1024,
             "ttl1h": false,
             "toolChanges": false
+          }
+        },
+        {
+          "spec": "mistral:mistral-5-flash",
+          "label": "Mistral -- Mistral 5 Flash",
+          "family": "mistralai",
+          "tier": "flash",
+          "generation": 5,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "pricing": {
+            "input": 0.21,
+            "cachedInput": 0.025,
+            "output": 0.6
+          }
+        },
+        {
+          "spec": "mistral:mistral-5-nano",
+          "label": "Mistral -- Mistral 5 Nano",
+          "family": "mistralai",
+          "tier": "nano",
+          "generation": 5,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "pricing": {
+            "input": 0.105,
+            "cachedInput": 0.0125,
+            "output": 0.3
           }
         },
         {

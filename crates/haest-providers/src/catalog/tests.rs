@@ -105,6 +105,28 @@ fn the_direct_paper_instruments_row_takes_images_cannot_stop_thinking_and_is_pri
     assert_eq!(priced.get("ultramarine-1-flash"), c.pricing(spec));
 }
 
+/// The direct Mistral 5 rows (2026-12-18) are priced at Mistral's list
+/// prices ($ per million: 0.21 in, 0.025 cached, 0.60 out for Flash; half
+/// that for Nano), so a run on them books a cost. A run on a row with no
+/// price books $0.
+#[test]
+fn the_direct_mistral_5_rows_are_priced_at_mistrals_list_prices() {
+    let c = Catalog::builtin();
+    let priced = c.provider_pricing("mistral");
+    for (id, input, cached, output) in [
+        ("mistral-5-flash", 0.21, 0.025, 0.6),
+        ("mistral-5-nano", 0.105, 0.0125, 0.3),
+    ] {
+        let p = priced.get(id).unwrap_or_else(|| panic!("{id} is unpriced"));
+        assert_eq!(
+            (p.input, p.cached_input, p.output),
+            (input, cached, output),
+            "{id}"
+        );
+        assert_eq!(c.pricing(&format!("mistral:{id}")), Some(p), "{id}");
+    }
+}
+
 /// Amazon's Ergo over OpenRouter takes text only, and Bedrock answers a request
 /// that turns its reasoning off with a 400 (measured 2026-12-06), so haest
 /// never sends one. claudewerk's daily model sweep copies OpenRouter's served

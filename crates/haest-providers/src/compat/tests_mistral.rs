@@ -56,6 +56,18 @@ fn the_mistral_body_has_no_stream_options_and_the_others_still_ask_for_usage() {
     }
 }
 
+// Mistral's reply carries no cost, so the built-in hands the catalog's prices
+// to the provider; without them a run on a `mistral:` row books $0.
+#[test]
+fn the_mistral_built_in_carries_the_catalogs_prices() {
+    let opts = mistral_options(&env()).unwrap();
+    let flash = opts
+        .pricing
+        .get("mistral-5-flash")
+        .expect("Flash is priced");
+    assert_eq!(flash.input, 0.21);
+}
+
 // A Mistral reasoning model streams `content` as chunks: `thinking` ones hold
 // the reasoning, `text` ones the answer. Read only as a string, the answer of
 // such a stream was lost whole.

@@ -61,6 +61,30 @@ none. See
 [examples/providers.json](examples/providers.json) for a local server and a
 gateway.
 
+#### Keeping requests in the EU
+
+Two routes, neither a haest setting of its own:
+
+- **OpenRouter's EU endpoint.** `OPENROUTER_BASE_URL=https://eu.openrouter.ai/api/v1`
+  sends every `openrouter:` model (and GenerateImage) to OpenRouter's EU
+  region. It is the whole provider, not one model, and OpenRouter charges
+  more there (about 10 to 37% over the global price for the Mistral models,
+  measured 2026-12-18). OpenRouter refuses it without a Business or
+  Enterprise plan: `403 Regional routing requires a Business or Enterprise
+  plan`.
+- **The model's own API.** `mistral:mistral-5-flash` and
+  `mistral:mistral-5-nano` go to `api.mistral.ai` with `MISTRAL_API_KEY`, no
+  OpenRouter in between. Once you have adopted the aliases (`haest models
+  aliases --adopt`) and set that key, `-m mistral-flash` starts on the direct
+  row, because `mistral` comes before `openrouter` in haest's provider order.
+  A conversation already on OpenRouter keeps a name there (the provider it
+  is on goes first); put `mistral` first in `provider_order` to change that.
+  Where Mistral processes the request is Mistral's to state: check its
+  terms before relying on it. Both models are Public Preview, and a
+  free-plan key gets `403 This model is not available in your subscription
+  tier` for them, so on a free plan leave `MISTRAL_API_KEY` unset and the
+  aliases stay on OpenRouter.
+
 Each of those names is looked for in four places, and the first one that is
 set answers. For `ANTHROPIC_API_KEY`:
 

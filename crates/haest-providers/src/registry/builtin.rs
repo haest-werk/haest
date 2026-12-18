@@ -158,8 +158,9 @@ pub(crate) fn paper_instruments_options(keys: &dyn KeySource) -> Result<CompatOp
 /// field it does not list and `stream_options` is not listed, hence
 /// [`CompatFlavor::Mistral`]. No effort levels are set: the API takes a
 /// top-level `reasoning_effort`, but which models accept one is not
-/// something the spec says. No model is bundled in the catalog, so none is
-/// priced and a run books no cost.
+/// something the spec says. The reply carries no cost, so the catalog's
+/// `mistral:` rows are the prices; a model with no row books no cost. Those
+/// rows are unmeasured: see the CHANGELOG entry that added them.
 pub(crate) fn mistral_options(keys: &dyn KeySource) -> Result<CompatOptions, ModelError> {
     let base_url = base_url(keys, "MISTRAL_BASE_URL", "mistral")?
         .unwrap_or_else(|| "https://api.mistral.ai/v1".into());
@@ -167,5 +168,6 @@ pub(crate) fn mistral_options(keys: &dyn KeySource) -> Result<CompatOptions, Mod
     let mut opts = CompatOptions::new("mistral", key);
     opts.flavor = CompatFlavor::Mistral;
     opts.base_url = Some(base_url);
+    opts.pricing = Catalog::builtin().provider_pricing("mistral");
     Ok(opts)
 }

@@ -14,6 +14,24 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-providers: the catalog's direct `mistral:` rows, `mistral:mistral-5-flash`
+  and `mistral:mistral-5-nano` (Mistral 5, Public Preview; 1M window, 256K
+  output, Mistral's list prices $0.21 / $0.60 and $0.105 / $0.30 per million
+  tokens), and the `mistral` provider now books their cost. With
+  `MISTRAL_API_KEY` set, an adopted `mistral`, `mistral-flash` or
+  `mistral-nano` alias starts on them before OpenRouter (a conversation
+  already on OpenRouter keeps its provider). The rows list no effort levels
+  and no output cap, so the catalog sets neither a `reasoning_effort` nor a
+  `max_tokens`: the API's accepted values are unmeasured, and a free-plan key
+  gets `403 This model is not available in your subscription tier` for both,
+  so the rows are checked against Mistral's model pages and OpenRouter's
+  listing, not a completed run (the ids resolve: the API says "not available
+  in your tier", not "not found").
+  `catalog/aliases.json` proposes `mistral` (Mistral 5 Flash),
+  `mistral-flash` and `mistral-nano`; `mistral-large` stays. The catalog is
+  revision 4. docs/environment.md says how to keep requests in the EU:
+  `OPENROUTER_BASE_URL=https://eu.openrouter.ai/api/v1` (OpenRouter's Business
+  or Enterprise plan; whole provider) or the direct rows.
 - haest-workspace (EXPERIMENTAL, detach): `JobWrapper`,
   `RealWorkspace::with_job_wrapper`, `run_job_wrapper` and
   `JobWrapperError` (opaque: its message says why): a durable run's
