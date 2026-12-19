@@ -1,5 +1,5 @@
 {
-  "revision": 5,
+  "revision": 6,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -712,6 +712,29 @@
       "label": "Meta",
       "models": [
         {
+          "spec": "openrouter:meta/muse-glimmer-1.5",
+          "label": "Muse Glimmer 1.5",
+          "family": "meta",
+          "tier": "glimmer",
+          "generation": 1.5,
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "nudgeTextEnd": true,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        },
+        {
           "spec": "openrouter:meta/muse-wonder",
           "label": "Muse Wonder",
           "family": "meta",
@@ -838,6 +861,29 @@
               "medium",
               "low",
               "minimal"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "label": "Prime Intellect",
+      "models": [
+        {
+          "spec": "openrouter:prime-intellect/intellect-4",
+          "label": "INTELLECT-4",
+          "family": "prime-intellect",
+          "generation": 4,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "high",
+              "low"
             ]
           }
         }
