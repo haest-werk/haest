@@ -1,5 +1,5 @@
 {
-  "revision": 4,
+  "revision": 5,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -395,6 +395,34 @@
       "label": "Google",
       "models": [
         {
+          "spec": "openrouter:google/gemini-helium",
+          "label": "Gemini Helium",
+          "family": "google",
+          "tier": "helium",
+          "input": [
+            "text",
+            "audio",
+            "file",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "xhigh",
+              "high",
+              "medium",
+              "low",
+              "minimal"
+            ]
+          },
+          "cache": {
+            "ttl1h": false,
+            "toolChanges": false
+          }
+        },
+        {
           "spec": "openrouter:google/gemini-4-argon",
           "label": "Gemini 4 Argon",
           "family": "google",
@@ -672,7 +700,7 @@
           "input": [
             "text"
           ],
-          "contextWindow": 1048568,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": true,
             "efforts": []
@@ -1015,7 +1043,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 1048576,
+          "contextWindow": 500000,
           "reasoning": {
             "mandatory": false,
             "efforts": [
