@@ -10,7 +10,11 @@
 //! - The first frame is `hello`: the session, its model, the process, and
 //!   the [`Access`](haest_wire::Access) the connection has.
 //! - Each request gets one `reply` with its `id`; a turn's reply comes when
-//!   the turn ends, with its stop reason.
+//!   that turn ends, its result how it ended, as its `turn_end` says it:
+//!   `{"stopReason": ..., "error": ...}` (`error` null for none), and
+//!   `limit` in `turn_end`'s shape (`{"setting": "max_turn_steps",
+//!   "value": 40}`) when a cap stopped it, absent otherwise. A haest before
+//!   0.12 sends no `limit`.
 //! - Stream frames come only as asked for: `events {after, follow}` replays
 //!   what the ring kept after `after` (a `gap` first if it lost some), then
 //!   the reply, then with `follow` every new frame.
