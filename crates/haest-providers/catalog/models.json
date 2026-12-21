@@ -1,5 +1,5 @@
 {
-  "revision": 7,
+  "revision": 8,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -43,6 +43,42 @@
           }
         },
         {
+          "spec": "openrouter:anthropic/claude-opus-5.6",
+          "label": "Claude Opus 5.6",
+          "family": "anthropic",
+          "tier": "opus",
+          "generation": 5.6,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "pricing": {
+            "input": 4,
+            "cachedInput": 0.2,
+            "output": 20,
+            "cacheWrite": 5,
+            "cacheWrite1h": 8
+          },
+          "cache": {
+            "minCacheableTokens": 512,
+            "ttl1h": true,
+            "prewarmMaxTokens": 1,
+            "toolChanges": false
+          }
+        },
+        {
           "spec": "openrouter:anthropic/claude-opus-5.5",
           "label": "Claude Opus 5.5",
           "family": "anthropic",
@@ -70,6 +106,42 @@
             "output": 20,
             "cacheWrite": 5,
             "cacheWrite1h": 8
+          },
+          "cache": {
+            "minCacheableTokens": 512,
+            "ttl1h": true,
+            "prewarmMaxTokens": 1,
+            "toolChanges": false
+          }
+        },
+        {
+          "spec": "openrouter:anthropic/claude-sonnet-5.6",
+          "label": "Claude Sonnet 5.6",
+          "family": "anthropic",
+          "tier": "sonnet",
+          "generation": 5.6,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "pricing": {
+            "input": 2,
+            "cachedInput": 0.1,
+            "output": 10,
+            "cacheWrite": 2.5,
+            "cacheWrite1h": 4
           },
           "cache": {
             "minCacheableTokens": 512,
@@ -995,7 +1067,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 770000,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": false,
             "efforts": [
@@ -1150,7 +1222,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -1310,6 +1382,33 @@
           }
         },
         {
+          "spec": "anthropic:claude-opus-5-6",
+          "label": "Claude Opus 5.6",
+          "family": "anthropic",
+          "tier": "opus",
+          "generation": 5.6,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "pricing": {
+            "input": 4,
+            "cachedInput": 0.2,
+            "output": 20,
+            "cacheWrite": 5,
+            "cacheWrite1h": 8
+          },
+          "cache": {
+            "minCacheableTokens": 512,
+            "ttl1h": true,
+            "prewarmMaxTokens": 0,
+            "toolChanges": true
+          }
+        },
+        {
           "spec": "anthropic:claude-opus-5-5",
           "label": "Anthropic -- Claude Opus 5.5",
           "family": "anthropic",
@@ -1328,6 +1427,33 @@
             "output": 20,
             "cacheWrite": 5,
             "cacheWrite1h": 8
+          },
+          "cache": {
+            "minCacheableTokens": 512,
+            "ttl1h": true,
+            "prewarmMaxTokens": 0,
+            "toolChanges": true
+          }
+        },
+        {
+          "spec": "anthropic:claude-sonnet-5-6",
+          "label": "Claude Sonnet 5.6",
+          "family": "anthropic",
+          "tier": "sonnet",
+          "generation": 5.6,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "pricing": {
+            "input": 2,
+            "cachedInput": 0.1,
+            "output": 10,
+            "cacheWrite": 2.5,
+            "cacheWrite1h": 4
           },
           "cache": {
             "minCacheableTokens": 512,
