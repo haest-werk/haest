@@ -10,6 +10,7 @@ mod hear;
 mod outside;
 mod polls;
 mod run;
+mod said;
 mod sources;
 mod state;
 mod watch;
@@ -24,6 +25,7 @@ pub use effect::{
     Answer, Effect, Entry, ExitStatus, Notice, Outcome, Over, SourceId, StepEnd, StepRef, What,
     Work,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sources::MINUTE;
 pub use state::Saved;
@@ -73,7 +75,7 @@ pub struct Engine {
 }
 
 /// An entry of the log, and how often it came in a row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Logged {
     /// The entry; its time is that of the last one.
@@ -160,6 +162,13 @@ pub enum RunError {
         /// The rule.
         rule: String,
     },
+    /// Its last run went well, or the rule is another one since.
+    #[error("`{rule}` has no failed run to do again")]
+    #[non_exhaustive]
+    NothingToRerun {
+        /// The rule.
+        rule: String,
+    },
     /// An input of another type.
     #[error("the input `{input}` is of another type")]
     #[non_exhaustive]
@@ -170,7 +179,7 @@ pub enum RunError {
 }
 
 /// Where a rule stands.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Status {
     /// Whether it is paused.

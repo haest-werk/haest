@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::watch::join;
 use super::{Outcome, StepEnd};
-use crate::{Host, Rule, RuleError, condition::JobStatus, rule::Action};
+use crate::{Host, Rule, RuleError, Zone, condition::JobStatus, rule::Action};
 
 /// The most of a text an event or a step's output keeps, in bytes.
 pub(super) const MAX_TEXT: usize = 64 * 1024;
@@ -42,6 +42,8 @@ impl Saved {
             run.steps.resize_with(own.steps.len(), Default::default);
             cut_off.extend(run.cut_off(own));
         }
+        let steps = rule.steps.len();
+        state.unwell.take_if(|run| run.steps.len() != steps);
         Ok((rule, state, cut_off))
     }
 
@@ -78,6 +80,33 @@ pub(super) struct State {
     /// The events that wait for a run of the group to end.
     pub(super) waiting: VecDeque<Event>,
     pub(super) running: Vec<Run>,
+    /// The last run that ended, when it did not go well, to run again.
+    pub(super) unwell: Option<Box<Run>>,
+    pub(super) spent: Spent,
+}
+
+/// What a rule's steps cost, on the day of this machine's clock they did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Spent {
+    day: Option<chrono::NaiveDate>,
+    usd: f64,
+}
+
+impl Spent {
+    pub(super) fn today(&self, now: u64) -> f64 {
+        if self.day == Zone::local().day(now) {
+            self.usd
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn add(&mut self, now: u64, usd: f64) {
+        let usd = self.today(now) + usd;
+        let day = Zone::local().day(now);
+        *self = Self { day, usd };
+    }
 }
 
 /// One trigger's state.
@@ -132,6 +161,9 @@ pub(super) struct Event {
     pub(super) by_hand: bool,
     /// The rules whose runs led to it.
     pub(super) chain: Vec<String>,
+    /// For a run that goes on from an earlier one: how its steps stand.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) steps: Vec<StepState>,
     /// It has not been noted yet that it waits.
     #[serde(skip)]
     pub(super) fresh: bool,
@@ -314,6 +346,25 @@ impl Run {
         let failed = |outcome| matches!(outcome, Outcome::Failure);
         matches!(&self.steps[at], StepState::Ended { outcome, .. } if failed(*outcome))
             && !rule.steps[at].continue_on_error
+    }
+
+    /// The event of this run, for one that goes on from its first step that
+    /// did not go well, or from the first of `all`.
+    pub(super) fn again(mut self, rule: &Rule, all: bool) -> Event {
+        let well = |at: &usize| match &self.steps[*at] {
+            StepState::Ended { outcome, .. } => {
+                !self.spoiled_by(rule, *at) && !(self.cancelled && *outcome == Outcome::Cancelled)
+            }
+            _ => false,
+        };
+        let done = (0..self.steps.len()).take_while(well).count();
+        self.steps.truncate(if all { 0 } else { done });
+        Event {
+            steps: self.steps,
+            by_hand: true,
+            fresh: true,
+            ..self.event
+        }
     }
 
     pub(super) fn end(&mut self, at: usize, outcome: Outcome, outputs: Map<String, Value>) {

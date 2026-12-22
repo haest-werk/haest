@@ -1,8 +1,12 @@
 //! The engine on tokio: it looks at the clock, runs the commands, and has
 //! the program do its own steps.
 
+mod digest;
 mod process;
 mod program;
+mod rehearse;
+mod secrets;
+mod store;
 mod watch;
 
 use std::{
@@ -17,8 +21,11 @@ use std::{
 };
 
 pub use process::run_process;
+use program::Said;
 pub use program::{Lines, Program, StepRun};
+pub use rehearse::rehearse;
 use serde_json::{Map, Value, json};
+pub use store::{Kept, Store};
 use tokio::{
     runtime::Handle,
     sync::Notify,
@@ -244,6 +251,17 @@ impl<P: Program> Runner<P> {
             .try_with(|engine, now| engine.run(now, name, inputs))
     }
 
+    /// Do the last run of a rule again, when it did not go well
+    /// ([`Engine::rerun`]).
+    ///
+    /// # Errors
+    ///
+    /// The rule is not there or has stopped, or there is no such run.
+    pub fn rerun(&self, name: &str, all: bool) -> Result<(), RunError> {
+        self.inner()
+            .try_with(|engine, now| engine.rerun(now, name, all))
+    }
+
     /// Stop the runs of a rule, all or the one with this number.
     pub fn cancel(&self, name: &str, run: Option<u64>) {
         self.inner()
@@ -408,17 +426,32 @@ impl<P: Program> Inner<P> {
                         Vec::new()
                     });
                     match work {
-                        Work::Run { script, env } => {
+                        Work::Run {
+                            script,
+                            env,
+                            secrets,
+                        } => {
+                            let secrets = match secrets::find(&runner.program, secrets).await {
+                                Ok(secrets) => secrets,
+                                Err(why) => return StepEnd::failed(why, Map::new()),
+                            };
                             let mut command = Command::new(script);
                             (command.env, command.input) = (env, Some(input));
-                            end_of(runner.program.run(command, None).await)
+                            command.env.extend(secrets.iter().cloned());
+                            let answer = runner.program.run(command, None).await;
+                            end_of(answer.map(|answer| secrets::hidden(answer, &secrets)))
                         }
                         Work::Uses { kind, with } => {
                             let led = chain.clone();
-                            let send = move |kind: String, payload| {
+                            let of = rule.clone();
+                            let say = move |said| {
                                 if let Some(this) = this.upgrade() {
-                                    let chain = chain.clone();
-                                    this.with(|e, now| e.dispatch(now, kind, payload, chain));
+                                    this.with(|engine, now| match said {
+                                        Said::Event(kind, payload) => {
+                                            engine.dispatch(now, kind, payload, chain.clone())
+                                        }
+                                        Said::Spent(usd) => engine.spent(now, &of, usd),
+                                    });
                                 }
                             };
                             let step = StepRun {
@@ -428,7 +461,7 @@ impl<P: Program> Inner<P> {
                                 with,
                                 input,
                                 chain: led,
-                                send: Arc::new(send),
+                                say: Arc::new(say),
                             };
                             runner.program.step(step).await
                         }
@@ -529,13 +562,15 @@ fn end_of(answer: io::Result<Answer>) -> StepEnd {
     if answer.exit_code == 0 {
         return StepEnd::ok(outputs);
     }
-    let last = answer
-        .stderr
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty());
-    let why = last.map_or_else(String::new, |line| format!(": {line}"));
-    StepEnd::failed(format!("exit code {}{why}", answer.exit_code), outputs)
+    StepEnd::failed(why(&answer), outputs)
+}
+
+/// Why a command failed: its exit code, and the last it said of it.
+fn why(answer: &Answer) -> String {
+    let mut lines = answer.stderr.lines().rev();
+    let last = lines.find(|line| !line.trim().is_empty());
+    let last = last.map_or_else(String::new, |line| format!(": {line}"));
+    format!("exit code {}{last}", answer.exit_code)
 }
 
 #[cfg(all(test, unix))]

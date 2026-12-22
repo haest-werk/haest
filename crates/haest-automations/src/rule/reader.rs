@@ -214,6 +214,16 @@ impl<'h> Reader<'h> {
         }
     }
 
+    /// Dollars.
+    pub(super) fn usd(&mut self, at: &At<'_>) -> Option<f64> {
+        let what = "an amount of dollars above 0, written here";
+        let read = self.word(at, what)?.trim_start_matches('$').parse();
+        match read {
+            Ok(usd) if f64::is_finite(usd) && usd > 0.0 => Some(usd),
+            _ => self.expected(at, what),
+        }
+    }
+
     pub(super) fn duration(&mut self, at: &At<'_>) -> Option<Duration> {
         let what = "a length of time, as `30s`, `5m` or `1h30m`";
         let text = self.word(at, what)?;

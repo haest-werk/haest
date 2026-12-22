@@ -1,11 +1,11 @@
 //! `/automations`: list the rules, read one and its log, pause it, run it
-//! by hand, end it.
+//! by hand or again, end it.
 
 use super::{Automations, inputs, text};
 use crate::{Runtime, Ui};
 
 /// What `/automations` says of how it is used.
-const USAGE: &str = "Usage: /automations (list), or with a name: show, log, pause, resume, run [input=value ...], stop; /automations stop all.";
+const USAGE: &str = "Usage: /automations (list), or with a name: show, log, pause, resume, run [input=value ...], rerun [all], stop; /automations stop all.";
 
 /// `/automations <args>` on `rt`.
 pub(crate) fn automations_command<U: Ui>(rt: &Runtime<U>, args: &str) {
@@ -45,6 +45,12 @@ pub(crate) fn automations_command<U: Ui>(rt: &Runtime<U>, args: &str) {
                 Err(e) => Err(format!("Not run: {e}.")),
             },
         },
+        ["rerun", name, all @ ..] if matches!(all, [] | ["all"]) => {
+            match automations.runner.rerun(name, !all.is_empty()) {
+                Ok(()) => Ok(format!("Automation {name} does its last run again.")),
+                Err(e) => Err(format!("Not run: {e}.")),
+            }
+        }
         _ => Err(USAGE.to_string()),
     };
     match said {
@@ -69,7 +75,7 @@ pub(super) fn listed(automations: &Automations) -> String {
             let about = rule
                 .description()
                 .map_or_else(String::new, |about| format!(": {}", text::cut(about, 100)));
-            format!("- {} ({}){about}", rule.name(), text::standing(status, now))
+            format!("- {} ({}){about}", rule.name(), status.at(now))
         })
         .collect();
     format!("Automations:\n{}", lines.join("\n"))
@@ -81,7 +87,7 @@ pub(super) fn about(automations: &Automations, name: &str, lines: usize) -> Resu
     let (rule, status) = (automations.get(name)).ok_or_else(|| none(automations, name))?;
     let log = automations.log(name);
     let from = log.len().saturating_sub(lines);
-    let log: Vec<_> = log[from..].iter().map(text::logged).collect();
+    let log: Vec<_> = log[from..].iter().map(ToString::to_string).collect();
     let log = if log.is_empty() {
         "It heard nothing yet.".into()
     } else {
@@ -89,7 +95,7 @@ pub(super) fn about(automations: &Automations, name: &str, lines: usize) -> Resu
     };
     Ok(format!(
         "{name}: {}\n\n{}\n{log}",
-        text::standing(&status, automations.now()),
+        status.at(automations.now()),
         rule.to_yaml(),
     ))
 }

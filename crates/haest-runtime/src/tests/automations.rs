@@ -185,6 +185,28 @@ async fn a_rule_s_commands_hand_on_what_they_found() {
     rt.shut_down().await;
 }
 
+/// Once what broke is right again, the human does the run again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_failed_is_done_again_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = json!({
+        "name": "ship",
+        "on": "workflow_dispatch",
+        "steps": [{ "run": "echo x >> tried" }, { "run": "test -e ready" }],
+    });
+    let (mut rt, _, _) = made(settings(dir.path()), rule, &[]).await;
+    let none = typed(&mut rt, "/automations rerun ship").await;
+    assert!(none.contains("Not run"), "{none}");
+    typed(&mut rt, "/automations run ship").await;
+    logged(&mut rt, "ship", "run 1 ended: failure").await;
+    std::fs::write(dir.path().join("ready"), "").unwrap();
+    typed(&mut rt, "/automations rerun ship").await;
+    logged(&mut rt, "ship", "run 2 ended: success").await;
+    let tried = std::fs::read_to_string(dir.path().join("tried")).unwrap();
+    assert_eq!(tried, "x\n", "it goes on from the step that failed");
+    rt.shut_down().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_the_human_refuses_arms_nothing() {
     let dir = tempfile::tempdir().unwrap();

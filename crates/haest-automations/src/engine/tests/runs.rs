@@ -219,3 +219,89 @@ fn an_early_end_stops_what_runs_beside_it() {
     assert!(world.steps.is_empty(), "nor does a restart go on with it");
     assert_eq!(world.conclusions("x"), [Outcome::Success]);
 }
+
+const THREE: &str = "\
+name: x
+on: repository_dispatch
+steps:
+  - id: a
+    run: a
+  - run: b
+    env: { A: '${{ steps.a.outputs.n }}', WHY: '${{ event.type }}' }
+  - run: c
+    if: failure()
+";
+
+/// `rerun`: from the step that failed, with what the ones before it gave.
+#[test]
+fn a_failed_run_goes_on_where_it_failed() {
+    let mut world = World::new(&[THREE]);
+    assert!(world.rerun(false).is_err(), "nothing ran yet");
+    world.send("why");
+    let gave = || StepEnd::ok(Map::from_iter([("n".into(), json!(7))]));
+    world.end_with(gave());
+    world.end(false);
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Failure]);
+
+    world.crash();
+    world.rerun(false).unwrap();
+    assert_eq!(world.going(), ["b"]);
+    let Work::Run { env, .. } = &world.steps[0].1.0 else {
+        panic!("a command")
+    };
+    let env: Vec<_> = env.iter().map(|(_, value)| value.as_str()).collect();
+    assert_eq!(env, ["7", "why"]);
+    assert!(world.rerun(false).is_err(), "it goes already");
+    world.end(false);
+    assert_eq!(world.going(), ["c"], "a step for a failure runs again too");
+    world.end(true);
+
+    world.rerun(true).unwrap();
+    assert_eq!(world.going(), ["a"]);
+    world.end_with(gave());
+    world.end(true);
+    assert!(world.rerun(false).is_err(), "it went well");
+}
+
+/// The steps before it are those of another rule now.
+#[test]
+fn a_run_of_another_version_is_not_done_again() {
+    let mut world = World::new(&[THREE]);
+    world.send("why");
+    world.end(false);
+    world.end(true);
+    let changed = world
+        .engine
+        .add(world.now, rule(&THREE.replace("run: b", "run: d")));
+    world.take(changed);
+    assert!(world.rerun(false).is_err());
+}
+
+/// `max-daily-usd`.
+#[test]
+fn a_rule_that_cost_enough_today_begins_no_more_dear_steps() {
+    let dear = "name: x\non: repository_dispatch\nsteps:\n  - uses: dear\n    with: { max-daily-usd: 0.5 }\n";
+    let mut world = World::new(&[dear]);
+    for (cost, ends) in [
+        (0.3, Outcome::Success),
+        (0.3, Outcome::Success),
+        (0.0, Outcome::Failure),
+    ] {
+        world.send("go");
+        let effects = world.engine.spent(world.now, "x", cost);
+        world.take(effects);
+        if ends == Outcome::Success {
+            let Work::Uses { with, .. } = &world.steps[0].1.0 else {
+                panic!("a step of the program's")
+            };
+            assert!(with.is_empty(), "the engine keeps to it: {with:?}");
+            world.end(true);
+        }
+        assert_eq!(world.conclusions("x").last(), Some(&ends));
+        world.crash();
+    }
+    world.pass(24 * HOUR);
+    world.send("go");
+    assert_eq!(world.going(), ["dear"], "another day");
+}

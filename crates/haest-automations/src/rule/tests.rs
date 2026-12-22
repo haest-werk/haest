@@ -714,3 +714,50 @@ fn a_choice_of_a_step_is_written_in_the_rule() {
     let wrong = read("'${{ event.trigger }}'").unwrap_err().to_string();
     assert!(wrong.contains("written here"), "{wrong}");
 }
+
+/// What a rule may cost is written out in it, and the step never sees it.
+#[test]
+fn what_a_rule_may_cost_is_an_amount() {
+    let host = Host::new().step("dear", StepKind::new().spends());
+    let read = |with: &str| {
+        let yaml = with_steps(&format!("  - uses: dear\n    with: {{ {with} }}\n"));
+        Rule::from_yaml(&yaml, &host)
+    };
+    for good in ["max-daily-usd: 0.5", "max-daily-usd: '$0.5'"] {
+        let rule = read(good).unwrap();
+        let Action::Uses { with, most_usd, .. } = &rule.steps[0].action else {
+            panic!("a uses step")
+        };
+        assert_eq!((with.len(), *most_usd), (0, Some(0.5)));
+    }
+    for bad in ["0", "-1", "nan", "inf", "much", "'${{ event.at }}'"] {
+        assert!(read(&format!("max-daily-usd: {bad}")).is_err(), "{bad}");
+    }
+}
+
+/// `secrets`: a command each, for the `env` of a `run` step and nothing else.
+#[test]
+fn a_secret_stands_in_an_env_and_its_command_is_approved() {
+    let with = |env: &str| {
+        format!(
+            "name: x\non: workflow_dispatch\nsecrets: {{ KEY: print-key }}\nenv: {{ {env} }}\nsteps:\n  - run: a\n    env: {{ MINE: \"${{{{ secrets.KEY }}}}\" }}\n"
+        )
+    };
+    let read = rule(&with("OTHER: 1"));
+    let commands: Vec<_> = read.commands().collect();
+    assert_eq!(commands[0].script.run, "print-key");
+    let env = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(
+        commands[1].env,
+        [env("OTHER", "1"), env("MINE", "${{ secrets.KEY }}")]
+    );
+    assert_eq!(rule(read.to_yaml()), read);
+
+    for wrong in ["A: '${{ secrets.KEI }}'", "PATH: '${{ secrets.KEY }}'"] {
+        one_wrong(&with(wrong));
+    }
+    let step = "  - uses: notify\n    with: { text: '${{ secrets.KEY }}' }\n";
+    one_wrong(&with("A: 1").replace("  - run: a\n", &format!("{step}  - run: a\n")));
+    let none = Rule::from_yaml(&with("A: 1"), &host().without_secrets()).unwrap_err();
+    assert!(none.to_string().contains("$(command)"), "{none}");
+}

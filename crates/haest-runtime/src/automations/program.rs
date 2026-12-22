@@ -4,6 +4,7 @@
 use std::{
     collections::HashMap,
     io,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
@@ -18,8 +19,7 @@ use haest_core::{
 };
 use haest_mods::PlanMod;
 use haest_tools::{Job, JobHub, JobStatus};
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
 use tokio::sync::watch;
 
 use super::{
@@ -45,13 +45,6 @@ type Turn = Option<(f64, Instant)>;
 
 /// The rules whose runs led to something, by its name.
 pub(super) type Chains = HashMap<String, Vec<String>>;
-
-/// What a rule's steps cost, on the day (local) they did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct Spent {
-    day: Option<chrono::NaiveDate>,
-    usd: f64,
-}
 
 /// What of the conversation the rules reach.
 pub(crate) struct Parts {
@@ -90,7 +83,6 @@ pub(crate) struct Glue {
     agents: Mutex<HashMap<String, (String, Vec<String>)>>,
     /// Something about a rule is another than it was.
     changed: watch::Sender<()>,
-    pub(super) spent: Mutex<HashMap<String, Spent>>,
 }
 
 impl Glue {
@@ -106,7 +98,6 @@ impl Glue {
             own_programs: Mutex::default(),
             agents: Mutex::default(),
             changed: watch::Sender::default(),
-            spent: Mutex::default(),
         }
     }
 
@@ -115,9 +106,9 @@ impl Glue {
         let _ = self.runner.set(runner);
     }
 
-    /// `watch` with its paths taken from where the conversation works.
-    pub(super) fn here(&self, watch: Watch) -> Watch {
-        watch.within(&self.parts.hooks.settings().cwd)
+    /// Where the conversation works.
+    pub(super) fn cwd(&self) -> PathBuf {
+        self.parts.hooks.settings().cwd.clone()
     }
 
     /// What of haest its rules may use.
@@ -260,26 +251,12 @@ impl Glue {
         rule.description().map(str::to_string)
     }
 
-    /// What the steps of `rule` cost today, with `more` added.
-    pub(super) fn spend(&self, rule: &str, more: f64) -> f64 {
-        let now = i64::try_from(self.now()).unwrap_or(i64::MAX);
-        let day = chrono::DateTime::from_timestamp_millis(now)
-            .map(|at| at.with_timezone(&chrono::Local).date_naive());
-        let mut all = locked(&self.spent);
-        let spent = all.entry(rule.to_string()).or_default();
-        if spent.day != day {
-            *spent = Spent { day, usd: 0.0 };
-        }
-        spent.usd += more;
-        spent.usd
-    }
-
     /// Wake main with the step's prompt and wait until a turn that read it is
     /// over: what fires meanwhile is made one, and waits its turn (E33). A
     /// run that is stopped before then takes its prompt back.
     async fn prompt(&self, step: &StepRun) -> Result<(), String> {
         let gone = || "no turn of the conversation read it".to_string();
-        self.affords(step)?;
+        self.affords()?;
         locked(&self.prompts).insert(step.rule.clone(), step.chain.clone());
         let about = self.about(&step.rule);
         let letter = self
@@ -287,28 +264,13 @@ impl Glue {
             .inbox
             .follow(&step.rule, text::fired(step, about.as_deref()));
         let cost = letter.read().await.ok_or_else(gone)?;
-        self.spend(&step.rule, cost);
+        step.spent(cost);
         Ok(())
     }
 }
 
 pub(super) fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// `max-daily-usd`, when the step has one.
-pub(super) fn most_usd(with: &Map<String, Value>) -> Result<Option<f64>, String> {
-    let Some(most) = with.get("max-daily-usd") else {
-        return Ok(None);
-    };
-    let read = match most {
-        Value::String(text) => text.trim_start_matches('$').parse().ok(),
-        other => other.as_f64(),
-    };
-    match read.filter(|usd: &f64| usd.is_finite() && *usd > 0.0) {
-        Some(usd) => Ok(Some(usd)),
-        None => Err(format!("`max-daily-usd` is an amount above 0, not {most}")),
-    }
 }
 
 /// How a job that ended did.
@@ -342,7 +304,7 @@ impl Program for Glue {
     /// environment and its shell.
     async fn run(&self, command: Command, lines: Option<Lines>) -> io::Result<Answer> {
         self.may_run().map_err(io::Error::other)?;
-        let opts = ExecOptions::new(self.parts.hooks.settings().cwd.clone(), LONGEST);
+        let opts = ExecOptions::new(self.cwd(), LONGEST);
         let _stops_with_this = opts.cancel.clone().drop_guard();
         let (shell, line) = (&self.parts.workspace, shell::line(&command));
         let Some(lines) = lines else {
@@ -371,7 +333,7 @@ impl Program for Glue {
     }
 
     async fn watch(&self, watch: Watch, news: News) -> io::Result<()> {
-        run_watch(self.here(watch), news).await
+        run_watch(watch.within(&self.cwd()), news).await
     }
 
     /// A prompt waits for the turn that runs to end (E32); what may change
@@ -396,8 +358,7 @@ impl Program for Glue {
 
     fn save(&self, saved: &Saved) {
         if let Some(records) = &self.records {
-            let spent = locked(&self.spent).get(saved.name()).copied();
-            records.kept(saved, spent.unwrap_or_default());
+            records.kept(saved);
         }
         self.changed.send_replace(());
     }

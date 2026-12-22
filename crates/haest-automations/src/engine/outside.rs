@@ -2,7 +2,11 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Effect, Engine, Inner, RunError, hear::MAX_WAITING, state::capped};
+use super::{
+    Armed, Effect, Engine, Inner, RunError,
+    hear::MAX_WAITING,
+    state::{Event, capped},
+};
 use crate::rule::Trigger;
 
 impl Engine {
@@ -44,6 +48,58 @@ impl Engine {
         self.finish(now)
     }
 
+    /// The steps of the rule `name` cost `usd` more: what
+    /// [`max-daily-usd`](crate::StepKind::spends) is held against.
+    pub fn spent(&mut self, now: u64, name: &str, usd: f64) -> Vec<Effect> {
+        if let Some(armed) = self.rules.get_mut(name).filter(|_| usd > 0.0) {
+            armed.state.spent.add(now, usd);
+            armed.dirty = true;
+        }
+        self.finish(now)
+    }
+
+    /// Do the last run of a rule again, a paused one's too, for the same
+    /// event: when it did not go well, and the rule is the same since. It goes
+    /// on from the first step that failed or was stopped, and reads what
+    /// those before it gave; with `all` it does every step.
+    ///
+    /// # Errors
+    ///
+    /// The rule is not there or has stopped, or there is no such run.
+    pub fn rerun(&mut self, now: u64, name: &str, all: bool) -> Result<Vec<Effect>, RunError> {
+        let armed = self.by_hand(name)?;
+        let run = (armed.state.unwell.take())
+            .ok_or_else(|| RunError::NothingToRerun { rule: name.into() })?;
+        let event = Event {
+            at: now,
+            ..run.again(&armed.rule, all)
+        };
+        self.queue_by_hand(now, name, event);
+        Ok(self.finish(now))
+    }
+
+    /// The rule `name`, when one more run of it may wait.
+    fn by_hand(&mut self, name: &str) -> Result<&mut Armed, RunError> {
+        let rule = || name.to_string();
+        let armed = self.rules.get_mut(name);
+        let armed = armed.ok_or_else(|| RunError::NoRule { rule: rule() })?;
+        if armed.state.stopped {
+            return Err(RunError::Stopped { rule: rule() });
+        }
+        if armed.state.waiting.len() >= MAX_WAITING {
+            return Err(RunError::Full { rule: rule() });
+        }
+        Ok(armed)
+    }
+
+    fn queue_by_hand(&mut self, now: u64, name: &str, event: Event) {
+        if let Some(armed) = self.rules.get_mut(name)
+            && let Some(what) = armed.queue(now, event)
+        {
+            armed.note(now, &mut self.out, what);
+        }
+    }
+
     /// Run a rule by hand, a paused one too: its conditions and limits are
     /// not asked. A text is read as the type its input has.
     ///
@@ -57,9 +113,7 @@ impl Engine {
         name: &str,
         inputs: &Map<String, Value>,
     ) -> Result<Vec<Effect>, RunError> {
-        let armed = (self.rules.get_mut(name)).ok_or_else(|| RunError::NoRule {
-            rule: name.to_string(),
-        })?;
+        let armed = self.by_hand(name)?;
         let rule = armed.rule.clone();
         let by_hand = rule.on.triggers.iter().enumerate();
         let (at, known) = by_hand
@@ -71,12 +125,6 @@ impl Engine {
             .ok_or_else(|| RunError::NotByHand {
                 rule: name.to_string(),
             })?;
-        if armed.state.stopped {
-            return Err(RunError::Stopped { rule: name.into() });
-        }
-        if armed.state.waiting.len() >= MAX_WAITING {
-            return Err(RunError::Full { rule: name.into() });
-        }
         let mut event = armed.event(now, at, Vec::new());
         event.by_hand = true;
         for (input, value) in inputs {
@@ -105,9 +153,7 @@ impl Engine {
             });
         }
         (event.data).insert("inputs".into(), event.inputs.clone().into());
-        if let Some(what) = armed.queue(now, event) {
-            armed.note(now, &mut self.out, what);
-        }
+        self.queue_by_hand(now, name, event);
         Ok(self.finish(now))
     }
 

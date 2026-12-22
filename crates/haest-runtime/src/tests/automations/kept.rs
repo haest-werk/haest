@@ -119,6 +119,6 @@ async fn a_resume_knows_what_a_rule_cost_today() {
     let (mut rt, _) = resumed(durable(dir.path()), id, false).await;
     typed(&mut rt, "/automations run dear").await;
     let log = logged(&mut rt, "dear", "run 2 ended").await;
-    assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+    assert!(log.contains("`max-daily-usd` lets this step"), "{log}");
     rt.shut_down().await;
 }

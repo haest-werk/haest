@@ -22,12 +22,11 @@ mod skill;
 mod steps;
 mod text;
 mod tools;
-mod trial;
 
 use std::{collections::BTreeMap, time::Duration};
 
 use haest_automations::{
-    Host, Logged, Rule, RuleError, RunError, Runner, Status, StepKind, TriggerKind,
+    Host, Logged, Rule, RuleError, RunError, Runner, Status, StepKind, TriggerKind, rehearse,
 };
 use haest_core::error::BoxError;
 use serde_json::{Map, Value};
@@ -80,10 +79,10 @@ impl Part {
 fn host(parts: &[Part]) -> Host {
     // The model obeys it, so it is the rule's own text; what the rule read
     // goes along as data.
-    let prompt = StepKind::new()
-        .needs_written("prompt")
-        .takes("max-daily-usd");
+    let prompt = StepKind::new().needs_written("prompt").spends();
     let host = Host::new()
+        // The shell's line has the environment in it, for `ps` to show.
+        .without_secrets()
         // Sent again after a crash: a prompt read twice does less harm than
         // one lost.
         .step(PROMPT, prompt.ends_job().costs().repeatable())
@@ -92,7 +91,7 @@ fn host(parts: &[Part]) -> Host {
             JUDGE,
             (StepKind::new().needs_written("question"))
                 .takes("model")
-                .takes("max-daily-usd")
+                .spends()
                 .costs()
                 .repeatable(),
         )
@@ -108,14 +107,11 @@ fn host(parts: &[Part]) -> Host {
             .takes("model")
             .takes("schema")
             .takes_one_of("permissions", ["read", "write"])
-            .takes("max-daily-usd");
+            .spends();
         host = host.step(AGENT, agent.costs());
     }
     if parts.contains(&Part::Code) {
-        host = host.step(
-            CODE,
-            (StepKind::new().needs_written("code")).takes("max-daily-usd"),
-        );
+        host = host.step(CODE, StepKind::new().needs_written("code").spends());
     }
     if parts.contains(&Part::Machine) {
         return host;
@@ -226,6 +222,12 @@ impl Automations {
         self.runner.run(name, inputs)
     }
 
+    /// What `rule` would do now, a line each.
+    async fn try_out(&self, rule: Rule) -> Vec<String> {
+        let program = self.runner.program();
+        rehearse(program, rule, &program.cwd()).await
+    }
+
     fn get(&self, name: &str) -> Option<(Rule, Status)> {
         let rule = (self.runner.rules().into_iter()).find(|rule| rule.name() == name)?;
         Some((rule, self.runner.status(name)?))
@@ -300,7 +302,6 @@ impl Automations {
                 names.join(", ")
             ));
         }
-        *program::locked(&self.runner.program().spent) = kept.spent;
         for (saved, error) in self.runner.restore(kept.rules, &self.host) {
             hooks.warn(&format!(
                 "Automation {} does not go on, this haest cannot run it: {error}",
@@ -308,7 +309,7 @@ impl Automations {
             ));
         }
         for (rule, status) in self.list() {
-            let (name, line) = (rule.name(), text::standing(&status, self.now()));
+            let (name, line) = (rule.name(), status.at(self.now()));
             hooks.info(&format!("Automation {name} goes on: {line}."));
         }
     }

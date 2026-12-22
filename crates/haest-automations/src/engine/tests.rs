@@ -23,6 +23,7 @@ fn host() -> Host {
     Host::new()
         .step("note", StepKind::new().takes("text"))
         .step("again", StepKind::new().repeatable())
+        .step("dear", StepKind::new().spends())
         .step("prompt", StepKind::new().needs("prompt").ends_job().costs())
         .hears(crate::TriggerKind::Job)
         .event(
@@ -167,6 +168,18 @@ impl World {
         assert!(!self.steps.is_empty(), "a step runs");
         let (step, _) = self.steps.remove(0);
         self.end_step(&step, ok);
+    }
+
+    fn end_with(&mut self, end: StepEnd) {
+        let (step, _) = self.steps.remove(0);
+        let effects = self.engine.step_ended(self.now, &step, end);
+        self.take(effects);
+    }
+
+    fn rerun(&mut self, all: bool) -> Result<(), RunError> {
+        let effects = self.engine.rerun(self.now, "x", all)?;
+        self.take(effects);
+        Ok(())
     }
 
     fn end_step(&mut self, step: &StepRef, ok: bool) {

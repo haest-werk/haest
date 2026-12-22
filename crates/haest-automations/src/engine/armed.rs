@@ -77,6 +77,7 @@ impl Armed {
             stopped: false,
             paused: old.paused && old.errors < MAX_ERRORS,
             errors: 0,
+            unwell: None,
             ..old
         };
         for run in &mut state.running {

@@ -160,6 +160,9 @@ pub enum Work {
         script: Script,
         /// What to add to its environment.
         env: Vec<(String, String)>,
+        /// What to add to it too: what these commands print, each a secret.
+        /// It goes into no output, log or argument.
+        secrets: Vec<(String, Script)>,
     },
     /// A step kind of the program's own.
     #[non_exhaustive]

@@ -56,6 +56,23 @@ impl Zone {
         }
     }
 
+    /// Its date at `at`, in ms since the epoch.
+    #[cfg(feature = "rules")]
+    pub(crate) fn day(self, at: u64) -> Option<chrono::NaiveDate> {
+        self.wall(at).map(|wall| wall.date())
+    }
+
+    /// What its clock shows at `at`, in ms since the epoch.
+    #[cfg(feature = "rules")]
+    pub(crate) fn wall(self, at: u64) -> Option<chrono::NaiveDateTime> {
+        let at = chrono::DateTime::from_timestamp_millis(i64::try_from(at).ok()?)?;
+        Some(match self.0 {
+            Clock::Local => at.with_timezone(&Local).naive_local(),
+            Clock::Fixed(offset) => at.with_timezone(&offset).naive_local(),
+            Clock::Named(zone) => at.with_timezone(&zone).naive_local(),
+        })
+    }
+
     /// When its clock shows `wall`, in ms since the epoch: the first time
     /// when it does twice, None when it never does.
     #[cfg(feature = "rules")]

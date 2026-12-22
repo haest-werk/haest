@@ -7,6 +7,7 @@ use super::{
     Script,
     reader::{At, Fields, Reader},
     scope::{Before, Scope},
+    secrets::{Secret, Var},
     template::Template,
 };
 use crate::{
@@ -19,8 +20,8 @@ use crate::{
 /// The most steps a rule may have.
 const MAX_STEPS: usize = 100;
 
-/// The most names of an `env`.
-const MAX_ENV: usize = 100;
+/// The key of a step that spends money which the engine keeps to.
+const MOST_USD: &str = "max-daily-usd";
 
 /// How long a step may take when it does not say, in minutes: GitHub's.
 const TIMEOUT: u32 = 360;
@@ -41,12 +42,14 @@ pub(crate) struct Step {
 pub(crate) enum Action {
     Run {
         script: Script,
-        env: Vec<(String, Template)>,
+        env: Vec<(String, Var)>,
     },
     Uses {
         kind: String,
         with: Vec<(String, Template)>,
         repeatable: bool,
+        /// `max-daily-usd`: what its rule may have cost that day.
+        most_usd: Option<f64>,
     },
     /// Until the steps at these places have ended.
     Wait(Vec<usize>),
@@ -74,7 +77,8 @@ pub(super) struct Steps<'s> {
     open: Vec<usize>,
     scope: Scope<'s>,
     shell: &'s Script,
-    env: &'s [(String, Template)],
+    env: &'s [(String, Var)],
+    secrets: &'s [Secret],
     /// The step that ended the job, by kind.
     ended: Option<String>,
     /// It was said that there are too many.
@@ -82,7 +86,12 @@ pub(super) struct Steps<'s> {
 }
 
 impl<'s> Steps<'s> {
-    pub(super) fn new(scope: Scope<'s>, shell: &'s Script, env: &'s [(String, Template)]) -> Self {
+    pub(super) fn new(
+        scope: Scope<'s>,
+        shell: &'s Script,
+        env: &'s [(String, Var)],
+        secrets: &'s [Secret],
+    ) -> Self {
         Self {
             steps: Vec::new(),
             before: Vec::new(),
@@ -90,6 +99,7 @@ impl<'s> Steps<'s> {
             scope,
             shell,
             env,
+            secrets,
             ended: None,
             full: false,
         }
@@ -113,33 +123,6 @@ impl<'s> Steps<'s> {
         reader.wrong(at, kind);
         None
     }
-}
-
-/// Whether an environment variable says which program runs, or what a shell
-/// or a loader reads before the command: data never goes into one. It names
-/// those of the shells and the common languages; a tool may have others.
-fn chooses(name: &str) -> bool {
-    const NAMES: [&str; 18] = [
-        "BASHOPTS",
-        "BASH_ENV",
-        "CDPATH",
-        "ENV",
-        "GIT_SSH_COMMAND",
-        "IFS",
-        "NODE_OPTIONS",
-        "NODE_PATH",
-        "PATH",
-        "PERL5LIB",
-        "PERL5OPT",
-        "PROMPT_COMMAND",
-        "PS4",
-        "PYTHONPATH",
-        "RUBYLIB",
-        "RUBYOPT",
-        "SHELLOPTS",
-        "ZDOTDIR",
-    ];
-    NAMES.contains(&name) || name.starts_with("LD_") || name.starts_with("DYLD_")
 }
 
 impl Reader<'_> {
@@ -257,7 +240,10 @@ impl Reader<'_> {
         }
         let background = parallel || matches!(background, Some((Some(true), _)));
         let made = if action == "run" {
-            let (script, env) = (self.shell(fields, steps.shell), self.env(fields, &scope));
+            let (script, env) = (
+                self.shell(fields, steps.shell),
+                self.env(fields, &scope, steps.secrets),
+            );
             script.map(|script| {
                 let label = script.run.lines().next().unwrap_or_default().to_string();
                 let mut all = steps.env.to_vec();
@@ -298,33 +284,6 @@ impl Reader<'_> {
         });
     }
 
-    /// `env`: names a shell takes.
-    pub(super) fn env(
-        &mut self,
-        fields: &Fields<'_>,
-        scope: &Scope<'_>,
-    ) -> Vec<(String, Template)> {
-        let Some(at) = fields.get("env") else {
-            return Vec::new();
-        };
-        if matches!(&at.node.value, Value::Map(entries) if entries.len() > MAX_ENV) {
-            self.expected::<()>(&at, &format!("{MAX_ENV} names at most"));
-            return Vec::new();
-        }
-        let entries = self.entries(&at, scope).unwrap_or_default();
-        for (name, value) in &entries {
-            let good = (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && !name.starts_with(|c: char| c.is_ascii_digit());
-            if !good || name.is_empty() {
-                self.expected::<()>(&at, &format!("names a shell takes: `{name}` is not one"));
-            }
-            if chooses(name) && !matches!(value, Template::Plain(_)) {
-                self.wrong(&at, ProblemKind::ChoosesWhatRuns { name: name.clone() });
-            }
-        }
-        entries
-    }
-
     /// `uses` with its `with`, checked against what the host says it takes:
     /// its kind, what it does, and whether that ends the job.
     fn uses(&mut self, fields: &Fields<'_>, scope: &Scope<'_>) -> Option<(String, Action, bool)> {
@@ -342,10 +301,11 @@ impl Reader<'_> {
             return None;
         };
         let StepKind { needs, takes, .. } = does;
-        let action = |with| Action::Uses {
+        let action = |with, most_usd| Action::Uses {
             kind: kind.clone(),
             with,
             repeatable: does.repeatable,
+            most_usd,
         };
         let Some(with) = fields.get("with") else {
             for name in needs {
@@ -354,14 +314,22 @@ impl Reader<'_> {
             }
             return needs
                 .is_empty()
-                .then(|| (kind.clone(), action(Vec::new()), does.ends_job));
+                .then(|| (kind.clone(), action(Vec::new(), None), does.ends_job));
         };
-        let keys: Vec<_> = needs.iter().chain(takes).map(String::as_str).collect();
+        let mut keys: Vec<_> = needs.iter().chain(takes).map(String::as_str).collect();
+        keys.extend(does.spends.then_some(MOST_USD));
         let given = self.map(&with, &keys)?;
         for name in needs {
             self.needed(&given, name);
         }
-        let entries = self.entries(&with, scope)?;
+        let mut entries = self.entries(&with, scope)?;
+        let mut most_usd = None;
+        if does.spends
+            && let Some(at) = given.get(MOST_USD)
+        {
+            most_usd = Some(self.usd(&at)?);
+            entries.retain(|(name, _)| name != MOST_USD);
+        }
         for (name, value) in &entries {
             if does.written.contains(name) && !matches!(value, Template::Plain(_)) {
                 let at = given.get(name).unwrap_or(with);
@@ -375,8 +343,8 @@ impl Reader<'_> {
                 self.one_of(&at, &words)?;
             }
         }
-        let with = action(entries);
-        Some((kind, with, does.ends_job))
+        let does_it = action(entries, most_usd);
+        Some((kind, does_it, does.ends_job))
     }
 }
 

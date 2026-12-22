@@ -111,15 +111,18 @@ pub struct StepRun {
     /// [`Runner::emit`](crate::Runner::emit) wants of an event the step
     /// causes.
     pub chain: Vec<String>,
-    pub(super) send: Sends,
+    pub(super) say: Arc<dyn Fn(Said) + Send + Sync>,
 }
 
-/// Where a step's own events go.
-pub(super) type Sends = Arc<dyn Fn(String, Value) + Send + Sync>;
+/// What a step tells the rules while it runs.
+pub(super) enum Said {
+    Event(String, Value),
+    Spent(f64),
+}
 
 impl StepRun {
     /// One no runner asked for, to try a [`Program::step`] with. What it
-    /// [dispatches](Self::dispatch) goes nowhere.
+    /// [dispatches](Self::dispatch) or [spends](Self::spent) goes nowhere.
     pub fn new(kind: impl Into<String>, with: Map<String, Value>) -> Self {
         Self {
             rule: String::new(),
@@ -128,14 +131,20 @@ impl StepRun {
             with,
             input: Value::Null,
             chain: Vec::new(),
-            send: Arc::new(|_, _| {}),
+            say: Arc::new(|_| {}),
         }
     }
 
     /// Send the rules an event that this step caused. The rules whose runs
     /// led to it are known, so `max-chain` holds.
     pub fn dispatch(&self, kind: impl Into<String>, payload: Value) {
-        (self.send)(kind.into(), payload);
+        (self.say)(Said::Event(kind.into(), payload));
+    }
+
+    /// It cost `usd`, for a step that [spends](crate::StepKind::spends). It
+    /// counts after the step was cut off too: a clone of this may say so.
+    pub fn spent(&self, usd: f64) {
+        (self.say)(Said::Spent(usd));
     }
 }
 

@@ -9,7 +9,7 @@ use super::{
 use crate::{
     ConditionError, Rule,
     condition::{Clock, Condition, Data, JobStatus},
-    rule::{Action, Step, Template, Then},
+    rule::{Action, Step, Then, Var},
 };
 
 /// The most background steps of a run at a time: GitHub's number.
@@ -84,14 +84,16 @@ impl Engine {
 
     fn begin(&mut self, now: u64, name: &str, at: usize) {
         let armed = self.rules.get_mut(name).expect("it was just found");
-        let event = armed.state.waiting.remove(at).expect("it was just found");
+        let mut event = armed.state.waiting.remove(at).expect("it was just found");
+        let mut steps = std::mem::take(&mut event.steps);
+        steps.resize_with(armed.rule.steps.len(), StepState::default);
         armed.state.runs += 1;
         let run = armed.state.runs;
         let chain = with(event.chain.clone(), name);
         armed.state.running.push(Run {
             id: run,
             event,
-            steps: vec![StepState::Waiting; armed.rule.steps.len()],
+            steps,
             ..Run::default()
         });
         armed.dirty = true;
@@ -216,7 +218,7 @@ impl Engine {
                 Some(step) => {
                     let mut data = armed.data(now, &self.data, &run.event);
                     data.insert("steps".into(), run.steps_data(&rule));
-                    run.turn(&rule, step, &data)
+                    run.turn(&rule, step, &data, armed.state.spent.today(now))
                 }
             };
             match turn {
@@ -320,6 +322,10 @@ impl Engine {
             conclusion: Some(conclusion),
             chain: run.chain(name),
         });
+        // One of another version of the rule has other steps.
+        let armed = self.rules.get_mut(name).expect("it was there");
+        armed.state.unwell =
+            (conclusion != Outcome::Success && run.rule.is_none()).then(|| Box::new(run));
     }
 }
 
@@ -372,7 +378,8 @@ impl Run {
     }
 
     /// What to do now that `step`, the one at `at`, has its turn.
-    fn turn(&self, rule: &Rule, step: &Step, data: &Map<String, Value>) -> Turn {
+    /// Its rule has cost `usd` today.
+    fn turn(&self, rule: &Rule, step: &Step, data: &Map<String, Value>, usd: f64) -> Turn {
         match &self.steps[self.at] {
             StepState::Ended { .. } => return Turn::On,
             StepState::Running { .. } if step.background => return Turn::On,
@@ -399,6 +406,17 @@ impl Run {
         let beside = self.running().filter(|(at, _)| rule.steps[*at].background);
         if step.background && beside.count() >= MAX_BACKGROUND {
             return Turn::Stay;
+        }
+        if let Action::Uses {
+            most_usd: Some(most),
+            ..
+        } = &step.action
+            && usd >= *most
+        {
+            let error = format!(
+                "its rule cost ${usd:.2} today, and `max-daily-usd` lets this step begin below ${most}"
+            );
+            return Turn::End(Outcome::Failure, Some(error));
         }
         match work(&step.action, &asked) {
             Ok(work) => Turn::Start(
@@ -431,24 +449,30 @@ fn applies(
 }
 
 fn work(action: &Action, data: &Data<'_>) -> Result<Work, ConditionError> {
-    let fill = |entries: &[(String, Template)]| {
-        (entries.iter())
-            .map(|(name, value)| Ok((name.clone(), value.fill(data)?)))
-            .collect::<Result<Map<_, _>, ConditionError>>()
-    };
     Ok(match action {
-        Action::Run { script, env } => Work::Run {
-            script: script.clone(),
-            env: (fill(env)?.into_iter())
-                .map(|(name, value)| match value {
-                    Value::String(text) => (name, text),
-                    other => (name, other.to_string()),
-                })
-                .collect(),
-        },
+        Action::Run { script, env: vars } => {
+            let (mut env, mut secrets) = (Vec::new(), Vec::new());
+            for (name, var) in vars {
+                let name = name.clone();
+                match var {
+                    Var::Secret(secret) => secrets.push((name, secret.command.clone())),
+                    Var::Data(value) => env.push(match value.fill(data)? {
+                        Value::String(text) => (name, text),
+                        other => (name, other.to_string()),
+                    }),
+                }
+            }
+            Work::Run {
+                script: script.clone(),
+                env,
+                secrets,
+            }
+        }
         Action::Uses { kind, with, .. } => Work::Uses {
             kind: kind.clone(),
-            with: fill(with)?,
+            with: (with.iter())
+                .map(|(name, value)| Ok((name.clone(), value.fill(data)?)))
+                .collect::<Result<_, ConditionError>>()?,
         },
         Action::Wait(_) | Action::Cancel(_) => unreachable!("they start nothing"),
     })

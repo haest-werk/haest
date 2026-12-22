@@ -38,12 +38,9 @@ use haest_core::{
 };
 use haest_tools::Inbox;
 
-use self::record::Records;
 #[cfg(feature = "automations")]
-pub(crate) use self::{
-    command::listed,
-    text::{local_time, span},
-};
+pub(crate) use self::command::listed;
+use self::record::Records;
 pub(crate) use self::{
     command::loop_command,
     cron_tools::{CronCreateTool, CronDeleteTool, CronListTool},

@@ -147,31 +147,6 @@ fn glue() -> (Glue, InboxQueue, haest_core::ledger::Ledger) {
     (Glue::new(parts), queue, ledger)
 }
 
-/// `max-daily-usd`: what the turns its prompts started cost, for the day.
-#[tokio::test]
-async fn a_rule_s_prompts_stop_at_what_they_may_cost_in_a_day() {
-    let (glue, mut queue, ledger) = glue();
-    let glue = std::sync::Arc::new(glue);
-    let with = json!({ "prompt": "look", "max-daily-usd": 0.5 });
-    let step = || haest_automations::StepRun::new(PROMPT, with.as_object().unwrap().clone());
-    for (cost, ok) in [(0.3, true), (0.3, true), (0.0, false)] {
-        let (it, step) = (glue.clone(), step());
-        let ends = tokio::spawn(async move { haest_automations::Program::step(&*it, step).await });
-        tokio::task::yield_now().await;
-        if ok {
-            glue.turn_began();
-            let mut usage = haest_core::Usage::default();
-            usage.cost_usd = Some(cost);
-            ledger.charge(&usage);
-            queue.letters().read(&queue.arrival().await.unwrap());
-            glue.turn_over();
-        }
-        let end = ends.await.unwrap();
-        assert_eq!(end.ok, ok, "{end:?}");
-        assert_eq!(end.error.is_some_and(|e| e.contains("max-daily-usd")), !ok);
-    }
-}
-
 /// An agent has what led to the step that asked for its name, or to the
 /// agent that started it; one of main's own is nobody's.
 #[tokio::test]

@@ -29,6 +29,7 @@ pub struct Host {
     hears: Vec<TriggerKind>,
     data: Vec<String>,
     pub(crate) stop_after: Option<Duration>,
+    pub(crate) secrets: bool,
 }
 
 impl Default for Host {
@@ -49,6 +50,7 @@ impl Default for Host {
                 .collect(),
             data: Vec::new(),
             stop_after: None,
+            secrets: true,
         }
     }
 }
@@ -103,6 +105,14 @@ impl Host {
     #[must_use]
     pub fn stop_after(mut self, life: Duration) -> Self {
         self.stop_after = Some(life);
+        self
+    }
+
+    /// One whose rules have no `secrets`: it runs commands where their
+    /// environment can be read, or keeps what they are given.
+    #[must_use]
+    pub fn without_secrets(mut self) -> Self {
+        self.secrets = false;
         self
     }
 
@@ -164,6 +174,7 @@ pub struct StepKind {
     pub(crate) choices: Vec<(String, Vec<String>)>,
     pub(crate) ends_job: bool,
     pub(crate) costs: bool,
+    pub(crate) spends: bool,
     pub(crate) repeatable: bool,
 }
 
@@ -234,6 +245,16 @@ impl StepKind {
     #[must_use]
     pub fn costs(mut self) -> Self {
         self.costs = true;
+        self
+    }
+
+    /// It spends money, and says how much ([`Engine::spent`](crate::Engine::spent)).
+    /// Its `with` may have `max-daily-usd`, which the engine keeps to and the
+    /// step never sees: once the rule has cost that much on a day of this
+    /// machine's clock, the step fails.
+    #[must_use]
+    pub fn spends(mut self) -> Self {
+        self.spends = true;
         self
     }
 

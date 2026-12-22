@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     AGENT, CODE, JUDGE,
-    program::{Glue, locked, most_usd},
+    program::{Glue, locked},
     text,
 };
 use crate::{fetch_model::Ask, tools::WrappedTools};
@@ -72,18 +72,9 @@ impl Glue {
         })
     }
 
-    /// Whether a step that spends money may begin.
-    pub(super) fn affords(&self, step: &StepRun) -> Result<(), String> {
-        let most = most_usd(&step.with)?;
-        if let Some(why) = self.parts.ledger.exhausted() {
-            return Err(why);
-        }
-        match most.filter(|most| self.spend(&step.rule, 0.0) >= *most) {
-            Some(most) => Err(format!(
-                "the rule cost ${most} today, as much as `max-daily-usd` lets it"
-            )),
-            None => Ok(()),
-        }
+    /// Whether the conversation can pay for a step.
+    pub(super) fn affords(&self) -> Result<(), String> {
+        self.parts.ledger.exhausted().map_or(Ok(()), Err)
     }
 
     /// Whether main still has the tool a step stands for.
@@ -96,7 +87,7 @@ impl Glue {
     async fn agent(&self, step: &StepRun) -> Did {
         let reach = self.still("Agent").map_err(failed)?;
         let hub = (reach.hub.clone()).ok_or_else(|| failed("the `agents` setting is off"))?;
-        self.affords(step).map_err(failed)?;
+        self.affords().map_err(failed)?;
         let word = |name: &str| step.with.get(name).map(text::plain);
         let about = word("description").unwrap_or_else(|| format!("automation {}", step.rule));
         let name = format!("{}-{}", step.rule, step.run);
@@ -115,16 +106,15 @@ impl Glue {
         let stop = CancellationToken::new();
         let _stops_with_this = stop.clone().drop_guard();
         locked(&self.own_agents).insert(name.clone(), step.chain.clone());
-        let (runner, rule) = (self.runner.get().cloned(), step.rule.clone());
+        let (runner, step) = (self.runner.get().cloned(), step.clone());
         // On a task of its own: a step cut off still lets it end as it
         // should, and what it cost counts.
         let ran = tokio::spawn(async move {
             let out = hub.spawn(&AgentRef::main(), input, &stop).await;
             if let Some(runner) = runner.and_then(|runner| runner.upgrade()) {
-                let glue = runner.program();
-                locked(&glue.own_agents).remove(&name);
-                glue.spend(&rule, out.as_ref().map_or(0.0, |out| out.cost_usd));
+                locked(&runner.program().own_agents).remove(&name);
             }
+            step.spent(out.as_ref().map_or(0.0, |out| out.cost_usd));
             out
         });
         let out = (ran.await)
@@ -143,12 +133,14 @@ impl Glue {
 
     /// `uses: judge`: a yes or no about what the rule read.
     async fn judge(&self, step: &StepRun) -> Did {
-        self.affords(step).map_err(failed)?;
+        self.affords().map_err(failed)?;
         let model = step.with.get("model").and_then(Value::as_str);
         let ask = Ask {
             system: JUDGE_SYSTEM,
             name: "DATA",
-            text: &text::read(&step.input).unwrap_or_else(|| "(nothing)".into()),
+            text: &step
+                .digest(text::MAX_DATA)
+                .unwrap_or_else(|| "(nothing)".into()),
             question: &text::plain(&step.with["question"]),
             model_spec: model,
         };
@@ -157,7 +149,7 @@ impl Glue {
         let said = self.parts.asks.ask(ask, &stop).await;
         let said = said.map_err(|e| failed(e.to_string()))?;
         self.parts.ledger.charge(&said.usage);
-        self.spend(&step.rule, said.usage.cost_usd.unwrap_or_default());
+        step.spent(said.usage.cost_usd.unwrap_or_default());
         let mut gave = Map::new();
         gave.insert("text".into(), json!(said.text));
         match yes_or_no(&said.text) {
@@ -175,7 +167,7 @@ impl Glue {
     /// is judged as one of main's programs' is.
     async fn code(&self, step: &StepRun) -> Did {
         let reach = self.still(CODE_TOOL_NAME).map_err(failed)?;
-        self.affords(step).map_err(failed)?;
+        self.affords().map_err(failed)?;
         let agents: Tools = (reach.hub.iter())
             .flat_map(|hub| hub.tools_for(&AgentRef::main()))
             .filter(|tool| AGENT_TOOLS.contains(&tool.name()))
@@ -205,7 +197,7 @@ impl Glue {
             (self.parts.ledger).charge(&Usage::default().with_cost_usd(cost));
         }
         // Its agents have paid for themselves, and count as the rule's.
-        self.spend(&step.rule, cost + out.child_cost_usd.unwrap_or_default());
+        step.spent(cost + out.child_cost_usd.unwrap_or_default());
         let parts = CodeOutput::from_content(&out.content);
         let printed = parts.map_or(out.content.as_str(), |parts| parts.printed);
         let mut gave = Map::new();

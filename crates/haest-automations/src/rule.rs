@@ -4,11 +4,13 @@ mod duration;
 mod on;
 mod reader;
 mod scope;
+mod secrets;
 mod steps;
 mod template;
 mod trigger;
 mod watch;
 
+pub(crate) use secrets::{Secret, Var};
 pub(crate) use steps::{Action, Step};
 pub(crate) use template::Template;
 pub(crate) use trigger::{ANSWER, EVERY_EVENT, Each, Fire, On, Poll, Schedule, Stop, Trigger};
@@ -79,6 +81,7 @@ pub struct Rule {
     /// None: a schedule alone sets the pace.
     pub(crate) max_per_hour: Option<u32>,
     hold: bool,
+    secrets: Vec<Secret>,
     pub(crate) steps: Vec<Step>,
     pub(crate) yaml: String,
 }
@@ -114,6 +117,7 @@ impl PartialEq for Rule {
             max_chain,
             max_per_hour,
             hold,
+            secrets,
             steps,
             yaml: _,
         } = self;
@@ -124,12 +128,13 @@ impl PartialEq for Rule {
                 &other.on,
                 &other.conditions,
             )
-            && (concurrency, max_chain, max_per_hour, hold, steps)
+            && (concurrency, max_chain, max_per_hour, hold, secrets, steps)
                 == (
                     &other.concurrency,
                     &other.max_chain,
                     &other.max_per_hour,
                     &other.hold,
+                    &other.secrets,
                     &other.steps,
                 )
     }
@@ -217,7 +222,8 @@ impl Rule {
             })
     }
 
-    /// Every command it runs: its triggers', then its steps', each as it
+    /// Every command it runs: its triggers', those that print its `secrets`,
+    /// then its steps', each as it
     /// stands in the rule, with no input. No data is ever put into one, so
     /// what is approved here is what runs. Data reaches its environment
     /// alone: such a value is the `${{ }}` here, and never the value of a
@@ -228,21 +234,25 @@ impl Rule {
             Trigger::Command { command, .. } => Some(Command::new(command.clone())),
             _ => None,
         });
-        triggers.chain(self.steps.iter().filter_map(|step| {
-            match &step.action {
-                Action::Run { script, env } => Some(Command {
-                    env: (env.iter())
-                        .map(|(name, value)| (name.clone(), value.written()))
-                        .collect(),
-                    ..Command::new(script.clone())
-                }),
-                _ => None,
-            }
-        }))
+        let secrets = self.secrets.iter();
+        let secrets = secrets.map(|secret| Command::new(secret.command.clone()));
+        triggers
+            .chain(secrets)
+            .chain(self.steps.iter().filter_map(|step| {
+                match &step.action {
+                    Action::Run { script, env } => Some(Command {
+                        env: (env.iter())
+                            .map(|(name, value)| (name.clone(), value.written()))
+                            .collect(),
+                        ..Command::new(script.clone())
+                    }),
+                    _ => None,
+                }
+            }))
     }
 }
 
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "name",
     "description",
     "on",
@@ -253,6 +263,7 @@ const KEYS: [&str; 11] = [
     "max-chain",
     "max-per-hour",
     "hold",
+    "secrets",
     "steps",
 ];
 
@@ -301,8 +312,9 @@ impl Reader<'_> {
         let others = others.flat_map(|kind| kind.fields()).copied();
         let others: Vec<_> = others.chain(own.iter().map(String::as_str)).collect();
         (scope.event).retain(|f| !each || !ANSWER.contains(f) || others.contains(f));
-        let env = self.env(&fields, &scope);
-        let mut steps = Steps::new(scope, &shell, &env);
+        let secrets = self.secrets(&fields, &shell);
+        let env = self.env(&fields, &scope, &secrets);
+        let mut steps = Steps::new(scope, &shell, &env, &secrets);
         if let Some(at) = self.needed(&fields, "steps") {
             self.steps(&at, &mut steps);
         }
@@ -331,6 +343,7 @@ impl Reader<'_> {
             max_per_hour,
             hold: hold.unwrap_or_default(),
             steps,
+            secrets,
             yaml: root.write(),
         })
     }

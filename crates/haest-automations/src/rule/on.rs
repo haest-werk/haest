@@ -306,16 +306,21 @@ impl Reader<'_> {
             None => Some(defaults.working_directory.clone()),
         };
         let run = self.needed(fields, "run")?;
-        let command = self.text(&run)?;
-        if command.contains("${{") {
-            self.wrong(&run, ProblemKind::Interpolated);
-            return None;
-        }
         Some(Script {
-            run: command.to_string(),
+            run: self.command_text(&run)?,
             shell: shell?,
             working_directory: working_directory?,
         })
+    }
+
+    /// A command, with no data in it.
+    pub(super) fn command_text(&mut self, at: &At<'_>) -> Option<String> {
+        let command = self.text(at)?;
+        if command.contains("${{") {
+            self.wrong(at, ProblemKind::Interpolated);
+            return None;
+        }
+        Some(command.to_string())
     }
 
     /// `shell`: one program and nothing more, so that nothing hides in it.

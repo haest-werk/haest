@@ -291,3 +291,43 @@ fn a_step_that_fails_says_why() {
     assert!(!end.ok);
     assert_eq!(Outcome::Failure.as_str(), "failure");
 }
+
+/// A secret reaches the command, and no output of it.
+#[tokio::test]
+async fn a_secret_is_given_to_the_step_and_hidden_in_what_it_prints() {
+    let rule = |secret: &str| {
+        format!(
+            r#"
+name: x
+on: workflow_dispatch
+secrets: {{ KEY: "{secret}" }}
+steps:
+  - id: a
+    run: |
+      echo "${{#KEY}} $KEY"
+      echo "$KEY" >&2
+    env: {{ KEY: '${{{{ secrets.KEY }}}}' }}
+  - uses: say
+    with: {{ text: '${{{{ steps.a.outputs.stdout + steps.a.outputs.stderr }}}}' }}
+"#
+        )
+    };
+    let (runner, told) = runner(&[&rule("echo hunter22")]);
+    runner.run("x", &Map::new()).unwrap();
+    told.hears("said \"8 ******\"").await;
+
+    for (secret, why) in [
+        ("true", "printed nothing"),
+        ("echo no >&2; exit 3", "exit code 3: no"),
+    ] {
+        runner.add(Rule::from_yaml(&rule(secret), &host()).unwrap());
+        runner.run("x", &Map::new()).unwrap();
+        let failed = || {
+            let log = runner.log("x");
+            log.iter().any(
+                |l| matches!(&l.entry.what, What::Step { error: Some(e), .. } if e.contains(why)),
+            )
+        };
+        until(why, failed).await;
+    }
+}

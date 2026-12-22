@@ -305,7 +305,7 @@ async fn an_agent_step_cut_off_counts_what_it_cost() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let log = logged(&mut rt, "x", "run 3 ended: failure").await;
-    assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+    assert!(log.contains("`max-daily-usd` lets this step"), "{log}");
     rt.shut_down().await;
 }
 
@@ -350,7 +350,7 @@ async fn a_rule_does_not_hear_the_agents_its_agents_and_programs_start() {
             // What the program's agent cost counts as the program's.
             typed(&mut rt, "/automations run x").await;
             let log = logged(&mut rt, "x", "run 2 ended: failure").await;
-            assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+            assert!(log.contains("`max-daily-usd` lets this step"), "{log}");
         }
         rt.shut_down().await;
     }
