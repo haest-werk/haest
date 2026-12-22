@@ -156,6 +156,10 @@ async fn a_line_it_cannot_read_whole_changes_nothing() {
         "40 50",
         "40 for",
         "40 for 2d",
+        "40 for 169h",
+        "off 10081m",
+        "1e-400",
+        "turn 0.1e-999",
         "40 for 0m",
         "40 for 2h steps 3",
         "40 for 99999999999999999999h",
@@ -229,6 +233,34 @@ async fn a_subagents_spend_cap_is_the_humans_from_the_next_one_on() {
     capped(&rt, "$3");
     run(&mut rt, "/spend agent 4 agent 5").await;
     capped(&rt, "$3");
+}
+
+#[tokio::test]
+async fn a_change_for_a_while_says_when_it_replaces_one() {
+    let wall = FakeWallClock::install(T0);
+    let mut rt = runtime().await;
+    for (line, replaces) in [
+        ("/spend turn 5 for 168h", false),
+        ("/spend 0e5 for 5m", true),
+        ("/spend off 5m", true),
+        ("/spend on", false),
+        ("/spend off 5m", false),
+    ] {
+        run(&mut rt, line).await;
+        let said = rt.ui().infos().last().cloned().unwrap();
+        assert_eq!(
+            said.contains(crate::spend::REPLACED),
+            replaces,
+            "{line}: {said}"
+        );
+    }
+    wall.set(T0 + 5 * MINUTE);
+    run(&mut rt, "/spend off 5m").await;
+    let said = rt.ui().infos().last().cloned().unwrap();
+    assert!(
+        !said.contains(crate::spend::REPLACED),
+        "it had ended: {said}"
+    );
 }
 
 /// Under `main` the model may pass the setting's cap, never the human's.

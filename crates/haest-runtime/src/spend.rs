@@ -13,10 +13,15 @@ use haest_core::{
 
 use crate::{Runtime, Ui, hooks::TurnCapOverrides};
 
-const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, agent <usd>, steps <n>, agent-turns <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while; /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
+const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, agent <usd>, steps <n>, agent-turns <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while (7 days at most); /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
+
+/// Said when a change for a while takes the place of one still running.
+pub(crate) const REPLACED: &str = "This replaced the change for a while still running.";
 
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
+/// The longest a change for a while may last.
+const LONGEST_MS: u64 = 7 * 24 * HOUR_MS;
 
 #[derive(Clone, Copy)]
 enum Command {
@@ -96,9 +101,13 @@ fn parse(args: &str) -> Option<Command> {
     })
 }
 
+/// One too small to hold is refused: read as 0, it would remove the cap.
 fn amount(word: &str) -> Option<f64> {
-    let value: f64 = word.trim_start_matches('$').parse().ok()?;
-    (value.is_finite() && value >= 0.0).then_some(value)
+    let word = word.trim_start_matches('$');
+    let value: f64 = word.parse().ok()?;
+    let digits = word.split('e').next()?;
+    let vanished = value == 0.0 && digits.contains(|c| matches!(c, '1'..='9'));
+    (value.is_finite() && value >= 0.0 && !vanished).then_some(value)
 }
 
 /// A fraction is refused, never cut to a smaller cap (0.5 cut to 0 would
@@ -115,7 +124,7 @@ fn millis(time: &str) -> Option<u64> {
     let (n, unit) = (time.strip_suffix('m').map(|n| (n, MINUTE_MS)))
         .or_else(|| time.strip_suffix('h').map(|n| (n, HOUR_MS)))?;
     let n: u64 = n.parse().ok().filter(|n| *n > 0)?;
-    n.checked_mul(unit)
+    n.checked_mul(unit).filter(|ms| *ms <= LONGEST_MS)
 }
 
 /// The next midnight in `zone`, or the first hour after it that exists.
@@ -136,20 +145,26 @@ pub(crate) fn spend<U: Ui>(rt: &Runtime<U>, args: &str) {
     let Some(ledger) = rt.agent().deps().shared().ledger() else {
         return hooks.info("This conversation has no ledger.");
     };
+    // Whether it took the place of one still running.
     let for_a_while = |change: Change, until_ms| {
+        let running = ledger.temporary_caps().is_some() || hooks.temporary_turn_caps().is_some();
         ledger.set_temporary_caps(change.conversation, until_ms);
         hooks.set_temporary_turn_caps(change.turn, until_ms);
+        running
     };
-    match parse(args) {
+    let replaced = match parse(args) {
         None => return hooks.error(&format!("\"{args}\" is not a budget. {USAGE}")),
         Some(Command::Show) => return hooks.info(&status(rt, ledger)),
-        Some(Command::On) => for_a_while(Change::default(), 0),
+        Some(Command::On) => {
+            for_a_while(Change::default(), 0);
+            false
+        }
         Some(Command::Change(change, Lasts::Ms(ms))) => {
-            for_a_while(change, now_ms().saturating_add(ms));
+            for_a_while(change, now_ms().saturating_add(ms))
         }
         Some(Command::Change(change, Lasts::Today)) => {
             let now = now_ms();
-            for_a_while(change, midnight(now, &Local).unwrap_or(now + 24 * HOUR_MS));
+            for_a_while(change, midnight(now, &Local).unwrap_or(now + 24 * HOUR_MS))
         }
         Some(Command::Change(change, Lasts::On)) => {
             let ConversationCapOverrides {
@@ -162,10 +177,16 @@ pub(crate) fn spend<U: Ui>(rt: &Runtime<U>, args: &str) {
                 ledger.set_cap(cap);
             }
             hooks.set_turn_caps(change.turn);
+            false
         }
-    }
+    };
     let state = (ledger.exhausted()).unwrap_or_else(|| "haest can continue.".into());
-    hooks.info(&format!("{}\n{state}", status(rt, ledger)));
+    let replaced = if replaced {
+        format!("{REPLACED}\n")
+    } else {
+        String::new()
+    };
+    hooks.info(&format!("{replaced}{}\n{state}", status(rt, ledger)));
 }
 
 /// The spend, every cap in force, and which of them end by themselves.
