@@ -10,8 +10,8 @@ fn value(raw: &str) -> Result<Value, YamlError> {
     }
 }
 
-fn text(s: &str) -> Result<Value, YamlError> {
-    Ok(Value::Text(s.into()))
+fn quoted(s: &str) -> Result<Value, YamlError> {
+    Ok(Value::Quoted(s.into()))
 }
 
 /// What YAML 1.1 and 1.2 loaders turn into a bool, a number, a date or null.
@@ -29,7 +29,7 @@ fn no_type_is_guessed() {
         "1e3",
         "2026-12-22",
     ] {
-        assert_eq!(value(raw), text(raw));
+        assert_eq!(value(raw), Ok(Value::Text(raw.into())));
     }
 }
 
@@ -50,10 +50,10 @@ fn a_value_yaml_would_lose_is_refused() {
 
 #[test]
 fn quotes_make_any_of_them_plain_text() {
-    assert_eq!(value("'!steps.test.ok'"), text("!steps.test.ok"));
-    assert_eq!(value("\"*/5 * * * *\""), text("*/5 * * * *"));
-    assert_eq!(value("\"a #b\""), text("a #b"));
-    assert_eq!(value("''"), text(""), "quoted, nothing is a value");
+    assert_eq!(value("'!steps.test.ok'"), quoted("!steps.test.ok"));
+    assert_eq!(value("\"*/5 * * * *\""), quoted("*/5 * * * *"));
+    assert_eq!(value("\"a #b\""), quoted("a #b"));
+    assert_eq!(value("''"), quoted(""), "quoted, nothing is a value");
 }
 
 #[test]
@@ -75,7 +75,11 @@ fn a_comment_in_its_usual_places_is_a_comment() {
         got,
         [
             (3, "id", Value::Cut("t".into())),
-            (4, "run", Value::Text("echo hi # kept\n# kept too\n".into())),
+            (
+                4,
+                "run",
+                Value::Quoted("echo hi # kept\n# kept too\n".into())
+            ),
             (8, "if", Value::Text("a == b".into())),
         ]
     );
@@ -190,9 +194,7 @@ fn no_unquoted_value_is_ever_changed_in_silence() {
             continue;
         };
         let Value::Map(m) = node.value else { continue };
-        if let Value::Text(got) = &m[0].value.value
-            && !meant.starts_with(['\'', '"'])
-        {
+        if let Value::Text(got) = &m[0].value.value {
             assert_eq!(got, meant, "{raw:?}");
             exact += 1;
         }
@@ -215,11 +217,96 @@ fn no_block_is_ever_changed_in_silence() {
             continue;
         };
         let Value::Map(m) = node.value else { continue };
-        if let Value::Text(got) = &m[0].value.value {
+        if let Value::Quoted(got) = &m[0].value.value {
             // Blanks alone on the last lines may go: nobody can see them.
             assert_eq!(got.trim_end(), meant.join("\n").trim_end(), "{block:?}");
             exact += 1;
         }
     }
     assert!(exact > TRIES / 4, "the test hardly tested: {exact}");
+}
+
+/// Data as a step's `with` reads it.
+fn json(node: &Node) -> serde_json::Value {
+    match &node.value {
+        Value::Empty => panic!("data has no empty value"),
+        Value::Cut(text) => panic!("cut at a comment: {text:?}"),
+        Value::Text(text) => plain_json(text),
+        Value::Quoted(text) => text.as_str().into(),
+        Value::List(items) => items.iter().map(json).collect(),
+        Value::Map(entries) => (entries.iter())
+            .map(|e| (e.key.clone(), json(&e.value)))
+            .collect(),
+    }
+}
+
+impl Random {
+    fn json(&mut self, depth: usize) -> serde_json::Value {
+        let lines = |random: &mut Self| -> String {
+            let lines: Vec<String> = (0..=random.below(3)).map(|_| random.line(4)).collect();
+            lines.join(["\n", "\n\n", "\r\n", "\u{2028}"][random.below(4)])
+        };
+        let few = self.below(4);
+        match self.below(if depth == 0 { 4 } else { 7 }) {
+            0 => {
+                let plain = ["null", "true", "false", "0", "-7", "1.5", "1e+300"];
+                serde_json::from_str(plain[self.below(plain.len())]).unwrap()
+            }
+            1 => self.line(5).into(),
+            2 | 3 => lines(self).into(),
+            4 => (0..few).map(|_| self.json(depth - 1)).collect(),
+            _ => (0..few)
+                .map(|_| (self.line(3), self.json(depth - 1)))
+                .collect(),
+        }
+    }
+}
+
+/// What a tool hands over as JSON is written as a file that says the same,
+/// and that file written again is the same file.
+#[test]
+fn data_written_as_yaml_reads_back_as_it_was() {
+    let mut random = Random(0x1234_5678_9ABC_DEF1);
+    for _ in 0..20_000 {
+        let given = serde_json::json!({ "with": [random.json(4)] });
+        let written = Node::from_json(&given).unwrap().write();
+        let read = read(&written).unwrap_or_else(|e| panic!("{e}: {given}\n{written}"));
+        assert_eq!(json(&read), given, "{written}");
+        assert_eq!(read.write(), written);
+    }
+}
+
+#[test]
+fn json_leaves_out_what_is_null_but_not_in_data() {
+    let given = serde_json::json!({
+        "name": "a", "if": null, "steps": [{ "wait-all": null }, { "with": { "x": null } }],
+    });
+    let written = Node::from_json(&given).unwrap().write();
+    assert_eq!(
+        written,
+        "name: a\nsteps:\n  - wait-all: null\n  - with:\n      x: null\n"
+    );
+    let long = serde_json::json!({ "x".repeat(2000): 1 });
+    assert_eq!(Node::from_json(&long), None);
+}
+
+/// The parser's own positions are off after such a block.
+#[test]
+fn a_block_with_an_accent_in_it_shifts_nothing_after_it() {
+    for end in ["\n", "\r\n", "\r"] {
+        let file = ["a: |", "  é é", "b: -7", "c: Fix #7", "d: x"].join(end);
+        let Value::Map(got) = read(&file).unwrap().value else {
+            panic!("a map")
+        };
+        let got: Vec<_> = got.into_iter().map(|e| (e.line, e.value.value)).collect();
+        assert_eq!(
+            got[1..],
+            [
+                (3, Value::Text("-7".into())),
+                (4, Value::Cut("Fix".into())),
+                (5, Value::Text("x".into())),
+            ],
+            "{end:?}"
+        );
+    }
 }

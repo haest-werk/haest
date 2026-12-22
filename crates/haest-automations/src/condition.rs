@@ -149,6 +149,12 @@ impl Condition {
         check::paths(&self.program.expression().expr)
     }
 
+    /// Whether it asks how the job stands. One that does not is read as
+    /// `success() && ...`, as GitHub does.
+    pub(crate) fn asks_status(&self) -> bool {
+        check::asks_status(&self.program.expression().expr)
+    }
+
     fn run(
         &self,
         data: &Map<String, Value>,

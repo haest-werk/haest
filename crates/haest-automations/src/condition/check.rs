@@ -162,7 +162,22 @@ fn collects_other(each: &ComprehensionExpr) -> bool {
     in_step(&each.loop_step.expr, each)
 }
 
-/// Every name `expr` reads with the fields written after it.
+/// Whether `expr` asks how the job stands (`failure()`, `always()`).
+pub(super) fn asks_status(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call(call) => {
+            (call.target.is_none() && STATUS.contains(&call.func_name.as_str()))
+                || (call.target.iter().map(|t| &**t).chain(&call.args))
+                    .any(|part| asks_status(&part.expr))
+        }
+        Expr::Select(select) => asks_status(&select.operand.expr),
+        Expr::Comprehension(each) => asks_status(&each.loop_step.expr),
+        _ => false,
+    }
+}
+
+/// Every name `expr` reads with the fields written after it, a loop's own
+/// variables aside.
 pub(super) fn paths(expr: &Expr) -> Vec<Vec<String>> {
     let mut found = Vec::new();
     collect(expr, &mut found);
@@ -185,15 +200,23 @@ fn collect(expr: &Expr, found: &mut Vec<Vec<String>>) {
         Expr::Map(map) => map.entries.iter().for_each(|e| entry(&e.expr, found)),
         Expr::Struct(made) => made.entries.iter().for_each(|e| entry(&e.expr, found)),
         Expr::Comprehension(each) => {
+            collect(&each.iter_range.expr, found);
+            let mut inside = Vec::new();
             for part in [
-                &each.iter_range,
                 &each.accu_init,
                 &each.loop_cond,
                 &each.loop_step,
                 &each.result,
             ] {
-                collect(&part.expr, found);
+                collect(&part.expr, &mut inside);
             }
+            let own = [
+                Some(&each.iter_var),
+                each.iter_var2.as_ref(),
+                Some(&each.accu_var),
+            ];
+            inside.retain(|path| !own.contains(&path.first()));
+            found.append(&mut inside);
         }
         Expr::Ident(_) | Expr::Literal(_) | Expr::Unspecified => {}
     }

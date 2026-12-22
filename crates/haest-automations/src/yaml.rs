@@ -4,6 +4,9 @@
 //! value's raw text and place, and refuses what could mean something other
 //! than it says. What a value is, the rule's schema decides.
 
+mod source;
+mod write;
+
 use yaml_rust2::{
     Event,
     parser::Parser,
@@ -15,6 +18,9 @@ const MAX_DEPTH: usize = 32;
 
 /// The longest a file may be, in bytes.
 const MAX_BYTES: usize = 256 * 1024;
+
+use source::Source;
+pub(crate) use write::plain_json;
 
 /// Why a text is no YAML this crate reads. Lines count from 1.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -91,8 +97,10 @@ pub(crate) enum Value {
     /// `key:` with nothing readable after it. Only a key that takes nothing
     /// (`wait-all:`) may have it.
     Empty,
-    /// The text, exactly.
+    /// An unquoted value's text, exactly: a number, a word, a sentence.
     Text(String),
+    /// Text in quotes or in a `|` or `>` block: text whatever it looks like.
+    Quoted(String),
     /// The text up to a ` #`, where YAML takes the rest for a comment. Fine
     /// after an id or a duration; a key that takes free text refuses it.
     Cut(String),
@@ -209,10 +217,6 @@ fn scalar(
     mark: Marker,
     source: &Source<'_>,
 ) -> Result<Value, YamlError> {
-    let quoted = matches!(
-        style,
-        TScalarStyle::SingleQuoted | TScalarStyle::DoubleQuoted
-    );
     if style == TScalarStyle::Plain && source.cut_by_comment(&text, mark) {
         return Ok(Value::Cut(text));
     }
@@ -221,10 +225,11 @@ fn scalar(
             line: source.written_line(mark),
         });
     }
-    Ok(if !quoted && text.trim().is_empty() {
-        Value::Empty
-    } else {
-        Value::Text(text)
+    Ok(match style {
+        TScalarStyle::SingleQuoted | TScalarStyle::DoubleQuoted => Value::Quoted(text),
+        _ if text.trim().is_empty() => Value::Empty,
+        TScalarStyle::Plain => Value::Text(text),
+        TScalarStyle::Literal | TScalarStyle::Folded => Value::Quoted(text),
     })
 }
 
@@ -234,7 +239,7 @@ fn entries(items: Vec<Node>) -> Result<Vec<Entry>, YamlError> {
     let mut items = items.into_iter();
     while let (Some(key), Some(value)) = (items.next(), items.next()) {
         let line = key.line;
-        let Value::Text(key) = key.value else {
+        let (Value::Text(key) | Value::Quoted(key)) = key.value else {
             return Err(YamlError::KeyNotText { line });
         };
         if entries.iter().any(|e| e.key == key) {
@@ -243,75 +248,6 @@ fn entries(items: Vec<Node>) -> Result<Vec<Entry>, YamlError> {
         entries.push(Entry { key, line, value });
     }
     Ok(entries)
-}
-
-/// The text itself, to see what the parser left out.
-struct Source<'a> {
-    chars: Vec<char>,
-    lines: Vec<&'a str>,
-}
-
-impl<'a> Source<'a> {
-    fn new(text: &'a str) -> Self {
-        Self {
-            chars: text.chars().collect(),
-            lines: text.lines().collect(),
-        }
-    }
-
-    /// Whether the parser ended the unquoted value `text` at a ` #`.
-    fn cut_by_comment(&self, text: &str, mark: Marker) -> bool {
-        let rest = self.chars.get(mark.index()..).unwrap_or_default();
-        // Matched blanks aside: the parser folds a value's line breaks.
-        let mut rest = rest.iter().copied().filter(|c| !c.is_whitespace());
-        let whole = (text.chars().filter(|c| !c.is_whitespace())).all(|c| rest.next() == Some(c));
-        !whole || self.comment_follows(text, mark)
-    }
-
-    /// Whether a `#` comes next on the line `text` ends on.
-    fn comment_follows(&self, text: &str, mark: Marker) -> bool {
-        let mut at = mark.index();
-        for want in text.chars().filter(|c| !c.is_whitespace()) {
-            while self.chars.get(at).is_some_and(|c| *c != want) {
-                at += 1;
-            }
-            at += 1;
-        }
-        let rest = self.chars.get(at..).unwrap_or_default();
-        rest.iter().find(|c| !matches!(c, ' ' | '\t')) == Some(&'#')
-    }
-
-    /// Whether a `#` line right after the `|` block `text` is one its writer
-    /// meant as part of it: indented past the block's key.
-    fn loses_a_line(&self, text: &str, mark: Marker) -> bool {
-        let header = self.written_line(mark) - 1;
-        let key = (self.lines.get(header)).map_or(0, |l| {
-            l.chars().take_while(|c| matches!(c, ' ' | '-')).count()
-        });
-        let held = text.lines().filter(|l| !l.trim().is_empty()).count();
-        (self.lines.iter().skip(header + 1))
-            .filter(|l| !l.trim().is_empty())
-            .nth(held)
-            .is_some_and(|next| {
-                let body = next.trim_start();
-                body.starts_with('#') && next.len() - body.len() > key
-            })
-    }
-
-    /// The line, counted from 1, that holds what `mark` belongs to. The
-    /// parser marks a block at its text, and a tag with no value at the next
-    /// token: with nothing before the mark on its own line, it is the last
-    /// line before with something on it.
-    fn written_line(&self, mark: Marker) -> usize {
-        let before = &self.chars[..mark.index().min(self.chars.len())];
-        let line = before.iter().filter(|c| **c == '\n').count();
-        let mut on_it = before.iter().rev().take_while(|c| **c != '\n');
-        if on_it.any(|c| !c.is_whitespace()) {
-            return line + 1;
-        }
-        let written = (self.lines.iter().take(line)).rposition(|l| !l.trim().is_empty());
-        written.unwrap_or(line) + 1
-    }
 }
 
 #[cfg(test)]
