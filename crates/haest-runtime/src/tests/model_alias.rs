@@ -10,7 +10,7 @@ use haest_core::{
     fs::{Fs, MemFs},
     testing::{text_answer, tool_answer},
 };
-use haest_providers::{ModelAliases, ModelSelector, ProviderRegistry};
+use haest_providers::{Catalog, ModelAliases, ModelSelector, ProviderRegistry};
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -66,6 +66,23 @@ impl Provider for Model {
         self.calls.lock().unwrap().push((req.model, subagent));
         Box::pin(stream::once(async move { ProviderEvent::Done(answer) }))
     }
+}
+
+/// The spec of Claude's newest `tier` on `provider`, as the catalog has it
+/// today: what an alias of that tier runs on.
+fn newest(provider: &str, tier: &str) -> String {
+    (Catalog::builtin().models())
+        .filter(|m| m.spec.split_once(':').is_some_and(|(p, _)| p == provider))
+        .filter(|m| m.family.as_deref() == Some("anthropic") && m.tier.as_deref() == Some(tier))
+        .max_by(|a, b| a.generation.partial_cmp(&b.generation).unwrap())
+        .map(|m| m.spec.clone())
+        .unwrap()
+}
+
+/// [`newest`]'s model id, as the provider is asked for it.
+fn newest_id(provider: &str, tier: &str) -> String {
+    let spec = newest(provider, tier);
+    spec.split_once(':').unwrap().1.to_string()
 }
 
 /// Claude's tiers and Grok as aliases of a family and tier, as a user who
@@ -155,26 +172,23 @@ async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() 
     .await
     .unwrap();
     // -m sonnet: only OpenRouter serves here.
-    assert_eq!(
-        rt.agent().model_spec(),
-        "openrouter:anthropic/claude-sonnet-5.5"
-    );
+    assert_eq!(rt.agent().model_spec(), newest("openrouter", "sonnet"));
     assert_eq!(rt.hooks().model_spec(), rt.agent().model_spec());
     let end = rt.human_turn("go", &mut |_| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     let calls = model.calls.lock().unwrap().clone();
     assert!(
-        calls.contains(&("anthropic/claude-sonnet-5.5".into(), false)),
+        calls.contains(&(newest_id("openrouter", "sonnet"), false)),
         "{calls:?}"
     );
     // The Agent call's "haiku", on the provider main is on.
     assert!(
-        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
+        calls.contains(&(newest_id("openrouter", "haiku"), true)),
         "{calls:?}"
     );
     // /model opus: the spec it stands for is what main runs on and records.
     let set = rt.set_model_spec("opus").unwrap();
-    assert_eq!(set, "openrouter:anthropic/claude-opus-5.5");
+    assert_eq!(set, newest("openrouter", "opus"));
     assert_eq!(rt.agent().model_spec(), set);
     assert!(matches!(
         rt.set_model_spec("hiaku"),
@@ -207,18 +221,18 @@ async fn a_name_goes_to_the_provider_main_is_on_first() {
     assert_eq!(end.error, None, "{end:?}");
     let calls = model.calls.lock().unwrap().clone();
     assert!(
-        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
+        calls.contains(&(newest_id("openrouter", "haiku"), true)),
         "{calls:?}"
     );
     assert_eq!(
         rt.set_model_spec("haiku").unwrap(),
-        "openrouter:anthropic/claude-haiku-5.5"
+        newest("openrouter", "haiku")
     );
     // From the direct API, the direct API's.
     rt.set_model_spec("anthropic:claude-opus-5-5").unwrap();
     assert_eq!(
         rt.set_model_spec("haiku").unwrap(),
-        "anthropic:claude-haiku-5-5"
+        newest("anthropic", "haiku")
     );
     rt.shut_down().await;
 }
@@ -246,7 +260,7 @@ async fn the_agent_tool_names_the_aliases_a_subagent_can_run_on() {
     }
     let calls = model.calls.lock().unwrap().clone();
     assert!(
-        calls.contains(&("claude-haiku-5-5".into(), true)),
+        calls.contains(&(newest_id("anthropic", "haiku"), true)),
         "{calls:?}"
     );
     rt.shut_down().await;
@@ -313,10 +327,7 @@ async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
     assert_eq!(rt.agent().model_spec(), "anthropic:claude-fable-5-2");
     let s = rt.hooks().settings();
     assert_eq!(s.model_spec, "anthropic:claude-fable-5-2");
-    assert_eq!(
-        s.subagent_model_spec.as_deref(),
-        Some("anthropic:claude-haiku-5-5")
-    );
+    assert_eq!(s.subagent_model_spec, Some(newest("anthropic", "haiku")));
     rt.shut_down().await;
 }
 
