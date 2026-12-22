@@ -84,6 +84,12 @@ pub trait SubagentParent: Inbox {
     fn jobs(&self) -> Option<crate::jobs::JobHub> {
         None
     }
+    /// What one subagent started now may spend, in place of the hub's
+    /// [`SubagentCaps::usd`](haest_core::caps::SubagentCaps::usd) (0 = no
+    /// cap); one already running keeps its own. Default: None, the hub's.
+    fn subagent_usd(&self) -> Option<f64> {
+        None
+    }
     /// Where the histories of subagents that ended are kept on disk
     /// ([`Sidechains`]), asked at each turn's end: a message from main then
     /// resumes one after a restart too ([`SubagentHub::restore_ended`](super::SubagentHub::restore_ended)),

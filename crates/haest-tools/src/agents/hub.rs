@@ -183,6 +183,13 @@ impl SubagentHub {
         }))
     }
 
+    /// The caps as they are now: the parent may change a subagent's spend.
+    fn caps(&self) -> SubagentCaps {
+        let caps = self.0.caps;
+        let usd = self.0.parent.subagent_usd().unwrap_or(caps.usd);
+        SubagentCaps { usd, ..caps }
+    }
+
     /// The members' table, held until the guard drops. Never held while the
     /// parent's code or a member runs, so a poisoned one is a bug here.
     fn lock_members(&self) -> MutexGuard<'_, Members> {
@@ -234,14 +241,14 @@ impl SubagentHub {
 
     /// What [`tools_for`](Self::tools_for) changes about `me`'s agent tools.
     pub(super) fn tool_options(&self, me: &AgentRef) -> AgentToolOptions {
-        let (caps, main) = (&self.0.caps, me.depth == 0);
+        let (caps, main) = (self.caps(), me.depth == 0);
         AgentToolOptions {
             can_spawn: me.depth < caps.max_depth && caps.max_concurrent > 0,
             budget_caps: (caps.budgets != SubagentBudgets::Off).then(|| self.budget_caps()),
             budget_reach: self.reach(main),
             reopen: caps.resumes > 0 && main,
             max_concurrent: Some(caps.max_concurrent),
-            caps: Some(*caps),
+            caps: Some(caps),
             omit_context: caps.omit_context,
             ..self.0.parent.agent_tool_options()
         }

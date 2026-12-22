@@ -14,6 +14,8 @@ pub(crate) struct TurnCapOverrides {
     pub(crate) tokens: Option<u64>,
     pub(crate) steps: Option<u32>,
     pub(crate) time: Option<Duration>,
+    /// One subagent's spend, for those started from now on.
+    pub(crate) agent_usd: Option<f64>,
 }
 
 impl TurnCapOverrides {
@@ -31,6 +33,7 @@ impl TurnCapOverrides {
             tokens: self.tokens.or(under.tokens),
             steps: self.steps.or(under.steps),
             time: self.time.or(under.time),
+            agent_usd: self.agent_usd.or(under.agent_usd),
         }
     }
 
@@ -41,6 +44,7 @@ impl TurnCapOverrides {
             tokens: self.tokens.filter(|_| named.tokens.is_none()),
             steps: self.steps.filter(|_| named.steps.is_none()),
             time: self.time.filter(|_| named.time.is_none()),
+            agent_usd: self.agent_usd.filter(|_| named.agent_usd.is_none()),
         }
     }
 }
@@ -76,10 +80,15 @@ impl RuntimeHooks {
         human.temporary
     }
 
-    /// The human's caps over the settings' `caps`.
-    pub(super) fn apply_human_caps(&self, caps: &mut TurnCaps) {
+    /// The human's caps in force: a temporary one over a lasting one.
+    pub(crate) fn human_caps(&self) -> TurnCapOverrides {
         let temporary = self.temporary_turn_caps().map(|(t, _)| t);
         let set = held(&self.0.turn_caps).set;
-        temporary.unwrap_or_default().or(set).apply(caps);
+        temporary.unwrap_or_default().or(set)
+    }
+
+    /// The human's caps over the settings' `caps`.
+    pub(super) fn apply_human_caps(&self, caps: &mut TurnCaps) {
+        self.human_caps().apply(caps);
     }
 }

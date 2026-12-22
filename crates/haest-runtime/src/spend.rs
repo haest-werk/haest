@@ -13,7 +13,7 @@ use haest_core::{
 
 use crate::{Runtime, Ui, hooks::TurnCapOverrides};
 
-const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, steps <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while; /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
+const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, agent <usd>, steps <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while; /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
 
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
@@ -53,6 +53,7 @@ impl Change {
             tokens: Some(0),
             steps: Some(0),
             time: Some(Duration::ZERO),
+            agent_usd: Some(0.0),
         },
     };
 
@@ -66,6 +67,7 @@ impl Change {
                     .replace(whole(words.next()?)?)
                     .is_some(),
                 "turn" => turn.usd.replace(amount(words.next()?)?).is_some(),
+                "agent" => turn.agent_usd.replace(amount(words.next()?)?).is_some(),
                 "steps" => (turn.steps)
                     .replace(u32::try_from(whole(words.next()?)?).ok()?)
                     .is_some(),
@@ -175,7 +177,13 @@ fn status<U: Ui>(rt: &Runtime<U>, ledger: &Ledger) -> String {
         cap("minutes", "", caps.max_turn_time.as_secs_f64() / 60.0),
         cap("tokens", "", caps.max_turn_tokens as f64),
     ];
-    let mut text = format!("{}\nEach turn: {}.", ledger.summary(), turn.join(", "));
+    let agent = (rt.hooks().human_caps().agent_usd).unwrap_or(rt.hooks().settings().subagents.usd);
+    let mut text = format!(
+        "{}\nEach turn: {}.\nEach subagent: {} (one already running keeps its own).",
+        ledger.summary(),
+        turn.join(", "),
+        cap("USD", "$", agent)
+    );
     let conversation = ledger.temporary_caps().map(|t| {
         let named = [
             t.caps.max_usd.map(|_| "conversation USD"),
@@ -189,6 +197,7 @@ fn status<U: Ui>(rt: &Runtime<U>, ledger: &Ledger) -> String {
             t.steps.map(|_| "turn steps"),
             t.time.map(|_| "turn minutes"),
             t.tokens.map(|_| "turn tokens"),
+            t.agent_usd.map(|_| "subagent USD"),
         ];
         (named.into_iter().flatten().collect(), until_ms)
     });

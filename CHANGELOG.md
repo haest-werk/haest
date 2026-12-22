@@ -21,6 +21,9 @@ terminal's question apart from an approval (Fixes, below).
   one, `Engine` runs them with no clock, disk or runtime of its own, and
   `Runner` (feature `runner`) does it on tokio for any program that brings its
   steps. haest itself takes only its cron parser yet.
+- haest-runtime: `/budget agent <usd>` caps what each subagent started from
+  then on may spend; `off` lifts it. haest-tools: `SubagentParent::subagent_usd`,
+  a defaulted method, is that live cap.
 - haest-runtime: `/budget` has a second name, `/spend`, and sets the caps on
   each turn too: `turn <usd>` and `steps <n>`, for this run, several in one
   line (`/spend 40 turn 5 for 2h`). `for <N>m`, `for <N>h` or `today` changes

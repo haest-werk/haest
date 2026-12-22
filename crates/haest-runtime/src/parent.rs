@@ -168,6 +168,10 @@ impl SubagentParent for RuntimeParent {
         (self.hooks.subagent_default_spec(), self.hooks.effort())
     }
 
+    fn subagent_usd(&self) -> Option<f64> {
+        self.hooks.human_caps().agent_usd
+    }
+
     fn jobs(&self) -> Option<JobHub> {
         self.jobs.clone()
     }

@@ -26,7 +26,7 @@ impl SubagentHub {
     /// What a subagent's budget is fitted to: the per-agent caps.
     pub(super) fn budget_caps(&self) -> SubagentBudget {
         SubagentBudget {
-            usd: self.0.caps.usd,
+            usd: self.caps().usd,
             time: self.0.caps.time,
         }
     }
@@ -51,7 +51,7 @@ impl SubagentHub {
 
     /// A member's caps: the per-agent caps, with a budget's spend and time.
     pub(super) fn member_caps(&self, budget: Option<&SubagentBudget>) -> MemberCaps {
-        let caps = MemberCaps::from(self.0.caps);
+        let caps = MemberCaps::from(self.caps());
         match budget {
             Some(b) => MemberCaps {
                 usd: b.usd,
