@@ -55,4 +55,24 @@ impl Zone {
             Clock::Named(zone) => cron.next_in(after, &zone),
         }
     }
+
+    /// When its clock shows `wall`, in ms since the epoch: the first time
+    /// when it does twice, None when it never does.
+    #[cfg(feature = "rules")]
+    pub(crate) fn point(self, wall: chrono::NaiveDateTime) -> Option<i64> {
+        use chrono::TimeZone as _;
+        match self.0 {
+            Clock::Local => Local
+                .from_local_datetime(&wall)
+                .earliest()
+                .map(|t| t.timestamp_millis()),
+            Clock::Fixed(offset) => {
+                (offset.from_local_datetime(&wall).earliest()).map(|t| t.timestamp_millis())
+            }
+            Clock::Named(zone) => zone
+                .from_local_datetime(&wall)
+                .earliest()
+                .map(|t| t.timestamp_millis()),
+        }
+    }
 }

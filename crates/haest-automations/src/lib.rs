@@ -8,12 +8,24 @@
 mod condition;
 mod cron;
 #[cfg(feature = "rules")]
+mod host;
+#[cfg(feature = "rules")]
+mod problem;
+#[cfg(feature = "rules")]
+mod rule;
+#[cfg(feature = "rules")]
 mod yaml;
 mod zone;
 
 #[cfg(feature = "rules")]
 pub use condition::{Condition, ConditionError, JobStatus};
 pub use cron::{Cron, CronError};
+#[cfg(feature = "rules")]
+pub use host::{Host, StepKind};
+#[cfg(feature = "rules")]
+pub use problem::{Problem, ProblemKind, RuleError};
+#[cfg(feature = "rules")]
+pub use rule::{Rule, Shell, TriggerKind};
 #[cfg(feature = "rules")]
 pub use yaml::YamlError;
 pub use zone::Zone;

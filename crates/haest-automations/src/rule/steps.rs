@@ -1,0 +1,340 @@
+//! `steps`: what a rule does, in GitHub Actions' keys. A `parallel` block is
+//! read as what it stands for: background steps and a `wait` for them.
+
+use std::time::Duration;
+
+use super::{
+    Shell,
+    reader::{At, Fields, Reader},
+    scope::{Before, Scope, State},
+    template::Template,
+};
+use crate::{
+    Condition, StepKind,
+    problem::{ProblemKind, nearest},
+};
+
+/// The most steps a rule may have.
+const MAX_STEPS: usize = 100;
+
+/// How long a step may take when it does not say, in minutes: GitHub's.
+const TIMEOUT: u32 = 360;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Step {
+    pub(crate) id: Option<String>,
+    /// Its name, or its command's first line, or its kind.
+    pub(crate) label: String,
+    pub(crate) condition: Option<Condition>,
+    pub(crate) action: Action,
+    pub(crate) continue_on_error: bool,
+    pub(crate) timeout: Duration,
+    pub(crate) background: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Action {
+    Run {
+        shell: Shell,
+        env: Vec<(String, Template)>,
+    },
+    Uses {
+        kind: String,
+        with: Vec<(String, Template)>,
+        repeatable: bool,
+    },
+    /// Until the steps at these places have ended.
+    Wait(Vec<usize>),
+    /// Stop the step at this place.
+    Cancel(usize),
+}
+
+/// The keys that say what a step is.
+const ACTIONS: [&str; 6] = ["run", "uses", "wait", "wait-all", "cancel", "parallel"];
+/// Those any step that runs something may have.
+const COMMON: [&str; 6] = [
+    "id",
+    "name",
+    "if",
+    "continue-on-error",
+    "timeout-minutes",
+    "background",
+];
+
+/// The steps as far as they are read.
+pub(super) struct Steps<'s> {
+    pub(super) steps: Vec<Step>,
+    before: Vec<Before>,
+    /// The background steps no `wait` came for yet, with or without an id.
+    open: Vec<usize>,
+    scope: Scope<'s>,
+    shell: &'s Shell,
+    env: &'s [(String, Template)],
+    /// The step that ended the job, by kind.
+    ended: Option<String>,
+}
+
+impl<'s> Steps<'s> {
+    pub(super) fn new(scope: Scope<'s>, shell: &'s Shell, env: &'s [(String, Template)]) -> Self {
+        Self {
+            steps: Vec::new(),
+            before: Vec::new(),
+            open: Vec::new(),
+            scope,
+            shell,
+            env,
+            ended: None,
+        }
+    }
+
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            steps: Some(&self.before),
+            ..self.scope.clone()
+        }
+    }
+
+    /// The background step with the id at `at`.
+    fn background(&mut self, reader: &mut Reader<'_>, at: &At<'_>) -> Option<usize> {
+        let id = reader.name(at, false)?;
+        let kind = match self.before.iter().find(|s| s.id == id) {
+            None => ProblemKind::NoSuchStep { id },
+            Some(step) if !self.steps[step.at].background => ProblemKind::NotInBackground { id },
+            Some(step) => return Some(step.at),
+        };
+        reader.wrong(at, kind);
+        None
+    }
+
+    fn set(&mut self, at: usize, state: State) {
+        self.open.retain(|open| *open != at);
+        for step in self.before.iter_mut().filter(|s| s.at == at) {
+            step.state = state;
+        }
+    }
+}
+
+impl Reader<'_> {
+    pub(super) fn steps(&mut self, at: &At<'_>, steps: &mut Steps<'_>) {
+        let before = self.problems.len();
+        for item in at.items() {
+            if steps.steps.len() >= MAX_STEPS {
+                self.expected::<()>(&item, &format!("one of {MAX_STEPS} steps at most"));
+                return;
+            }
+            if let Some(kind) = steps.ended.take() {
+                self.wrong(&item, ProblemKind::EndsTheJob { kind });
+            }
+            self.step(&item, steps, false);
+        }
+        if steps.steps.is_empty() && self.problems.len() == before {
+            self.expected::<()>(at, "at least one step");
+        }
+    }
+
+    /// One step; `parallel` for one inside such a block.
+    fn step(&mut self, at: &At<'_>, steps: &mut Steps<'_>, parallel: bool) {
+        let Some(fields) = self.open_map(at) else {
+            return;
+        };
+        let actions = if parallel {
+            &ACTIONS[..2]
+        } else {
+            &ACTIONS[..]
+        };
+        let Some((action, value)) = self.one_key(&fields, actions) else {
+            return;
+        };
+        match action {
+            "run" | "uses" => self.work(&fields, action, steps, parallel),
+            "parallel" => {
+                self.only(&fields, &["parallel"]);
+                let first = steps.steps.len();
+                for item in value.items() {
+                    self.step(&item, steps, true);
+                }
+                self.wait("parallel", (first..steps.steps.len()).collect(), steps);
+            }
+            "wait" => {
+                self.only(&fields, &["wait", "name"]);
+                let found: Vec<_> = (value.items().iter())
+                    .filter_map(|item| steps.background(self, item))
+                    .collect();
+                self.wait("wait", found, steps);
+            }
+            "wait-all" => {
+                self.only(&fields, &["wait-all", "name"]);
+                use crate::yaml::Value;
+                match &value.node.value {
+                    Value::Empty => {}
+                    Value::Text(word) if word == "true" || word == "null" => {}
+                    _ => self
+                        .expected::<()>(&value, "nothing after it")
+                        .unwrap_or(()),
+                }
+                self.wait("wait-all", steps.open.clone(), steps);
+            }
+            _ => {
+                self.only(&fields, &["cancel", "name"]);
+                if let Some(found) = steps.background(self, &value) {
+                    steps.set(found, State::Cancelled);
+                    steps
+                        .steps
+                        .push(Step::plain("cancel", Action::Cancel(found)));
+                }
+            }
+        }
+    }
+
+    fn wait(&mut self, label: &str, on: Vec<usize>, steps: &mut Steps<'_>) {
+        for at in &on {
+            steps.set(*at, State::Ended);
+        }
+        steps.steps.push(Step::plain(label, Action::Wait(on)));
+    }
+
+    /// A step that does something: `run` or `uses`.
+    fn work(&mut self, fields: &Fields<'_>, action: &str, steps: &mut Steps<'_>, parallel: bool) {
+        let mut keys = COMMON.to_vec();
+        keys.extend(match action {
+            "run" => ["run", "env", "shell", "working-directory"].as_slice(),
+            _ => ["uses", "with"].as_slice(),
+        });
+        self.only(fields, &keys);
+        let scope = steps.scope();
+        let id = fields.get("id").and_then(|at| {
+            let id = self.name(&at, false)?;
+            if steps.before.iter().any(|s| s.id == id) {
+                self.wrong(&at, ProblemKind::RepeatedId { id });
+                return None;
+            }
+            Some(id)
+        });
+        let name = fields.get("name").and_then(|at| self.text(&at));
+        let condition = fields.get("if").and_then(|at| self.condition(&at, &scope));
+        let continue_on_error = fields.get("continue-on-error").and_then(|at| self.yes(&at));
+        let minutes = (fields.get("timeout-minutes")).and_then(|at| self.number(&at, 60 * 24 * 7));
+        let background = fields.get("background").map(|at| (self.yes(&at), at));
+        if let Some((_, at)) = background.as_ref().filter(|_| parallel) {
+            let (one, other) = ("parallel".into(), "background".into());
+            self.wrong(at, ProblemKind::Conflict { one, other });
+        }
+        let background = parallel || matches!(background, Some((Some(true), _)));
+        let (label, action, kind) = if action == "run" {
+            let (shell, env) = (self.shell(fields, steps.shell), self.env(fields, &scope));
+            let Some(shell) = shell else { return };
+            let label = shell.run.lines().next().unwrap_or_default().to_string();
+            let mut all = steps.env.to_vec();
+            all.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
+            all.extend(env);
+            (label, Action::Run { shell, env: all }, None)
+        } else {
+            let Some((kind, with)) = self.uses(fields, &scope) else {
+                return;
+            };
+            let repeatable = self.host.kinds()[&kind].repeatable;
+            let ends = self.host.kinds()[&kind].ends_job;
+            let action = Action::Uses {
+                kind: kind.clone(),
+                with,
+                repeatable,
+            };
+            (kind.clone(), action, ends.then_some(kind))
+        };
+        if let Some(kind) = kind {
+            if background || !steps.open.is_empty() {
+                self.wrong(&fields.at, ProblemKind::EndsTheJob { kind });
+            } else {
+                steps.ended = Some(kind);
+            }
+        }
+        let at = steps.steps.len();
+        let state = if background {
+            State::Open
+        } else {
+            State::Ended
+        };
+        steps.open.extend(background.then_some(at));
+        steps
+            .before
+            .extend((id.clone()).map(|id| Before { id, at, state }));
+        steps.steps.push(Step {
+            id,
+            label: name.map_or(label, str::to_string),
+            condition,
+            action,
+            continue_on_error: continue_on_error.unwrap_or(false),
+            timeout: Duration::from_secs(60) * minutes.unwrap_or(TIMEOUT),
+            background,
+        });
+    }
+
+    /// `env`: names a shell takes.
+    pub(super) fn env(
+        &mut self,
+        fields: &Fields<'_>,
+        scope: &Scope<'_>,
+    ) -> Vec<(String, Template)> {
+        let Some(at) = fields.get("env") else {
+            return Vec::new();
+        };
+        let entries = self.entries(&at, scope).unwrap_or_default();
+        for (name, _) in &entries {
+            let good = (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !name.starts_with(|c: char| c.is_ascii_digit());
+            if !good || name.is_empty() {
+                self.expected::<()>(&at, &format!("names a shell takes: `{name}` is not one"));
+            }
+        }
+        entries
+    }
+
+    /// `uses` with its `with`, checked against what the host says it takes.
+    fn uses(
+        &mut self,
+        fields: &Fields<'_>,
+        scope: &Scope<'_>,
+    ) -> Option<(String, Vec<(String, Template)>)> {
+        let at = fields.get("uses")?;
+        let kind = self.name(&at, true)?;
+        let host = self.host;
+        let Some(StepKind { needs, takes, .. }) = host.kinds().get(&kind) else {
+            let known = || host.kinds().keys().map(String::as_str);
+            let unknown = ProblemKind::UnknownStepKind {
+                nearest: nearest(&kind, known()),
+                known: known().map(str::to_string).collect(),
+                kind,
+            };
+            self.wrong(&at, unknown);
+            return None;
+        };
+        let Some(with) = fields.get("with") else {
+            for name in needs {
+                let key = format!("with.{name}");
+                self.wrong(&fields.at, ProblemKind::Missing { key });
+            }
+            return needs.is_empty().then(|| (kind, Vec::new()));
+        };
+        let keys: Vec<_> = needs.iter().chain(takes).map(String::as_str).collect();
+        let given = self.map(&with, &keys)?;
+        for name in needs {
+            self.needed(&given, name);
+        }
+        Some((kind, self.entries(&with, scope)?))
+    }
+}
+
+impl Step {
+    /// One that only orders the others.
+    fn plain(label: &str, action: Action) -> Self {
+        Self {
+            id: None,
+            label: label.to_string(),
+            condition: None,
+            action,
+            continue_on_error: false,
+            timeout: Duration::ZERO,
+            background: false,
+        }
+    }
+}

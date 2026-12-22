@@ -1,0 +1,293 @@
+//! A rule: `on` some event, `if` conditions hold, do `steps`.
+
+mod duration;
+mod on;
+mod reader;
+mod scope;
+mod steps;
+mod template;
+mod trigger;
+
+pub(crate) use steps::{Action, Step};
+pub(crate) use template::Template;
+pub(crate) use trigger::{EVERY_EVENT, Each, Fire, InputKind, On, Poll, Schedule, Stop, Trigger};
+pub use trigger::{Shell, TriggerKind};
+
+use crate::{
+    Condition, Host, RuleError,
+    problem::{Problem, ProblemKind},
+    yaml::{self, Node},
+};
+use reader::{At, Fields, Reader};
+use scope::Scope;
+use steps::Steps;
+
+/// How often an hour a rule with a costly step may run when it does not say.
+const COSTLY_PER_HOUR: u32 = 12;
+
+/// The same for any other rule.
+const PER_HOUR: u32 = 60;
+
+/// An automation, read and checked: every key, name, step and expression in
+/// it is one this crate and the [`Host`] know.
+///
+/// # Examples
+///
+/// ```
+/// use haest_automations::{Host, Rule, StepKind};
+///
+/// let host = Host::new().step("slack", StepKind::new().needs("text"));
+/// let rule = Rule::from_yaml(
+///     r#"
+/// name: disk-full
+/// on:
+///   poll:
+///     run: df -P / | awk 'NR==2 { print $5+0 }'
+///     every: 5m
+/// if: event.json > 90
+/// steps:
+///   - uses: slack
+///     with: { text: "The disk is filling up" }
+/// "#,
+///     &host,
+/// )?;
+/// assert_eq!(rule.name(), "disk-full");
+///
+/// // Everything wrong is said at once, each with its line.
+/// let wrong = Rule::from_yaml("name: x\non: pol\nsteps:\n  - uses: slak\n", &host);
+/// assert!(wrong.unwrap_err().to_string().contains("line 4"));
+/// # Ok::<(), haest_automations::RuleError>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct Rule {
+    pub(crate) name: String,
+    description: Option<String>,
+    pub(crate) on: On,
+    pub(crate) conditions: Vec<Condition>,
+    pub(crate) concurrency: Concurrency,
+    /// How often it may be in one chain of causes: more than once is a loop.
+    pub(crate) max_chain: u32,
+    /// None: a schedule alone sets the pace.
+    pub(crate) max_per_hour: Option<u32>,
+    pub(crate) steps: Vec<Step>,
+    yaml: String,
+}
+
+/// What happens when a rule fires while another run of its group is going.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Concurrency {
+    pub(crate) group: String,
+    pub(crate) then: Then,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Then {
+    /// One waits; the events of later ones go to it.
+    Merge,
+    /// Every one waits its turn.
+    Queue,
+    /// The new one takes its place.
+    Cancel,
+}
+
+/// Two rules that say the same are the same, whatever the comments and the
+/// layout of their files.
+impl PartialEq for Rule {
+    fn eq(&self, other: &Self) -> bool {
+        self.yaml == other.yaml
+    }
+}
+
+impl Rule {
+    /// The rule in `text`, a YAML file.
+    ///
+    /// # Errors
+    ///
+    /// Everything that is wrong with it. YAML that could mean something
+    /// other than it says is refused too: a value cut off by a ` #`, one that
+    /// starts with `!`.
+    pub fn from_yaml(text: &str, host: &Host) -> Result<Self, RuleError> {
+        read(&yaml::read(text)?, host)
+    }
+
+    /// The rule in `json`, the same keys as in a file. A `null` is a key
+    /// that is not there.
+    ///
+    /// # Errors
+    ///
+    /// Everything that is wrong with it.
+    pub fn from_json(json: &serde_json::Value, host: &Host) -> Result<Self, RuleError> {
+        let problem = |what: &str| Problem {
+            line: None,
+            place: String::new(),
+            kind: ProblemKind::Expected { what: what.into() },
+        };
+        let written = Node::from_json(json)
+            .ok_or_else(|| RuleError::Problems(vec![problem("a map with shorter keys")]))?
+            .write();
+        Self::from_yaml(&written, host).map_err(|error| match error {
+            // Its lines are those of a file nobody has seen.
+            RuleError::Problems(mut problems) => {
+                problems.iter_mut().for_each(|p| p.line = None);
+                RuleError::Problems(problems)
+            }
+            other => other,
+        })
+    }
+
+    /// The rule as a file. It reads back as the same rule; comments and
+    /// layout are not kept.
+    pub fn to_yaml(&self) -> &str {
+        &self.yaml
+    }
+
+    /// Its name: letters, digits, `-` and `_`.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// What it is for, when it says so.
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+}
+
+const KEYS: [&str; 10] = [
+    "name",
+    "description",
+    "on",
+    "if",
+    "env",
+    "defaults",
+    "concurrency",
+    "max-chain",
+    "max-per-hour",
+    "steps",
+];
+
+fn read(root: &Node, host: &Host) -> Result<Rule, RuleError> {
+    let mut reader = Reader {
+        host,
+        problems: Vec::new(),
+    };
+    let rule = reader.rule(root);
+    match rule {
+        Some(rule) if reader.problems.is_empty() => Ok(rule),
+        _ => Err(RuleError::Problems(reader.problems)),
+    }
+}
+
+impl Reader<'_> {
+    fn rule(&mut self, root: &Node) -> Option<Rule> {
+        let at = At {
+            node: root,
+            place: String::new(),
+        };
+        let fields = self.map(&at, &KEYS)?;
+        let name = (self.needed(&fields, "name")).and_then(|at| self.name(&at, true));
+        let description = fields.get("description").and_then(|at| self.text(&at));
+        let shell = self.defaults(&fields);
+        let conditions = fields.get("if");
+        let on = (self.needed(&fields, "on"))
+            .map(|at| self.on(&at, conditions.is_some(), &shell))
+            .unwrap_or_default();
+
+        let host = self.host;
+        let each = (on.triggers.iter()).any(|t| matches!(t, Trigger::Poll(p) if p.each.is_some()));
+        let scope = Scope {
+            event: self.event_fields(on.triggers.iter().map(Trigger::kind)),
+            item: each,
+            host: host.data_names().collect(),
+            steps: None,
+        };
+        let conditions: Vec<_> = (conditions.iter().flat_map(At::items))
+            .filter_map(|at| self.condition(&at, &scope))
+            .collect();
+        let env = self.env(&fields, &scope);
+        let mut steps = Steps::new(scope, &shell, &env);
+        if let Some(at) = self.needed(&fields, "steps") {
+            self.steps(&at, &mut steps);
+        }
+        let steps = steps.steps;
+
+        let mut number = |key| fields.get(key).and_then(|at| self.number(&at, 10_000));
+        let max_chain = number("max-chain").unwrap_or(1);
+        let costs = steps.iter().any(|step| match &step.action {
+            Action::Uses { kind, .. } => host.kinds()[kind].costs,
+            _ => false,
+        });
+        let paced = (on.triggers.iter()).all(|t| matches!(t, Trigger::Schedule(_)));
+        let max_per_hour = number("max-per-hour").or_else(|| {
+            let most = if costs { COSTLY_PER_HOUR } else { PER_HOUR };
+            (!paced).then_some(most)
+        });
+        let name = name?;
+        Some(Rule {
+            concurrency: self.concurrency(&fields, &name, each)?,
+            name,
+            description: description.map(str::to_string),
+            on,
+            conditions,
+            max_chain,
+            max_per_hour,
+            steps,
+            yaml: root.write(),
+        })
+    }
+
+    fn defaults(&mut self, fields: &Fields<'_>) -> Shell {
+        let mut shell = Shell::default();
+        let run = (fields.get("defaults"))
+            .and_then(|at| self.map(&at, &["run"]))
+            .and_then(|defaults| defaults.get("run"))
+            .and_then(|at| self.map(&at, &["shell", "working-directory"]));
+        if let Some(run) = run {
+            let mut text = |key| {
+                run.get(key)
+                    .and_then(|at| self.text(&at))
+                    .map(str::to_string)
+            };
+            shell.shell = text("shell");
+            shell.working_directory = text("working-directory");
+        }
+        shell
+    }
+
+    /// `concurrency`: a group's name, or a map. A rule with nothing is a
+    /// group of its own; one that takes each item once queues them all.
+    fn concurrency(&mut self, fields: &Fields<'_>, name: &str, each: bool) -> Option<Concurrency> {
+        let mut found = Concurrency {
+            group: name.to_string(),
+            then: if each { Then::Queue } else { Then::Merge },
+        };
+        let Some(at) = fields.get("concurrency") else {
+            return Some(found);
+        };
+        if !matches!(at.node.value, yaml::Value::Map(_)) {
+            found.group = self.text(&at)?.to_string();
+            return Some(found);
+        }
+        let fields = self.map(&at, &["group", "cancel-in-progress", "queue"])?;
+        if let Some(at) = fields.get("group") {
+            found.group = self.text(&at)?.to_string();
+        }
+        let choices = [("single", Then::Merge), ("max", Then::Queue)];
+        let queue = fields
+            .get("queue")
+            .map(|at| (self.one_of(&at, &choices), at));
+        let cancel = fields.get("cancel-in-progress").map(|at| self.yes(&at));
+        match (queue, cancel) {
+            (Some((Some(Then::Queue), at)), Some(Some(true))) => {
+                let (one, other) = ("queue: max".into(), "cancel-in-progress".into());
+                self.wrong(&at, ProblemKind::Conflict { one, other });
+            }
+            (_, Some(Some(true))) => found.then = Then::Cancel,
+            (Some((Some(then), _)), _) => found.then = then,
+            _ => {}
+        }
+        Some(found)
+    }
+}
+
+#[cfg(test)]
+mod tests;
