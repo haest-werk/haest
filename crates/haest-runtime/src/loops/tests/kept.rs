@@ -3,7 +3,6 @@
 
 use std::sync::{Arc, atomic::Ordering};
 
-use chrono::FixedOffset;
 use haest_core::{
     run::{MemoryRunStore, RunKey, RunStoreRef, ToolRecord},
     session::SessionRecord,
@@ -15,7 +14,7 @@ use super::*;
 fn kept_hub(store: &MemoryRunStore) -> (LoopHub, Arc<std::sync::atomic::AtomicU64>, InboxQueue) {
     let (hub, now, queue) = hub();
     let hub = hub
-        .with_zone(FixedOffset::east_opt(0).unwrap())
+        .with_zone(Zone::fixed(0).unwrap())
         .with_records(RunStoreRef::new(store.clone()));
     (hub, now, queue)
 }
@@ -302,6 +301,6 @@ async fn ids_and_runs_at_their_top_neither_wrap_nor_panic() {
 #[test]
 fn the_local_zone_finds_the_next_minute() {
     let cron = Cron::parse("* * * * *").unwrap();
-    let next = Zone::Local.next(&cron, T0 + 30_000).unwrap();
+    let next = cron.next_after(T0 + 30_000, Zone::local()).unwrap();
     assert_eq!(next, T0 + MIN);
 }

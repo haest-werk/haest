@@ -48,6 +48,9 @@ haest-transport = { version = "=0.11.1", path ="crates/haest-transport" }
 haest-prompt = { version = "=0.11.1", path ="crates/haest-prompt" }
 haest-acp = { version = "=0.11.1", path ="crates/haest-acp" }
 haest-durable = { version = "=0.11.1", path ="crates/haest-durable" }
+# Its own version, public items only. No default features: loops need its cron
+# parser, not the rules and the CEL crate behind them.
+haest-automations = { version = "0.1.0", path ="crates/haest-automations", default-features = false }
 
 # No features here: each crate names the ones it uses (haest-core: a task and
 # channels, not the runtime).

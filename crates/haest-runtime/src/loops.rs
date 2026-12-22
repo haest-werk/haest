@@ -17,12 +17,11 @@
 //!
 //! The rest of the loop is elsewhere: `/loop` (command.rs), the
 //! `ScheduleWakeup` tool (wakeup.rs), the Cron tools (cron_tools.rs) and
-//! their expressions (cron.rs), the `loop` skill (skill.rs), what the model
+//! their expressions (haest-automations' `Cron`), the `loop` skill (skill.rs), what the model
 //! reads (text.rs), the idle tick that fires them (session.rs), and the one
 //! check at a self-paced loop's turn end (hooks/before_call.rs).
 
 mod command;
-mod cron;
 mod cron_tools;
 mod interval;
 mod record;
@@ -32,6 +31,7 @@ mod wakeup;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use haest_automations::{Cron, Zone};
 use haest_core::{
     deps::ClockRef,
     run::{RunStoreRef, ToolRecord},
@@ -41,7 +41,6 @@ use haest_tools::Inbox;
 use self::record::Records;
 pub(crate) use self::{
     command::loop_command,
-    cron::Cron,
     cron_tools::{CronCreateTool, CronDeleteTool, CronListTool},
     skill::loop_skill,
     wakeup::ScheduleWakeupTool,
@@ -143,26 +142,6 @@ pub(crate) enum TurnEnd {
     Remind(String),
     /// Still unscheduled after the reminder: the loop ended.
     Ended(LoopTask),
-}
-
-/// The wall clock a cron expression is read on.
-#[derive(Debug, Clone, Copy)]
-enum Zone {
-    /// The machine's time zone, daylight saving included.
-    Local,
-    /// A fixed offset, so a test reads the same anywhere.
-    #[cfg(test)]
-    Fixed(chrono::FixedOffset),
-}
-
-impl Zone {
-    fn next(self, cron: &Cron, after: u64) -> Option<u64> {
-        match self {
-            Self::Local => cron.next_after(after, &chrono::Local),
-            #[cfg(test)]
-            Self::Fixed(zone) => cron.next_after(after, &zone),
-        }
-    }
 }
 
 /// The conversation's loops: a cheap `Clone` whose clones are the one hub.
@@ -273,7 +252,7 @@ impl LoopHub {
         Self {
             state: Arc::default(),
             clock,
-            zone: Zone::Local,
+            zone: Zone::local(),
             records: None,
             inbox,
         }
@@ -289,8 +268,8 @@ impl LoopHub {
 
     /// Cron expressions read on `zone`'s wall clock, not the machine's.
     #[cfg(test)]
-    fn with_zone(mut self, zone: chrono::FixedOffset) -> Self {
-        self.zone = Zone::Fixed(zone);
+    fn with_zone(mut self, zone: Zone) -> Self {
+        self.zone = zone;
         self
     }
 
@@ -353,7 +332,9 @@ impl LoopHub {
         recurring: bool,
     ) -> Result<LoopTask, CronRefused> {
         let now = self.now();
-        let next = self.zone.next(&cron, now).ok_or(CronRefused::NeverRuns)?;
+        let next = cron
+            .next_after(now, self.zone)
+            .ok_or(CronRefused::NeverRuns)?;
         let mut s = held(&self.state);
         let pace = Pace::Cron { cron, recurring };
         let task = (s.add(now, prompt, pace, Some(next), 0))
@@ -561,7 +542,7 @@ impl LoopHub {
                     cron,
                     recurring: true,
                 } => {
-                    t.next = self.zone.next(cron, now);
+                    t.next = cron.next_after(now, self.zone);
                     // No match ahead: this run is its last.
                     last |= t.next.is_none();
                     true

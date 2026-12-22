@@ -25,6 +25,8 @@ haest-mods = { workspace = true }
 # the `hooks` setting's commands and URLs (`RuntimeInputs::with_hook_settings`).
 haest-bridges = { workspace = true, features = ["js", "shell", "http"] }
 haest-settings = { workspace = true }
+# The cron expressions of `CronCreate`.
+haest-automations = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = { workspace = true }
 async-trait = { workspace = true }

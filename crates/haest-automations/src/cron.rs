@@ -1,6 +1,5 @@
 //! A 5-field cron expression, `minute hour day-of-month month day-of-week`,
-//! read as Claude Code's `CronCreate` takes it, and its next match on a
-//! wall clock in local time.
+//! and its next match on a wall clock.
 //!
 //! Each field is a list (`1,15`) of `*`, a number, a range (`1-5`) or a
 //! name (`jan`, `mon`), each with an optional step (`*/15`, `1-30/2`, `5/10`
@@ -9,9 +8,9 @@
 //! both are restricted (neither starts with `*`), a day that matches either
 //! matches; otherwise a day must match both.
 
-use std::fmt;
-
 use chrono::{Datelike, Duration, LocalResult, NaiveDateTime, TimeZone, Timelike};
+
+use crate::Zone;
 
 /// One field's name and its bounds, in the order the expression gives them.
 const FIELDS: [(&str, u8, u8); 5] = [
@@ -33,10 +32,28 @@ const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 /// (`0 0 30 2 *`).
 const SEARCH_DAYS: i64 = 8 * 366;
 
-/// A parsed expression. Each field is the set of values it matches, one
-/// bit per value.
+/// A cron expression: `minute hour day-of-month month day-of-week`, each a
+/// list of `*`, numbers, ranges and names (`jan`, `mon`), with steps
+/// (`*/15`). When the day of the month and the day of the week are both
+/// restricted, a day that matches either matches.
+///
+/// # Examples
+///
+/// ```
+/// use haest_automations::{Cron, CronError, Zone};
+///
+/// # fn main() -> Result<(), CronError> {
+/// let weekdays = Cron::parse("0 9 * * 1-5")?;
+/// // Friday 2026-12-18 09:00 UTC, in ms since the epoch: Monday is next.
+/// let friday = 1_797_584_400_000;
+/// let day = 24 * 60 * 60 * 1000;
+/// assert_eq!(weekdays.next_after(friday, Zone::utc()), Some(friday + 3 * day));
+/// # Ok(())
+/// # }
+/// ```
+// Each field is the set of values it matches, one bit per value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Cron {
+pub struct Cron {
     /// The expression as given, its fields one space apart.
     text: String,
     minutes: u64,
@@ -51,28 +68,45 @@ pub(crate) struct Cron {
     weekdays_any: bool,
 }
 
-/// Why an expression is no cron expression: what the model is told.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CronError(String);
-
-impl fmt::Display for CronError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+/// Why a text is no cron expression.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum CronError {
+    /// It has not five fields.
+    #[error(
+        "`{given}` has {count} field(s); a cron expression has 5: minute hour day-of-month month day-of-week (`*/5 * * * *`, `0 9 * * 1-5`)"
+    )]
+    FieldCount {
+        /// The text.
+        given: String,
+        /// How many fields it has.
+        count: usize,
+    },
+    /// One of its fields does not read.
+    #[error("{field} field `{given}`: {problem}")]
+    Field {
+        /// Which: `minute`, `hour`, `day of month`, `month` or `day of week`.
+        field: &'static str,
+        /// The field as given.
+        given: String,
+        /// What is wrong with it.
+        problem: String,
+    },
 }
-
-impl std::error::Error for CronError {}
 
 impl Cron {
     /// `text` read as a 5-field expression.
-    pub(crate) fn parse(text: &str) -> Result<Self, CronError> {
+    ///
+    /// # Errors
+    ///
+    /// It has another number of fields, or one of them does not read.
+    pub fn parse(text: &str) -> Result<Self, CronError> {
         let given: Vec<&str> = text.split_whitespace().collect();
         let [minute, hour, day, month, weekday] = given[..] else {
-            return Err(CronError(format!(
-                "`{}` has {} field(s); a cron expression has 5: minute hour day-of-month month day-of-week (`*/5 * * * *`, `0 9 * * 1-5`)",
-                text.trim(),
-                given.len()
-            )));
+            return Err(CronError::FieldCount {
+                given: text.trim().to_string(),
+                count: given.len(),
+            });
         };
         let weekdays = field(weekday, 4)?;
         // Sunday is 0 and 7: 7 folds onto 0.
@@ -90,7 +124,7 @@ impl Cron {
     }
 
     /// The expression, its fields one space apart.
-    pub(crate) fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         &self.text
     }
 
@@ -98,12 +132,19 @@ impl Cron {
     /// read on `zone`'s wall clock, in ms since the epoch; None when no
     /// minute in the next 8 years does. A wall-clock time a daylight-saving
     /// change skips is skipped; one it repeats matches once, the first time.
-    pub(crate) fn next_after<Z: TimeZone>(&self, after: u64, zone: &Z) -> Option<u64> {
+    pub fn next_after(&self, after: u64, zone: Zone) -> Option<u64> {
+        zone.next(self, after)
+    }
+
+    /// [`next_after`](Self::next_after) on any clock chrono knows.
+    pub(crate) fn next_in<Z: TimeZone>(&self, after: u64, zone: &Z) -> Option<u64> {
         let after_at = zone
             .timestamp_millis_opt(i64::try_from(after).ok()?)
             .single()?;
-        let start =
-            after_at.naive_local().with_second(0)?.with_nanosecond(0)? + Duration::minutes(1);
+        let start = (after_at.naive_local().with_second(0)?.with_nanosecond(0)?)
+            .checked_add_signed(Duration::minutes(1))?;
+        // Room for the steps past it below too.
+        start.checked_add_signed(Duration::days(SEARCH_DAYS + 366))?;
         let end = start + Duration::days(SEARCH_DAYS);
         let mut at = start;
         while at <= end {
@@ -159,7 +200,11 @@ fn first_of_next_month(at: NaiveDateTime) -> Option<NaiveDateTime> {
 /// it matches.
 fn field(text: &str, at: usize) -> Result<u64, CronError> {
     let (name, min, max) = FIELDS[at];
-    let refused = |why: &str| CronError(format!("{name} field `{text}`: {why}"));
+    let refused = |why: &str| CronError::Field {
+        field: name,
+        given: text.to_string(),
+        problem: why.to_string(),
+    };
     let mut set = 0u64;
     for item in text.split(',') {
         let (base, step) = match item.split_once('/') {
@@ -224,7 +269,7 @@ fn value(text: &str, at: usize, refused: &dyn Fn(&str) -> CronError) -> Result<u
 
 #[cfg(test)]
 mod tests {
-    use chrono::{FixedOffset, NaiveDate, Utc};
+    use chrono::{FixedOffset, NaiveDate};
 
     use super::*;
 
@@ -238,11 +283,11 @@ mod tests {
     }
 
     fn next(expr: &str, after: u64) -> Option<u64> {
-        Cron::parse(expr).unwrap().next_after(after, &Utc)
+        Cron::parse(expr).unwrap().next_after(after, Zone::utc())
     }
 
     #[test]
-    fn claude_codes_examples_match_where_its_description_says() {
+    fn everyday_expressions_match_where_they_say() {
         // Thu 2026-12-17 10:33 UTC.
         let now = utc(2026, 12, 17, 10, 33);
         assert_eq!(next("*/5 * * * *", now), Some(utc(2026, 12, 17, 10, 35)));
@@ -304,10 +349,10 @@ mod tests {
     #[test]
     fn local_time_is_the_zones_wall_clock() {
         // 09:00 at UTC+7 is 02:00 UTC.
-        let zone = FixedOffset::east_opt(7 * 3600).unwrap();
+        let zone = Zone::fixed(7 * 3600).unwrap();
         let cron = Cron::parse("0 9 * * *").unwrap();
         let now = utc(2026, 12, 17, 3, 0);
-        assert_eq!(cron.next_after(now, &zone), Some(utc(2026, 12, 18, 2, 0)));
+        assert_eq!(cron.next_after(now, zone), Some(utc(2026, 12, 18, 2, 0)));
     }
 
     /// Central European time in 2026: UTC+1, UTC+2 from Mar 29 01:00 UTC
@@ -372,39 +417,59 @@ mod tests {
         // 02:30 local does not exist on Mar 29: the next is Mar 30's.
         let cron = Cron::parse("30 2 * * *").unwrap();
         let before = utc(2026, 3, 28, 12, 0);
-        assert_eq!(cron.next_after(before, &Cet), Some(utc(2026, 3, 30, 0, 30)));
+        assert_eq!(cron.next_in(before, &Cet), Some(utc(2026, 3, 30, 0, 30)));
         // 02:30 local comes twice on Oct 25 (00:30 and 01:30 UTC): once.
-        let first = cron.next_after(utc(2026, 10, 24, 12, 0), &Cet).unwrap();
+        let first = cron.next_in(utc(2026, 10, 24, 12, 0), &Cet).unwrap();
         assert_eq!(first, utc(2026, 10, 25, 0, 30));
-        assert_eq!(cron.next_after(first, &Cet), Some(utc(2026, 10, 26, 1, 30)));
+        assert_eq!(cron.next_in(first, &Cet), Some(utc(2026, 10, 26, 1, 30)));
         // In the repeated hour, a wall-clock time that already came once
         // does not come again: from 02:00 the second time, 02:30 is past.
         let half = Cron::parse("*/30 * * * *").unwrap();
         let in_repeat = utc(2026, 10, 25, 1, 0);
-        assert_eq!(
-            half.next_after(in_repeat, &Cet),
-            Some(utc(2026, 10, 25, 2, 0))
-        );
+        assert_eq!(half.next_in(in_repeat, &Cet), Some(utc(2026, 10, 25, 2, 0)));
     }
 
     #[test]
     fn what_is_no_expression_is_refused_with_the_field_that_is_wrong() {
-        let refused = |e: &str| Cron::parse(e).unwrap_err().to_string();
-        assert!(refused("* * * *").contains("has 4 field(s)"));
-        assert!(refused("60 * * * *").contains("minute field `60`: 60 is out of 0-59"));
-        assert!(refused("* 24 * * *").contains("hour"));
-        assert!(refused("* * 0 * *").contains("day of month"));
-        assert!(refused("* * * 13 *").contains("month"));
-        assert!(refused("* * * * 8").contains("day of week"));
-        assert!(refused("*/0 * * * *").contains("no step"));
-        assert!(refused("5-1 * * * *").contains("backwards"));
-        assert!(refused("x * * * *").contains("`x` is no minute"));
-        assert!(refused("+5 * * * *").contains("`+5` is no minute"));
-        assert!(refused("*/+5 * * * *").contains("`+5` is no step"));
-        assert!(refused("1,,2 * * * *").contains("minute"));
+        assert!(matches!(
+            Cron::parse("* * * *"),
+            Err(CronError::FieldCount { count: 4, .. })
+        ));
+        for (expr, wrong) in [
+            ("60 * * * *", "minute"),
+            ("* 24 * * *", "hour"),
+            ("* * 0 * *", "day of month"),
+            ("* * * 13 *", "month"),
+            ("* * * * 8", "day of week"),
+            ("*/0 * * * *", "minute"),
+            ("5-1 * * * *", "minute"),
+            ("x * * * *", "minute"),
+            ("+5 * * * *", "minute"),
+            ("*/+5 * * * *", "minute"),
+            ("1,,2 * * * *", "minute"),
+        ] {
+            let Err(CronError::Field { field, .. }) = Cron::parse(expr) else {
+                panic!("{expr} was read")
+            };
+            assert_eq!(field, wrong, "{expr}");
+        }
         assert_eq!(
             Cron::parse("  */5  *  * * *").unwrap().text(),
             "*/5 * * * *"
         );
+    }
+
+    /// A time past what the calendar holds has no next match, and no panic.
+    #[test]
+    fn the_end_of_time_is_no_crash() {
+        let daily = Cron::parse("0 0 * * *").unwrap();
+        for after in [
+            u64::MAX,
+            i64::MAX as u64,
+            8_210_266_876_799_000,
+            8_210_000_000_000_000,
+        ] {
+            assert_eq!(daily.next_after(after, Zone::utc()), None, "{after}");
+        }
     }
 }

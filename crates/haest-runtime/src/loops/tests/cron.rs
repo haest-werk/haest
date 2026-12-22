@@ -3,7 +3,6 @@
 
 use std::sync::{Arc, atomic::Ordering};
 
-use chrono::FixedOffset;
 use haest_core::{ShutWorkspace, tool::Tool};
 use serde_json::{Value, json};
 
@@ -12,7 +11,7 @@ use super::*;
 /// T0 is Fri 2027-01-15 08:00 UTC.
 fn utc_hub() -> (LoopHub, Arc<std::sync::atomic::AtomicU64>, InboxQueue) {
     let (hub, now, queue) = hub();
-    (hub.with_zone(FixedOffset::east_opt(0).unwrap()), now, queue)
+    (hub.with_zone(Zone::fixed(0).unwrap()), now, queue)
 }
 
 fn cron(expr: &str) -> Cron {

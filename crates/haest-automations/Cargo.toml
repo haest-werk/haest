@@ -15,13 +15,22 @@ categories = ["development-tools", "config"]
 [lints]
 workspace = true
 
+[features]
+default = ["rules"]
+# Rule files and their conditions. Off, there is the cron parser alone.
+rules = ["dep:cel", "dep:chrono-tz", "dep:serde_json", "dep:yaml-rust2"]
+
 [dependencies]
-# Events only: src/yaml.rs reads the raw text, never the crate's loaded values.
-yaml-rust2 = { version = "0.13", default-features = false }
-serde_json = { workspace = true }
-# The conditions (src/condition.rs), without the default `ext_encoders`.
-cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"] }
+# Local wall-clock time and its daylight-saving changes.
+chrono = { workspace = true }
 thiserror = { workspace = true }
+# A rule's `timezone` by name; cel's `chrono` feature brings it in anyway.
+chrono-tz = { version = "0.10", optional = true, default-features = false }
+# Events only: src/yaml.rs reads the raw text, never the crate's loaded values.
+yaml-rust2 = { version = "0.13", default-features = false, optional = true }
+serde_json = { workspace = true, optional = true }
+# The conditions (src/condition.rs), without the default `ext_encoders`.
+cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"], optional = true }
 
 [package.metadata.docs.rs]
 all-features = true

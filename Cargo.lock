@@ -1340,6 +1340,8 @@ name = "haest-automations"
 version = "0.1.0"
 dependencies = [
  "cel",
+ "chrono",
+ "chrono-tz",
  "serde_json",
  "thiserror 2.0.21",
  "yaml-rust2",
@@ -1570,6 +1572,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "futures",
+ "haest-automations",
  "haest-bridges",
  "haest-code",
  "haest-core",
