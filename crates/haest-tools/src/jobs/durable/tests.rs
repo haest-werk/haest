@@ -1064,6 +1064,32 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     );
 }
 
+/// The note that main took a job's end in holds the session file, so a host
+/// that stops waits for it as for a watch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_telling_not_yet_written_is_counted_with_the_watches() {
+    use std::sync::atomic::Ordering;
+    let mut rig = Rig::new(LEASE);
+    let gate = gate::Gate {
+        inner: rig.store.clone(),
+        shut: Arc::default(),
+    };
+    let ctx = ToolContext::new(&rig.dir, rig.workspace.clone())
+        .with_durable_run(rig.run.clone(), RunStoreRef::new(gate.clone()))
+        .with_tool_call_id("call-1");
+    let job = NewJob::new("echo result-42");
+    rig.hub.launch(job, &ctx).await.unwrap();
+    let notice = Rig::notice(&mut rig.notices).await;
+    wait_for("the ended job's watch to end", || rig.hub.watching() == 0).await;
+    gate.shut.store(true, Ordering::SeqCst);
+    rig.hub.taken_in(&notice);
+    assert_eq!(rig.hub.watching(), 1, "its note is not written yet");
+    gate.shut.store(false, Ordering::SeqCst);
+    wait_for("the note to be written", || rig.hub.watching() == 0).await;
+    let (start, _) = rig.first_job();
+    assert!(!start.files.dir().exists(), "its files went before that");
+}
+
 /// A run store whose flushes wait while `shut` is set.
 mod gate {
     use std::{

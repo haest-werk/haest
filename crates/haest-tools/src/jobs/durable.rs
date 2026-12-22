@@ -598,10 +598,15 @@ impl JobHub {
                 // Its files go once the telling landed: a stop before
                 // keeps them for the next telling.
                 (Some(left), Ok(rt)) => {
+                    let live = shared.live.clone();
                     rt.spawn(async move {
-                        if o.recorder.record(&JobRecord::Told).await.is_ok() {
+                        let told = o.recorder.record(&JobRecord::Told).await;
+                        // The session file is let go before the count is.
+                        drop(o);
+                        if told.is_ok() {
                             let _ = left.detach.remove(&left.files).await;
                         }
+                        drop(live);
                     });
                 }
                 // Noted, not waited for: one lost to a kill is told again.
@@ -613,7 +618,8 @@ impl JobHub {
     }
 
     /// EXPERIMENTAL: how many durable run's jobs a watch of this hub still
-    /// follows. A watch holds its job's run's recorder (and so the session
+    /// follows, and how many tellings ([`taken_in`](Self::taken_in)) are still
+    /// being written. Each holds its job's run's recorder (and so the session
     /// file) until it ends: a job that ended, was killed, or was let go
     /// ([`release_all`](Self::release_all)) ends its watch at its next look.
     /// A host that stops waits for 0 before it lets the session go.

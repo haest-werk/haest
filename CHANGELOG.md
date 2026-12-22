@@ -1986,6 +1986,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-tools: a stop of the host waits until the note that main took a
+  durable run's job's end in is written. The note's task held the session
+  file, so a resume in the same process right after `shut_down` could be
+  refused with `InUse`. `JobHub::watching` counts such notes too.
 - haest-session: an idle tick due while the machine slept (a loop's or cron
   job's run, a prompt cache's ping or compaction) comes within a minute of
   the machine waking, as `TimerWaker`'s alarms do (T188). The driver slept
