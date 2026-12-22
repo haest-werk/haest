@@ -214,6 +214,8 @@ impl<D: Driven> Driver<D> {
             // A hold keeps turns out, not ticks: a terminal holds the
             // session the whole time its prompt waits for the human.
             let tick = self.driven.next_idle_tick();
+            // A tick further off is asked for again after `MAX_SLEEP`.
+            let nap = tick.map(|t| t.min(MAX_SLEEP));
             let mut tick_due = false;
             let driven = &mut self.driven;
             tokio::select! {
@@ -225,9 +227,8 @@ impl<D: Driven> Driver<D> {
                 // polled: `select!` evaluates a disabled branch's expression.
                 () = async { driven.arrival().await }, if free => {}
                 () = tokio::time::sleep(SETTLE_POLL), if poll => {}
-                // A tick further off is asked for again after `MAX_SLEEP`.
-                () = tokio::time::sleep(tick.unwrap_or_default().min(MAX_SLEEP)), if tick.is_some() => {
-                    tick_due = tick <= Some(MAX_SLEEP);
+                () = tokio::time::sleep(nap.unwrap_or_default()), if nap.is_some() => {
+                    tick_due = nap == tick;
                 }
             }
             if tick_due {

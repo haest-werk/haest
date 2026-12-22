@@ -1295,6 +1295,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-session: `Driven::next_idle_tick` is asked at least once a minute
+  and must count down. An answer over a minute that stays the same (a fixed
+  interval) never ticks now: keep the deadline and answer the time left to
+  it by the wall clock (T188).
 - haest-workspace (EXPERIMENTAL, detach): `RealWorkspace` detaches no
   job unless the host names a job wrapper
   (`RealWorkspace::with_job_wrapper`, or haest-runtime's
@@ -1929,8 +1933,7 @@ terminal's question apart from an approval (Fixes, below).
   the machine waking, as `TimerWaker`'s alarms do (T188). The driver slept
   the whole wait on tokio's clock, which on some systems stands still
   meanwhile, so a job for 09:00 on a laptop that slept six hours could run
-  six hours late. `Driven::next_idle_tick` is now asked at least once a
-  minute: a host's own answers from the wall clock.
+  six hours late. See Breaking changes for a host's own `Driven`.
 - haest-workspace (F1): a detached job whose processes could not fork (a
   full process table, a process limit) lost its lease and its output cap
   and ran on for good. The bash wrapper's watchdog forked at every look
