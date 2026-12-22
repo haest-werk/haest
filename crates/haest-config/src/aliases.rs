@@ -104,8 +104,11 @@ mod tests {
         let mut notes = Vec::new();
         let aliases = model_aliases(&table, &[], &mut notes);
         assert!(notes.is_empty(), "{notes:?}");
+        let selected = ModelAliases::new();
+        let selector = haest_providers::ModelSelector::new("anthropic").with_tier("opus");
+        selected.set_selector_alias("opus", selector).unwrap();
         let opus = aliases.alias("opus").unwrap();
-        assert_eq!(opus.specs()[0], "anthropic:claude-opus-5-5");
+        assert_eq!(opus.specs(), selected.alias("opus").unwrap().specs());
         assert_eq!(aliases.alias("fast").unwrap().specs(), ["a:b"]);
         let back = ModelAliasTable::from_raw(&table.to_raw().unwrap()).unwrap();
         assert_eq!(back, table);

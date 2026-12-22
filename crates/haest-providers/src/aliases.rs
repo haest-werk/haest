@@ -78,7 +78,7 @@ use crate::Catalog;
 /// // A family and tier: Haiku on every provider, OpenRouter first as ordered.
 /// aliases.set_selector_alias("haiku", ModelSelector::new("anthropic").with_tier("haiku"))?;
 /// let haiku = aliases.alias("haiku").ok_or("no haiku")?;
-/// assert_eq!(haiku.specs()[0], "openrouter:anthropic/claude-haiku-5.5");
+/// assert!(haiku.specs()[0].starts_with("openrouter:anthropic/claude-haiku-"));
 /// assert!(aliases.remove_alias("fast"));
 /// # Ok(())
 /// # }

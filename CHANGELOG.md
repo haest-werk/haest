@@ -1924,6 +1924,9 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- Every crate, haest-gui included: `serde_json` 1.0.157 is now the oldest
+  accepted. Earlier ones have RUSTSEC-2026-0649, -0650 and -0659; with
+  1.0.154, crafted JSON could overflow the stack.
 - haest-workspace (F1): a detached job whose processes could not fork (a
   full process table, a process limit) lost its lease and its output cap
   and ran on for good. The bash wrapper's watchdog forked at every look

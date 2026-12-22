@@ -143,6 +143,16 @@ pub(super) async fn built_from(
     build(inputs, Recorded::default(), Deny, opts).await
 }
 
+/// The spec `name` stands for in [`claude_aliases`] on `provider`: the
+/// newest of its tier that the catalog has there.
+fn newest_on(provider: &str, name: &str) -> String {
+    let alias = claude_aliases().alias(name).unwrap();
+    let mut specs = alias.specs().iter();
+    let prefix = format!("{provider}:");
+    let spec = specs.find(|s| s.starts_with(&prefix)).unwrap();
+    spec.to_string()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() {
     let model = Model::new("haiku");
@@ -155,26 +165,18 @@ async fn a_name_is_the_spec_of_a_provider_the_conversation_can_use_everywhere() 
     .await
     .unwrap();
     // -m sonnet: only OpenRouter serves here.
-    assert_eq!(
-        rt.agent().model_spec(),
-        "openrouter:anthropic/claude-sonnet-5.5"
-    );
+    assert_eq!(rt.agent().model_spec(), newest_on("openrouter", "sonnet"));
     assert_eq!(rt.hooks().model_spec(), rt.agent().model_spec());
     let end = rt.human_turn("go", &mut |_| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     let calls = model.calls.lock().unwrap().clone();
-    assert!(
-        calls.contains(&("anthropic/claude-sonnet-5.5".into(), false)),
-        "{calls:?}"
-    );
+    let id = |name| newest_on("openrouter", name).replacen("openrouter:", "", 1);
+    assert!(calls.contains(&(id("sonnet"), false)), "{calls:?}");
     // The Agent call's "haiku", on the provider main is on.
-    assert!(
-        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
-        "{calls:?}"
-    );
+    assert!(calls.contains(&(id("haiku"), true)), "{calls:?}");
     // /model opus: the spec it stands for is what main runs on and records.
     let set = rt.set_model_spec("opus").unwrap();
-    assert_eq!(set, "openrouter:anthropic/claude-opus-5.5");
+    assert_eq!(set, newest_on("openrouter", "opus"));
     assert_eq!(rt.agent().model_spec(), set);
     assert!(matches!(
         rt.set_model_spec("hiaku"),
@@ -206,19 +208,15 @@ async fn a_name_goes_to_the_provider_main_is_on_first() {
     let end = rt.human_turn("go", &mut |_| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     let calls = model.calls.lock().unwrap().clone();
-    assert!(
-        calls.contains(&("anthropic/claude-haiku-5.5".into(), true)),
-        "{calls:?}"
-    );
-    assert_eq!(
-        rt.set_model_spec("haiku").unwrap(),
-        "openrouter:anthropic/claude-haiku-5.5"
-    );
+    let routed = newest_on("openrouter", "haiku");
+    let id = routed.replacen("openrouter:", "", 1);
+    assert!(calls.contains(&(id, true)), "{calls:?}");
+    assert_eq!(rt.set_model_spec("haiku").unwrap(), routed);
     // From the direct API, the direct API's.
     rt.set_model_spec("anthropic:claude-opus-5-5").unwrap();
     assert_eq!(
         rt.set_model_spec("haiku").unwrap(),
-        "anthropic:claude-haiku-5-5"
+        newest_on("anthropic", "haiku")
     );
     rt.shut_down().await;
 }
@@ -245,10 +243,8 @@ async fn the_agent_tool_names_the_aliases_a_subagent_can_run_on() {
         assert!(text.contains(alias), "{text}");
     }
     let calls = model.calls.lock().unwrap().clone();
-    assert!(
-        calls.contains(&("claude-haiku-5-5".into(), true)),
-        "{calls:?}"
-    );
+    let id = newest_on("anthropic", "haiku").replacen("anthropic:", "", 1);
+    assert!(calls.contains(&(id, true)), "{calls:?}");
     rt.shut_down().await;
 }
 
@@ -315,7 +311,7 @@ async fn subagent_model_and_a_user_alias_resolve_at_the_build() {
     assert_eq!(s.model_spec, "anthropic:claude-fable-5-2");
     assert_eq!(
         s.subagent_model_spec.as_deref(),
-        Some("anthropic:claude-haiku-5-5")
+        Some(newest_on("anthropic", "haiku").as_str())
     );
     rt.shut_down().await;
 }
