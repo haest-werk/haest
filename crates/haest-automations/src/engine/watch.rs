@@ -2,14 +2,15 @@
 
 use std::collections::VecDeque;
 
-use super::{Effect, Engine, SourceId, StepRef, What, state::Event};
+use super::{Effect, Engine, SourceId, StepRef, What, ms, state::Event};
 use crate::{
     Change,
     rule::{FileTrigger, MAX_PATHS, Trigger},
 };
 
 /// How long a step that ended is remembered: longer than any change of its
-/// takes to be told.
+/// takes to be told, where the system tells. Where a rule looks now and then
+/// (`every`), it is this much longer than that.
 const KEPT: u64 = 60 * 1000;
 
 /// A file's time may be this much behind the clock (Linux takes that of its
@@ -32,8 +33,8 @@ struct Span {
 }
 
 impl Spans {
-    fn began(&mut self, now: u64, token: u64, chain: Vec<String>) {
-        (self.0).retain(|span| span.to.is_none_or(|to| to.saturating_add(KEPT) >= now));
+    fn began(&mut self, now: u64, token: u64, chain: Vec<String>, kept: u64) {
+        (self.0).retain(|span| span.to.is_none_or(|to| to.saturating_add(kept) >= now));
         self.0.push_back(Span {
             token,
             chain,
@@ -87,7 +88,14 @@ impl Engine {
         let run = (self.rules.get(&step.rule))
             .and_then(|armed| armed.state.running.iter().find(|run| run.id == step.run));
         if let Some(run) = run {
-            self.spans.began(now, step.token, run.chain(&step.rule));
+            let chain = run.chain(&step.rule);
+            let triggers = (self.rules.values()).flat_map(|armed| &armed.rule.on.triggers);
+            let looks = triggers.filter_map(|trigger| match trigger {
+                Trigger::File(file) => file.files.every.map(ms),
+                _ => None,
+            });
+            let kept = KEPT.saturating_add(looks.max().unwrap_or(0));
+            self.spans.began(now, step.token, chain, kept);
         }
     }
 

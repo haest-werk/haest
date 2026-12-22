@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Component, Path, PathBuf},
+    time::SystemTime,
 };
 
 use globset::GlobMatcher;
@@ -19,6 +20,7 @@ const BUILT: [&str; 3] = [".git", "node_modules", "target"];
 /// The files a rule chose, by its patterns.
 #[derive(Debug)]
 pub(super) struct Chosen {
+    files: Files,
     /// Where relative patterns start.
     base: PathBuf,
     patterns: Vec<Pattern>,
@@ -30,6 +32,8 @@ pub(super) struct Chosen {
 /// A pattern: the directory its first wildcard is in, and the rest.
 #[derive(Debug)]
 struct Pattern {
+    /// The directory as the rule names it, and where that leads.
+    named: PathBuf,
     dir: PathBuf,
     rest: GlobMatcher,
     /// The rest goes on into directories.
@@ -50,12 +54,27 @@ impl Chosen {
             let mut parts = files.paths.iter().flat_map(|p| Path::new(p).components());
             parts.any(|part| part.as_os_str() == dir)
         };
+        for path in &files.paths {
+            if base.join(at_home(Path::new(path))).is_dir() {
+                let path = path.trim_end_matches('/');
+                let why = format!("`{path}` is a directory: `{path}/**` is what is in it");
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+            }
+        }
         Ok(Self {
+            files: files.clone(),
             patterns: all(&files.paths)?,
             ignore: all(&files.ignore)?,
             built: BUILT.into_iter().filter(|dir| !named(dir)).collect(),
             base,
         })
+    }
+
+    /// The same files, where a directory that is a link leads elsewhere now.
+    pub(super) fn moved(&self) -> io::Result<Option<Self>> {
+        let mut all = self.patterns.iter().chain(&self.ignore);
+        let moved = all.any(|pattern| real(&pattern.named) != pattern.dir);
+        moved.then(|| Self::new(&self.files)).transpose()
     }
 
     /// The directories to look in, and whether in those below them too.
@@ -121,8 +140,10 @@ impl Pattern {
         let rest: PathBuf = parts[plain..].iter().collect();
         let rest = rest.to_string_lossy();
         let wrong = |error| io::Error::new(io::ErrorKind::InvalidInput, error);
+        let named = base.join(parts[..plain].iter().collect::<PathBuf>());
         Ok(Self {
-            dir: real(&base.join(parts[..plain].iter().collect::<PathBuf>())),
+            dir: real(&named),
+            named,
             deep: rest.contains('/') || rest.contains("**"),
             rest: glob(&rest).map_err(wrong)?.compile_matcher(),
         })
@@ -154,14 +175,14 @@ fn real(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// What tells a file from another at the same path, where the system numbers
-/// them.
-pub(super) fn number(at: &fs::Metadata) -> u64 {
+/// What tells a file from another at the same path: the system's number for
+/// it, which Linux gives to the next one again, and when it was made.
+pub(super) type Number = (u64, Option<SystemTime>);
+
+pub(super) fn number(at: &fs::Metadata) -> Number {
     #[cfg(unix)]
-    return std::os::unix::fs::MetadataExt::ino(at);
+    let number = std::os::unix::fs::MetadataExt::ino(at);
     #[cfg(not(unix))]
-    {
-        let _ = at;
-        0
-    }
+    let number = 0;
+    (number, at.created().ok())
 }

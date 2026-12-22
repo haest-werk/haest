@@ -4,13 +4,12 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use super::{
     Places,
-    pattern::{Chosen, number},
+    pattern::{Chosen, Number, number},
 };
 use crate::{Change, ChangeKind};
 
@@ -24,12 +23,11 @@ struct Stamp {
     size: u64,
     written: Option<SystemTime>,
     /// Another one took its place.
-    number: u64,
+    number: Number,
 }
 
 #[derive(Debug)]
 pub(super) struct Seen {
-    chosen: Arc<Chosen>,
     files: BTreeMap<PathBuf, Stamp>,
     /// When the last look began.
     at: SystemTime,
@@ -45,61 +43,83 @@ struct Found {
 }
 
 impl Seen {
-    pub(super) fn new(chosen: Arc<Chosen>) -> Self {
-        Self {
-            chosen,
-            files: BTreeMap::new(),
-            at: SystemTime::now(),
-        }
+    /// The first look: everything `chosen` that is there now.
+    pub(super) fn first(chosen: &Chosen) -> io::Result<Self> {
+        let at = SystemTime::now();
+        let files = Found::at(chosen, chosen.dirs().map(|(dir, _)| dir))?.files;
+        enough(&files)?;
+        Ok(Self { files, at })
+    }
+
+    /// The files, as an event says them.
+    pub(super) fn shown(&self, chosen: &Chosen) -> Vec<String> {
+        self.files.keys().map(|path| chosen.shown(path)).collect()
     }
 
     /// Look at `places`, and say what is different there.
-    pub(super) fn look(&mut self, places: &Places) -> io::Result<Vec<Change>> {
+    pub(super) fn look(&mut self, chosen: &Chosen, places: &Places) -> io::Result<Vec<Change>> {
         let from = SystemTime::now();
-        let mut changes = BTreeMap::new();
-        let places: Vec<&Path> = match places {
-            Places::Any => self.chosen.dirs().map(|(dir, _)| dir).collect(),
-            Places::These(these) => these.iter().map(PathBuf::as_path).collect(),
+        let (found, before): (_, Vec<_>) = match places {
+            Places::Any => (
+                Found::at(chosen, chosen.dirs().map(|(dir, _)| dir))?,
+                self.files.keys().collect(),
+            ),
+            Places::These(these) => (
+                Found::at(chosen, these.iter().map(PathBuf::as_path))?,
+                these.iter().flat_map(|place| self.under(place)).collect(),
+            ),
         };
-        for place in places {
-            let mut found = Found::default();
-            if !self.chosen.left_out(place) {
-                found.gather(&self.chosen, place)?;
-            }
-            let gone: Vec<_> = (self.files.range(place.to_path_buf()..))
-                .map(|(path, _)| path)
-                .take_while(|path| path.starts_with(place))
-                .filter(|path| !found.files.contains_key(*path))
-                .filter(|path| !found.dark.iter().any(|dark| path.starts_with(dark)))
-                .cloned()
-                .collect();
-            for path in gone {
-                self.files.remove(&path);
-                changes.insert(path, ChangeKind::Deleted);
-            }
-            for (path, stamp) in found.files {
-                match self.files.insert(path.clone(), stamp) {
-                    None => changes.insert(path, ChangeKind::Created),
-                    Some(before) if before != stamp => changes.insert(path, ChangeKind::Modified),
-                    Some(_) => None,
-                };
-            }
+        let gone = (before.into_iter())
+            .filter(|path| !found.files.contains_key(*path))
+            .filter(|path| !found.dark.iter().any(|dark| path.starts_with(dark)));
+        let mut changes: BTreeMap<_, _> = gone
+            .map(|path| (path.clone(), ChangeKind::Deleted))
+            .collect();
+        for path in changes.keys() {
+            self.files.remove(path);
         }
-        if self.files.len() > MAX_FILES {
-            return Err(too_many(MAX_FILES, "files match"));
+        for (path, stamp) in found.files {
+            match self.files.insert(path.clone(), stamp) {
+                None => changes.insert(path, ChangeKind::Created),
+                Some(before) if before != stamp => changes.insert(path, ChangeKind::Modified),
+                Some(_) => None,
+            };
         }
+        enough(&self.files)?;
         let (before, now) = (std::mem::replace(&mut self.at, from), SystemTime::now());
         Ok((changes.into_iter())
             .map(|(path, kind)| {
                 let at = changed_at(&path, before, now).duration_since(UNIX_EPOCH);
                 let at = at.map_or(0, |at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
-                Change::new(self.chosen.shown(&path), kind, at)
+                Change::new(chosen.shown(&path), kind, at)
             })
             .collect())
     }
+
+    /// The files at and under `place`.
+    fn under<'a>(&'a self, place: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+        (self.files.range(place.to_path_buf()..))
+            .map(|(path, _)| path)
+            .take_while(move |path| path.starts_with(place))
+    }
+}
+
+fn enough(files: &BTreeMap<PathBuf, Stamp>) -> io::Result<()> {
+    if files.len() > MAX_FILES {
+        return Err(too_many(MAX_FILES, "files match"));
+    }
+    Ok(())
 }
 
 impl Found {
+    fn at<'a>(chosen: &Chosen, places: impl Iterator<Item = &'a Path>) -> io::Result<Self> {
+        let mut found = Self::default();
+        for place in places.filter(|place| !chosen.left_out(place)) {
+            found.gather(chosen, place)?;
+        }
+        Ok(found)
+    }
+
     /// The chosen files at and under `place`. No link is followed.
     fn gather(&mut self, chosen: &Chosen, place: &Path) -> io::Result<()> {
         self.looked_at += 1;

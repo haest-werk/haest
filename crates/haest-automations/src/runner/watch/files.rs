@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use pattern::Chosen;
+use pattern::{Chosen, Number};
 use seen::Seen;
 use tokio::{sync::Notify, time::Instant};
 
@@ -38,12 +38,11 @@ pub(super) async fn watch(files: Files, news: News) -> io::Result<()> {
         let chosen = Arc::new(Chosen::new(&files)?);
         // Before the first look, so that nothing falls between the two.
         let ears = Ears::new(chosen.clone(), to);
-        let mut seen = Seen::new(chosen);
-        seen.look(&Places::Any)?;
-        Ok((ears, seen))
+        Ok((ears, Seen::first(&chosen)?))
     })
     .await?;
-    let look = every.unwrap_or(LOOK);
+    // Nothing in a `Files` a program made says that it is more than 0.
+    let look = every.unwrap_or(LOOK).max(Duration::from_millis(1));
     let mut looks = tokio::time::interval_at(Instant::now() + look, look);
     looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -62,10 +61,10 @@ pub(super) async fn watch(files: Files, news: News) -> io::Result<()> {
         let changes;
         (ears, seen, changes) = blocking(move || {
             let mut places = to.take();
-            if !hinted && (ears.moved() || ears.deaf() || every.is_some()) {
+            if !hinted && (ears.moved()? || ears.deaf() || every.is_some()) {
                 places = Places::Any;
             }
-            let changes = seen.look(&places)?;
+            let changes = seen.look(&ears.chosen, &places)?;
             Ok((ears, seen, changes))
         })
         .await?;
@@ -83,8 +82,8 @@ impl Files {
     ///
     /// As [`run_watch`](crate::run_watch).
     pub fn matching(&self) -> io::Result<Vec<String>> {
-        let found = Seen::new(Arc::new(Chosen::new(self)?)).look(&Places::Any)?;
-        Ok(found.into_iter().map(|change| change.path).collect())
+        let chosen = Chosen::new(self)?;
+        Ok(Seen::first(&chosen)?.shown(&chosen))
     }
 }
 
@@ -142,7 +141,7 @@ struct Ears {
     hints: Hints,
     /// The number of each: a directory that was made anew is another one,
     /// of which the system may say nothing.
-    numbers: Vec<Option<u64>>,
+    numbers: Vec<Option<Number>>,
     system: Option<System>,
 }
 
@@ -158,14 +157,16 @@ impl Ears {
         }
     }
 
-    /// Whether a directory came, went or was made anew since the last time:
-    /// then it listens to those that are there now.
-    fn moved(&mut self) -> bool {
-        let moved = numbers(&self.chosen) != self.numbers;
+    /// Whether a directory came, went, was made anew or leads elsewhere
+    /// since the last time: then it listens to those that are there now.
+    fn moved(&mut self) -> io::Result<bool> {
+        let chosen = self.chosen.moved()?.map(Arc::new);
+        let moved = chosen.is_some() || numbers(&self.chosen) != self.numbers;
         if moved {
-            *self = Self::new(self.chosen.clone(), self.hints.clone());
+            let chosen = chosen.unwrap_or_else(|| self.chosen.clone());
+            *self = Self::new(chosen, self.hints.clone());
         }
-        moved
+        Ok(moved)
     }
 
     /// The system does not say what changes.
@@ -174,7 +175,7 @@ impl Ears {
     }
 }
 
-fn numbers(chosen: &Chosen) -> Vec<Option<u64>> {
+fn numbers(chosen: &Chosen) -> Vec<Option<Number>> {
     let number = |dir: &Path| std::fs::metadata(dir).ok().map(|at| pattern::number(&at));
     chosen.dirs().map(|(dir, _)| number(dir)).collect()
 }

@@ -62,6 +62,12 @@ fn sleep_and_a_pause_are_no_quiet() {
     world.take(effects);
     world.pass(HOUR);
     assert!(world.steps.is_empty(), "nobody listened");
+    let effects = world.engine.resume(world.now, "x");
+    world.take(effects);
+    world.pass(4 * MINUTE);
+    assert!(world.steps.is_empty(), "it listens anew");
+    world.pass(MINUTE);
+    assert_eq!(world.steps.len(), 1);
 }
 
 /// What a program with orders of its own tells.

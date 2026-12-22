@@ -226,6 +226,23 @@ fn a_rule_does_not_hear_what_its_own_run_changed() {
     assert_eq!(input(&world.steps[0].1)["event"]["paths"], json!(["src/b"]));
 }
 
+/// A disk that is looked at every ten minutes tells of a step long after it.
+#[test]
+fn what_a_step_changed_is_still_its_own_at_the_next_look() {
+    let other = "name: y\non: { schedule: { every: 2m } }\nsteps:\n  - run: b\n";
+    let mut world = World::new(&[&files(", every: 10m", "  - run: fmt\n"), other]);
+    world.changed("x", vec![change("src/a", T0)]);
+    world.pass(300);
+    world.end(true);
+    for _ in 0..4 {
+        world.pass(2 * MINUTE);
+        assert_eq!(world.going(), ["b"]);
+        world.end(true);
+    }
+    world.changed("x", vec![change("src/a", T0 + 100)]);
+    assert_eq!(world.last("x"), What::Cycle);
+}
+
 /// Its last write is still its doing, and nothing after it is: also when the
 /// rule is another one by then, or its step was only told to stop.
 #[test]

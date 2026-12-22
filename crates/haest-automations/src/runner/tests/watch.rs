@@ -107,6 +107,64 @@ async fn a_disk_that_tells_nothing_is_looked_at() {
         held(&heard).contains(&"modified target/debug/x".to_string())
     })
     .await;
+
+    // Written under its other name, elsewhere: the system tells of that one.
+    let other = tempfile::tempdir().unwrap();
+    fs::hard_link(dir.join("on.rs"), other.path().join("on.rs")).unwrap();
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    held(&heard).clear();
+    put(other.path(), "on.rs", "written elsewhere");
+    until("the silent one", || {
+        held(&heard).contains(&"modified on.rs".to_string())
+    })
+    .await;
+}
+
+/// A link to a directory is where it leads now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_leads_elsewhere_is_followed_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let lead = |to: &str| {
+        let _ = fs::remove_file(dir.join("now"));
+        std::os::unix::fs::symlink(dir.join(to), dir.join("now")).unwrap();
+    };
+    let (task, heard) = hear(Watch::Files(files(dir, &["now/*.log", "on.rs"], &[])));
+    on(dir, &heard).await;
+    let said = async |what: &str| {
+        until(what, || held(&heard).join(", ").contains(what)).await;
+        held(&heard).clear();
+    };
+    put(dir, "one/a.log", "1");
+    lead("one");
+    said("created one/a.log").await;
+    put(dir, "two/b.log", "1");
+    lead("two");
+    said("deleted one/a.log, created two/b.log").await;
+    put(dir, "two/b.log", "22");
+    said("modified two/b.log").await;
+    assert!(!task.is_finished());
+}
+
+/// A pattern that can match no file is said, not listened to in silence.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_is_no_pattern() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    put(dir, "src/a.rs", "1");
+    for named in ["src", "src/"] {
+        let (task, _) = hear(Watch::Files(files(dir, &[named], &["src/gen"])));
+        let end = tokio::time::timeout(Duration::from_secs(5), task).await;
+        let error = end.unwrap().unwrap().unwrap_err().to_string();
+        assert!(error.contains("`src/**`"), "{error}");
+    }
+    let every = Some(Duration::ZERO);
+    let watch = Files {
+        every,
+        ..files(dir, &["on.rs"], &[])
+    };
+    let (_task, heard) = hear(Watch::Files(watch));
+    on(dir, &heard).await;
 }
 
 /// Nothing in it is lost: neither what is made with it, nor what is in
