@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::Saved;
-use crate::{Script, Watch};
+use crate::{Rule, Script, Watch};
 
 /// Something to do, in the order given. A [`Save`](Effect::Save) comes
 /// before every start it covers: write it down first, and a crash loses no
@@ -100,8 +100,8 @@ pub enum Effect {
     /// The rule is over and gone: drop what was kept of it.
     #[non_exhaustive]
     Over {
-        /// The rule.
-        rule: String,
+        /// The rule, as it was.
+        rule: Box<Rule>,
         /// Why.
         why: Over,
     },

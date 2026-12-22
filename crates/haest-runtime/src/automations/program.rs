@@ -10,7 +10,7 @@ use std::{
 };
 
 use haest_automations::{
-    Answer, Command, Lines, News, Notice, Over, Program, Saved, StepEnd, StepRun, Watch,
+    Answer, Command, Lines, News, Notice, Over, Program, Rule, Saved, StepEnd, StepRun, Watch,
     WeakRunner, Work, run_watch,
 };
 use haest_core::{
@@ -363,7 +363,8 @@ impl Program for Glue {
         self.changed.send_replace(());
     }
 
-    fn over(&self, rule: &str, why: Over) {
+    fn over(&self, rule: &Rule, why: Over) {
+        let rule = rule.name();
         let why = match why {
             Over::StopAfter => "its time is up",
             Over::NothingLeft => "nothing can wake it any more",

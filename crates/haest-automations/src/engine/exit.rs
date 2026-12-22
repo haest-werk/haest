@@ -3,7 +3,11 @@
 
 use serde_json::{Map, Value};
 
-use super::{Engine, ExitStatus, Notice, Outcome, What};
+use super::{Engine, ExitStatus, Notice, Outcome, What, state::StepState};
+use crate::rule::{Action, Step};
+
+/// The kind of step it is.
+pub(super) const EXIT: &str = "exit";
 
 /// What the step says when it does not name a `status`.
 const SAYS_NOTHING: ExitStatus = ExitStatus::Success;
@@ -19,6 +23,15 @@ impl ExitStatus {
             "failure" => Some(Self::Failure),
             _ => None,
         }
+    }
+}
+
+impl Step {
+    /// Whether it ended its run, as it stands: a run that goes on after it
+    /// has been left too.
+    pub(super) fn left(&self, state: &StepState) -> bool {
+        matches!(&self.action, Action::Uses { kind, .. } if kind == EXIT)
+            && matches!(state, StepState::Ended { outcome, .. } if *outcome != Outcome::Skipped)
     }
 }
 

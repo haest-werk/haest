@@ -24,7 +24,7 @@ const LEFT_OPEN: Duration = Duration::from_secs(1);
 
 /// Run `command` as a process, in `sh` unless it names a shell. It is killed
 /// when the future is dropped. Of each of its two outputs the last 2 MiB are
-/// kept; with `lines`, its standard output goes there instead, a longer line
+/// kept, from the start of a line; with `lines`, its standard output goes there instead, a longer line
 /// in pieces.
 ///
 /// On unix it leads a process group of its own, and what it leaves behind
@@ -114,15 +114,20 @@ pub async fn run_process(command: Command, lines: Option<Lines>) -> io::Result<A
     Ok(Answer::new(code, text(printed), text(errors)))
 }
 
-/// Read all of `from`, and keep its last [`MAX_OUTPUT`] bytes.
+/// Read all of `from`, and keep the whole lines in its last [`MAX_OUTPUT`]
+/// bytes: half of one could be half of a secret, which nothing finds.
 async fn keep(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) -> io::Result<()> {
+    let mut cut = false;
     loop {
         let more = from.read_buf(kept).await? > 0;
         let over = kept.len().saturating_sub(MAX_OUTPUT);
         if over > if more { MAX_OUTPUT } else { 0 } {
             kept.drain(..over);
+            cut = true;
         }
         if !more {
+            let first = kept.iter().position(|byte| cut && *byte == b'\n');
+            kept.drain(..first.map_or(0, |end| end + 1));
             return Ok(());
         }
     }

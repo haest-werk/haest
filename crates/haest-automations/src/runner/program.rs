@@ -11,7 +11,7 @@ use std::{
 use serde_json::{Map, Value};
 
 use super::{News, run_watch};
-use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd, Watch, Work};
+use crate::{Answer, Command, Entry, Notice, Over, Rule, Saved, StepEnd, Watch, Work};
 
 /// The program around the rules. Only [`step`](Self::step) is its own to
 /// write; the rest has a default that runs commands as processes and keeps
@@ -78,7 +78,7 @@ pub trait Program: Send + Sync + 'static {
     }
 
     /// A rule is over: what was kept of it can go.
-    fn over(&self, rule: &str, why: Over) {
+    fn over(&self, rule: &Rule, why: Over) {
         let _ = (rule, why);
     }
 

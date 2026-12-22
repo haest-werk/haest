@@ -84,6 +84,8 @@ impl Armed {
             run.yaml.get_or_insert_with(|| self.rule.yaml.clone());
             run.rule.get_or_insert_with(|| self.rule.clone());
         }
+        // One that was to go on from a step has other steps before it now.
+        (state.waiting.iter_mut()).for_each(|event| event.steps.clear());
         state
     }
 
@@ -91,6 +93,7 @@ impl Armed {
     /// the rule would wait for one that is far off now.
     pub(super) fn set_back(&mut self, now: u64, by: u64) {
         self.state.set_back(by);
+        self.state.spent.set_back(now);
         for next in self.live.iter_mut().filter_map(|l| l.next.as_mut()) {
             *next = next.saturating_sub(by);
         }

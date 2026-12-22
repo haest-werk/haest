@@ -24,6 +24,7 @@ pub use process::run_process;
 use program::Said;
 pub use program::{Lines, Program, StepRun};
 pub use rehearse::rehearse;
+use secrets::Hidden;
 use serde_json::{Map, Value, json};
 pub use store::{Kept, Store};
 use tokio::{
@@ -34,8 +35,8 @@ use tokio::{
 pub use watch::{News, run_watch};
 
 use crate::{
-    Answer, Command, Effect, Engine, Host, Logged, Rule, RuleError, RunError, Saved, SourceId,
-    Status, StepEnd, StepRef, Work,
+    Answer, Command, Effect, Engine, Host, Logged, Rerun, Rule, RuleError, RunError, Saved,
+    SourceId, Status, StepEnd, StepRef, Work,
 };
 
 /// The longest sleep without a look at the clock: a machine that slept
@@ -204,17 +205,19 @@ impl<P: Program> Runner<P> {
         self.inner().with(|engine, now| engine.add(now, rule));
     }
 
-    /// Go on with all the saved rules ([`Engine::restore`]). These are the
-    /// ones that do not load any more, each with why.
+    /// Go on with all the saved rules, and with `rules` as they are to be by
+    /// now ([`Engine::restore`]). These are the saved ones that do not load
+    /// any more, each with why.
     pub fn restore(
         &self,
         saved: impl IntoIterator<Item = Saved>,
+        rules: impl IntoIterator<Item = Rule>,
         host: &Host,
     ) -> Vec<(Saved, RuleError)> {
         let mut lost = Vec::new();
         self.inner().with(|engine, now| {
             let effects;
-            (effects, lost) = engine.restore(now, saved, host);
+            (effects, lost) = engine.restore(now, saved, rules, host);
             effects
         });
         lost
@@ -244,8 +247,8 @@ impl<P: Program> Runner<P> {
     ///
     /// # Errors
     ///
-    /// The rule is not there or is not run by hand, or the inputs are not
-    /// those it takes.
+    /// The rule is not there, is not run by hand or has stopped, the inputs
+    /// are not those it takes, or too many wait already.
     pub fn run(&self, name: &str, inputs: &Map<String, Value>) -> Result<(), RunError> {
         self.inner()
             .try_with(|engine, now| engine.run(now, name, inputs))
@@ -256,10 +259,11 @@ impl<P: Program> Runner<P> {
     ///
     /// # Errors
     ///
-    /// The rule is not there or has stopped, or there is no such run.
-    pub fn rerun(&self, name: &str, all: bool) -> Result<(), RunError> {
+    /// The rule is not there or has stopped, there is no such run, or too
+    /// many wait already.
+    pub fn rerun(&self, name: &str, from: Rerun) -> Result<(), RunError> {
         self.inner()
-            .try_with(|engine, now| engine.rerun(now, name, all))
+            .try_with(|engine, now| engine.rerun(now, name, from))
     }
 
     /// Stop the runs of a rule, all or the one with this number.
@@ -438,8 +442,9 @@ impl<P: Program> Inner<P> {
                             let mut command = Command::new(script);
                             (command.env, command.input) = (env, Some(input));
                             command.env.extend(secrets.iter().cloned());
-                            let answer = runner.program.run(command, None).await;
-                            end_of(answer.map(|answer| secrets::hidden(answer, &secrets)))
+                            let mut end = end_of(runner.program.run(command, None).await);
+                            Hidden::new(&secrets).take_from(&mut end);
+                            end
                         }
                         Work::Uses { kind, with } => {
                             let led = chain.clone();

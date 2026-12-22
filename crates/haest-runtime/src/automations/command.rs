@@ -1,6 +1,8 @@
 //! `/automations`: list the rules, read one and its log, pause it, run it
 //! by hand or again, end it.
 
+use haest_automations::Rerun;
+
 use super::{Automations, inputs, text};
 use crate::{Runtime, Ui};
 
@@ -46,7 +48,11 @@ pub(crate) fn automations_command<U: Ui>(rt: &Runtime<U>, args: &str) {
             },
         },
         ["rerun", name, all @ ..] if matches!(all, [] | ["all"]) => {
-            match automations.runner.rerun(name, !all.is_empty()) {
+            let from = match all {
+                [] => Rerun::Failed,
+                _ => Rerun::All,
+            };
+            match automations.runner.rerun(name, from) {
                 Ok(()) => Ok(format!("Automation {name} does its last run again.")),
                 Err(e) => Err(format!("Not run: {e}.")),
             }

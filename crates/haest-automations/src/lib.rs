@@ -27,8 +27,8 @@ pub use condition::ConditionError;
 pub use cron::{Cron, CronError};
 #[cfg(feature = "rules")]
 pub use engine::{
-    Answer, Effect, Engine, Entry, ExitStatus, Logged, Notice, Outcome, Over, RunError, Saved,
-    SourceId, Status, StepEnd, StepRef, What, Work,
+    Answer, Effect, Engine, Entry, ExitStatus, Logged, Notice, Outcome, Over, Rerun, RunError,
+    Saved, SourceId, Status, StepEnd, StepRef, What, Work,
 };
 #[cfg(feature = "rules")]
 pub use host::{EventKind, Host, StepKind};

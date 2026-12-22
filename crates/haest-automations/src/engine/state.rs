@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::watch::join;
-use super::{Outcome, StepEnd};
+use super::{Outcome, Rerun, StepEnd};
 use crate::{Host, Rule, RuleError, Zone, condition::JobStatus, rule::Action};
 
 /// The most of a text an event or a step's output keeps, in bytes.
@@ -85,7 +85,8 @@ pub(super) struct State {
     pub(super) spent: Spent,
 }
 
-/// What a rule's steps cost, on the day of this machine's clock they did.
+/// What a rule's steps cost, on the last day of this machine's clock they
+/// did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Spent {
@@ -95,16 +96,21 @@ pub(super) struct Spent {
 
 impl Spent {
     pub(super) fn today(&self, now: u64) -> f64 {
-        if self.day == Zone::local().day(now) {
+        if self.day >= Zone::local().day(now) {
             self.usd
         } else {
             0.0
         }
     }
 
+    /// The clock was set back to `now`: a day that is to come is today.
+    pub(super) fn set_back(&mut self, now: u64) {
+        self.day = self.day.min(Zone::local().day(now));
+    }
+
     pub(super) fn add(&mut self, now: u64, usd: f64) {
-        let usd = self.today(now) + usd;
-        let day = Zone::local().day(now);
+        let usd = (self.today(now) + usd).min(f64::MAX);
+        let day = self.day.max(Zone::local().day(now));
         *self = Self { day, usd };
     }
 }
@@ -237,6 +243,8 @@ pub(super) struct Run {
     pub(super) steps: Vec<StepState>,
     pub(super) failed: bool,
     pub(super) cancelled: bool,
+    /// The step whose turn it was then.
+    pub(super) stopped_at: usize,
     /// A step ended it before its last one.
     pub(super) left: bool,
 }
@@ -348,17 +356,22 @@ impl Run {
             && !rule.steps[at].continue_on_error
     }
 
-    /// The event of this run, for one that goes on from its first step that
-    /// did not go well, or from the first of `all`.
-    pub(super) fn again(mut self, rule: &Rule, all: bool) -> Event {
+    /// The event of this run, for one that does it again.
+    pub(super) fn again(mut self, rule: &Rule, from: Rerun) -> Event {
         let well = |at: &usize| match &self.steps[*at] {
-            StepState::Ended { outcome, .. } => {
-                !self.spoiled_by(rule, *at) && !(self.cancelled && *outcome == Outcome::Cancelled)
-            }
+            StepState::Ended { outcome, .. } => match outcome {
+                Outcome::Cancelled => !self.cancelled,
+                // It was not its `if` that kept it from running.
+                Outcome::Skipped => !(self.cancelled && *at >= self.stopped_at),
+                _ => !self.spoiled_by(rule, *at),
+            },
             _ => false,
         };
         let done = (0..self.steps.len()).take_while(well).count();
-        self.steps.truncate(if all { 0 } else { done });
+        self.steps.truncate(match from {
+            Rerun::Failed => done,
+            Rerun::All => 0,
+        });
         Event {
             steps: self.steps,
             by_hand: true,

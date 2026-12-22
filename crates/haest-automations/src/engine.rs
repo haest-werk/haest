@@ -178,6 +178,17 @@ pub enum RunError {
     },
 }
 
+/// Where [`Engine::rerun`] begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Rerun {
+    /// At the first step that failed, was stopped or did not come to run
+    /// because of that. It reads what those before it gave.
+    Failed,
+    /// At the first step.
+    All,
+}
+
 /// Where a rule stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -216,6 +227,16 @@ impl Engine {
     /// paused, except when it was for conditions that could not be read. One
     /// that says the same stays as it is.
     pub fn add(&mut self, now: u64, rule: Rule) -> Vec<Effect> {
+        let Some(name) = self.put(now, rule) else {
+            return Vec::new();
+        };
+        self.start_sources(now, &name);
+        self.finish(now)
+    }
+
+    /// `rule` in its place, with nothing started: its name, unless it is
+    /// there as it is.
+    fn put(&mut self, now: u64, rule: Rule) -> Option<String> {
         let name = rule.name.clone();
         let mut state = State {
             created: now,
@@ -232,14 +253,13 @@ impl Engine {
         };
         if let Some(old) = self.rules.get_mut(&name) {
             if *old.rule == rule {
-                return Vec::new();
+                return None;
             }
             old.unlisten(&mut self.out);
             state = old.replaced_by(state);
         }
         self.insert(now, rule, state);
-        self.start_sources(now, &name);
-        self.finish(now)
+        Some(name)
     }
 
     /// Go on with rules as they were [saved](Effect::Save), all in one call:
@@ -248,12 +268,17 @@ impl Engine {
     /// ([`StepKind::repeatable`](crate::StepKind::repeatable)); the others
     /// count as failed.
     ///
+    /// `rules` are [added](Self::add) before anything starts: the rules as
+    /// they are to be by now. What waited for an older version is done by
+    /// the new one, and one that was not saved begins.
+    ///
     /// Beside what to do, these are the ones that do not load any more, each
     /// with why: `host` has lost something it uses.
     pub fn restore(
         &mut self,
         now: u64,
         saved: impl IntoIterator<Item = Saved>,
+        rules: impl IntoIterator<Item = Rule>,
         host: &Host,
     ) -> (Vec<Effect>, Vec<(Saved, RuleError)>) {
         let (mut back, mut lost) = (Vec::new(), Vec::new());
@@ -274,6 +299,9 @@ impl Engine {
                 }
                 Err(error) => lost.push((saved, error)),
             }
+        }
+        for rule in rules {
+            back.extend(self.put(now, rule));
         }
         for name in back {
             self.start_sources(now, &name);
@@ -453,11 +481,12 @@ impl Engine {
         let over: Vec<_> = (self.rules.iter())
             .filter_map(|(name, armed)| Some((name.clone(), armed.over()?)))
             .collect();
-        for (rule, why) in over {
-            if let Some(mut armed) = self.rules.remove(&rule) {
+        for (name, why) in over {
+            if let Some(mut armed) = self.rules.remove(&name) {
                 armed.unlisten(&mut self.out);
+                let rule = Box::new(Arc::unwrap_or_clone(armed.rule));
+                self.out.then.push(Effect::Over { rule, why });
             }
-            self.out.then.push(Effect::Over { rule, why });
         }
     }
 

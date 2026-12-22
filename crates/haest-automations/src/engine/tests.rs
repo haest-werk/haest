@@ -97,8 +97,8 @@ impl World {
                 Effect::Cancel { step } => self.cancelled.push(step),
                 Effect::Tell { notice, .. } => self.notices.push(notice),
                 Effect::Over { rule, why } => {
-                    self.saved.remove(&rule);
-                    self.over.push((rule, why));
+                    self.saved.remove(rule.name());
+                    self.over.push((rule.name().to_string(), why));
                 }
             }
         }
@@ -176,8 +176,8 @@ impl World {
         self.take(effects);
     }
 
-    fn rerun(&mut self, all: bool) -> Result<(), RunError> {
-        let effects = self.engine.rerun(self.now, "x", all)?;
+    fn rerun(&mut self, from: Rerun) -> Result<(), RunError> {
+        let effects = self.engine.rerun(self.now, "x", from)?;
         self.take(effects);
         Ok(())
     }

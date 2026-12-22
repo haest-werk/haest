@@ -7,6 +7,11 @@ fn sent(name: &str, more: &str) -> String {
 impl World {
     /// The process dies; another goes on from what was saved, as text.
     pub(super) fn crash(&mut self) {
+        self.crash_into([]);
+    }
+
+    /// The same, and these are the rules by now.
+    fn crash_into<const N: usize>(&mut self, rules: [Rule; N]) {
         let saved = std::mem::take(&mut self.saved);
         let mut next = World::new(&[]);
         next.now = self.now;
@@ -14,7 +19,7 @@ impl World {
             let text = serde_json::to_string(saved).unwrap();
             serde_json::from_str(&text).unwrap()
         });
-        let (effects, lost) = next.engine.restore(self.now, read, &host());
+        let (effects, lost) = next.engine.restore(self.now, read, rules, &host());
         assert!(lost.is_empty(), "{lost:?}");
         next.take(effects);
         *self = next;
@@ -161,6 +166,27 @@ fn a_new_version_of_a_rule_does_what_waits_and_stays_paused() {
     world.take(effects);
     world.send("1");
     assert_eq!(world.going(), ["a"]);
+}
+
+/// Nothing of the old version starts once there is a new one.
+#[test]
+fn a_rule_that_changed_while_nothing_ran_comes_back_as_it_is_now() {
+    let mut world = World::new(&[&sent("x", "")]);
+    world.send("1");
+    world.send("2");
+    let new = sent("x", "").replace("run: x", "run: new");
+    world.crash_into([rule(&new)]);
+    assert_eq!(world.going(), ["new"], "what waited is done the new way");
+    assert_eq!(world.engine.status("x").unwrap().runs, 2);
+
+    let hourly = "name: x\non:\n  schedule: { every: 1h }\n  stop-after: 1d\nsteps:\n  - run: a\n";
+    let mut world = World::new(&[hourly]);
+    world.now += 48 * HOUR;
+    world.crash_into([rule(&hourly.replace("1d", "3d")), rule(&sent("y", ""))]);
+    assert!(world.over.is_empty(), "{:?}", world.over);
+    assert!(world.engine.status("x").is_some());
+    world.send("1");
+    assert_eq!(world.going(), ["y"], "one nothing was kept of begins");
 }
 
 /// A rule in another group now does not hide its old run from the old one.

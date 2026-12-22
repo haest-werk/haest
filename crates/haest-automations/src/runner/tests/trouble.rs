@@ -208,7 +208,9 @@ async fn every_line_is_heard_however_slowly() {
 async fn the_end_of_a_long_output_is_what_is_kept() {
     let much = "yes | head -c 5000000; echo out; { yes | head -c 5000000; echo why; } >&2; exit 1";
     let answer = command(much).await.unwrap();
-    assert_eq!(answer.stdout.len(), 2 * 1024 * 1024);
+    let most = 2 * 1024 * 1024;
+    assert!((most - 8..=most).contains(&answer.stdout.len()));
+    assert!(answer.stdout.starts_with("y\n"), "no half a line");
     assert!(answer.stdout.ends_with("y\nout\n"));
     let end = end_of(Ok(answer));
     assert_eq!(end.error.as_deref(), Some("exit code 1: why"));

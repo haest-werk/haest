@@ -236,7 +236,7 @@ steps:
 #[test]
 fn a_failed_run_goes_on_where_it_failed() {
     let mut world = World::new(&[THREE]);
-    assert!(world.rerun(false).is_err(), "nothing ran yet");
+    assert!(world.rerun(Rerun::Failed).is_err(), "nothing ran yet");
     world.send("why");
     let gave = || StepEnd::ok(Map::from_iter([("n".into(), json!(7))]));
     world.end_with(gave());
@@ -245,23 +245,23 @@ fn a_failed_run_goes_on_where_it_failed() {
     assert_eq!(world.conclusions("x"), [Outcome::Failure]);
 
     world.crash();
-    world.rerun(false).unwrap();
+    world.rerun(Rerun::Failed).unwrap();
     assert_eq!(world.going(), ["b"]);
     let Work::Run { env, .. } = &world.steps[0].1.0 else {
         panic!("a command")
     };
     let env: Vec<_> = env.iter().map(|(_, value)| value.as_str()).collect();
     assert_eq!(env, ["7", "why"]);
-    assert!(world.rerun(false).is_err(), "it goes already");
+    assert!(world.rerun(Rerun::Failed).is_err(), "it goes already");
     world.end(false);
     assert_eq!(world.going(), ["c"], "a step for a failure runs again too");
     world.end(true);
 
-    world.rerun(true).unwrap();
+    world.rerun(Rerun::All).unwrap();
     assert_eq!(world.going(), ["a"]);
     world.end_with(gave());
     world.end(true);
-    assert!(world.rerun(false).is_err(), "it went well");
+    assert!(world.rerun(Rerun::Failed).is_err(), "it went well");
 }
 
 /// The steps before it are those of another rule now.
@@ -275,7 +275,58 @@ fn a_run_of_another_version_is_not_done_again() {
         .engine
         .add(world.now, rule(&THREE.replace("run: b", "run: d")));
     world.take(changed);
-    assert!(world.rerun(false).is_err());
+    assert!(world.rerun(Rerun::Failed).is_err());
+}
+
+/// Nor does a new version take the old one's steps for its own.
+#[test]
+fn a_rerun_that_waits_begins_a_new_version_at_its_first_step() {
+    let mut world = World::new(&[THREE]);
+    world.send("why");
+    world.end_with(StepEnd::ok(Map::from_iter([("n".into(), json!(7))])));
+    world.end(false);
+    world.end(true);
+    world.send("beside");
+    world.rerun(Rerun::Failed).unwrap();
+    let changed = world
+        .engine
+        .add(world.now, rule(&THREE.replace("run: a", "run: z")));
+    world.take(changed);
+    world.end(false);
+    world.end(true);
+    assert_eq!(world.going(), ["z"]);
+}
+
+/// What a stop kept from running is left to do, and what an `if` did is not.
+#[test]
+fn a_run_stopped_between_two_steps_goes_on_after_the_one_it_did() {
+    let yaml = "name: x\non: repository_dispatch\nsteps:\n  - run: a\n    if: false\n  - run: b\n  - run: c\n  - run: d\n    if: always()\n";
+    let mut world = World::new(&[yaml]);
+    world.send("go");
+    assert_eq!(world.going(), ["b"]);
+    let effects = world.engine.cancel(world.now, "x", None);
+    world.take(effects);
+    world.end(true);
+    assert_eq!(world.going(), ["d"], "b was done before it heard");
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Cancelled]);
+    world.crash();
+    world.rerun(Rerun::Failed).unwrap();
+    assert_eq!(world.going(), ["c"]);
+}
+
+/// An `exit` that went well still keeps the steps after it from running.
+#[test]
+fn a_rerun_keeps_to_an_exit() {
+    let yaml = "name: x\non: repository_dispatch\nsteps:\n  - uses: exit\n  - run: a\n    if: always()\n  - run: b\n";
+    let mut world = World::new(&[yaml]);
+    world.send("go");
+    world.end(false);
+    world.rerun(Rerun::Failed).unwrap();
+    assert_eq!(world.going(), ["a"]);
+    world.end(true);
+    assert!(world.steps.is_empty(), "{:?}", world.going());
+    assert_eq!(world.conclusions("x"), [Outcome::Failure, Outcome::Success]);
 }
 
 /// `max-daily-usd`.
@@ -304,4 +355,31 @@ fn a_rule_that_cost_enough_today_begins_no_more_dear_steps() {
     world.pass(24 * HOUR);
     world.send("go");
     assert_eq!(world.going(), ["dear"], "another day");
+}
+
+/// Whatever the clock and the program say, what it cost is not forgotten.
+#[test]
+fn a_cost_outlives_a_wrong_clock_and_a_wrong_number() {
+    let dear = "name: x\non: repository_dispatch\nsteps:\n  - uses: dear\n    with: { max-daily-usd: 0.5 }\n";
+    let blocked = |world: &mut World| {
+        world.send("go");
+        world.steps.is_empty()
+    };
+    let mut world = World::new(&[dear]);
+    for usd in [f64::INFINITY, f64::NAN, -1.0] {
+        let effects = world.engine.spent(world.now, "x", usd);
+        world.take(effects);
+    }
+    world.crash();
+    let effects = world.engine.spent(world.now, "x", 0.6);
+    world.take(effects);
+    world.now -= 24 * HOUR;
+    let effects = world.engine.spent(world.now, "x", 0.1);
+    world.take(effects);
+    assert!(blocked(&mut world));
+    let effects = world.engine.tick(world.now);
+    world.take(effects);
+    assert!(blocked(&mut world), "it moved with the clock");
+    world.pass(24 * HOUR);
+    assert!(!blocked(&mut world), "another day");
 }

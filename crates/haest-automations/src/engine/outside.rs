@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Armed, Effect, Engine, Inner, RunError,
+    Armed, Effect, Engine, Inner, Rerun, RunError,
     hear::MAX_WAITING,
     state::{Event, capped},
 };
@@ -51,7 +51,11 @@ impl Engine {
     /// The steps of the rule `name` cost `usd` more: what
     /// [`max-daily-usd`](crate::StepKind::spends) is held against.
     pub fn spent(&mut self, now: u64, name: &str, usd: f64) -> Vec<Effect> {
-        if let Some(armed) = self.rules.get_mut(name).filter(|_| usd > 0.0) {
+        if let Some(armed) = self
+            .rules
+            .get_mut(name)
+            .filter(|_| usd.is_finite() && usd > 0.0)
+        {
             armed.state.spent.add(now, usd);
             armed.dirty = true;
         }
@@ -59,20 +63,19 @@ impl Engine {
     }
 
     /// Do the last run of a rule again, a paused one's too, for the same
-    /// event: when it did not go well, and the rule is the same since. It goes
-    /// on from the first step that failed or was stopped, and reads what
-    /// those before it gave; with `all` it does every step.
+    /// event: when it did not go well, and the rule is the same since.
     ///
     /// # Errors
     ///
-    /// The rule is not there or has stopped, or there is no such run.
-    pub fn rerun(&mut self, now: u64, name: &str, all: bool) -> Result<Vec<Effect>, RunError> {
+    /// The rule is not there or has stopped, there is no such run, or too
+    /// many wait already.
+    pub fn rerun(&mut self, now: u64, name: &str, from: Rerun) -> Result<Vec<Effect>, RunError> {
         let armed = self.by_hand(name)?;
         let run = (armed.state.unwell.take())
             .ok_or_else(|| RunError::NothingToRerun { rule: name.into() })?;
         let event = Event {
             at: now,
-            ..run.again(&armed.rule, all)
+            ..run.again(&armed.rule, from)
         };
         self.queue_by_hand(now, name, event);
         Ok(self.finish(now))
@@ -105,8 +108,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// The rule is not there, is not run by hand or has stopped, or the
-    /// inputs are not those it takes.
+    /// The rule is not there, is not run by hand or has stopped, the inputs
+    /// are not those it takes, or too many wait already.
     pub fn run(
         &mut self,
         now: u64,

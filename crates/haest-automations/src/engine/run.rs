@@ -3,7 +3,9 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Effect, Engine, Inner, Notice, Out, Outcome, StepEnd, StepRef, What, Work, ms,
+    Effect, Engine, Inner, Notice, Out, Outcome, StepEnd, StepRef, What, Work,
+    exit::EXIT,
+    ms,
     state::{Run, StepState},
 };
 use crate::{
@@ -87,6 +89,7 @@ impl Engine {
         let mut event = armed.state.waiting.remove(at).expect("it was just found");
         let mut steps = std::mem::take(&mut event.steps);
         steps.resize_with(armed.rule.steps.len(), StepState::default);
+        let left = (armed.rule.steps.iter().zip(&steps)).any(|(step, state)| step.left(state));
         armed.state.runs += 1;
         let run = armed.state.runs;
         let chain = with(event.chain.clone(), name);
@@ -94,6 +97,7 @@ impl Engine {
             id: run,
             event,
             steps,
+            left,
             ..Run::default()
         });
         armed.dirty = true;
@@ -257,7 +261,7 @@ impl Engine {
         let chain = run.chain(name);
         // The engine's own kinds: done as soon as they are said.
         if let Work::Uses { kind, with } = &work
-            && kind == "exit"
+            && kind == EXIT
         {
             return self.exit(now, name, id, at, with);
         }
@@ -352,7 +356,9 @@ impl Run {
     /// Stop the whole run: what runs is told to, and the steps after it run
     /// only when they say `cancelled()` or `always()`.
     pub(super) fn stop(&mut self, rule: &str, out: &mut Out) {
-        self.cancelled = true;
+        if !std::mem::replace(&mut self.cancelled, true) {
+            self.stopped_at = self.at;
+        }
         self.stop_steps(rule, out);
     }
 

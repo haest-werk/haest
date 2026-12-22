@@ -36,8 +36,8 @@ impl Program for Notes {
         held(&self.0.saved).insert(saved.name().into(), saved.clone());
     }
 
-    fn over(&self, rule: &str, _: Over) {
-        held(&self.0.did).push(format!("{rule} is over"));
+    fn over(&self, rule: &Rule, _: Over) {
+        held(&self.0.did).push(format!("{} is over", rule.name()));
     }
 
     fn record(&self, entry: &Entry) {
@@ -244,10 +244,10 @@ async fn what_was_saved_goes_on_in_another_runner() {
     drop(first);
     let saved: Vec<_> = held(&told.saved).values().cloned().collect();
     let (next, told) = runner(&[]);
-    assert!(next.restore(saved.clone(), &host()).is_empty());
+    assert!(next.restore(saved.clone(), [], &host()).is_empty());
     told.hears("said \"after\"").await;
     assert!(held(&told.did)[0].contains("MayHaveRun"));
-    let lost = next.restore(saved, &Host::new());
+    let lost = next.restore(saved, [], &Host::new());
     assert!(matches!(lost[..], [(_, RuleError::Problems(_))]));
 }
 
@@ -330,4 +330,13 @@ steps:
         };
         until(why, failed).await;
     }
+}
+
+/// Another thread may do any of it.
+#[expect(dead_code, reason = "that it compiles is the test")]
+fn its_futures_are_send(runner: &Runner<Notes>, rule: Rule) {
+    fn is_send<T: Send>(_: T) {}
+    is_send(runner.stop());
+    is_send(rehearse(runner.program(), rule, "".as_ref()));
+    is_send(run_process(Command::default(), None));
 }
