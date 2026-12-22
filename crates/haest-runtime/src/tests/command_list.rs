@@ -130,7 +130,7 @@ async fn a_command_or_skill_another_command_takes_is_not_offered_as_runnable() {
         ("help", "description: my help"),
         ("greet", "description: my greeting"),
     ];
-    let offered = asked(&files, true, &["greet", "model", "quit"]).await;
+    let offered = asked(&files, true, &["greet", "model", "quit", "spend"]).await;
 
     let from = |name: &str| -> Vec<CommandFrom> {
         (offered.commands.iter())
@@ -140,6 +140,7 @@ async fn a_command_or_skill_another_command_takes_is_not_offered_as_runnable() {
     };
     assert_eq!(from("model"), [CommandFrom::Haest]);
     assert_eq!(from("quit"), [], "`/quit` is haest's `/exit`");
+    assert_eq!(from("spend"), [], "`/spend` is haest's `/budget`");
     assert_eq!(from("greet"), [CommandFrom::Mod]);
     assert!(
         !skill(&offered, "help").user_invocable,

@@ -5,7 +5,7 @@ use haest_core::skills::Skill;
 use haest_mods::Mod;
 use haest_wire::{CommandFrom, CommandInfo, Commands, SkillInfo, SkillSource};
 
-use crate::{BUILTIN_COMMANDS, Runtime, Ui};
+use crate::{BUILTIN_COMMANDS, Runtime, Ui, slash::canonical};
 
 /// `rt`'s commands, as [`Runtime::slash`] runs them: haest's own
 /// ([`BUILTIN_COMMANDS`]) in their order, then each mod's that no command of
@@ -18,7 +18,7 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Commands {
     let loop_taken =
         rt.loops.is_none() && (mods.has_command("loop") || found.iter().any(|s| s.name == "loop"));
     let haest_runs = |name: &str| {
-        let own = name == "quit" || BUILTIN_COMMANDS.iter().any(|c| c.name == name);
+        let own = (BUILTIN_COMMANDS.iter()).any(|c| c.name == canonical(name));
         own && !(name == "loop" && loop_taken)
     };
     let own = (BUILTIN_COMMANDS.iter().filter(|c| haest_runs(c.name))).map(|c| {

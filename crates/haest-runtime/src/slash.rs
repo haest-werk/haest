@@ -128,6 +128,16 @@ pub(crate) fn no_side_answer(why: &dyn std::error::Error) -> String {
     format!("No answer to the side question: {}", report(why))
 }
 
+/// The [`BUILTIN_COMMANDS`](crate::BUILTIN_COMMANDS) name of a command's
+/// other name; any other name is itself.
+pub(crate) fn canonical(name: &str) -> &str {
+    match name {
+        "quit" => "exit",
+        "spend" => "budget",
+        _ => name,
+    }
+}
+
 impl<U: Ui + 'static> Runtime<U> {
     /// One input line as the conversation takes it: plain text passes
     /// through ([`Slash::Send`]); `/name args` runs haest's own command of
@@ -139,12 +149,12 @@ impl<U: Ui + 'static> Runtime<U> {
         let Some((name, args)) = split_command(line) else {
             return Slash::Send(line.to_string());
         };
-        match name {
+        match canonical(name) {
             "model" => model(self, args),
             "alias" => alias::alias(self, args).await,
             "unalias" => alias::unalias(self, args).await,
             "effort" => effort(self, args),
-            "budget" | "spend" => spend::spend(self, args),
+            "budget" => spend::spend(self, args),
             "compact" => {
                 // A failure was said to the UI; /compact has nothing more to do.
                 let _ = self.compact(cancel).await;
@@ -159,7 +169,7 @@ impl<U: Ui + 'static> Runtime<U> {
             "disable-tool" => refused::disable(self, args),
             "enable-tool" => refused::enable(self, args),
             "help" => help(self),
-            "exit" | "quit" => return Slash::Exit,
+            "exit" => return Slash::Exit,
             _ => match self.command(name, args).await {
                 // Says loops are off, rather than send `/loop` to the model.
                 CommandOutcome::Unknown if name == "loop" => {
