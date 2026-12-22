@@ -4,14 +4,15 @@
 use std::{sync::Arc, time::Duration};
 
 use haest_core::{
-    caps::{ConversationCaps, TurnCaps},
+    caps::{ConversationCaps, SubagentBudgets, TurnCaps},
     fs::MemFs,
     testing::FakeWallClock,
 };
+use haest_tools::AgentRef;
 use tokio_util::sync::CancellationToken;
 
-use super::keyed;
-use crate::{Resume, Runtime, Slash, testkit::Recorded};
+use super::{hardcoded, keyed, keyed_with};
+use crate::{BuildOptions, Resume, Runtime, Slash, testkit::Recorded};
 
 const T0: u64 = 1_800_000_000_000;
 const MINUTE: u64 = 60_000;
@@ -193,4 +194,38 @@ async fn status_says_the_caps_and_changes_none() {
         }
         assert_eq!(caps(&rt), before, "{line}");
     }
+}
+
+/// What the hub caps the next subagent's spend at when its spawn names no
+/// budget, as the Agent tool's `budget` parameter says it.
+fn next_agents_cap(rt: &Runtime<Recorded>) -> String {
+    let tools = rt.subagents().tools_for(&AgentRef::main());
+    let agent = tools.iter().find(|t| t.name() == "Agent").unwrap();
+    let budget = &agent.parameters()["properties"]["budget"]["description"];
+    let said = budget.as_str().expect("a budget parameter");
+    let usd = said.split_once("usd ").unwrap().1;
+    usd.split_once(';').unwrap().0.to_owned()
+}
+
+#[tokio::test]
+async fn a_subagents_spend_cap_is_the_humans_from_the_next_one_on() {
+    let wall = FakeWallClock::install(T0);
+    let mut settings = hardcoded();
+    settings.subagents.budgets = SubagentBudgets::Capped;
+    let fs = Arc::new(MemFs::new());
+    let mut rt = keyed_with(&fs, settings, BuildOptions::default()).await;
+    let capped = |rt: &Runtime<Recorded>, usd: &str| {
+        let said = next_agents_cap(rt);
+        assert!(said.contains(&format!("at most {usd} ")), "{usd}: {said}");
+    };
+    run(&mut rt, "/spend agent 3").await;
+    capped(&rt, "$3");
+    run(&mut rt, "/spend agent 6 for 5m").await;
+    capped(&rt, "$6");
+    run(&mut rt, "/spend off 5m").await;
+    assert!(!next_agents_cap(&rt).contains('$'), "lifted");
+    wall.set(T0 + 5 * MINUTE);
+    capped(&rt, "$3");
+    run(&mut rt, "/spend agent 4 agent 5").await;
+    capped(&rt, "$3");
 }
