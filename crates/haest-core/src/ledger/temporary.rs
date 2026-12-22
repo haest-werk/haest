@@ -20,7 +20,7 @@ pub struct TemporaryCaps {
 impl Ledger {
     /// Caps from the human for a while: in force over the lasting ones
     /// ([`set_cap`](Self::set_cap)) until the wall clock
-    /// ([`now_ms`](crate::now_ms)) reaches `until_ms`, or is set back to before this call, then gone. A None
+    /// ([`now_ms`]) reaches `until_ms`, or is set back to before this call, then gone. A None
     /// field leaves its cap as it was; 0 = no cap meanwhile. They replace the
     /// temporary caps set before, and an empty override ends those now.
     ///

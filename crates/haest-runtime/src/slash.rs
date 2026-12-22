@@ -128,7 +128,7 @@ pub(crate) fn no_side_answer(why: &dyn std::error::Error) -> String {
     format!("No answer to the side question: {}", report(why))
 }
 
-/// The [`BUILTIN_COMMANDS`](crate::BUILTIN_COMMANDS) name of a command's
+/// The [`BUILTIN_COMMANDS`] name of a command's
 /// other name; any other name is itself.
 pub(crate) fn canonical(name: &str) -> &str {
     match name {
