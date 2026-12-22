@@ -16,8 +16,8 @@ use haest_core::{
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_providers::{Alias, ModelAliases};
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, Inbox, InstructionFiles, JobHub, Sidechains, SubagentEvent,
-    SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentToolOptions, HumanUsd, Inbox, InstructionFiles, JobHub, Sidechains,
+    SubagentEvent, SubagentHub, SubagentParent,
 };
 
 use crate::{
@@ -168,8 +168,8 @@ impl SubagentParent for RuntimeParent {
         (self.hooks.subagent_default_spec(), self.hooks.effort())
     }
 
-    fn subagent_usd(&self) -> Option<f64> {
-        self.hooks.human_caps().agent_usd
+    fn subagent_usd(&self) -> Option<HumanUsd> {
+        self.hooks.human_agent_usd()
     }
 
     fn jobs(&self) -> Option<JobHub> {

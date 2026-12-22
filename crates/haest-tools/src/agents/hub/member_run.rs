@@ -18,7 +18,10 @@ use crate::agents::{
     Ending, InstructionFiles, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend,
     SubagentBudget, SubagentEvent,
     budget::{self, Reach},
-    run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive, or_conversations},
+    run::{
+        ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, TemporaryUsd, drive,
+        or_conversations,
+    },
     schema::{SchemaHooks, answer_value},
 };
 
@@ -32,15 +35,13 @@ impl SubagentHub {
     }
 
     /// How far a budget may go for main (`main`) or a subagent: above the
-    /// per-agent caps only for main under `subagent_budgets = main`. The one
+    /// per-agent caps only for main under `subagent_budgets = main`, and
+    /// never above a USD cap the human typed. The one
     /// place the depth rule is decided: the tools' parameter, a spawn and a
     /// reopen all ask here.
     pub(super) fn reach(&self, main: bool) -> Reach {
-        if main && self.0.caps.budgets == SubagentBudgets::Main {
-            Reach::Above
-        } else {
-            Reach::Within
-        }
+        let may_exceed = main && self.0.caps.budgets == SubagentBudgets::Main;
+        Reach::of(may_exceed, self.0.parent.subagent_usd())
     }
 
     /// `budget` as its caller (main, or not) may have it, whoever built
@@ -136,7 +137,16 @@ impl SubagentHub {
             }
             None => base,
         };
+        // Its run's own caps are the host's: no human's cap to follow.
+        let human =
+            (self.0.parent.subagent_usd()).filter(|h| h.temporary && member.caps().is_none());
         let child_caps = ChildCaps {
+            temporary: human.map(|human| TemporaryUsd {
+                parent: self.0.parent.clone(),
+                started: human.usd,
+                setting: self.0.caps.usd,
+                may_exceed: start.depth == 1 && self.0.caps.budgets == SubagentBudgets::Main,
+            }),
             caps: base.turn_caps().clone(),
             subagent: caps,
         };

@@ -28,7 +28,7 @@ pub(crate) use hub::WeakHub;
 pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use options::{AgentToolOptions, SubagentTypes};
-pub use parent::{InstructionFiles, SubagentParent, SubagentParentRef};
+pub use parent::{HumanUsd, InstructionFiles, SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
 pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;

@@ -13,7 +13,10 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::super::{InstructionFiles, MemberCaps, SubagentEvent, SubagentParentRef};
+use super::super::{
+    InstructionFiles, MemberCaps, SubagentEvent, SubagentParentRef,
+    budget::{Reach, usd_now},
+};
 
 /// A member's own deps (a host's run's), routing by the conversation's key
 /// and caching by its policy where they name none (T143, T152).
@@ -77,14 +80,37 @@ pub(in crate::agents) struct ChildServices {
 pub(in crate::agents) struct ChildCaps {
     pub caps: TurnCapsSourceRef,
     pub subagent: MemberCaps,
+    /// Set for one started under a temporary USD cap.
+    pub temporary: Option<TemporaryUsd>,
+}
+
+/// The human's temporary USD cap a subagent started under: it ends for the
+/// subagent too, so the cap in force is asked at each step.
+pub(in crate::agents) struct TemporaryUsd {
+    pub parent: SubagentParentRef,
+    /// The temporary cap itself.
+    pub started: f64,
+    /// The setting's cap, where the human has none.
+    pub setting: f64,
+    /// Its budget may go above the setting's cap.
+    pub may_exceed: bool,
+}
+
+impl TemporaryUsd {
+    fn now(&self, own: f64) -> f64 {
+        let human = self.parent.subagent_usd();
+        let cap = human.map_or(self.setting, |human| human.usd);
+        usd_now(own, self.started, cap, Reach::of(self.may_exceed, human))
+    }
 }
 
 #[warn(clippy::missing_trait_methods)]
 impl TurnCapsSource for ChildCaps {
     fn turn_caps(&self, spec: &str) -> Option<TurnCaps> {
         let base = self.caps.turn_caps(spec).unwrap_or_default();
+        let own = self.subagent.usd;
         Some(TurnCaps {
-            max_turn_usd: self.subagent.usd,
+            max_turn_usd: (self.temporary.as_ref()).map_or(own, |t| t.now(own)),
             max_turn_steps: self.subagent.steps,
             max_turn_time: self.subagent.time,
             subagent: true,

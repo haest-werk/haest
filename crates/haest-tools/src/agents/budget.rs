@@ -14,7 +14,7 @@ use haest_core::{
 };
 use serde_json::{Value, json};
 
-use super::{AgentError, AgentRef, run::wall_clock};
+use super::{AgentError, AgentRef, HumanUsd, run::wall_clock};
 
 /// One subagent's budget: its spend and its wall clock. 0 (or a zero
 /// duration) is no cap. Minutes exist only in the Agent tool's parameter.
@@ -78,11 +78,32 @@ pub struct SubagentBudget {
 }
 
 /// How far a budget may go: within the per-agent caps, or above them (main
-/// under `subagent_budgets = main`).
+/// under `subagent_budgets = main`). A USD cap the human typed is never passed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reach {
     Within,
+    /// Above the time cap only: the USD cap is the human's own.
+    AboveTime,
     Above,
+}
+
+impl Reach {
+    /// `may_exceed`: main's, under `subagent_budgets = main`.
+    pub(super) fn of(may_exceed: bool, human: Option<HumanUsd>) -> Self {
+        match human {
+            _ if !may_exceed => Self::Within,
+            Some(human) if human.usd > 0.0 => Self::AboveTime,
+            _ => Self::Above,
+        }
+    }
+
+    fn above_usd(self) -> bool {
+        self == Self::Above
+    }
+
+    fn above_time(self) -> bool {
+        self != Self::Within
+    }
 }
 
 /// Whose `budget` parameter: the Agent tool's, for a spawn, or
@@ -129,15 +150,16 @@ pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value
         ),
         Param::Spawn => ("this subagent", "a spawn"),
     };
-    let value = |key: &str, cap: Option<String>, uncapped: &str| match (cap, reach) {
-        (Some(cap), Reach::Within) => format!("{key} at most {cap} ({cap} when absent)"),
-        (Some(cap), Reach::Above) => format!("{key} any amount ({cap} when absent)"),
+    let value = |key: &str, cap: Option<String>, above: bool, uncapped: &str| match (cap, above) {
+        (Some(cap), false) => format!("{key} at most {cap} ({cap} when absent)"),
+        (Some(cap), true) => format!("{key} any amount ({cap} when absent)"),
         (None, _) => format!("{key} any amount, no cap when absent ({uncapped})"),
     };
     let usd = (caps.usd > 0.0).then(|| format!("${}", caps.usd));
     let usd = value(
         "usd",
         usd,
+        reach.above_usd(),
         &format!(
             "name one: {noun} with no spend cap is refused while the conversation has a budget"
         ),
@@ -146,6 +168,7 @@ pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value
     let minutes = value(
         "minutes",
         time,
+        reach.above_time(),
         "name one when your own turn has a time cap: one with none is refused then",
     );
     json!({
@@ -158,11 +181,11 @@ pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value
     })
 }
 
-/// `asked` within `cap`, or as asked above it (`reach`): a cap of 0 (no
+/// `asked` within `cap`, or as asked above it (`above`): a cap of 0 (no
 /// cap) leaves `asked` as it is; no `asked` is the cap.
-fn tighten(asked: Option<f64>, cap: f64, reach: Reach) -> f64 {
+fn tighten(asked: Option<f64>, cap: f64, above: bool) -> f64 {
     match asked {
-        Some(a) if cap > 0.0 && reach == Reach::Within => a.min(cap),
+        Some(a) if cap > 0.0 && !above => a.min(cap),
         Some(a) => a,
         None => cap,
     }
@@ -173,11 +196,19 @@ fn tighten(asked: Option<f64>, cap: f64, reach: Reach) -> f64 {
 pub(super) fn fit(budget: SubagentBudget, caps: &SubagentBudget, reach: Reach) -> SubagentBudget {
     let usd = (budget.usd > 0.0).then_some(budget.usd);
     let secs = (!budget.time.is_zero()).then_some(budget.time.as_secs_f64());
-    let time = tighten(secs, caps.time.as_secs_f64(), reach);
+    let time = tighten(secs, caps.time.as_secs_f64(), reach.above_time());
     SubagentBudget {
-        usd: tighten(usd, caps.usd, reach),
+        usd: tighten(usd, caps.usd, reach.above_usd()),
         time: Duration::try_from_secs_f64(time).unwrap_or(budget.time),
     }
+}
+
+/// The USD cap now of a subagent that started under a temporary `started`
+/// with `own`: what it asked for as the cap in force (`cap`) allows, else
+/// that cap.
+pub(super) fn usd_now(own: f64, started: f64, cap: f64, reach: Reach) -> f64 {
+    let asked = (own > 0.0 && own != started).then_some(own);
+    tighten(asked, cap, reach.above_usd())
 }
 
 /// A positive number under `budget.<key>`, or None when absent.

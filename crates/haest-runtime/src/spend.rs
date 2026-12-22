@@ -185,7 +185,7 @@ fn status<U: Ui>(rt: &Runtime<U>, ledger: &Ledger) -> String {
     let agent = human.agent_usd.unwrap_or(settings.subagents.usd);
     let agent_turns = human.agent_turns.unwrap_or(settings.max_agent_turns);
     let mut text = format!(
-        "{}\nEach turn: {}.\nEach subagent: {} (one already running keeps its own).\nWith no message from you: {}.",
+        "{}\nEach turn: {}.\nEach subagent: {} (one already running keeps its own, a temporary one only until it ends).\nWith no message from you: {}.",
         ledger.summary(),
         turn.join(", "),
         cap("USD", "$", agent),

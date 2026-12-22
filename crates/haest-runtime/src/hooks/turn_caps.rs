@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use haest_core::{caps::TurnCaps, now_ms};
 
+use haest_tools::HumanUsd;
+
 use super::{RuntimeHooks, held};
 
 /// Turn caps the human changed: None = as it was, 0 = no cap.
@@ -97,6 +99,14 @@ impl RuntimeHooks {
     /// The human's caps in force: a temporary one over a lasting one.
     pub(crate) fn human_caps(&self) -> TurnCapOverrides {
         held(&self.0.turn_caps).in_force(now_ms())
+    }
+
+    /// The human's cap on one subagent's spend, and whether it ends.
+    pub(crate) fn human_agent_usd(&self) -> Option<HumanUsd> {
+        let mut human = held(&self.0.turn_caps);
+        let usd = human.in_force(now_ms()).agent_usd?;
+        let temporary = (human.temporary).is_some_and(|(caps, _)| caps.agent_usd.is_some());
+        Some(HumanUsd { usd, temporary })
     }
 
     /// The human's caps over the settings' `caps`.

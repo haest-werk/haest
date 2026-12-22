@@ -186,7 +186,7 @@ impl SubagentHub {
     /// The caps as they are now: the parent may change a subagent's spend.
     fn caps(&self) -> SubagentCaps {
         let caps = self.0.caps;
-        let usd = self.0.parent.subagent_usd().unwrap_or(caps.usd);
+        let usd = (self.0.parent.subagent_usd()).map_or(caps.usd, |human| human.usd);
         SubagentCaps { usd, ..caps }
     }
 

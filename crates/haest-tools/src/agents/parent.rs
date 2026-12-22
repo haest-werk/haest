@@ -38,6 +38,17 @@ pub enum InstructionFiles {
     Omit,
 }
 
+/// The human's own cap on one subagent's spend
+/// ([`SubagentParent::subagent_usd`]). Above 0 it is a ceiling: no `budget`
+/// the model asks for goes over it, whatever `subagent_budgets` says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HumanUsd {
+    /// USD; 0 = no cap.
+    pub usd: f64,
+    /// It ends by itself.
+    pub temporary: bool,
+}
+
 /// The parent conversation's side of the default hub
 /// ([`SubagentHub`](super::SubagentHub)): what a subagent is built from, and
 /// where its activity goes.
@@ -84,10 +95,11 @@ pub trait SubagentParent: Inbox {
     fn jobs(&self) -> Option<crate::jobs::JobHub> {
         None
     }
-    /// What one subagent started now may spend, in place of the hub's
-    /// [`SubagentCaps::usd`](haest_core::caps::SubagentCaps::usd) (0 = no
-    /// cap); one already running keeps its own. Default: None, the hub's.
-    fn subagent_usd(&self) -> Option<f64> {
+    /// What the human lets one subagent spend, in place of the hub's
+    /// [`SubagentCaps::usd`](haest_core::caps::SubagentCaps::usd). One already
+    /// running keeps the cap it started under, but one started under a
+    /// temporary cap is asked again at each step. Default: None, the hub's.
+    fn subagent_usd(&self) -> Option<HumanUsd> {
         None
     }
     /// Where the histories of subagents that ended are kept on disk

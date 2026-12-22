@@ -231,6 +231,19 @@ async fn a_subagents_spend_cap_is_the_humans_from_the_next_one_on() {
     capped(&rt, "$3");
 }
 
+/// Under `main` the model may pass the setting's cap, never the human's.
+#[tokio::test]
+async fn the_humans_subagent_cap_is_a_ceiling_under_main_too() {
+    let mut settings = hardcoded();
+    settings.subagents.budgets = SubagentBudgets::Main;
+    let fs = Arc::new(MemFs::new());
+    let mut rt = keyed_with(&fs, settings, BuildOptions::default()).await;
+    assert!(next_agents_cap(&rt).starts_with("any amount"));
+    run(&mut rt, "/spend agent 3").await;
+    let said = next_agents_cap(&rt);
+    assert!(said.starts_with("at most $3 "), "{said}");
+}
+
 /// An agent starts a turn: whether it runs, not held.
 fn agent_turn(rt: &mut Runtime<Recorded>) -> bool {
     rt.inbox_mut().agent_turn("ping").is_some()

@@ -25,7 +25,9 @@ mod ending;
 #[cfg(test)]
 mod tests;
 
-pub(super) use child::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, or_conversations};
+pub(super) use child::{
+    ChildCaps, ChildHooks, ChildPrompt, ChildServices, TemporaryUsd, or_conversations,
+};
 use ending::{aborted, answer, cancelled, ending, stopped_for_good};
 
 /// One agent's run, as its driver needs it.
