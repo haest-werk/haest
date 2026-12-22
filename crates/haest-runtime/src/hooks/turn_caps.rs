@@ -60,6 +60,16 @@ pub(super) struct HumanTurnCaps {
     temporary: Option<(TurnCapOverrides, u64)>,
 }
 
+impl HumanTurnCaps {
+    /// The caps in force at `now_ms`, each the temporary one, else the
+    /// lasting one; temporary ones whose moment has come are ended first.
+    fn in_force(&mut self, now_ms: u64) -> TurnCapOverrides {
+        self.temporary.take_if(|(_, until)| *until <= now_ms);
+        let meanwhile = self.temporary.map(|(caps, _)| caps);
+        meanwhile.unwrap_or_default().or(self.set)
+    }
+}
+
 impl RuntimeHooks {
     /// To last for this run, in place of a temporary one for the same cap.
     pub(crate) fn set_turn_caps(&self, caps: TurnCapOverrides) {
@@ -80,19 +90,39 @@ impl RuntimeHooks {
     /// The temporary ones in force, and when they end.
     pub(crate) fn temporary_turn_caps(&self) -> Option<(TurnCapOverrides, u64)> {
         let mut human = held(&self.0.turn_caps);
-        human.temporary.take_if(|(_, until)| *until <= now_ms());
+        human.in_force(now_ms());
         human.temporary
     }
 
     /// The human's caps in force: a temporary one over a lasting one.
     pub(crate) fn human_caps(&self) -> TurnCapOverrides {
-        let temporary = self.temporary_turn_caps().map(|(t, _)| t);
-        let set = held(&self.0.turn_caps).set;
-        temporary.unwrap_or_default().or(set)
+        held(&self.0.turn_caps).in_force(now_ms())
     }
 
     /// The human's caps over the settings' `caps`.
     pub(super) fn apply_human_caps(&self, caps: &mut TurnCaps) {
         self.human_caps().apply(caps);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both read under the one lock the caller holds, so no reader sees a
+    /// temporary cap beside a lasting one set after it.
+    #[test]
+    fn a_temporary_cap_is_over_the_lasting_one_until_its_moment() {
+        let usd = |usd| TurnCapOverrides {
+            usd: Some(usd),
+            ..Default::default()
+        };
+        let mut human = HumanTurnCaps {
+            set: usd(1.0),
+            temporary: Some((usd(5.0), 100)),
+        };
+        assert_eq!(human.in_force(99), usd(5.0));
+        assert_eq!(human.in_force(100), usd(1.0));
+        assert!(human.temporary.is_none());
     }
 }
