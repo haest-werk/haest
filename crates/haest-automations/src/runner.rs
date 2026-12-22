@@ -3,6 +3,7 @@
 
 mod process;
 mod program;
+mod watch;
 
 use std::{
     collections::HashMap,
@@ -23,6 +24,7 @@ use tokio::{
     sync::Notify,
     task::{AbortHandle, JoinError},
 };
+pub use watch::{News, run_watch};
 
 use crate::{
     Answer, Command, Effect, Engine, Host, Logged, Rule, RuleError, RunError, Saved, SourceId,
@@ -365,6 +367,19 @@ impl<P: Program> Inner<P> {
                 self.listen(
                     source,
                     async move { runner.program.follow(job, lines).await },
+                );
+            }
+            Effect::Watch { source, watch } => {
+                let (this, to) = (Arc::downgrade(self), source.clone());
+                let changed = move |changes| {
+                    if let Some(this) = this.upgrade() {
+                        this.with(|engine, now| engine.changed(now, &to, changes));
+                    }
+                };
+                let news = News::new(self.lines(&source), changed);
+                self.listen(
+                    source,
+                    async move { runner.program.watch(watch, news).await },
                 );
             }
             Effect::Start {

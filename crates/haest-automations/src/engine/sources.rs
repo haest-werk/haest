@@ -1,8 +1,11 @@
 //! What the engine wakes by itself or listens to: schedules, commands, jobs,
-//! and the start of every poll.
+//! sockets, processes, and the start of every poll. Files are in watch.rs.
 
 use super::{Armed, Effect, Engine, Live, Notice, Out, SourceId, What, data, ms, state::capped};
-use crate::rule::{Heard, Schedule, Trigger};
+use crate::{
+    Watch,
+    rule::{Schedule, Trigger},
+};
 use serde_json::Value;
 
 /// The most missed times of a schedule that are counted.
@@ -18,7 +21,7 @@ impl Engine {
     pub fn heard(&mut self, now: u64, source: &SourceId, line: &str) -> Vec<Effect> {
         if let Some(armed) = source.owner(&mut self.rules) {
             armed.live[source.trigger].failures = 0;
-            if armed.hears(source.trigger).is_some_and(|heard| heard.lines) {
+            if armed.hears_lines(source.trigger) {
                 let mut event = armed.event(now, source.trigger, Vec::new());
                 event.data.insert("type".into(), "line".into());
                 event.data.insert("line".into(), capped(line).into());
@@ -29,22 +32,31 @@ impl Engine {
         self.finish(now)
     }
 
-    /// A command or a job that was [listened to](Effect::Listen) is over. A
-    /// command that failed is started again after a pause. `end` is its exit
-    /// code, or why it has none.
+    /// What was [listened to](Effect::Listen) is over. A command that
+    /// failed is started again after a pause, and so is a
+    /// [watch](Effect::Watch). `end` is the exit code (that of a process
+    /// that was only watched is not known: any), or why there is none.
     pub fn ended(&mut self, now: u64, source: &SourceId, end: Result<i32, String>) -> Vec<Effect> {
         if let Some(armed) = source.owner(&mut self.rules) {
             let at = source.trigger;
             armed.live[at].free();
-            if armed.hears(at).is_some_and(|heard| heard.end) {
+            let (says, again) = match &armed.rule.on.triggers[at] {
+                Trigger::Command { heard, .. } => (heard.end, true),
+                Trigger::Job { heard, .. } => (heard.end, false),
+                Trigger::Process { .. } => (end.is_ok(), true),
+                _ => (false, true),
+            };
+            if says {
                 let mut event = armed.event(now, at, Vec::new());
-                event.data.insert("type".into(), "end".into());
-                event
-                    .data
-                    .insert("exit_code".into(), end.as_ref().ok().copied().into());
+                if let Trigger::Process { pid } = &armed.rule.on.triggers[at] {
+                    event.data.insert("pid".into(), (*pid).into());
+                } else {
+                    let code = end.as_ref().ok().copied();
+                    event.data.insert("type".into(), "end".into());
+                    event.data.insert("exit_code".into(), code.into());
+                }
                 armed.hear(now, &self.data, event, &mut self.out);
             }
-            let again = matches!(armed.rule.on.triggers[at], Trigger::Command { .. });
             if again && end != Ok(0) {
                 let error = end.map_or_else(
                     |why| why,
@@ -115,6 +127,18 @@ impl Engine {
                     source,
                     job: id.clone(),
                 },
+                Trigger::File(trigger) => Effect::Watch {
+                    source,
+                    watch: Watch::Files(trigger.files.clone()),
+                },
+                Trigger::Process { pid } => Effect::Watch {
+                    source,
+                    watch: Watch::Process { pid: *pid },
+                },
+                Trigger::Socket { path } => Effect::Watch {
+                    source,
+                    watch: Watch::Socket { path: path.clone() },
+                },
                 _ => continue,
             };
             armed.live[at].busy = true;
@@ -171,10 +195,11 @@ impl Armed {
         }
     }
 
-    fn hears(&self, at: usize) -> Option<Heard> {
+    fn hears_lines(&self, at: usize) -> bool {
         match &self.rule.on.triggers[at] {
-            Trigger::Command { heard, .. } | Trigger::Job { heard, .. } => Some(*heard),
-            _ => None,
+            Trigger::Command { heard, .. } | Trigger::Job { heard, .. } => heard.lines,
+            Trigger::Socket { .. } => true,
+            _ => false,
         }
     }
 

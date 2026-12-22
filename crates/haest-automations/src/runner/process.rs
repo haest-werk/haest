@@ -126,7 +126,7 @@ async fn keep(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) -> io::Resul
 }
 
 /// Hand on the lines of `from`, and count them in `heard`.
-async fn each_line(
+pub(super) async fn each_line(
     from: impl AsyncRead + Unpin,
     lines: &Lines,
     heard: &AtomicUsize,

@@ -10,7 +10,8 @@ use std::{
 
 use serde_json::{Map, Value};
 
-use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd};
+use super::{News, run_watch};
+use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd, Watch};
 
 /// The program around the rules. Only [`step`](Self::step) is its own to
 /// write; the rest has a default that runs commands as processes and keeps
@@ -45,6 +46,12 @@ pub trait Program: Send + Sync + 'static {
     fn follow(&self, job: String, lines: Lines) -> impl Future<Output = io::Result<i32>> + Send {
         let _ = lines;
         async move { Err(io::Error::other(format!("there is no job `{job}`"))) }
+    }
+
+    /// Listen to `watch` until it is over: a program changes what is
+    /// watched here ([`Watch::within`]), or who may.
+    fn watch(&self, watch: Watch, news: News) -> impl Future<Output = io::Result<i32>> + Send {
+        run_watch(watch, news)
     }
 
     /// The time, in ms since the epoch.

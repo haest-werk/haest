@@ -1,9 +1,10 @@
 //! What a rule listens to, as the engine takes it.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use serde_json::Value;
 
+use super::watch::FileTrigger;
 use crate::{Cron, Zone, condition::Condition};
 
 /// What wakes a rule, by its name under `on`.
@@ -18,6 +19,12 @@ pub enum TriggerKind {
     Command,
     /// `job`: one that the program runs already.
     Job,
+    /// `file`: files that come, change or go.
+    File,
+    /// `process`: the end of any process of this machine.
+    Process,
+    /// `socket`: a Unix socket, for each line another program writes to it.
+    Socket,
     /// `repository_dispatch`: what another program or rule sent.
     RepositoryDispatch,
     /// `workflow_dispatch`: a run by hand.
@@ -27,11 +34,14 @@ pub enum TriggerKind {
 }
 
 impl TriggerKind {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Schedule,
         Self::Poll,
         Self::Command,
         Self::Job,
+        Self::File,
+        Self::Process,
+        Self::Socket,
         Self::RepositoryDispatch,
         Self::WorkflowDispatch,
         Self::WorkflowRun,
@@ -44,6 +54,9 @@ impl TriggerKind {
             Self::Poll => "poll",
             Self::Command => "command",
             Self::Job => "job",
+            Self::File => "file",
+            Self::Process => "process",
+            Self::Socket => "socket",
             Self::RepositoryDispatch => "repository_dispatch",
             Self::WorkflowDispatch => "workflow_dispatch",
             Self::WorkflowRun => "workflow_run",
@@ -56,6 +69,9 @@ impl TriggerKind {
             Self::Schedule => &["scheduled", "missed"],
             Self::Poll => &["exit_code", "text", "json", "changed"],
             Self::Command | Self::Job => &["type", "line", "json", "exit_code"],
+            Self::File => &["type", "path", "paths", "files"],
+            Self::Process => &["pid"],
+            Self::Socket => &["type", "line", "json"],
             Self::RepositoryDispatch => &["type", "client_payload"],
             Self::WorkflowDispatch => &["inputs"],
             Self::WorkflowRun => &["type", "workflow", "conclusion"],
@@ -78,6 +94,9 @@ pub(crate) enum Trigger {
     Poll(Box<Poll>),
     Command { command: Script, heard: Heard },
     Job { id: String, heard: Heard },
+    File(Box<FileTrigger>),
+    Process { pid: u32 },
+    Socket { path: PathBuf },
     RepositoryDispatch { types: Vec<String> },
     WorkflowDispatch { inputs: Vec<Input> },
     WorkflowRun { rules: Vec<String>, types: RunTypes },
@@ -206,12 +225,32 @@ pub(crate) enum Stop {
 }
 
 impl Trigger {
+    /// It is listened to for as long as the rule is armed, by something that
+    /// must run for it.
+    pub(crate) fn listens(&self) -> bool {
+        match self {
+            Self::Poll(_)
+            | Self::Command { .. }
+            | Self::Job { .. }
+            | Self::File(_)
+            | Self::Process { .. }
+            | Self::Socket { .. } => true,
+            Self::Schedule(_)
+            | Self::RepositoryDispatch { .. }
+            | Self::WorkflowDispatch { .. }
+            | Self::WorkflowRun { .. } => false,
+        }
+    }
+
     pub(crate) fn kind(&self) -> TriggerKind {
         match self {
             Self::Schedule(_) => TriggerKind::Schedule,
             Self::Poll(_) => TriggerKind::Poll,
             Self::Command { .. } => TriggerKind::Command,
             Self::Job { .. } => TriggerKind::Job,
+            Self::File(_) => TriggerKind::File,
+            Self::Process { .. } => TriggerKind::Process,
+            Self::Socket { .. } => TriggerKind::Socket,
             Self::RepositoryDispatch { .. } => TriggerKind::RepositoryDispatch,
             Self::WorkflowDispatch { .. } => TriggerKind::WorkflowDispatch,
             Self::WorkflowRun { .. } => TriggerKind::WorkflowRun,

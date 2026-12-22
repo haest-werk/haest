@@ -149,7 +149,7 @@ impl Armed {
         let nothing = state.waiting.is_empty() && state.settling.is_none();
         let dead = (self.rule.on.triggers.iter().zip(&state.sources)).all(|(t, s)| match t {
             Trigger::Schedule(_) => s.next.is_none(),
-            Trigger::Command { .. } | Trigger::Job { .. } => s.over,
+            Trigger::Command { .. } | Trigger::Job { .. } | Trigger::Process { .. } => s.over,
             _ => false,
         });
         (nothing && dead).then_some(Over::NothingLeft)

@@ -12,6 +12,7 @@ mod polls;
 mod run;
 mod sources;
 mod state;
+mod watch;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -27,6 +28,7 @@ use serde_json::{Map, Value};
 use sources::MINUTE;
 pub use state::Saved;
 use state::{Source, State};
+use watch::Spans;
 
 use crate::{Host, Rule, RuleError, rule::Trigger};
 
@@ -63,6 +65,8 @@ pub struct Engine {
     data: Map<String, Value>,
     /// The last one given out: no two starts of anything share one.
     token: u64,
+    /// Which runs went when.
+    spans: Spans,
     /// The latest time it was told.
     latest: u64,
     out: Out,
@@ -257,8 +261,11 @@ impl Engine {
         }
         for name in back {
             self.start_sources(now, &name);
-            let running = self.rules[&name].state.running.iter();
-            for run in running.map(|run| run.id).collect::<Vec<_>>() {
+            let running = &self.rules[&name].state.running;
+            for run in running {
+                self.spans.began(now, run.id, run.chain(&name));
+            }
+            for run in running.iter().map(|run| run.id).collect::<Vec<_>>() {
                 self.advance(now, &name, run);
             }
         }
@@ -270,11 +277,7 @@ impl Engine {
         let live = (rule.on.triggers.iter().zip(&state.sources))
             .map(|(trigger, source)| Live {
                 next: match trigger {
-                    Trigger::Poll(_) | Trigger::Command { .. } | Trigger::Job { .. }
-                        if !source.over && !state.stopped =>
-                    {
-                        Some(now)
-                    }
+                    trigger if trigger.listens() && !source.over && !state.stopped => Some(now),
                     _ => None,
                 },
                 ..Live::default()

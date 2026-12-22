@@ -617,3 +617,30 @@ fn the_status_of_an_early_end_is_checked_when_it_is_written_out() {
         rule(&yaml(good));
     }
 }
+
+#[test]
+fn what_is_watched_is_checked_when_the_rule_is_read() {
+    let on = |on: &str| format!("name: x\non:\n  {on}\nsteps:\n  - run: a\n");
+    for good in [
+        "file: { paths: 'src/**/*.rs' }",
+        "file: { paths: ['*.{a,b}', ~/x/*], paths-ignore: b/**, types: created, every: 5s, self-events: true }",
+        "process: { pid: 4231 }",
+        "socket: { path: run/x.sock }",
+    ] {
+        let rule = rule(&on(good));
+        assert_eq!(Rule::from_yaml(rule.to_yaml(), &host()).unwrap(), rule);
+    }
+    for (bad, says) in [
+        ("file: { types: created }", "`paths` is missing"),
+        ("file: { paths: 'a/[b' }", "a pattern"),
+        ("file: { paths: '!a' }", "paths-ignore"),
+        ("file: { paths: '../a' }", "without `..`"),
+        ("file: { paths: a, every: 10ms }", "at least `1s`"),
+        ("process: { pid: 0 }", "the number of a process"),
+        ("process: { pid: 4294967295 }", "the number of a process"),
+        ("socket: { path: '' }", "must be text"),
+    ] {
+        let what = one_wrong(&on(bad)).to_string();
+        assert!(what.contains(says), "{bad}: {what}");
+    }
+}

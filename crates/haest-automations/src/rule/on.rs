@@ -127,6 +127,9 @@ impl Reader<'_> {
             TriggerKind::Poll => found.extend(self.poll(&with, conditions, shell)),
             TriggerKind::Command => found.extend(self.command(&with, shell)),
             TriggerKind::Job => found.extend(self.job(&with)),
+            TriggerKind::File => found.extend(self.files(&with)),
+            TriggerKind::Process => found.extend(self.process(&with)),
+            TriggerKind::Socket => found.extend(self.socket(&with)),
             TriggerKind::RepositoryDispatch => {
                 if let Some(fields) = self.map(&with, &["types"]) {
                     let types = fields.get("types").map(|at| self.texts(&at));
@@ -193,7 +196,7 @@ impl Reader<'_> {
         }
     }
 
-    fn at_least_a_second(&mut self, at: &At<'_>) -> Option<Duration> {
+    pub(super) fn at_least_a_second(&mut self, at: &At<'_>) -> Option<Duration> {
         match self.duration(at)? {
             short if short < Duration::from_secs(1) => self.expected(at, "at least `1s`"),
             long => Some(long),

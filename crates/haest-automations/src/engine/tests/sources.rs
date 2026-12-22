@@ -174,3 +174,118 @@ fn a_rule_hears_how_another_ended() {
     world.end(false);
     assert_eq!(world.going(), ["fix"]);
 }
+
+fn files(more: &str, steps: &str) -> String {
+    format!("name: x\non:\n  file: {{ paths: 'src/**'{more} }}\nsteps:\n{steps}")
+}
+
+fn change(path: &str, at: u64) -> Change {
+    Change::new(path, ChangeKind::Modified, at)
+}
+
+#[test]
+fn files_that_changed_together_are_one_event() {
+    let mut world = World::new(&[&files(", types: [modified, deleted]", "  - run: a\n")]);
+    let mut changes: Vec<_> = (0..4000)
+        .map(|n| change(&format!("src/{n:04}"), T0))
+        .collect();
+    world.changed("x", changes.clone());
+    assert_eq!(world.going(), ["a"]);
+    let event = &input(&world.steps[0].1)["event"];
+    assert_eq!(
+        (&event["type"], &event["path"]),
+        (&json!("modified"), &json!("src/0000"))
+    );
+    assert_eq!(event["files"], 4000);
+    assert_eq!(event["paths"].as_array().unwrap().len(), 20);
+    world.end(true);
+
+    changes.truncate(1);
+    changes[0].kind = ChangeKind::Created;
+    world.changed("x", changes);
+    assert!(world.going().is_empty(), "not a type it hears");
+}
+
+/// E1, E4: a change belongs to the run it fell into, however late the word
+/// of it comes; one before or after does not.
+#[test]
+fn a_rule_does_not_hear_what_its_own_run_changed() {
+    let mut world = World::new(&[&files("", "  - run: fmt\n")]);
+    world.changed("x", vec![change("src/a", T0)]);
+    world.pass(300);
+    world.end(true);
+    world.pass(500);
+    world.changed("x", vec![change("src/a", T0 + 100)]);
+    assert_eq!(world.last("x"), What::Cycle);
+    assert!(world.going().is_empty());
+    world.changed(
+        "x",
+        vec![change("src/a", T0 + 100), change("src/b", T0 + 400)],
+    );
+    assert_eq!(world.going(), ["fmt"]);
+    assert_eq!(input(&world.steps[0].1)["event"]["paths"], json!(["src/b"]));
+}
+
+/// A run of tests that changes nothing it watches is to hear every save.
+#[test]
+fn a_rule_may_ask_for_what_changed_during_its_own_run() {
+    let yaml = files(", self-events: true", "  - run: test\n")
+        + "concurrency: { group: x, cancel-in-progress: true }\n";
+    let mut world = World::new(&[&yaml]);
+    for n in 0..5 {
+        world.changed("x", vec![change("src/a", world.now)]);
+        world.stopped();
+        assert_eq!(world.engine.status("x").unwrap().runs, n + 1);
+        world.pass(100);
+    }
+}
+
+/// Two rules that write each other's files stop after a round.
+#[test]
+fn rules_that_wake_each_other_with_files_stop() {
+    let one = files("", "  - run: a\n");
+    let other = one
+        .replace("name: x", "name: y")
+        .replace("run: a", "run: b");
+    let mut world = World::new(&[&one, &other]);
+    world.changed("x", vec![change("src/a", T0)]);
+    let at = world.now;
+    world.pass(100);
+    world.end(true);
+    world.changed("y", vec![change("src/b", at + 50)]);
+    assert_eq!(world.going(), ["b"]);
+    let at = world.now;
+    world.pass(100);
+    world.end(true);
+    world.changed("x", vec![change("src/a", at + 50)]);
+    assert_eq!(world.last("x"), What::Cycle);
+}
+
+#[test]
+fn a_process_is_heard_once_and_the_rule_is_over() {
+    let yaml = "name: x\non:\n  process: { pid: 42 }\nsteps:\n  - run: a\n";
+    let mut world = World::new(&[yaml]);
+    let source = world.listening[0].clone();
+    let effects = world.engine.ended(T0, &source, Err("not here".into()));
+    world.take(effects);
+    assert!(world.steps.is_empty(), "a failure is no end");
+    world.pass(2 * SECOND);
+    let source = world.listening.pop().unwrap();
+    let effects = world.engine.ended(world.now, &source, Ok(0));
+    world.take(effects);
+    let event = input(&world.steps[0].1)["event"].clone();
+    assert_eq!(
+        (&event["pid"], &event["trigger"]),
+        (&json!(42), &json!("process"))
+    );
+    world.end(true);
+    assert_eq!(world.over, [("x".to_string(), Over::NothingLeft)]);
+}
+
+#[test]
+fn a_line_of_a_socket_is_an_event() {
+    let yaml = "name: x\non:\n  socket: { path: s }\nif: event.json.go\nsteps:\n  - run: a\n";
+    let mut world = World::new(&[yaml]);
+    world.line("{\"go\": true}");
+    assert_eq!(world.going(), ["a"]);
+}

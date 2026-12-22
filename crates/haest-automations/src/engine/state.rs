@@ -6,6 +6,7 @@ use std::{collections::VecDeque, sync::Arc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::watch::join;
 use super::{Outcome, StepEnd};
 use crate::{Host, Rule, RuleError, condition::JobStatus, rule::Action};
 
@@ -181,13 +182,7 @@ impl Event {
         earlier.drain(..earlier.len() - kept);
         later.data.insert("earlier".into(), earlier.into());
         later.data.insert("count".into(), total.into());
-        // As often as in the longer of the two: `max-chain` counts them.
-        for rule in &self.chain {
-            let count = |chain: &[String]| chain.iter().filter(|r| *r == rule).count();
-            if count(&later.chain) < count(&self.chain) {
-                later.chain.push(rule.clone());
-            }
-        }
+        join(&mut later.chain, &self.chain);
         later.prev = self.prev.take();
         later.fresh = self.fresh;
         later.at = self.at;

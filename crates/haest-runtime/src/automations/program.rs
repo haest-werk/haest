@@ -9,10 +9,12 @@ use std::{
 };
 
 use haest_automations::{
-    Answer, Command, Lines, Notice, Over, Program, Saved, StepEnd, StepRun, WeakRunner,
+    Answer, Command, Lines, News, Notice, Over, Program, Saved, StepEnd, StepRun, Watch,
+    WeakRunner, run_watch,
 };
 use haest_core::{
-    WorkspaceRef, deps::ClockRef, ledger::Ledger, run::RunStoreRef, workspace::ExecOptions,
+    WorkspaceMode, WorkspaceRef, deps::ClockRef, ledger::Ledger, run::RunStoreRef,
+    workspace::ExecOptions,
 };
 use haest_mods::PlanMod;
 use haest_tools::{Job, JobHub, JobStatus};
@@ -87,6 +89,16 @@ impl Glue {
     /// The runner it is the program of.
     pub(super) fn know(&self, runner: WeakRunner<Self>) {
         let _ = self.runner.set(runner);
+    }
+
+    /// Whether the conversation works on this machine, not in a sandbox.
+    pub(super) fn on_the_machine(&self) -> bool {
+        self.parts.hooks.settings().workspace == WorkspaceMode::Real
+    }
+
+    /// `watch` with its paths taken from where the conversation works.
+    pub(super) fn here(&self, watch: Watch) -> Watch {
+        watch.within(&self.parts.hooks.settings().cwd)
     }
 
     pub(super) fn has_jobs(&self) -> bool {
@@ -265,6 +277,10 @@ impl Program for Glue {
         let running = (jobs.get(&id)).is_some_and(|job| job.status == JobStatus::Running);
         hear(news, running, |line| lines.line(line)).await;
         end_of(&jobs.get(&id).ok_or_else(none)?)
+    }
+
+    async fn watch(&self, watch: Watch, news: News) -> io::Result<i32> {
+        run_watch(self.here(watch), news).await
     }
 
     fn now(&self) -> u64 {

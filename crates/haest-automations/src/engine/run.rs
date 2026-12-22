@@ -86,6 +86,7 @@ impl Engine {
         armed.state.runs += 1;
         let run = armed.state.runs;
         let chain = with(event.chain.clone(), name);
+        self.spans.began(now, run, chain.clone());
         armed.state.running.push(Run {
             id: run,
             event,
@@ -250,7 +251,7 @@ impl Engine {
         let token = self.token();
         let armed = self.rules.get_mut(name).expect("its run goes on");
         let run = armed.run_mut(id).expect("it goes on");
-        let chain = with(run.event.chain.clone(), name);
+        let chain = run.chain(name);
         // The engine's own kinds: done as soon as they are said.
         if let Work::Uses { kind, with } = &work
             && kind == "exit"
@@ -297,6 +298,7 @@ impl Engine {
         // Those no `wait` came for.
         run.failed |= (0..rule.steps.len()).any(|at| run.spoiled_by(rule, at));
         let conclusion = run.conclusion();
+        self.spans.ended(now, name, id);
         match conclusion {
             Outcome::Failure => {
                 armed.state.failures += 1;
@@ -316,12 +318,17 @@ impl Engine {
         self.out.inner.push_back(Inner::Run {
             rule: name.to_string(),
             conclusion: Some(conclusion),
-            chain: with(run.event.chain, name),
+            chain: run.chain(name),
         });
     }
 }
 
 impl Run {
+    /// The rules whose runs led to what it does, its own, `name`, last.
+    pub(super) fn chain(&self, name: &str) -> Vec<String> {
+        with(self.event.chain.clone(), name)
+    }
+
     /// The steps that run, and since when.
     fn running(&self) -> impl Iterator<Item = (usize, u64)> {
         (self.steps.iter().enumerate()).filter_map(|(at, state)| match state {

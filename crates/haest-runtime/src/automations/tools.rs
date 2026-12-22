@@ -110,7 +110,7 @@ The fields are a GitHub Actions workflow's, with `steps` at the top. Load the `a
 
 {{\"name\": \"red-ci\", \"description\": \"PR 412 goes in today\", \"on\": {{\"poll\": {{\"run\": \"gh pr checks 412 --json name,bucket\", \"every\": \"1m\"}}, \"cooldown\": \"15m\"}}, \"if\": \"event.json.exists(c, c.bucket == 'fail')\", \"steps\": [{{\"uses\": \"prompt\", \"with\": {{\"prompt\": \"CI is red on PR 412. Read the failing job and fix it.\"}}}}]}}
 
-- `on`: `poll` (a command, every so often), `command` (each line of one that keeps running), `job`, `schedule`, `repository_dispatch`, `workflow_dispatch`, `workflow_run`.
+- `on`: `poll` (a command, every so often), `command` (each line of one that keeps running), `file` (files that change), `process` (the end of a pid), `socket`, `job`, `schedule`, `repository_dispatch`, `workflow_dispatch`, `workflow_run`.
 - `if`: CEL over `event`. A poll fires when it STARTS to hold, not each time it still does.
 - `steps`: `run` (a command; what it prints is there for later steps), `uses: prompt` (wakes you with a prompt: a whole turn, so let `if` and `run` do the checking), `uses: notify` (a line to the user, no turn).
 - `${{{{ }}}}` only as a whole value of `env` or `with`, never inside a command.

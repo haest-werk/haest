@@ -1,7 +1,7 @@
-//! A rule tried out before it is armed (`dry_run`): its polls run once, and
-//! nothing else does.
+//! A rule tried out before it is armed (`dry_run`): its polls run once, the
+//! files it would watch are counted, and nothing else happens.
 
-use haest_automations::{Command, Effect, Engine, Program, Rule, What, Work};
+use haest_automations::{Command, Effect, Engine, Program, Rule, Watch, What, Work};
 
 use super::{Automations, text};
 
@@ -19,11 +19,18 @@ impl Automations {
         let (mut engine, name) = (Engine::new(), rule.name().to_string());
         let mut said = Vec::new();
         for effect in engine.add(program.now(), rule) {
-            let Effect::Poll {
-                source, command, ..
-            } = effect
-            else {
-                continue;
+            let (source, command) = match effect {
+                Effect::Poll {
+                    source, command, ..
+                } => (source, command),
+                Effect::Watch {
+                    watch: Watch::Files(files),
+                    ..
+                } => {
+                    said.push(match_now(program.here(Watch::Files(files))).await);
+                    continue;
+                }
+                _ => continue,
             };
             let run = command.run.clone();
             let answer = program.run(Command::new(command), None);
@@ -63,5 +70,23 @@ impl Automations {
             ));
         }
         said
+    }
+}
+
+/// Which files a rule would watch: a pattern that is wrong matches none, and
+/// its rule would never fire.
+async fn match_now(watch: Watch) -> String {
+    let Watch::Files(files) = watch else {
+        return String::new();
+    };
+    let all = match tokio::task::spawn_blocking(move || files.matching()).await {
+        Ok(Ok(all)) => all,
+        Ok(Err(error)) => return format!("It cannot watch: {error}"),
+        Err(error) => return format!("It cannot watch: {error}"),
+    };
+    let first: Vec<_> = all.iter().take(5).map(String::as_str).collect();
+    match all.len() {
+        0 => "No file matches now: it would fire for the first that does.".into(),
+        many => format!("{many} file(s) match now: {}", first.join(", ")),
     }
 }

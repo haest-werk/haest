@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::Saved;
-use crate::Script;
+use crate::{Script, Watch};
 
 /// Something to do, in the order given. A [`Save`](Effect::Save) comes
 /// before every start it covers: write it down first, and a crash loses no
@@ -48,6 +48,17 @@ pub enum Effect {
         source: SourceId,
         /// The job, by the program's own name for it.
         job: String,
+    },
+    /// Listen to something of this machine: hand a socket's lines to
+    /// [`heard`](super::Engine::heard), files that changed to
+    /// [`changed`](super::Engine::changed), and the end of it, a process's
+    /// or a failure, to [`ended`](super::Engine::ended).
+    #[non_exhaustive]
+    Watch {
+        /// Who asks.
+        source: SourceId,
+        /// What.
+        watch: Watch,
     },
     /// Nobody listens to this source any more, or waits for its answer: stop
     /// its command.

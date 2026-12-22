@@ -21,7 +21,10 @@ terminal's question apart from an approval (Fixes, below).
   one, `Engine` runs them with no clock, disk or runtime of its own, and
   `Runner` (feature `runner`) does it on tokio for any program that brings its
   steps. A step can end its run early (`uses: exit`: success, warning or
-  failure).
+  failure). A rule can listen to the machine (`run_watch`): files that come,
+  change or go (`file`, a burst is one event and no rule wakes itself; feature
+  `watch` hears of them at once, without it every 5 s), a process that ends
+  (`process`), lines written to a Unix socket (`socket`).
 - haest-runtime (EXPERIMENTAL, feature `automations`, on in haest-cli):
   automations in a conversation, behind the new `automations` setting (off in
   bare, on in the `claude` and `full` profiles; `HAEST_AUTOMATIONS`,
@@ -31,7 +34,9 @@ terminal's question apart from an approval (Fixes, below).
   `automations` skill has the syntax. A rule's commands are approved once,
   when it is made, as Bash commands are; a `prompt` step wakes the model
   between turns. `/automations` lists, shows, pauses, runs and stops them, and
-  `haest automations check <file>` reads a rule and says every mistake. With
+  `haest automations check <file>` reads a rule and says every mistake. The
+  triggers `file`, `process` and `socket` need the real workspace; a sandboxed
+  conversation refuses them. With
   `durable` on each is kept in the session file (`tool_state` records, key
   `automations`) and a resume goes on with it. See docs/automations.md.
   New API: `Ui::automations` with `AutomationState`, `check_automation`;

@@ -88,8 +88,8 @@ fn main() -> Result<(), RuleError> {
 
 | | |
 |---|---|
-| Wakes on | `schedule` (cron with a time zone, an interval, a point in time), `poll`, `command` (each line), `job`, `repository_dispatch`, `workflow_dispatch` (by hand, with inputs), `workflow_run` |
-| Holds back | `cooldown`, `settle` (debounce), `for`, `fire: rise` or `change`, `concurrency` groups, `max-per-hour`, `max-chain` against loops, `stop-after` |
+| Wakes on | `schedule` (cron with a time zone, an interval, a point in time), `poll`, `command` (each line), `job`, `file`, `process` (its end), `socket` (each line), `repository_dispatch`, `workflow_dispatch` (by hand, with inputs), `workflow_run` |
+| Holds back | `cooldown`, `settle` (debounce), `for`, `fire: rise` or `change`, `concurrency` groups, `max-per-hour`, `max-chain` against loops (a rule does not hear the files its own run wrote), `stop-after` |
 | Conditions | [CEL](https://cel.dev): a wrong name is an error when the rule loads, and it cannot run long |
 | Steps | outputs, `if`, `failure()`, `always()`, `continue-on-error`, `timeout-minutes`, `background`, `wait`, `wait-all`, `cancel`, `parallel`, `uses: exit` to end a run early |
 | After a crash | goes on from what you saved: a step that may have run is not run twice |
@@ -115,4 +115,5 @@ fn main() -> Result<(), RuleError> {
 |---|---|
 | `rules` (default) | rules, conditions and the engine |
 | `runner` | the engine on tokio, with commands as processes |
+| `watch` | `on.file` hears from the system what changed; without it, it looks every 5 s |
 | none | the cron parser alone: `Cron` and `Zone` |

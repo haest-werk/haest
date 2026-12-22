@@ -1,6 +1,7 @@
 //! The runner with real processes.
 
 mod trouble;
+mod watch;
 
 use std::time::Instant;
 

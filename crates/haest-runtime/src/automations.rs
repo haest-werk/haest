@@ -24,7 +24,9 @@ mod trial;
 
 use std::{collections::BTreeMap, time::Duration};
 
-use haest_automations::{Host, Logged, Rule, RuleError, RunError, Runner, Status, StepKind};
+use haest_automations::{
+    Host, Logged, Rule, RuleError, RunError, Runner, Status, StepKind, TriggerKind,
+};
 use haest_core::error::BoxError;
 use serde_json::{Map, Value};
 
@@ -47,8 +49,9 @@ const LIFE_DAYS: u64 = crate::loops::LOOP_LIFE_DAYS;
 const PROMPT: &str = "prompt";
 
 /// What a rule may use in haest: `jobs`, whether the conversation has
-/// background jobs to listen to.
-fn host(jobs: bool) -> Host {
+/// background jobs to listen to; `machine`, whether it works on this
+/// machine, or in a sandbox that has none of its files.
+fn host(jobs: bool, machine: bool) -> Host {
     // The model obeys it, so it is the rule's own text; what the rule read
     // goes along as data.
     let prompt = StepKind::new()
@@ -60,11 +63,17 @@ fn host(jobs: bool) -> Host {
         .step(PROMPT, prompt.ends_job().costs().repeatable())
         .step("notify", StepKind::new().needs("text").repeatable())
         .stop_after(Duration::from_secs(LIFE_DAYS * 24 * 60 * 60));
-    if jobs {
-        host.hears(haest_automations::TriggerKind::Job)
+    let host = if jobs {
+        host.hears(TriggerKind::Job)
     } else {
         host
+    };
+    if machine {
+        return host;
     }
+    (host.deaf_to(TriggerKind::File))
+        .deaf_to(TriggerKind::Process)
+        .deaf_to(TriggerKind::Socket)
 }
 
 /// The rule in the YAML file `text` as haest reads it, written out again:
@@ -74,7 +83,9 @@ fn host(jobs: bool) -> Host {
 ///
 /// Everything that is wrong with it, a line each.
 pub fn check_automation(text: &str) -> Result<String, BoxError> {
-    Ok(Rule::from_yaml(text, &host(true))?.to_yaml().to_string())
+    Ok(Rule::from_yaml(text, &host(true, true))?
+        .to_yaml()
+        .to_string())
 }
 
 /// The conversation's rules: a cheap `Clone` whose clones are the one
@@ -93,7 +104,7 @@ struct TooMany;
 impl Automations {
     /// No rules yet; `glue` is how they reach the conversation.
     pub(crate) fn new(glue: Glue) -> Self {
-        let (host, ui) = (host(glue.has_jobs()), glue.ui());
+        let (host, ui) = (host(glue.has_jobs(), glue.on_the_machine()), glue.ui());
         let mut changed = glue.changes();
         let runner = Runner::new(glue);
         runner.program().know(runner.downgrade());

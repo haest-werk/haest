@@ -10,7 +10,7 @@ mod sources;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::StepKind;
+use crate::{Change, ChangeKind, StepKind};
 
 /// 2027-01-15 08:00 UTC.
 const T0: u64 = 1_800_000_000_000;
@@ -72,7 +72,9 @@ impl World {
                     self.saved.insert(saved.name().to_string(), saved);
                 }
                 Effect::Poll { source, .. } => self.polls.push(source),
-                Effect::Listen { source, .. } | Effect::Follow { source, .. } => {
+                Effect::Listen { source, .. }
+                | Effect::Follow { source, .. }
+                | Effect::Watch { source, .. } => {
                     self.listening.push(source);
                 }
                 Effect::Unlisten { source } => self.listening.retain(|s| *s != source),
@@ -133,6 +135,20 @@ impl World {
         let source = self.listening[0].clone();
         let effects = self.engine.heard(self.now, &source, line);
         self.take(effects);
+    }
+
+    fn changed(&mut self, rule: &str, changes: Vec<Change>) {
+        let mut sources = self.listening.iter();
+        let source = sources.find(|s| s.rule() == rule).expect("it watches");
+        let effects = self.engine.changed(self.now, &source.clone(), changes);
+        self.take(effects);
+    }
+
+    /// The steps that were told to stop did.
+    fn stopped(&mut self) {
+        for step in std::mem::take(&mut self.cancelled) {
+            self.end_step(&step, false);
+        }
     }
 
     fn send(&mut self, kind: &str) {

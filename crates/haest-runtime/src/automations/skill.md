@@ -27,6 +27,9 @@ steps:
 - `poll`: `run` (a command), `every` (`30s`, `5m`, `1h`). With an `if` it fires when the conditions START to hold (`fire: rise`), and again only after they were false in between; without one, when the output changes (`fire: change`). `fire: every` fires each time. `for: 2m`: only once they have held that long. Event: `exit_code`, `text`, `json` (null when it is no JSON), `changed`.
 - `poll` with `each` and `key`: one event for each NEW item of a list. What is there at the first poll is only learned, unless `initial: fire`.
 - `command`: `run`, a command that keeps running; each line it prints is an event: `line`, `json`. `types: [line, end]` for its end too (`type`, `exit_code`). It is started again when it fails.
+- `file`: `paths` (`src/**/*.rs`, from this conversation's directory), `paths-ignore`, `types: [created, modified, deleted]`. A burst of changes is one event: `path` and `type` of the first, `paths` (20 at most), `files` (how many). `.git`, `target` and `node_modules` count only when named. What changed while a run of the rule went does not fire it, so a formatter does not loop. A rule whose steps change none of the files it watches (tests on save) sets `self-events: true`, or saves made meanwhile are missed. `every: 10s` for a network drive, which tells of no changes.
+- `process`: `pid`; fires once, when that process ends (its exit code is not known). A process gone already fires at once.
+- `socket`: `path`; makes a Unix socket only this user can write to, and each line written to it is an event (`line`, `json`): `echo '{"go":true}' | nc -U <path>`.
 - `job`: `id`, a background job of this conversation; events as for `command`.
 - `schedule`: a list, each with `cron` (and `timezone`), `every` or `at` (`2026-12-24T09:00`).
 - `repository_dispatch`: `types`, what another rule sent with `uses: dispatch`: `type`, `client_payload`.
@@ -48,6 +51,21 @@ steps:
   - uses: prompt
     with:
       prompt: A new bug came in. Say in two lines what it is and whether it looks urgent.
+```
+
+```yaml
+name: test-on-save
+on:
+  file:
+    paths: ['crates/**/*.rs']
+    self-events: true
+concurrency: { group: tests, cancel-in-progress: true }
+steps:
+  - run: cargo test -p haest-core --lib
+  - if: failure()
+    uses: prompt
+    with:
+      prompt: The tests fail since the last save. Say which and why. Change nothing.
 ```
 
 ## `if`: CEL

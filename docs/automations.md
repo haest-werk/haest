@@ -1,8 +1,8 @@
 # Automations
 
 EXPERIMENTAL. An automation is a rule: `on` something, `if` it matters, do
-some `steps`. A rule can watch a command's answer, the lines of a log, the
-clock or another rule, run commands when something happens, tell you, or wake
+some `steps`. A rule can watch a command's answer, the lines of a log, files,
+the clock or another rule, run commands when something happens, tell you, or wake
 the model. Waiting costs no model call: a turn is spent only when a rule says
 so.
 
@@ -64,6 +64,9 @@ with its line. It runs nothing.
 | `poll` with `each` and `key` | one for each new item of a list | the same, and `item` |
 | `command` | each line of a command that keeps running (`tail -F app.log`) | `type`, `line`, `json`, `exit_code` |
 | `job` | the same for a background job of the conversation | the same |
+| `file` | files that match `paths` came, changed or went | `path`, `type`, `paths`, `files` |
+| `process` | the process with this `pid` ended | `pid` |
+| `socket` | each line written to a Unix socket at `path` | `line`, `json` |
 | `schedule` | a `cron` expression, an interval (`every`) or a time (`at`) | `scheduled`, `missed` |
 | `repository_dispatch` | another rule sent it (`uses: dispatch`) | `type`, `client_payload` |
 | `workflow_dispatch` | you ran it by hand | `inputs` |
@@ -74,6 +77,60 @@ after it was false in between (`fire: rise`). Without an `if` it fires when
 the answer changes (`fire: change`); `fire: every` fires each time. `for: 2m`
 asks that it hold that long first. With `each`, what is in the list at the
 first poll is learned and does not fire, unless `initial: fire`.
+
+### Files
+
+```yaml
+name: test-on-save
+on:
+  file:
+    paths: ['crates/**/*.rs']
+    paths-ignore: ['**/generated/**']
+    self-events: true
+concurrency: { group: tests, cancel-in-progress: true }
+steps:
+  - run: cargo test -p haest-core --lib
+  - if: failure()
+    uses: prompt
+    with:
+      prompt: The tests fail since the last save. Say which and why. Change nothing.
+```
+
+`*` stays in one directory, `**` goes into all. A relative pattern starts where
+the conversation works. `types` names `created`, `modified` or `deleted`; all
+three when it is not there. `.git`, `target` and `node_modules` are left out
+unless a pattern names them.
+
+- **A burst is one event.** A `git checkout` of 4,000 files fires once, half a
+  second after the last (10 s at most): `files` is how many, `paths` the first
+  20, `path` and `type` those of the first.
+- **A rule does not wake itself.** What changed while a run went is taken for
+  that run's doing, so a rule that formats `*.rs` on save does not loop, nor do
+  two rules that write each other's files. haest cannot know who wrote a file,
+  so your own save at that moment is left out too, and the log says so. A rule
+  that changes nothing it watches sets `self-events: true` and hears all.
+- **Disks that tell nothing**, on the network for one: `every: 10s` looks that
+  often.
+
+### A process, a socket
+
+`process: { pid: 4231 }` fires once, when that process is gone; whether it
+failed is not known. After a restart of haest a new process may have the same
+number: it cannot tell.
+
+`socket: { path: run/build.sock }` makes a Unix socket that only you can write
+to (mode 0600), for as long as the rule is armed. Any program of yours can wake
+the rule with a line:
+
+```bash
+echo '{"done": true}' | nc -U run/build.sock
+```
+
+There is no network port to listen on: whoever reached it could start
+commands. A log needs none of these: `command: { run: tail -F app.log }` with
+an `if` on `event.line`.
+
+These three need the real machine: in a sandboxed conversation they are refused.
 
 Beside the triggers: `cooldown` (not again so soon), `settle` (wait until
 events stop coming, then fire once), `settle-max`, and `stop-after`. A rule

@@ -74,7 +74,7 @@ fn a_command_is_judged_with_all_that_decides_what_runs() {
         for (key, value) in rest.as_object().unwrap() {
             rule[key] = value.clone();
         }
-        let rule = Rule::from_json(&rule, &host(true)).unwrap();
+        let rule = Rule::from_json(&rule, &host(true, true)).unwrap();
         shell::judged(&rule.commands().next().unwrap())
     };
     assert_eq!(judged(json!({})), "ls");

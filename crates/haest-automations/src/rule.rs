@@ -7,13 +7,16 @@ mod scope;
 mod steps;
 mod template;
 mod trigger;
+mod watch;
 
 pub(crate) use steps::{Action, Step};
 pub(crate) use template::Template;
-pub(crate) use trigger::{
-    ANSWER, EVERY_EVENT, Each, Fire, Heard, On, Poll, Schedule, Stop, Trigger,
-};
+pub(crate) use trigger::{ANSWER, EVERY_EVENT, Each, Fire, On, Poll, Schedule, Stop, Trigger};
 pub use trigger::{Command, Script, TriggerKind};
+pub use watch::{Change, ChangeKind, Files, Watch};
+pub(crate) use watch::{FileTrigger, MAX_PATHS};
+#[cfg(feature = "runner")]
+pub(crate) use watch::{at_home, glob};
 
 use crate::{
     Host, RuleError,

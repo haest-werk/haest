@@ -497,3 +497,56 @@ async fn a_rule_runs_no_command_once_bash_is_off() {
     logged(&mut rt, "x", "run 2 ended: success").await;
     assert!(dir.path().join("RAN").exists());
 }
+
+fn on_files() -> Value {
+    json!({
+        "name": "docs",
+        "on": { "file": { "paths": "docs/*.md" } },
+        "steps": [
+            { "run": "echo checked >> docs/log.md" },
+            { "uses": "prompt", "with": { "prompt": "Read what changed." } },
+        ],
+    })
+}
+
+/// A save wakes the model once; what the rule and the woken turn write does
+/// not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_file_wakes_it_and_the_rule_s_own_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let docs = dir.path().join("docs");
+    std::fs::create_dir(&docs).unwrap();
+    let (mut rt, model, told) = made(settings(dir.path()), on_files(), &["Read.", "x"]).await;
+    assert!(told.contains("Automation docs is armed"), "{told}");
+    // Until the watch is on.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    std::fs::write(docs.join("a.md"), "new").unwrap();
+    let read = woken(&mut rt, &model).await;
+    assert!(read.contains("docs/a.md"), "{read}");
+    logged(&mut rt, "docs", "its own run caused this").await;
+    assert!(rt.next_agent_turn().is_none(), "once");
+    rt.shut_down().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_on_files_tried_out_says_which_match() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("docs")).unwrap();
+    std::fs::write(dir.path().join("docs/a.md"), "").unwrap();
+    let mut rule = on_files();
+    rule["dry_run"] = json!(true);
+    let (_, _, told) = made(settings(dir.path()), rule, &[]).await;
+    assert!(told.contains("1 file(s) match now: docs/a.md"), "{told}");
+}
+
+/// A sandbox has files of its own: this machine's are not what it means.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_watches_nothing_of_the_machine() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        workspace: WorkspaceMode::Sandbox,
+        ..settings(dir.path())
+    };
+    let (_, _, told) = made(settings, on_files(), &[]).await;
+    assert!(told.contains("`file` is not heard here"), "{told}");
+}
