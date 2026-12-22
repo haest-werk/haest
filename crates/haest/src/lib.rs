@@ -445,6 +445,9 @@ pub mod prelude {
 #[cfg(feature = "acp")]
 #[doc(inline)]
 pub use haest_acp as acp;
+#[cfg(feature = "automations")]
+#[doc(inline)]
+pub use haest_automations as automations;
 #[cfg(any(
     feature = "bridge-js",
     feature = "bridge-shell",

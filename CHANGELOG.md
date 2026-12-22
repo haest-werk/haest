@@ -26,7 +26,20 @@ terminal's question apart from an approval (Fixes, below).
   `watch` hears of them at once, without it every 5 s), a process that ends
   (`process`), lines written to a Unix socket (`socket`), or to nothing coming
   for a while (`quiet`). A program adds events of its own (`Host::event`,
-  `Runner::emit`).
+  `Runner::emit`). A run that failed is done again from that step
+  (`Runner::rerun`), `secrets` are asked of a command when a step needs one and
+  never kept, `max-daily-usd` caps what a rule's steps spend, and `Store` keeps
+  each rule and its log on disk.
+- haest-cli (EXPERIMENTAL): permanent automations, which need no conversation.
+  A rule is a file, `<config_dir>/automations/<name>.yml`; `haest automations
+  approve` shows it and asks at the terminal, and only the text approved ever
+  runs. `haest automations serve` is the one process that runs them all, with
+  no model and no key; `install` has launchd or systemd start it. `uses:
+  session` starts a haest session in the background for a step, or resumes the
+  one of that `name`, and ends it after; its approvals wait for you. `list`,
+  `show`, `log`, `test`, `run`, `rerun`, `cancel`, `pause`, `resume`,
+  `dispatch` and `revoke` look after them. See docs/permanent-automations.md.
+  haest: feature `automations` is `haest::automations` too.
 - haest-runtime (EXPERIMENTAL, feature `automations`, on in haest-cli):
   automations in a conversation, behind the new `automations` setting (off in
   bare, on in the `claude` and `full` profiles; `HAEST_AUTOMATIONS`,
@@ -35,7 +48,7 @@ terminal's question apart from an approval (Fixes, below).
   `AutomationGet` and lists all with `AutomationList`, and the built-in
   `automations` skill has the syntax. A rule's commands are approved once,
   when it is made, as Bash commands are; a `prompt` step wakes the model
-  between turns. `/automations` lists, shows, pauses, runs and stops them, and
+  between turns. `/automations` lists, shows, pauses, runs, reruns and stops them, and
   `haest automations check <file>` reads a rule and says every mistake. The
   steps `agent` (a subagent, read-only unless the rule says
   `permissions: write`), `judge` (a yes or no from one small model call) and

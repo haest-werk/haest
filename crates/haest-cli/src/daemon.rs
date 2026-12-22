@@ -26,7 +26,8 @@ use haest::{
 };
 
 pub(crate) use host::serve;
-use spawn::{already_running, start};
+pub(crate) use spawn::already_running;
+use spawn::start;
 
 use crate::{
     args::Args,

@@ -1287,6 +1287,7 @@ dependencies = [
  "async-trait",
  "futures",
  "haest-acp",
+ "haest-automations",
  "haest-bridges",
  "haest-code",
  "haest-config",

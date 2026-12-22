@@ -9,6 +9,10 @@ so.
 Automations are off by default. The [`automations`](settings.md#automations)
 setting turns them on, and the `claude` and `full` profiles have it on.
 
+A rule made in a conversation ends with it. One that is to run whether a haest
+is open or not is a file of yours: see
+[permanent automations](permanent-automations.md).
+
 You make one by asking: "tell me when CI on PR 412 goes red", "run the tests
 every night and only bother me if they fail". The model writes the rule, tries
 it, and arms it.
@@ -51,6 +55,7 @@ job on this machine, so `steps` sit at the top and there is no `jobs` or
 | `/automations log red-ci` | every event it heard, and why it did or did not fire |
 | `/automations pause red-ci`, `resume red-ci` | it hears nothing in between |
 | `/automations run deploy env=staging` | runs it now, with inputs |
+| `/automations rerun deploy` | does its last run again, from the step that failed; `rerun deploy all` from the start |
 | `/automations stop red-ci`, `stop all` | ends it, and its run |
 
 `haest automations check rule.yml` reads a rule and says every mistake in it
@@ -344,8 +349,8 @@ unless `max-chain` lets it.
   the middle of one. Its turn counts against
   [`max_agent_turns`](settings.md#max_agent_turns) and the conversation's
   budget as any turn you did not type. `max-daily-usd` under a step's `with`
-  is a cap on what that rule's steps cost in a day; the step that goes over it
-  is the last. A restart of haest counts from zero again.
+  is a cap on what that rule's steps cost in a day of this machine's clock; the
+  step that goes over it is the last.
 - **What it read is data.** The event and the steps' outputs reach the model
   in a block marked as data from outside.
 - **Plan mode.** Steps that may change something (`run`, `code`, an `agent`
@@ -360,7 +365,10 @@ unless `max-chain` lets it.
   none of them and keeps them for the next resume. With `durable` off they end
   with haest.
 - A conversation holds 50. Subagents make none.
-- Rules live in a conversation: they fire only while a haest runs it.
+- They fire only while a haest runs their conversation. The
+  [permanent ones](permanent-automations.md) do not need one.
+- `secrets` are for permanent rules: a conversation's shell shows a command's
+  environment to `ps`.
 
 The engine is a crate of its own, `haest-automations`, with no other haest
 crate under it: a program of yours can run the same rules with its own steps.

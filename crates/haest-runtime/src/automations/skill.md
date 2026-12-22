@@ -165,6 +165,10 @@ steps:
 
 While a run goes on, one event waits and later ones are added to it (`event.count`, `event.earlier`); with `each`, every item waits its turn. `concurrency: { group: cargo }` shares that line between rules; `cancel-in-progress: true` stops the run going instead; `queue: max` makes none one. A rule with a `prompt`, `agent` or `judge` runs 12 times an hour at most, unless `max-per-hour` says otherwise. A rule whose own run causes its event does not fire again; `max-chain: 5` lets it, five times.
 
+## One that outlives this conversation
+
+A rule made with AutomationCreate ends with the conversation. When the user wants one that runs whether haest is open or not ("every night", "always when a PR comes in"), write it to `~/.config/haest/automations/<name>.yml` (the file called as the rule), run `haest automations check <file>`, and tell the user to run `haest automations approve <name>`. Only they can: it asks at a terminal. `haest automations list` says whether something runs the rules; if not, `haest automations install` does, once. There the steps are `run`, `notify`, `dispatch`, `exit` and `uses: session` (`with: { prompt, name, working-directory, profile, model, max-daily-usd }`), a haest session of its own; no `prompt`, `agent`, `judge` or `code`, and no `on: session` or `job`. Commands start in the home directory. An edit of the file runs only once the user has approved it again.
+
 ## After it is made
 
 Tell the user its name, what it waits for, when it ends, and that `/automations` shows it. When it wakes you, do what it is for; once that is done for good, end it with AutomationUpdate, `status: deleted`. To change one, call AutomationCreate with the same name: the new one takes its place. "Why did it not fire?" is answered by AutomationGet, which has a line for every event it heard.

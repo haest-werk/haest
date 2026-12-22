@@ -165,6 +165,10 @@ impl EventKind {
 /// A kind of step a program adds: what goes under its `with`, and what is
 /// particular about it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a thing of its own that a kind says, and a method sets"
+)]
 pub struct StepKind {
     pub(crate) needs: Vec<String>,
     pub(crate) takes: Vec<String>,
@@ -205,6 +209,14 @@ impl StepKind {
         let name = name.into();
         self.written.push(name.clone());
         self.needs(name)
+    }
+
+    /// Its `with` may have `name`, written out in the rule.
+    #[must_use]
+    pub fn takes_written(mut self, name: impl Into<String>) -> Self {
+        let name = name.into();
+        self.written.push(name.clone());
+        self.takes(name)
     }
 
     /// Its `with` may have `name`, written out in the rule as one of `words`:

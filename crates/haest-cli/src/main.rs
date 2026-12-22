@@ -89,7 +89,7 @@ fn fail(code: u8, msg: impl std::fmt::Display) -> ExitCode {
 async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
     let s = &loaded.config.settings;
     match cmd {
-        Command::Automations(action) => return automations::run(&action),
+        Command::Automations(action) => return automations::run(action, loaded).await,
         Command::Models { action } => return models::exit(models::run(action, loaded).await),
         Command::Sessions { here } => {
             let dir = sessions_dir(&s.data_dir);

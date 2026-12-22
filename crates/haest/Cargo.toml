@@ -91,8 +91,9 @@ acp = ["dep:haest-acp", "runtime", "session"]
 # session goes on with a turn a kill stopped part way. Off unless asked for.
 durable = ["dep:haest-durable", "haest-runtime?/durable"]
 # EXPERIMENTAL: automations (rules that wake a conversation or run commands
-# when something happens), with `runtime` and the `automations` setting on.
-automations = ["haest-runtime?/automations"]
+# when something happens): the engine and its runner, for a program of its own
+# (`haest::automations`), and with `runtime` the `automations` setting.
+automations = ["dep:haest-automations", "haest-runtime?/automations"]
 # Fakes for a host's tests: a scripted model that records every request,
 # (with the providers) a fake HTTP client and the providers' SSE bodies, and
 # (with `http`) an HTTP server on 127.0.0.1. For `dev-dependencies` only:
@@ -122,6 +123,7 @@ haest-transport = { workspace = true, optional = true }
 haest-prompt = { workspace = true, optional = true }
 haest-acp = { workspace = true, optional = true }
 haest-durable = { workspace = true, optional = true }
+haest-automations = { workspace = true, features = ["watch"], optional = true }
 
 # The notebook example runs under `cargo test` too, so a change that breaks a
 # plug point it uses fails the suite, not only a `cargo run` nobody did.

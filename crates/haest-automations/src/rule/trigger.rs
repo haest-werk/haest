@@ -208,6 +208,9 @@ pub struct Command {
     pub script: Script,
     /// What to add to its environment.
     pub env: Vec<(String, String)>,
+    /// Its environment is [`env`](Self::env) and nothing else: it does not
+    /// see this process's. No rule sets it, a program may.
+    pub env_clear: bool,
     /// What to write to its standard input, as one line of JSON; nothing
     /// when `None`.
     pub input: Option<Value>,

@@ -36,6 +36,9 @@ const LEFT_OPEN: Duration = Duration::from_secs(1);
 pub async fn run_process(command: Command, lines: Option<Lines>) -> io::Result<Answer> {
     let shell = command.script.shell.as_deref().unwrap_or("sh");
     let mut process = Process::new(shell);
+    if command.env_clear {
+        process.env_clear();
+    }
     process
         .arg("-c")
         .arg(&command.script.run)
