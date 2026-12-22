@@ -207,11 +207,15 @@ Sessions:
 - A subagent's own worktree (`isolation: "worktree"`), as built: it is a
   place to work, not a sandbox, and a command can still reach the rest of
   the disk. It starts from the last commit, so what you have not committed
-  is not in it, nor is what git ignores (`node_modules`, `.env`). A file git
+  is not in it, nor is what git ignores (`node_modules`, `.env`), and the
+  instruction files it is given are those of your own checkout. A file git
   ignores does not count as a change, and goes with a worktree that is
-  removed. A worktree with a job still running in it is kept; a job another
-  conversation detached there is not known of. After a kill, a worktree
-  nobody changed is cleared up when the next one is made in that repository.
+  removed. One with a job still running in it is kept, and cleared up after
+  the job; a job another conversation detached there is not known of. After
+  a kill, one nobody changed is cleared up when the next one is made in that
+  repository, on a file system with file locks. In a repository with
+  submodules git may refuse to remove one that has them checked out: it is
+  kept, and the answer says so.
 - Durable subagents, as built: a background answer is noted handed over
   as its starter reads it, without waiting for the disk, so a kill right
   after may hand it over again at the resume. A SendMessage to main

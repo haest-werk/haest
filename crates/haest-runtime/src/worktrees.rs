@@ -4,13 +4,12 @@
 //! agent in one has ended it is removed when nothing in it would be lost,
 //! else kept, and the answer says where.
 //!
-//! While haest looks after a worktree it is locked, with haest's process id
-//! as the reason, so nobody's `git worktree prune` takes it. One still
-//! locked by a process that is gone was left by a crash: the next isolated
-//! subagent, of any conversation, clears it up.
+//! While haest looks after a worktree it holds `<name>.lock` beside it. One
+//! that is there and nobody holds was left by a crash: the next isolated
+//! subagent, of any conversation, clears that worktree up. One without is the
+//! human's.
 
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -25,8 +24,11 @@ use tokio_util::sync::CancellationToken;
 use crate::RuntimeHooks;
 
 mod git;
+mod kept;
 
-/// Where they are, under the repository's top directory.
+use kept::Kept;
+
+/// Where they are, under the top directory of the repository's main worktree.
 const DIR: &str = ".haest/worktrees";
 
 /// One git command: a checkout of a big repository takes its time.
@@ -40,9 +42,9 @@ struct Shared {
     hooks: RuntimeHooks,
     workspace: WorkspaceRef,
     jobs: Option<JobHub>,
-    /// How many agents work in each now. Held across the git commands that
-    /// make and remove them, so one never goes while an agent moves in.
-    agents: Mutex<HashMap<PathBuf, usize>>,
+    /// The ones this conversation looks after. Held across the git commands
+    /// that make and remove them, so one never goes while an agent moves in.
+    kept: Mutex<Kept>,
 }
 
 /// A subagent in a worktree.
@@ -81,7 +83,7 @@ fn branch_of(top: &Path) -> String {
 pub(crate) fn note(cwd: &Path, main: &Path) -> Option<String> {
     let top = top_of(cwd)?;
     Some(format!(
-        "\n\nIt is a git worktree of the project on the branch {}: the files as last committed, and yours to change. Where your task names a path under {}, use the same path under {}, and change nothing outside your worktree. What you leave in it, committed or not, is kept for whoever reads your answer.",
+        "\n\nIt is a git worktree of the project on the branch {}: the files as last committed, and yours to change. Where your task names a path under {}, use the same path under {}, and change nothing outside your worktree. What you leave in it, committed or not, is kept for whoever reads your answer, except files git ignores: say in your answer what one of those holds.",
         branch_of(top),
         main.display(),
         cwd.display(),
@@ -94,7 +96,7 @@ impl Worktrees {
             hooks,
             workspace,
             jobs,
-            agents: Mutex::default(),
+            kept: Mutex::default(),
         }))
     }
 
@@ -115,12 +117,14 @@ impl Worktrees {
             return Ok(Member::in_process());
         }
         self.real().map_err(AgentError::Refused)?;
-        let locked = cancel.run_until_cancelled(self.0.agents.lock()).await;
-        let mut agents = locked.ok_or_else(|| AgentError::Refused("it was stopped".into()))?;
+        let locked = cancel.run_until_cancelled(self.0.kept.lock()).await;
+        let mut kept = locked.ok_or_else(|| AgentError::Refused("it was stopped".into()))?;
         let placed = match (isolation, joins) {
-            (None, Some(top)) => (self.again(top, cancel).await)
+            (None, Some(top)) => (self.again(top, &mut kept, cancel).await)
                 .map(|()| (top.to_path_buf(), before.unwrap_or(top).to_path_buf())),
-            (Some(Isolation::Worktree), _) => self.make(&start.name, before, cancel).await,
+            (Some(Isolation::Worktree), _) => {
+                self.make(&start.name, before, &mut kept, cancel).await
+            }
             (other, _) => Err(format!("haest does not know the isolation {other:?}")),
         };
         let (top, mut cwd) = placed.map_err(AgentError::Refused)?;
@@ -128,7 +132,9 @@ impl Worktrees {
         if !self.0.workspace.fs().exists(&cwd).await {
             cwd.clone_from(&top);
         }
-        *agents.entry(top.clone()).or_default() += 1;
+        if let Some(looked) = kept.get_mut(&top) {
+            looked.agents += 1;
+        }
         Ok(Member::new(Inside {
             all: self.clone(),
             name: start.name.clone(),
@@ -156,6 +162,7 @@ impl Worktrees {
         &self,
         name: &str,
         before: Option<&Path>,
+        kept: &mut Kept,
         cancel: &CancellationToken,
     ) -> Result<(PathBuf, PathBuf), String> {
         let from = before.unwrap_or(&self.0.hooks.settings().cwd);
@@ -172,24 +179,25 @@ impl Worktrees {
             )
         })?;
         let (repo, prefix) = found.split_once('\n').unwrap_or((&found, ""));
-        // Never one inside another: the outer one may go first.
         let repo = Path::new(repo);
-        let dir = top_of(repo).map_or(repo, home_of).join(DIR);
-        self.clear_up(repo, cancel).await;
+        let dir = self.main_of(repo, cancel).await?.join(DIR);
         (self.private(&dir).await)
             .map_err(|e| format!("{} could not be made: {e}", dir.display()))?;
+        self.clear_up(&dir, kept, cancel).await;
         let session = self.0.hooks.store().session_id().to_owned();
         let base = format!("{}-{name}", session.get(..8).unwrap_or(&session));
         let mut top = dir.join(&base);
         for n in 2.. {
-            let taken = self.has_branch(repo, &branch_of(&top), cancel).await;
-            if !taken && !self.0.workspace.fs().exists(&top).await {
+            if !self.0.workspace.fs().exists(&top).await
+                && !self.has_branch(repo, &branch_of(&top), cancel).await?
+            {
                 break;
             }
             top = dir.join(format!("{base}-{n}"));
         }
+        self.look_after(&top, kept).await?;
         if let Err(why) = self.add(repo, &top, cancel).await {
-            self.discard(&top).await;
+            self.let_go(&top, kept).await;
             return Err(format!("git made no worktree: {why}"));
         }
         // A join with nothing would end in a slash.
@@ -213,30 +221,43 @@ impl Worktrees {
 
     /// The worktree `top`, there again when it was removed: an agent goes on
     /// in it.
-    async fn again(&self, top: &Path, cancel: &CancellationToken) -> Result<(), String> {
-        self.real()?;
-        if self.0.workspace.fs().exists(&top.join(".git")).await {
-            self.lock(top, cancel).await;
+    async fn again(
+        &self,
+        top: &Path,
+        kept: &mut Kept,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        let fs = self.0.workspace.fs();
+        if !kept.contains_key(top) {
+            let dir = top.parent().unwrap_or(top);
+            (self.private(dir).await)
+                .map_err(|e| format!("{} could not be made: {e}", dir.display()))?;
+            self.look_after(top, kept).await?;
+        }
+        if fs.exists(&top.join(".git")).await {
+            self.lock(top).await;
             return Ok(());
         }
         let home = home_of(top);
         let _ = self.git(home, &["worktree", "prune"], cancel).await;
-        self.add(home, top, cancel).await.map_err(|why| {
-            format!(
-                "the worktree it works in, {}, is gone and could not be made again: {why}",
-                top.display()
-            )
-        })
+        let Err(why) = self.add(home, top, cancel).await else {
+            return Ok(());
+        };
+        self.let_go(top, kept).await;
+        Err(format!(
+            "the worktree it works in, {}, is gone and could not be made again: {why}",
+            top.display()
+        ))
     }
 
     /// The agent's turn in its worktree is over: the worktree goes when it
     /// was the last one there and nothing is lost. Else what is to be told.
     async fn leave(&self, inside: &Inside) -> Option<Left> {
         let (top, branch) = (&inside.top, branch_of(&inside.top));
-        let mut agents = self.0.agents.lock().await;
-        let others = agents.get_mut(top).map_or(0, |n| {
-            *n = n.saturating_sub(1);
-            *n
+        let mut kept = self.0.kept.lock().await;
+        let others = kept.get_mut(top).map_or(0, |looked| {
+            looked.agents = looked.agents.saturating_sub(1);
+            looked.agents
         });
         let (why, then) = if others > 0 {
             // Its starter knows where they both work. The last one tells.
@@ -245,19 +266,19 @@ impl Worktrees {
             }
             ("another agent still works in it".to_owned(), String::new())
         } else {
-            agents.remove(top);
-            if self.jobs_in(top) {
-                (
-                    "a background job still runs in it".to_owned(),
-                    String::new(),
-                )
+            let why = if self.jobs_in(top) {
+                "a background job still runs in it, and may yet change it".to_owned()
             } else {
-                let then = format!(
-                    " Take what you want from there; `git worktree remove --force '{}' && git branch -D {branch}` then removes it.",
-                    top.display()
-                );
-                (self.settle(top).await?, then)
-            }
+                let why = self.settle(top).await;
+                self.let_go(top, &mut kept).await;
+                why?
+            };
+            // Twice forced: one a job runs in is still locked.
+            let then = format!(
+                " Take what you want from there; `git worktree remove -f -f '{}' && git branch -D {branch}` then removes it.",
+                top.display()
+            );
+            (why, then)
         };
         let said = format!(
             "\"{}\" worked in a git worktree, which is kept: {}, branch {branch} ({why}). None of its changes are in your own files.{then}",
@@ -268,30 +289,6 @@ impl Worktrees {
             self.0.hooks.warn(&format!("Subagent {said}"));
         }
         Some(Left::new(inside.cwd.clone(), format!("[{said}]")))
-    }
-
-    /// Whether a background job runs in `top`.
-    fn jobs_in(&self, top: &Path) -> bool {
-        let jobs = self.0.jobs.as_ref().map(JobHub::running);
-        jobs.is_some_and(|jobs| jobs.iter().any(|job| job.cwd.starts_with(top)))
-    }
-
-    /// Remove the worktrees a process that is gone left locked, and tell the
-    /// human of each that holds work.
-    async fn clear_up(&self, repo: &Path, cancel: &CancellationToken) {
-        for top in self.abandoned(repo, cancel).await {
-            // One of this conversation's durable jobs may outlive a process.
-            if self.jobs_in(&top) {
-                continue;
-            }
-            if let Some(why) = self.settle(&top).await {
-                self.0.hooks.warn(&format!(
-                    "A subagent that was cut off left work in the git worktree {}, branch {} ({why}).",
-                    top.display(),
-                    branch_of(&top),
-                ));
-            }
-        }
     }
 }
 

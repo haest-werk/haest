@@ -75,43 +75,141 @@ async fn a_job_that_runs_in_it_keeps_it() {
         out.text
     );
     assert_eq!(project.worktrees(), [at]);
+    // Once it has ended, the next one clears up after it.
     jobs.kill_all();
+    while !jobs.running().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    haest.alone("cat", "true").await.unwrap();
+    assert_eq!(project.worktrees(), [] as [PathBuf; 0]);
 }
 
-/// What a haest that died left locked is cleared up by the next one: what
-/// holds nothing goes, and the human hears of what holds something.
+/// What a haest that died left is cleared up by the next one: what holds
+/// nothing goes, and the human hears of what holds something.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_crash_left_is_cleared_up_and_told() {
     let project = Project::new();
     let repo = project.repo();
-    let mut gone = Command::new("true").spawn().unwrap();
-    let process = gone.id();
-    gone.wait().unwrap();
-    let leave = |name: &str, reason: &str| {
+    let leave = |name: &str| {
         let (at, branch) = (format!(".haest/worktrees/{name}"), format!("haest/{name}"));
         git(&repo, &["worktree", "add", "-q", "-b", &branch, &at]);
-        git(&repo, &["worktree", "lock", "--reason", reason, &at]);
+        git(&repo, &["worktree", "lock", &at]);
         repo.join(at)
     };
-    let dead = format!("haest, process {process}");
-    leave("s-clean", &dead);
-    let dirty = leave("s-dirty", &dead);
+    let lock = |name: &str| {
+        let path = repo.join(format!(".haest/worktrees/{name}.lock"));
+        std::fs::File::create(path).unwrap()
+    };
+    leave("s-clean");
+    lock("s-clean");
+    let dirty = leave("s-dirty");
+    lock("s-dirty");
     std::fs::write(dirty.join("new.txt"), "x").unwrap();
-    // This test's own process lives, as another haest's would.
-    let used = leave("s-used", &format!("haest, process {}", std::process::id()));
+    // Another haest works in this one, and this one is the human's.
+    let used = leave("s-used");
+    let held = lock("s-used");
+    held.lock().unwrap();
+    let theirs = leave("s-yours");
+    // Killed before git made it.
+    lock("s-never");
 
     let haest = project.haest().await;
     haest.alone("ann", "true").await.unwrap();
     let mut there = project.worktrees();
     there.sort();
-    assert_eq!(there, [dirty.clone(), used]);
+    assert_eq!(there, [dirty.clone(), used, theirs]);
     let [warned] = haest.ui.warnings().try_into().unwrap();
     assert!(warned.contains(&dirty.display().to_string()), "{warned}");
     assert!(warned.contains("not committed"), "{warned}");
+    let locks = |entry: std::fs::DirEntry| entry.file_name().into_string().unwrap();
+    let dir = std::fs::read_dir(repo.join(".haest/worktrees")).unwrap();
+    let mut locks: Vec<_> = dir.map(|entry| locks(entry.unwrap())).collect();
+    locks.retain(|name| name.strip_suffix(".lock").is_some());
+    assert_eq!(locks, ["s-used.lock"]);
 
     // Once: from then on it is the human's.
     haest.alone("bob", "true").await.unwrap();
     assert_eq!(haest.ui.warnings().len(), 1);
+}
+
+/// haest may run in a worktree of the human's, which goes with all in it:
+/// what a subagent left is not in there.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_outlives_the_worktree_haest_ran_in() {
+    let project = Project::new();
+    let repo = project.repo();
+    let outer = repo.with_file_name("outer");
+    let at = outer.display().to_string();
+    git(&repo, &["worktree", "add", "-q", "-b", "outer", &at]);
+    std::fs::write(outer.join("only.txt"), "outer\n").unwrap();
+    git(&outer, &["add", "."]);
+    git(&outer, &["commit", "-q", "-m", "two"]);
+    let settings = Settings {
+        cwd: outer.clone(),
+        ..project.settings()
+    };
+    let haest = Haest::of(settings, Resume::New).await;
+    let out = haest.alone("ann", "cat only.txt; echo x > new.txt").await;
+    let out = out.unwrap();
+    // From the commit of where haest runs.
+    assert!(out.text.starts_with("outer"), "{}", out.text);
+    git(&repo, &["worktree", "remove", &at]);
+    let left = out.left.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(left.join("new.txt")).unwrap(),
+        "x\n"
+    );
+}
+
+/// Git fails to make one: what was there before stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_cannot_be_made_costs_no_branch_there_was() {
+    let project = Project::new();
+    let repo = project.repo();
+    let mut haest = project.haest().await;
+    let commit = "git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two";
+    let left = haest.alone("ann", commit).await.unwrap().left.unwrap();
+    git(&repo, &["worktree", "remove", &left.display().to_string()]);
+    let branch = project.branches();
+
+    // Git makes the worktree, then says it failed.
+    let hook = repo.join(".git/hooks/post-checkout");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&hook, mode).unwrap();
+    let why = haest.alone("bob", "pwd").await.unwrap_err().to_string();
+    assert!(why.contains("git made no worktree"), "{why}");
+    let said = haest.again("ann", "pwd").await;
+    assert!(said.contains("could not be made again"), "{said}");
+    assert_eq!(project.branches(), branch);
+    assert_eq!(project.worktrees(), [] as [PathBuf; 0]);
+}
+
+/// An agent that started from another's commits has none of its own, and the
+/// other's count although a branch of that agent has them.
+#[tokio::test(flavor = "multi_thread")]
+async fn commits_are_told_by_the_one_that_made_them() {
+    let project = Project::new();
+    let mut haest = project.haest().await;
+    // Another agent's branch has it too, for as long as that is there.
+    let commit = "git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two; git branch haest/other";
+    let left = haest.alone("one", commit).await.unwrap().left;
+    let left = left.expect("its commit is only on branches of agents");
+    let said = haest.again("one", "isolated: git log --format=%s").await;
+    assert!(said.contains("two\\none"), "{said}");
+    assert_eq!(said.matches("which is kept").count(), 1, "{said}");
+    assert_eq!(project.worktrees(), [left]);
+}
+
+/// A rebase that stopped may hold changes git's status does not name.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_in_the_middle_of_a_rebase_is_kept() {
+    let project = Project::new();
+    let haest = project.haest().await;
+    let rebase = "GIT_SEQUENCE_EDITOR='echo break >' git -c user.name=t -c user.email=t@example.com rebase -q -i --root; git status --porcelain";
+    let out = haest.alone("ann", rebase).await.unwrap();
+    assert!(out.text.contains("a rebase, a merge"), "{}", out.text);
+    assert!(out.left.is_some());
 }
 
 /// A stop leaves none behind either.

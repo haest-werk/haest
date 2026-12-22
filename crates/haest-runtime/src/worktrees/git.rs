@@ -6,11 +6,18 @@ use std::path::{Path, PathBuf};
 use haest_core::workspace::ExecOptions;
 use tokio_util::sync::CancellationToken;
 
-use super::{DIR, GIT_TIMEOUT, Worktrees, branch_of, home_of};
+use super::{GIT_TIMEOUT, Worktrees, branch_of, home_of};
 
-/// Why haest's worktrees are locked: this and the process that looks after
-/// them.
-const LOCKED_BY: &str = "haest, process ";
+/// What git has in a worktree while a rebase, a merge or the like is under
+/// way: a rebase may hold changes `git status` does not name.
+const UNDER_WAY: [&str; 6] = [
+    "rebase-merge",
+    "rebase-apply",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+];
 
 impl Worktrees {
     /// What `git args` prints in `at`, or why it failed.
@@ -37,70 +44,105 @@ impl Worktrees {
         })
     }
 
+    /// The repository's own directory, for one of its worktrees: haest's go
+    /// there, for one inside another goes with it.
+    pub(super) async fn main_of(
+        &self,
+        repo: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<PathBuf, String> {
+        let list = self.git(repo, &["worktree", "list", "--porcelain"], cancel);
+        let list = list.await?;
+        let mut lines = list.lines();
+        let main = lines.next().and_then(|line| line.strip_prefix("worktree "));
+        let main = Path::new(main.unwrap_or_default());
+        // A submodule's is named by its git directory, which is none.
+        let is_one =
+            lines.next() == Some("bare") || self.0.workspace.fs().exists(&main.join(".git")).await;
+        Ok(if is_one { main } else { repo }.to_path_buf())
+    }
+
     /// Whether `repo` has `branch`.
     pub(super) async fn has_branch(
         &self,
         repo: &Path,
         branch: &str,
         cancel: &CancellationToken,
-    ) -> bool {
-        let name = format!("refs/heads/{branch}");
-        let args = ["show-ref", "--verify", "--quiet", &name];
-        self.git(repo, &args, cancel).await.is_ok()
+    ) -> Result<bool, String> {
+        let find = ["for-each-ref", &format!("refs/heads/{branch}")];
+        Ok(!self.git(repo, &find, cancel).await?.is_empty())
     }
 
-    /// Make the worktree `top`, locked, on its branch: a new one from the
-    /// commit `from` is on, unless it is there.
+    /// Make the worktree `top`, which is not there, on its branch: a new one
+    /// from the commit `from` is on, unless there is one. What it made
+    /// itself it takes back when it fails, nothing else.
     pub(super) async fn add(
         &self,
         from: &Path,
         top: &Path,
         cancel: &CancellationToken,
     ) -> Result<(), String> {
-        let (branch, path) = (branch_of(top), top.to_string_lossy().into_owned());
-        let on: &[&str] = if self.has_branch(from, &branch, cancel).await {
-            &[&path, &branch]
-        } else {
-            &["-b", &branch, &path, "HEAD"]
-        };
-        let add = [&["worktree", "add"], on].concat();
-        self.git(from, &add, cancel).await?;
-        self.lock(top, cancel).await;
+        let (branch, path) = (branch_of(top), top.to_string_lossy());
+        // Not a turn's to cut off.
+        let always = &CancellationToken::new();
+        let made = !self.has_branch(from, &branch, cancel).await?;
+        if made {
+            let head = self.git(from, &["rev-parse", "HEAD"], cancel).await?;
+            // Fails when someone else made it meanwhile.
+            (self.git(from, &["branch", "--no-track", &branch, &head], always)).await?;
+            let base = ["config", &base_of(&branch), &head];
+            let _ = self.git(from, &base, always).await;
+        }
+        let add = ["worktree", "add", &path, &branch];
+        if let Err(why) = self.git(from, &add, cancel).await {
+            // Nobody has worked in it yet. Twice forced: git locks one it
+            // is making.
+            let remove = ["worktree", "remove", "-f", "-f", &path];
+            let _ = self.git(home_of(top), &remove, always).await;
+            if made {
+                let delete = ["branch", "-D", &branch];
+                let _ = self.git(home_of(top), &delete, always).await;
+            }
+            return Err(why);
+        }
+        self.lock(top).await;
         Ok(())
     }
 
-    /// `top` is this process's to look after. Locked by one that is gone, it
-    /// is this one's from now on.
-    pub(super) async fn lock(&self, top: &Path, cancel: &CancellationToken) {
+    /// So nobody's `git worktree remove` takes `top` from under its agent.
+    pub(super) async fn lock(&self, top: &Path) {
         let path = top.to_string_lossy();
-        let why = format!("{LOCKED_BY}{}", std::process::id());
-        self.unlock(top, cancel).await;
-        let lock = ["worktree", "lock", "--reason", &why, &path];
-        let _ = self.git(home_of(top), &lock, cancel).await;
-    }
-
-    async fn unlock(&self, top: &Path, cancel: &CancellationToken) {
-        let path = top.to_string_lossy();
-        let unlock = ["worktree", "unlock", &path];
-        let _ = self.git(home_of(top), &unlock, cancel).await;
+        let lock = ["worktree", "lock", "--reason", "haest works in it", &path];
+        let _ = (self.git(home_of(top), &lock, &CancellationToken::new())).await;
     }
 
     /// Nobody works in `top` any more: it is removed with its branch when
-    /// all in it is in another branch, a tag or a remote. Else, or when git
-    /// does not say, it is the human's now: why it is kept.
+    /// nothing in it would be lost. Else, or when git does not say, it is
+    /// the human's now: why it is kept.
     pub(super) async fn settle(&self, top: &Path) -> Option<String> {
         // Not a turn's to cut off.
         let cancel = &CancellationToken::new();
-        self.unlock(top, cancel).await;
-        let why = match self.holds(top, cancel).await {
-            Ok(None) => match self.remove(top, cancel).await {
-                Ok(()) => return None,
-                Err(why) => format!("it could not be removed: {why}"),
-            },
-            Ok(Some(what)) => what.to_owned(),
-            Err(why) => format!("git could not say what is in it: {why}"),
-        };
-        Some(why)
+        let (home, path) = (home_of(top), top.to_string_lossy());
+        let _ = (self.git(home, &["worktree", "unlock", &path], cancel)).await;
+        if !self.0.workspace.fs().exists(top).await {
+            // Never made, or removed by hand. Not forced: a branch with
+            // commits of its own stays.
+            let _ = self.git(home, &["worktree", "prune"], cancel).await;
+            let _ = (self.git(home, &["branch", "-d", &branch_of(top)], cancel)).await;
+            return None;
+        }
+        match self.holds(top, cancel).await {
+            Ok(None) => {}
+            Ok(Some(what)) => return Some(what.to_owned()),
+            Err(why) => return Some(format!("git could not say what is in it: {why}")),
+        }
+        // Never forced: git looks once more.
+        let removed = self.git(home, &["worktree", "remove", &path], cancel).await;
+        if let Err(why) = removed {
+            return Some(format!("it could not be removed: {why}"));
+        }
+        let _ = (self.git(home, &["branch", "-D", &branch_of(top)], cancel)).await;
+        None
     }
 
     /// What would be lost with `top`.
@@ -109,22 +151,22 @@ impl Worktrees {
         top: &Path,
         cancel: &CancellationToken,
     ) -> Result<Option<&'static str>, String> {
+        let args = UNDER_WAY.iter().flat_map(|name| ["--git-path", name]);
+        let args: Vec<&str> = ["rev-parse"].into_iter().chain(args).collect();
+        for path in self.git(top, &args, cancel).await?.lines() {
+            if self.0.workspace.fs().exists(&top.join(path)).await {
+                return Ok(Some("a rebase, a merge or the like is under way in it"));
+            }
+        }
         let status = ["status", "--porcelain", "--untracked-files=normal"];
         let changed = !self.git(top, &status, cancel).await?.is_empty();
+        // What it started from is no work of its own, and another agent's
+        // branch, made from its commits, is no place they are kept in.
         let branch = branch_of(top);
-        // Its own branch is no other place its commits are in.
-        let but_own = format!("--exclude={branch}");
-        let new = [
-            "rev-list",
-            "-n1",
-            "HEAD",
-            &branch,
-            "--not",
-            &but_own,
-            "--branches",
-            "--tags",
-            "--remotes",
-        ];
+        let base = self.git(top, &["config", &base_of(&branch)], cancel).await;
+        let mut new = vec!["rev-list", "-n1", "HEAD", &branch, "--not"];
+        new.extend(base.as_deref());
+        new.extend(["--exclude=haest/*", "--branches", "--tags", "--remotes"]);
         let committed = !self.git(top, &new, cancel).await?.is_empty();
         Ok(match (changed, committed) {
             (false, false) => None,
@@ -133,76 +175,10 @@ impl Worktrees {
             (true, true) => Some("it has commits of its own, and changes that are not committed"),
         })
     }
-
-    async fn remove(&self, top: &Path, cancel: &CancellationToken) -> Result<(), String> {
-        let (home, path) = (home_of(top), top.to_string_lossy());
-        // Never forced: git looks once more.
-        self.git(home, &["worktree", "remove", &path], cancel)
-            .await?;
-        let _ = self
-            .git(home, &["branch", "-D", &branch_of(top)], cancel)
-            .await;
-        Ok(())
-    }
-
-    /// Take back the worktree `top` that was only half made.
-    pub(super) async fn discard(&self, top: &Path) {
-        let (home, path) = (home_of(top), top.to_string_lossy());
-        // Not a turn's to cut off. Twice forced: git locks one it makes.
-        let cancel = &CancellationToken::new();
-        let remove = ["worktree", "remove", "--force", "--force", &path];
-        let _ = self.git(home, &remove, cancel).await;
-        let _ = self
-            .git(home, &["branch", "-D", &branch_of(top)], cancel)
-            .await;
-    }
-
-    /// haest's worktrees of the repository at `at` whose process is gone.
-    pub(super) async fn abandoned(&self, at: &Path, cancel: &CancellationToken) -> Vec<PathBuf> {
-        let list = ["worktree", "list", "--porcelain"];
-        let list = self.git(at, &list, cancel).await.unwrap_or_default();
-        let mut gone = Vec::new();
-        for (top, process) in looked_after(&list) {
-            if process != std::process::id() && !self.lives(process, cancel).await {
-                gone.push(top);
-            }
-        }
-        gone
-    }
-
-    async fn lives(&self, process: u32, cancel: &CancellationToken) -> bool {
-        let argv = ["ps", "-p", &process.to_string()].map(str::to_owned);
-        let opts = ExecOptions::new("/", GIT_TIMEOUT).with_cancel(cancel.clone());
-        // Not known is not gone.
-        self.0.workspace.run(&argv, opts).await.exit_code != 1
-    }
 }
 
-/// The worktrees in what `git worktree list --porcelain` printed that a
-/// haest locked, each with its process.
-fn looked_after(list: &str) -> Vec<(PathBuf, u32)> {
-    let one = |of: &str| {
-        let line = |start: &str| of.lines().find_map(|line| line.strip_prefix(start));
-        let top = PathBuf::from(line("worktree ")?);
-        let process = line("locked ")?.strip_prefix(LOCKED_BY)?.parse().ok()?;
-        let ours = top.parent().is_some_and(|dir| dir.ends_with(DIR));
-        ours.then_some((top, process))
-    };
-    list.split("\n\n").filter_map(one).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_what_a_haest_locked_is_haests_to_clear_up() {
-        let list = "worktree /p\nHEAD a\nbranch refs/heads/main\n\n\
-            worktree /p/.haest/worktrees/s-a\nHEAD a\nbranch refs/heads/haest/s-a\nlocked haest, process 7\n\n\
-            worktree /p/.haest/worktrees/s-b\nHEAD a\nbranch refs/heads/haest/s-b\n\n\
-            worktree /p/.haest/worktrees/s-c\nHEAD a\ndetached\nlocked on a stick\n\n\
-            worktree /elsewhere\nHEAD a\ndetached\nlocked haest, process 7\n";
-        let top = PathBuf::from("/p/.haest/worktrees/s-a");
-        assert_eq!(looked_after(list), [(top, 7)]);
-    }
+/// The git setting that has the commit `branch` was made from. It goes with
+/// the branch.
+fn base_of(branch: &str) -> String {
+    format!("branch.{branch}.haestBase")
 }
