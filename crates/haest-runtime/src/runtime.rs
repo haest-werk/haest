@@ -345,6 +345,8 @@ impl<U> Runtime<U> {
                 jobs,
                 programs: background_code.as_ref(),
                 letters: inbox.letters(),
+                #[cfg(feature = "automations")]
+                automations: automations.as_ref(),
                 sink,
             };
             let sink = &mut sink;
@@ -368,7 +370,11 @@ impl<U> Runtime<U> {
         };
         #[cfg(feature = "automations")]
         if let Some(automations) = automations {
-            automations.turn_over();
+            automations.turn_over(&crate::automations::TurnSaid {
+                error: end.error.as_deref(),
+                tokens: agent.context_tokens(),
+                window: agent.context_window(),
+            });
         }
         if end.input_unread {
             inbox.letters().unread(input.input());

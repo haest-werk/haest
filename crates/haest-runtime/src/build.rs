@@ -359,12 +359,10 @@ where
             Search::Off
         })
         .split(http);
+    let asks = crate::fetch_model::fetch_model(models.clone(), hooks.clone());
     let own = own_tools(
         &s.tools,
-        builtin_options(s, jobs.clone()).with_web_fetch_model(crate::fetch_model::fetch_model(
-            models.clone(),
-            hooks.clone(),
-        )),
+        builtin_options(s, jobs.clone()).with_web_fetch_model(asks.clone()),
         board.clone(),
         found.skills.clone(),
         image,
@@ -389,6 +387,8 @@ where
     // Where a program in the background a resume takes on spills.
     #[cfg(feature = "durable")]
     let program_spill = spill.clone();
+    #[cfg(feature = "automations")]
+    let automation_spill = spill.clone();
     // What every agent of the conversation runs on; tools and prompt are each
     // agent's own (the hub gives every subagent its own, main's hold the hub).
     // The mods' loop events run after the runtime's own hooks, for main only:
@@ -451,6 +451,7 @@ where
             clock: shared.clock().clone(),
             inbox: sender.clone(),
             ledger: ledger.clone(),
+            asks,
             plan: plan.clone(),
             bash: s.tools.bash,
             refused: refused.clone(),
@@ -477,6 +478,10 @@ where
         inbox: sender,
         jobs: jobs.clone(),
         fs: fs.clone(),
+        #[cfg(feature = "automations")]
+        automations: automations
+            .as_ref()
+            .map(crate::automations::Automations::agent_ends),
         aliases: aliases.clone(),
         usable: Mutex::default(),
     };
@@ -486,6 +491,14 @@ where
         jobs.set_subagents(&subagents);
     }
     let main_hub = s.agents.then(|| subagents.clone());
+    #[cfg(feature = "automations")]
+    if let Some(automations) = &automations {
+        automations.reaches(crate::automations::Reach {
+            hub: main_hub.clone(),
+            tools: wrapped.clone(),
+            spill: automation_spill,
+        });
+    }
     // Main's own tools beyond the conversation's: Wait, when its turns are
     // durable (a subagent's run goes on with its turn's, so it never waits).
     let main_only = Tools::new();

@@ -121,6 +121,14 @@ pub trait SubagentParent: Inbox {
         let _ = subagent_type;
         self.base_tools()
     }
+    /// Whether a subagent of `subagent_type` gets agent tools of its own
+    /// (Agent, SendMessage, TaskStop). False for a kind that may do less than
+    /// others: one it started or told to would do the rest for it. Default:
+    /// true.
+    fn has_agent_tools(&self, subagent_type: Option<&str>) -> bool {
+        let _ = subagent_type;
+        true
+    }
     /// Where an agent's tool list goes through (deferral); default: as it is.
     fn tool_source(&self, tools: Tools) -> ToolSourceRef {
         tools.into()

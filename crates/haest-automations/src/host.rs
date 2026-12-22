@@ -34,7 +34,9 @@ pub struct Host {
 impl Default for Host {
     fn default() -> Self {
         let dispatch = StepKind::new().needs("event-type").takes("client-payload");
-        let exit = StepKind::new().takes("status").takes("message");
+        let exit = StepKind::new()
+            .or_one_of("status", ["success", "warning", "failure"])
+            .takes("message");
         Self {
             kinds: BTreeMap::from([
                 ("dispatch".to_string(), dispatch),
@@ -158,6 +160,8 @@ pub struct StepKind {
     pub(crate) takes: Vec<String>,
     /// Of these, the ones no `${{ }}` may stand for.
     pub(crate) written: Vec<String>,
+    /// What some of them may be, where the rule writes it out.
+    pub(crate) choices: Vec<(String, Vec<String>)>,
     pub(crate) ends_job: bool,
     pub(crate) costs: bool,
     pub(crate) repeatable: bool,
@@ -190,6 +194,32 @@ impl StepKind {
         let name = name.into();
         self.written.push(name.clone());
         self.needs(name)
+    }
+
+    /// Its `with` may have `name`, written out in the rule as one of `words`:
+    /// no data from outside picks one.
+    #[must_use]
+    pub fn takes_one_of(
+        mut self,
+        name: impl Into<String>,
+        words: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let name = name.into();
+        self.written.push(name.clone());
+        self.or_one_of(name, words)
+    }
+
+    /// The same for one that a `${{ }}` may stand for: what it gives is the
+    /// step's to check.
+    pub(crate) fn or_one_of(
+        mut self,
+        name: impl Into<String>,
+        words: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let name = name.into();
+        let words = words.into_iter().map(Into::into).collect();
+        self.choices.push((name.clone(), words));
+        self.takes(name)
     }
 
     /// Its result is not seen by the job, so it must be the last step.

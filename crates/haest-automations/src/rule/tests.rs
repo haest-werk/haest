@@ -692,3 +692,25 @@ fn an_event_of_the_programs_own_is_checked_as_the_others_are() {
     );
     assert!(unknown.contains("order"), "{unknown}");
 }
+
+#[test]
+fn a_choice_of_a_step_is_written_in_the_rule() {
+    let kind = StepKind::new()
+        .needs("do")
+        .takes_one_of("may", ["read", "write"]);
+    let host = host().step("agent", kind);
+    let read = |may: &str| {
+        let yaml = with_steps(&format!(
+            "  - uses: agent\n    with: {{ do: a, may: {may} }}\n"
+        ));
+        Rule::from_yaml(&yaml, &host)
+    };
+    let rule = read("write").unwrap();
+    assert_eq!(rule.written("agent", "may").collect::<Vec<_>>(), ["write"]);
+    assert_eq!(rule.written("other", "may").count(), 0);
+    let wrong = read("all").unwrap_err().to_string();
+    assert!(wrong.contains("`read` or `write`"), "{wrong}");
+    // Data from outside picks none.
+    let wrong = read("'${{ event.trigger }}'").unwrap_err().to_string();
+    assert!(wrong.contains("written here"), "{wrong}");
+}

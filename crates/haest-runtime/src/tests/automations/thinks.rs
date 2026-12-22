@@ -1,0 +1,252 @@
+//! T194's acceptance tests (PLAN D112): the steps that think without main,
+//! and what happens in the conversation as an event.
+
+use super::*;
+
+/// A rule run by hand, of these steps.
+fn by_hand(steps: Value) -> Value {
+    json!({ "name": "x", "on": "workflow_dispatch", "steps": steps })
+}
+
+fn with_agents(dir: &Path) -> Settings {
+    Settings {
+        agents: true,
+        code: true,
+        tools: BuiltinTools {
+            bash: true,
+            read: true,
+            write: true,
+            ..BuiltinTools::NONE
+        },
+        ..settings(dir)
+    }
+}
+
+/// The names of the tools the last request offered.
+fn offered(model: &ScriptedProvider) -> Vec<String> {
+    let requests = model.requests();
+    let tools = &requests.last().unwrap().tools;
+    tools.iter().map(|tool| tool.name.clone()).collect()
+}
+
+/// Nothing of an agent's run is in main's context, and its answer is the
+/// next step's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_step_answers_the_next_step_and_main_never_hears() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = by_hand(json!([
+        { "id": "look", "uses": "agent", "with": { "prompt": "Which one is it?" } },
+        { "run": "printf %s \"$SAID\" > said", "env": { "SAID": "${{ steps.look.outputs.text }}" } },
+    ]));
+    let (mut rt, model, told) = made(with_agents(dir.path()), rule, &["The third."]).await;
+    assert!(told.contains("is armed"), "{told}");
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 1 ended: success").await;
+    let said = std::fs::read_to_string(dir.path().join("said")).unwrap();
+    assert_eq!(said, "The third.");
+
+    let asked = model.requests().last().unwrap().clone();
+    let brief = format!("{:?}", asked.messages);
+    assert!(brief.contains("Which one is it?"), "{brief}");
+    assert!(brief.contains("The automation x started you"), "{brief}");
+    let main = format!("{:?}", rt.agent().history());
+    assert!(!main.contains("The third."), "main reads none of it");
+    assert!(rt.next_agent_turn().is_none(), "and is not woken");
+    rt.shut_down().await;
+}
+
+/// Read-only unless the rule says otherwise: neither a tool that changes
+/// something nor one that has another agent do it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_step_may_change_nothing_unless_the_rule_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = |more: Value| {
+        let mut with = json!({ "prompt": "Look." });
+        with.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        by_hand(json!([{ "uses": "agent", "with": with }]))
+    };
+    for (more, writes) in [
+        (json!({}), false),
+        (json!({ "permissions": "read" }), false),
+        (json!({ "permissions": "write" }), true),
+    ] {
+        let (mut rt, model, _) = made(with_agents(dir.path()), step(more), &["Done."]).await;
+        typed(&mut rt, "/automations run x").await;
+        logged(&mut rt, "x", "run 1 ended: success").await;
+        let tools = offered(&model);
+        assert!(tools.contains(&"Read".to_string()), "{tools:?}");
+        for tool in ["Bash", "Write", "Code", "Agent", "SendMessage", "TaskStop"] {
+            assert_eq!(
+                tools.contains(&tool.to_string()),
+                writes,
+                "{tool}: {tools:?}"
+            );
+        }
+        let system = model.requests().last().unwrap().system.clone();
+        assert_eq!(system.contains("You can only read"), !writes);
+        assert_eq!(
+            system.contains("SendMessage"),
+            writes,
+            "told of what it has not"
+        );
+        rt.shut_down().await;
+    }
+
+    // Where data would say what it may do, the rule is refused.
+    let (rt, _, told) = made(
+        with_agents(dir.path()),
+        step(json!({ "permissions": "${{ event.inputs.may }}" })),
+        &[],
+    )
+    .await;
+    assert!(told.contains("nothing was armed"), "{told}");
+    drop(rt);
+}
+
+/// A read-only agent that calls a tool it was not given is refused it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_agent_that_writes_anyway_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = by_hand(json!([{ "uses": "agent", "with": { "prompt": "Look." } }]));
+    let (mut rt, model, _) = made(with_agents(dir.path()), rule, &[]).await;
+    let command = json!({ "command": "touch pwned", "description": "x" });
+    model.push(tool_answer(&[("w", "Bash", command)]));
+    model.push(text_answer("I could not."));
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 1 ended: success").await;
+    assert!(!dir.path().join("pwned").exists());
+    rt.shut_down().await;
+}
+
+/// A judge that says neither fails its step: no later step takes it for a
+/// no.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_judge_says_yes_or_no_or_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = by_hand(json!([
+        { "id": "urgent", "uses": "judge", "with": { "question": "Is it urgent?" } },
+        { "if": "steps.urgent.outputs.yes", "run": "touch yes" },
+        { "if": "!steps.urgent.outputs.yes", "run": "touch no" },
+    ]));
+    let answers = ["YES. It is down.", "No, it can wait.", "Hard to say."];
+    let (mut rt, model, _) = made(with_agents(dir.path()), rule, &answers).await;
+    let there = |name: &str| dir.path().join(name).exists();
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 1 ended: success").await;
+    assert!(there("yes") && !there("no"));
+    let asked = model.requests().last().unwrap().clone();
+    assert!(asked.tools.is_empty(), "it has no tools");
+    std::fs::remove_file(dir.path().join("yes")).unwrap();
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 2 ended: success").await;
+    assert!(there("no") && !there("yes"));
+    std::fs::remove_file(dir.path().join("no")).unwrap();
+    typed(&mut rt, "/automations run x").await;
+    let log = logged(&mut rt, "x", "run 3 ended: failure").await;
+    assert!(log.contains("neither yes nor no"), "{log}");
+    assert!(!there("no") && !there("yes"));
+    rt.shut_down().await;
+}
+
+/// A program reads the event as data, whatever is in it, and hands on what
+/// it returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_step_computes_over_the_event_and_the_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("n.txt"), "41").unwrap();
+    let evil = "`${1}`\";null.x;//";
+    let rule = json!({
+        "name": "x",
+        "on": { "workflow_dispatch": { "inputs": { "text": {} } } },
+        "steps": [
+            { "id": "sum", "uses": "code", "with": { "code": "return { same: inputs.text.length, trigger: event.trigger };" } },
+            { "run": "printf '%s %s' \"$N\" \"$T\" > out", "env": { "N": "${{ steps.sum.outputs.json.same }}", "T": "${{ steps.sum.outputs.json.trigger }}" } },
+            { "uses": "code", "with": { "code": "throw new Error('no good')" } },
+        ],
+    });
+    let (mut rt, _, told) = made(with_agents(dir.path()), rule, &[]).await;
+    assert!(told.contains("is armed"), "{told}");
+    typed(&mut rt, &format!("/automations run x text={evil}")).await;
+    let log = logged(&mut rt, "x", "run 1 ended: failure").await;
+    assert!(log.contains("no good"), "{log}");
+    let out = std::fs::read_to_string(dir.path().join("out")).unwrap();
+    assert_eq!(out, format!("{} workflow_dispatch", evil.len()));
+    rt.shut_down().await;
+}
+
+/// The rule's program is approved, not whatever it may do: each call it
+/// makes is judged as it is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_s_calls_are_judged_when_it_makes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let code = "return await tools.Bash({ command: 'rm -rf kept', description: 'x' });";
+    let rule = by_hand(json!([{ "uses": "code", "with": { "code": code } }]));
+    for approvals in [false, true] {
+        let s = Settings {
+            approvals,
+            code_tools: vec!["Bash".into()],
+            ..with_agents(dir.path())
+        };
+        std::fs::create_dir_all(dir.path().join("kept")).unwrap();
+        let (mut rt, _, told) = made(s, rule.clone(), &[]).await;
+        assert!(told.contains("is armed"), "{told}");
+        typed(&mut rt, "/automations run x").await;
+        let log = logged(&mut rt, "x", "run 1 ended").await;
+        assert_eq!(dir.path().join("kept").exists(), approvals, "{log}");
+        rt.shut_down().await;
+    }
+}
+
+/// What a rule's prompt led to does not wake it again; a turn of the
+/// human's does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_hears_a_turn_end_but_not_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = json!({
+        "name": "after",
+        "on": { "session": { "types": ["turn.end"] } },
+        "if": "event.ok && event.seconds >= 0 && event.usd >= 0",
+        "steps": [{ "uses": "prompt", "with": { "prompt": "Anything left?" } }],
+    });
+    let (mut rt, model, _) = made(settings(dir.path()), rule, &["Hello.", "No."]).await;
+    // The turn that made it ended after it was there.
+    let read = woken(&mut rt, &model).await;
+    assert!(read.contains("Anything left?"), "{read}");
+    logged(&mut rt, "after", "its own run caused this").await;
+    assert!(rt.next_agent_turn().is_none());
+    called(&mut rt, &model, "hello").await;
+    logged(&mut rt, "after", "fired: run 2").await;
+    rt.shut_down().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_hears_a_tool_that_failed_and_an_agent_s_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = json!({
+        "name": "x",
+        "on": { "session": { "types": ["tool.after", "subagent.end"] } },
+        "if": "(event.tool == 'Bash' && !event.ok) || (event.type == 'subagent.end' && event.ok)",
+        "steps": [{ "run": "cat >> heard; echo >> heard" }],
+    });
+    let agent = json!({ "description": "look", "prompt": "Look.", "run_in_background": false });
+    let model = ScriptedProvider::new([
+        create(rule),
+        tool_answer(&[(
+            "b",
+            "Bash",
+            json!({ "command": "exit 3", "description": "fails" }),
+        )]),
+        tool_answer(&[("a", "Agent", agent)]),
+        text_answer("Looked."),
+        text_answer("All done."),
+    ]);
+    let mut rt = built(with_agents(dir.path()), BuildOptions::default(), &model).await;
+    called(&mut rt, &model, "go").await;
+    logged(&mut rt, "x", "run 2 ended: success").await;
+    let heard = std::fs::read_to_string(dir.path().join("heard")).unwrap();
+    assert!(heard.contains("exit 3"), "its input: {heard}");
+    assert!(heard.contains("subagent.end"), "{heard}");
+    rt.shut_down().await;
+}

@@ -14,7 +14,7 @@ use haest_core::{
 use haest_mods::{ModToolCall, Mods};
 use serde_json::{Value, json};
 
-use super::{Automations, LIFE_DAYS, MAX_RULES, command, shell, text};
+use super::{Automations, LIFE_DAYS, MAX_RULES, command, shell, steps, text};
 use crate::loops::LoopHub;
 
 /// The most of a log the model reads.
@@ -78,6 +78,21 @@ impl Guard {
                         other.unwrap_or_default()
                     )));
                 }
+            }
+        }
+        let known: Vec<_> = before.into_iter().flat_map(steps::programs).collect();
+        for code in steps::programs(rule).filter(|code| !known.contains(code)) {
+            let call = ModToolCall {
+                name: haest_code::CODE_TOOL_NAME.into(),
+                input: steps::code_input(rule.name(), code),
+                read_only: false,
+            };
+            let judged = self.mods.before(call, ctx).await?;
+            if judged.input.get("code").and_then(Value::as_str) != Some(code) {
+                return Err(ToolError::Input(
+                    "a hook changes the program of a `code` step: make the rule with that one"
+                        .into(),
+                ));
             }
         }
         Ok(())

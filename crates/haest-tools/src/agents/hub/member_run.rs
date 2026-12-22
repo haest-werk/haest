@@ -90,14 +90,17 @@ impl SubagentHub {
         member: &Member,
         history: Vec<Message>,
     ) -> Agent {
+        let kind = start.input.subagent_type.as_deref();
         let mut tools: Tools = self
             .0
             .parent
-            .subagent_tools(start.input.subagent_type.as_deref())
+            .subagent_tools(kind)
             .into_iter()
             .filter(|t| crate::BuiltinTool::of(t.name()) != Some(crate::BuiltinTool::Tasks))
             .collect();
-        tools.extend(self.member_tools(&run.me));
+        if self.0.parent.has_agent_tools(kind) {
+            tools.extend(self.member_tools(&run.me));
+        }
         let source = self.0.parent.tool_source(tools);
         let member = member.run();
         let model_spec = member

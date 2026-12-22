@@ -16,8 +16,10 @@ mod command;
 mod jobs;
 mod program;
 mod record;
+mod session;
 mod shell;
 mod skill;
+mod steps;
 mod text;
 mod tools;
 mod trial;
@@ -34,7 +36,9 @@ pub(crate) use self::{
     command::automations_command,
     jobs::Followers,
     program::{Glue, Parts},
+    session::{AgentEnds, TurnSaid},
     skill::automations_skill,
+    steps::{READ_ONLY, Reach},
     tools::{Guard, automation_tools},
 };
 use crate::AutomationState;
@@ -48,10 +52,37 @@ const LIFE_DAYS: u64 = crate::loops::LOOP_LIFE_DAYS;
 /// The step kind that wakes main.
 const PROMPT: &str = "prompt";
 
-/// What a rule may use in haest: `jobs`, whether the conversation has
-/// background jobs to listen to; `machine`, whether it works on this
-/// machine, or in a sandbox that has none of its files.
-fn host(jobs: bool, machine: bool) -> Host {
+/// The step kind a subagent does.
+const AGENT: &str = "agent";
+
+/// The step kind that asks a small model yes or no.
+const JUDGE: &str = "judge";
+
+/// The step kind that runs a Code program.
+const CODE: &str = "code";
+
+/// What a conversation has that a rule may use.
+#[derive(Clone, Copy)]
+struct Has {
+    /// Background jobs to listen to.
+    jobs: bool,
+    /// It works on this machine, not in a sandbox that has none of its files.
+    machine: bool,
+    agents: bool,
+    code: bool,
+}
+
+impl Has {
+    const ALL: Self = Self {
+        jobs: true,
+        machine: true,
+        agents: true,
+        code: true,
+    };
+}
+
+/// What a rule may use in haest.
+fn host(has: Has) -> Host {
     // The model obeys it, so it is the rule's own text; what the rule read
     // goes along as data.
     let prompt = StepKind::new()
@@ -62,13 +93,33 @@ fn host(jobs: bool, machine: bool) -> Host {
         // one lost.
         .step(PROMPT, prompt.ends_job().costs().repeatable())
         .step("notify", StepKind::new().needs("text").repeatable())
+        .step(
+            JUDGE,
+            (StepKind::new().needs_written("question"))
+                .takes("model")
+                .takes("max-daily-usd")
+                .costs()
+                .repeatable(),
+        )
+        .event(session::SESSION, session::events())
         .stop_after(Duration::from_secs(LIFE_DAYS * 24 * 60 * 60));
-    let host = if jobs {
-        host.hears(TriggerKind::Job)
-    } else {
-        host
-    };
-    if machine {
+    let mut host = host;
+    if has.jobs {
+        host = host.hears(TriggerKind::Job);
+    }
+    if has.agents {
+        let agent = (StepKind::new().needs_written("prompt"))
+            .takes("description")
+            .takes("model")
+            .takes("schema")
+            .takes_one_of("permissions", ["read", "write"])
+            .takes("max-daily-usd");
+        host = host.step(AGENT, agent.costs());
+    }
+    if has.code {
+        host = host.step(CODE, StepKind::new().needs_written("code"));
+    }
+    if has.machine {
         return host;
     }
     (host.deaf_to(TriggerKind::File))
@@ -83,7 +134,7 @@ fn host(jobs: bool, machine: bool) -> Host {
 ///
 /// Everything that is wrong with it, a line each.
 pub fn check_automation(text: &str) -> Result<String, BoxError> {
-    Ok(Rule::from_yaml(text, &host(true, true))?
+    Ok(Rule::from_yaml(text, &host(Has::ALL))?
         .to_yaml()
         .to_string())
 }
@@ -104,7 +155,7 @@ struct TooMany;
 impl Automations {
     /// No rules yet; `glue` is how they reach the conversation.
     pub(crate) fn new(glue: Glue) -> Self {
-        let (host, ui) = (host(glue.has_jobs(), glue.on_the_machine()), glue.ui());
+        let (host, ui) = (host(glue.has()), glue.ui());
         let mut changed = glue.changes();
         let runner = Runner::new(glue);
         runner.program().know(runner.downgrade());
@@ -121,6 +172,16 @@ impl Automations {
             }
         });
         Self { runner, host }
+    }
+
+    /// Main's agents and tools, built after the rules were.
+    pub(crate) fn reaches(&self, reach: Reach) {
+        let _ = self.runner.program().reach.set(reach);
+    }
+
+    /// Who tells the rules of subagents.
+    pub(crate) fn agent_ends(&self) -> AgentEnds {
+        AgentEnds(self.runner.downgrade())
     }
 
     /// The rule in `json`, the keys of a rule's file.
@@ -208,11 +269,6 @@ impl Automations {
     /// A turn of main's begins: `prompt` steps wait for its end.
     pub(crate) fn turn_began(&self) {
         self.runner.program().turn_began();
-    }
-
-    /// It ended.
-    pub(crate) fn turn_over(&self) {
-        self.runner.program().turn_over();
     }
 
     /// Stop everything the rules run, as the conversation ends. What the

@@ -107,6 +107,10 @@ pub struct StepRun {
     pub with: Map<String, Value>,
     /// What it may read: `event`, `steps`, `inputs`, `item`.
     pub input: Value,
+    /// The rules whose runs led to this one, and last its own: what
+    /// [`Runner::emit`](crate::Runner::emit) wants of an event the step
+    /// causes.
+    pub chain: Vec<String>,
     pub(super) send: Sends,
 }
 
@@ -123,6 +127,7 @@ impl StepRun {
             kind: kind.into(),
             with,
             input: Value::Null,
+            chain: Vec::new(),
             send: Arc::new(|_, _| {}),
         }
     }

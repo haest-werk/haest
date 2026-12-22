@@ -57,6 +57,9 @@ pub(crate) struct RuntimeParent {
     /// Where the session's files are: the ended subagents' histories go
     /// beside the session's own ([`sidechains`](SubagentParent::sidechains)).
     pub(crate) fs: FsRef,
+    /// The rules that hear of a subagent's end (`on: session`).
+    #[cfg(feature = "automations")]
+    pub(crate) automations: Option<crate::automations::AgentEnds>,
     /// The model aliases: the Agent tool's `model` names the ones a
     /// subagent can run on now, and those whose provider was never tried
     /// ([`usable_aliases`](Self::usable_aliases)).
@@ -143,6 +146,36 @@ impl SubagentParent for RuntimeParent {
 
     fn base_tools(&self) -> Tools {
         self.tools.tools()
+    }
+
+    /// The one kind haest has is an automation's: a read-only agent has the
+    /// tools that change nothing.
+    #[cfg(feature = "automations")]
+    fn subagent_tools(&self, subagent_type: Option<&str>) -> Tools {
+        let tools = self.base_tools();
+        if self.has_agent_tools(subagent_type) {
+            return tools;
+        }
+        tools.into_iter().filter(|t| t.read_only()).collect()
+    }
+
+    #[cfg(feature = "automations")]
+    fn has_agent_tools(&self, subagent_type: Option<&str>) -> bool {
+        subagent_type != Some(crate::automations::READ_ONLY)
+    }
+
+    #[cfg(feature = "automations")]
+    fn subagent_note(&self, member: &haest_tools::MemberStart) -> String {
+        let note = haest_tools::subagent_note(member);
+        if self.has_agent_tools(member.input.subagent_type.as_deref()) {
+            return note;
+        }
+        // It has no SendMessage to be told of.
+        let note = note.split("Messages from other agents").next();
+        format!(
+            "{}You can only read: you have no tool that changes a file, runs a command or starts an agent. When the task needs one, say so in your answer.",
+            note.unwrap_or_default()
+        )
     }
 
     async fn system_prompt(
@@ -232,6 +265,10 @@ impl SubagentParent for RuntimeParent {
     }
 
     fn on_subagent(&self, id: &str, event: SubagentEvent) {
+        #[cfg(feature = "automations")]
+        if let Some(automations) = &self.automations {
+            automations.heard(id, &event);
+        }
         self.hooks.ui().subagent(id, &event);
     }
 }

@@ -74,7 +74,7 @@ fn a_command_is_judged_with_all_that_decides_what_runs() {
         for (key, value) in rest.as_object().unwrap() {
             rule[key] = value.clone();
         }
-        let rule = Rule::from_json(&rule, &host(true, true)).unwrap();
+        let rule = Rule::from_json(&rule, &host(Has::ALL)).unwrap();
         shell::judged(&rule.commands().next().unwrap())
     };
     assert_eq!(judged(json!({})), "ls");
@@ -129,7 +129,10 @@ fn glue() -> (Glue, InboxQueue, haest_core::ledger::Ledger) {
     let (inbox, queue) = crate::inbox::inbox(&hooks, 0);
     let ledger =
         haest_core::ledger::Ledger::new(hooks.settings().conversation_caps(), hooks.clone());
+    let nobody = haest_core::testing::ScriptedProvider::new([]);
+    let shared = haest_core::SharedDeps::new(nobody.resolver(), "/", haest_core::ShutWorkspace);
     let parts = Parts {
+        asks: crate::fetch_model::fetch_model(shared.models().clone(), hooks.clone()),
         clock: (|| 1_800_000_000_000_u64).into(),
         workspace: haest_core::ShutWorkspace.into(),
         ledger: ledger.clone(),

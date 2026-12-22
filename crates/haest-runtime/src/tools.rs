@@ -158,6 +158,15 @@ impl WrappedTools {
         })
     }
 
+    /// A Code tool that no list offers, for a program the human's rules hold:
+    /// it reaches what a call of Code does, each call through the mods' hooks,
+    /// and may call those of `agents` that `code_tools` allows. None when
+    /// Code is off.
+    #[cfg(feature = "automations")]
+    pub(crate) fn code_alone(&self, agents: &Tools) -> Option<CodeTool> {
+        self.code_tool(&self.base.callable(), agents, None)
+    }
+
     /// The Code tool for an agent whose own agent tools are `agents`, as
     /// [`tools`](ToolSource::tools) (or, `callable`, as
     /// [`callable`](ToolSource::callable)) makes it, able to call those

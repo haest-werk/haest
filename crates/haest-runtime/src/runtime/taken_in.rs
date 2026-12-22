@@ -26,6 +26,9 @@ pub(super) struct TakenIn<'a> {
     pub(super) jobs: Option<&'a JobHub>,
     pub(super) programs: Option<&'a BackgroundCode>,
     pub(super) letters: Letters,
+    /// Whose rules may listen (`on: session`).
+    #[cfg(feature = "automations")]
+    pub(super) automations: Option<&'a crate::automations::Automations>,
     pub(super) sink: &'a mut dyn EventSink,
 }
 
@@ -73,6 +76,10 @@ impl EventSink for TakenIn<'_> {
             if let Some(programs) = self.programs {
                 programs.taken_in(&message.content);
             }
+        }
+        #[cfg(feature = "automations")]
+        if let Some(automations) = self.automations {
+            automations.heard(&ev);
         }
         match self.number_of(&ev) {
             Some(number) => self.sink.emit_numbered(ev, number),

@@ -414,6 +414,7 @@ impl<P: Program> Inner<P> {
                             end_of(runner.program.run(command, None).await)
                         }
                         Work::Uses { kind, with } => {
+                            let led = chain.clone();
                             let send = move |kind: String, payload| {
                                 if let Some(this) = this.upgrade() {
                                     let chain = chain.clone();
@@ -426,6 +427,7 @@ impl<P: Program> Inner<P> {
                                 kind,
                                 with,
                                 input,
+                                chain: led,
                                 send: Arc::new(send),
                             };
                             runner.program.step(step).await

@@ -4,8 +4,8 @@
 use std::{
     collections::HashMap,
     io,
-    sync::{Arc, Mutex, OnceLock, PoisonError},
-    time::Duration,
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    time::{Duration, Instant},
 };
 
 use haest_automations::{
@@ -22,12 +22,14 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use super::{
-    PROMPT,
+    AGENT, CODE, Has, PROMPT,
     jobs::{Followers, Splitter, hear},
     record::Records,
-    shell, text,
+    shell,
+    steps::{Reach, writes},
+    text,
 };
-use crate::{RuntimeHooks, Ui, inbox::InboxSender, refused::RefusedTools};
+use crate::{RuntimeHooks, Ui, fetch_model::FetchModel, inbox::InboxSender, refused::RefusedTools};
 
 /// The runner stops a command that takes too long; this only has to be
 /// longer than a step may take.
@@ -36,7 +38,14 @@ const LONGEST: Duration = Duration::from_secs(8 * 24 * 60 * 60);
 /// How often a step that plan mode holds looks whether it is off.
 const PLAN_LOOK: Duration = Duration::from_millis(500);
 
-/// What a rule's prompts cost, on the day (local) they were read.
+/// While a turn of main's runs: what the conversation had cost when it
+/// began, and when that was.
+type Turn = Option<(f64, Instant)>;
+
+/// The rules whose runs led to something, by its name.
+pub(super) type Chains = HashMap<String, Vec<String>>;
+
+/// What a rule's steps cost, on the day (local) they did.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Spent {
     day: Option<chrono::NaiveDate>,
@@ -50,6 +59,8 @@ pub(crate) struct Parts {
     pub(crate) clock: ClockRef,
     pub(crate) inbox: InboxSender,
     pub(crate) ledger: Ledger,
+    /// The one who answers a `judge` step.
+    pub(crate) asks: FetchModel,
     pub(crate) plan: PlanMod,
     /// Whether the conversation has a Bash at all, and which tools the human
     /// switched off since.
@@ -63,12 +74,17 @@ pub(crate) struct Parts {
 
 /// The conversation, as the rules' runner reaches it.
 pub(crate) struct Glue {
-    parts: Parts,
+    pub(super) parts: Parts,
+    pub(super) reach: OnceLock<Reach>,
     records: Option<Records>,
     runner: OnceLock<WeakRunner<Self>>,
-    /// While a turn of main's runs: what the conversation had cost when it
-    /// began.
-    turn: watch::Sender<Option<f64>>,
+    turn: watch::Sender<Turn>,
+    /// What led to the last prompt of each rule.
+    prompts: Mutex<Chains>,
+    /// What led to each agent a step waits for, by the name it asked for.
+    pub(super) own_agents: Mutex<Chains>,
+    /// The subagents that run, by id: their name, and what led to them.
+    agents: Mutex<HashMap<String, (String, Vec<String>)>>,
     /// Something about a rule is another than it was.
     changed: watch::Sender<()>,
     spent: Mutex<HashMap<String, Spent>>,
@@ -79,8 +95,12 @@ impl Glue {
         Self {
             records: parts.records.clone().map(Records),
             parts,
+            reach: OnceLock::new(),
             runner: OnceLock::new(),
             turn: watch::Sender::default(),
+            prompts: Mutex::default(),
+            own_agents: Mutex::default(),
+            agents: Mutex::default(),
             changed: watch::Sender::default(),
             spent: Mutex::default(),
         }
@@ -91,18 +111,20 @@ impl Glue {
         let _ = self.runner.set(runner);
     }
 
-    /// Whether the conversation works on this machine, not in a sandbox.
-    pub(super) fn on_the_machine(&self) -> bool {
-        self.parts.hooks.settings().workspace == WorkspaceMode::Real
-    }
-
     /// `watch` with its paths taken from where the conversation works.
     pub(super) fn here(&self, watch: Watch) -> Watch {
         watch.within(&self.parts.hooks.settings().cwd)
     }
 
-    pub(super) fn has_jobs(&self) -> bool {
-        self.parts.jobs.is_some()
+    /// What of haest its rules may use.
+    pub(super) fn has(&self) -> Has {
+        let settings = self.parts.hooks.settings();
+        Has {
+            jobs: self.parts.jobs.is_some(),
+            machine: settings.workspace == WorkspaceMode::Real,
+            agents: settings.agents,
+            code: settings.code,
+        }
     }
 
     #[cfg(feature = "durable")]
@@ -149,21 +171,71 @@ impl Glue {
     }
 
     pub(super) fn turn_began(&self) {
-        self.turn.send_replace(Some(self.parts.ledger.usd()));
+        let now = (self.total_usd(), Instant::now());
+        self.turn.send_replace(Some(now));
+    }
+
+    /// What the turn that runs cost so far, and how long it has gone on.
+    pub(super) fn turn_so_far(&self) -> (f64, Duration) {
+        let turn = *self.turn.borrow();
+        turn.map_or_else(Default::default, |(before, began)| {
+            ((self.total_usd() - before).max(0.0), began.elapsed())
+        })
     }
 
     pub(super) fn turn_over(&self) {
-        let now = self.parts.ledger.usd();
-        let before = self.turn.send_replace(None).unwrap_or(now);
-        self.parts.inbox.turn_over((now - before).max(0.0));
+        let (usd, _) = self.turn_so_far();
+        self.turn.send_replace(None);
+        self.parts.inbox.turn_over(usd);
     }
 
-    /// What the prompts of `rule` cost today, with `more` added.
-    fn spend(&self, rule: &str, more: f64) -> f64 {
+    pub(super) fn total_usd(&self) -> f64 {
+        self.parts.ledger.usd()
+    }
+
+    /// The rules whose runs led to the turn that runs: those whose prompts
+    /// it read, and theirs.
+    pub(super) fn turns_chain(&self) -> Vec<String> {
+        let prompts = locked(&self.prompts);
+        let read = self.parts.inbox.reading();
+        (read.iter())
+            .filter_map(|rule| prompts.get(rule))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// The subagent `id` started: a step's own, or one of main's.
+    pub(super) fn agent_began(&self, id: &str, name: &str) {
+        // The hub puts a number after a name that is taken.
+        let own = (locked(&self.own_agents).iter())
+            .find(|(asked, _)| {
+                (name.strip_prefix(asked.as_str()))
+                    .is_some_and(|n| n.is_empty() || n.starts_with('-'))
+            })
+            .map(|(_, chain)| chain.clone());
+        let chain = own.unwrap_or_else(|| self.turns_chain());
+        locked(&self.agents).insert(id.to_string(), (name.to_string(), chain));
+    }
+
+    /// It ended: its name, and what led to it.
+    pub(super) fn agent_ended(&self, id: &str) -> Option<(String, Vec<String>)> {
+        locked(&self.agents).remove(id)
+    }
+
+    /// What the rule `name` is for, as it says.
+    pub(super) fn about(&self, name: &str) -> Option<String> {
+        let runner = self.runner.get().and_then(WeakRunner::upgrade)?;
+        let rule = (runner.rules().into_iter()).find(|rule| rule.name() == name)?;
+        rule.description().map(str::to_string)
+    }
+
+    /// What the steps of `rule` cost today, with `more` added.
+    pub(super) fn spend(&self, rule: &str, more: f64) -> f64 {
         let now = i64::try_from(self.now()).unwrap_or(i64::MAX);
         let day = chrono::DateTime::from_timestamp_millis(now)
             .map(|at| at.with_timezone(&chrono::Local).date_naive());
-        let mut all = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = locked(&self.spent);
         let spent = all.entry(rule.to_string()).or_default();
         if spent.day != day {
             *spent = Spent { day, usd: 0.0 };
@@ -176,32 +248,26 @@ impl Glue {
     /// over: what fires meanwhile is made one, and waits its turn (E33). A
     /// run that is stopped before then takes its prompt back.
     async fn prompt(&self, step: &StepRun) -> Result<(), String> {
-        let most = most_usd(&step.with)?;
         let gone = || "no turn of the conversation read it".to_string();
-        if let Some(why) = self.parts.ledger.exhausted() {
-            return Err(why);
-        }
-        if let Some(most) = most.filter(|most| self.spend(&step.rule, 0.0) >= *most) {
-            return Err(format!(
-                "its prompts cost ${most} today, as much as `max-daily-usd` lets them"
-            ));
-        }
-        let runner = self.runner.get().and_then(WeakRunner::upgrade);
-        let rules = runner.map_or_else(Vec::new, |runner| runner.rules());
-        let about = (rules.iter()).find(|rule| rule.name() == step.rule);
-        let about = about.and_then(|rule| rule.description());
+        self.affords(step)?;
+        locked(&self.prompts).insert(step.rule.clone(), step.chain.clone());
+        let about = self.about(&step.rule);
         let letter = self
             .parts
             .inbox
-            .follow(&step.rule, text::fired(step, about));
+            .follow(&step.rule, text::fired(step, about.as_deref()));
         let cost = letter.read().await.ok_or_else(gone)?;
         self.spend(&step.rule, cost);
         Ok(())
     }
 }
 
+pub(super) fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// `max-daily-usd`, when the step has one.
-fn most_usd(with: &Map<String, Value>) -> Result<Option<f64>, String> {
+pub(super) fn most_usd(with: &Map<String, Value>) -> Result<Option<f64>, String> {
     let Some(most) = with.get("max-daily-usd") else {
         return Ok(None);
     };
@@ -225,6 +291,9 @@ fn end_of(job: &Job) -> io::Result<i32> {
 
 impl Program for Glue {
     async fn step(&self, step: StepRun) -> StepEnd {
+        if let Some(end) = self.thinks(&step).await {
+            return end;
+        }
         let did = match step.kind.as_str() {
             PROMPT => self.prompt(&step).await,
             _ => {
@@ -275,19 +344,19 @@ impl Program for Glue {
         run_watch(self.here(watch), news).await
     }
 
-    /// A prompt waits for the turn that runs to end (E32); a command until
-    /// plan mode, which changes nothing, is off (E30).
+    /// A prompt waits for the turn that runs to end (E32); what may change
+    /// something, until plan mode is off (E30).
     async fn ready(&self, work: &Work) {
         match work {
             Work::Uses { kind, .. } if kind == PROMPT => {
                 let _ = self.turn.subscribe().wait_for(Option::is_none).await;
             }
-            Work::Run { .. } => {
+            Work::Uses { kind, with, .. } if kind != CODE && !(kind == AGENT && writes(with)) => {}
+            _ => {
                 while self.parts.plan.is_on() {
                     tokio::time::sleep(PLAN_LOOK).await;
                 }
             }
-            _ => {}
         }
     }
 

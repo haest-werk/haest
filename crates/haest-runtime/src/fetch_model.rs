@@ -1,5 +1,6 @@
-//! WebFetch's prompt model (T94 S8, review fixes M4/S1/S2/N2/N3): one
-//! model call, no tools, on the runtime's resolver. The spec is read per
+//! One question about a text to a model of its own: WebFetch's prompt model
+//! (T94 S8, review fixes M4/S1/S2/N2/N3), and an automation's `judge` step.
+//! One model call, no tools, on the runtime's resolver. The spec is read per
 //! call, as a subagent's default model is
 //! ([`RuntimeHooks::subagent_default_spec`]): the subagent model when one
 //! is set, else the conversation's current one, so a `/model` switch or a
@@ -16,7 +17,7 @@ use haest_core::{
     Message, ModelFacts, ModelResolverRef, ProviderRequest, StopReason, catalog::ModelPricing,
     error::BoxError, provider::book_priced_cost,
 };
-use haest_tools::{WebFetchAnswer, WebFetchModel, WebFetchModelRef};
+use haest_tools::{WebFetchAnswer, WebFetchModel};
 use tokio_util::sync::CancellationToken;
 
 use crate::RuntimeHooks;
@@ -33,8 +34,20 @@ type SpecOf = Arc<dyn Fn() -> String + Send + Sync>;
 /// Prices a spec per call.
 type PricingOf = Arc<dyn Fn(&str) -> Option<ModelPricing> + Send + Sync>;
 
+/// A question about a text, for one model call.
+pub(crate) struct Ask<'a> {
+    pub(crate) system: &'a str,
+    /// What the text is, on the markers around it: `PAGE`.
+    pub(crate) name: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) question: &'a str,
+    /// The model; None, the subagents'.
+    pub(crate) model_spec: Option<&'a str>,
+}
+
 /// [`WebFetchModel`] over the runtime's models, reading its spec (and
 /// price) from the host's functions per call.
+#[derive(Clone)]
 pub(crate) struct FetchModel {
     models: ModelResolverRef,
     spec_of: SpecOf,
@@ -49,7 +62,7 @@ pub(crate) struct FetchModel {
 /// The prompt model for a conversation: built once, resolving its spec
 /// ([`subagent_default_spec`](RuntimeHooks::subagent_default_spec)) and
 /// price from `hooks` on every call.
-pub(crate) fn fetch_model(models: ModelResolverRef, hooks: RuntimeHooks) -> WebFetchModelRef {
+pub(crate) fn fetch_model(models: ModelResolverRef, hooks: RuntimeHooks) -> FetchModel {
     let spec_hooks = hooks.clone();
     FetchModel {
         models,
@@ -57,7 +70,6 @@ pub(crate) fn fetch_model(models: ModelResolverRef, hooks: RuntimeHooks) -> WebF
         spec_of: Arc::new(move || spec_hooks.subagent_default_spec()),
         pricing_of: Arc::new(move |spec| hooks.pricing(spec)),
     }
-    .into()
 }
 
 /// A marker the page cannot guess: a time-and-process mix, per call, so
@@ -77,17 +89,36 @@ impl WebFetchModel for FetchModel {
         content: &str,
         cancel: &CancellationToken,
     ) -> Result<WebFetchAnswer, BoxError> {
-        let spec = (self.spec_of)();
+        let ask = Ask {
+            system: SYSTEM,
+            name: "PAGE",
+            text: content,
+            question: prompt,
+            model_spec: None,
+        };
+        self.ask(ask, cancel).await
+    }
+}
+
+impl FetchModel {
+    /// The answer to `ask`, and what it cost.
+    pub(crate) async fn ask(
+        &self,
+        ask: Ask<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<WebFetchAnswer, BoxError> {
+        let spec = (ask.model_spec).map_or_else(|| (self.spec_of)(), str::to_string);
         let resolved = self
             .models
             .resolve(&spec)
             .map_err(|e| format!("the prompt model ({spec}) does not resolve: {e}"))?;
         let tag = marker();
         let user = format!(
-            "--- PAGE {tag} START ---\n{content}\n--- PAGE {tag} END ---\n\nQuestion: {prompt}"
+            "--- {0} {tag} START ---\n{1}\n--- {0} {tag} END ---\n\nQuestion: {2}",
+            ask.name, ask.text, ask.question
         );
         let mut req = ProviderRequest::new(resolved.model(), vec![Message::user(user)])
-            .with_system(SYSTEM)
+            .with_system(ask.system)
             .with_routing_key(&self.session_id);
         req.cancel = cancel.clone();
         let call = tokio::time::timeout(PROMPT_TIMEOUT, resolved.complete(req)).await;

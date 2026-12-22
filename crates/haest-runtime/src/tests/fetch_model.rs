@@ -9,6 +9,7 @@ use haest_core::{
     testing::{ScriptedProvider, text_answer},
 };
 use haest_providers::{ModelAliases, ProviderRegistry};
+use haest_tools::WebFetchModel;
 use tokio_util::sync::CancellationToken;
 
 use super::model_alias::{built_from, settings};

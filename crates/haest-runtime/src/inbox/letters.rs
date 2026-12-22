@@ -131,6 +131,13 @@ impl Letters {
         (self.lock()).retain_mut(|kept| kept.from != from || !kept.take_back());
     }
 
+    /// Whose texts the running turn read.
+    pub(crate) fn reading(&self) -> Vec<String> {
+        let all = self.lock();
+        let read = all.iter().filter(|kept| matches!(kept.at, At::Read));
+        read.map(|kept| kept.from.clone()).collect()
+    }
+
     /// The running turn ended and cost `usd`: whoever sent what it read
     /// hears so.
     pub(super) fn turn_over(&self, usd: f64) {

@@ -18,6 +18,8 @@ pub(crate) use watch::{FileTrigger, MAX_PATHS};
 #[cfg(feature = "runner")]
 pub(crate) use watch::{at_home, glob};
 
+use serde_json::Value;
+
 use crate::{
     Host, RuleError,
     condition::Condition,
@@ -198,6 +200,21 @@ impl Rule {
             Action::Uses { kind, .. } => Some(kind.as_str()),
             _ => None,
         })
+    }
+
+    /// What its `uses` steps of `kind` have written out for `name` under
+    /// `with`: for a program that has it approved before the rule runs.
+    pub fn written(&self, kind: &str, name: &str) -> impl Iterator<Item = &Value> {
+        (self.steps.iter())
+            .filter_map(move |step| match &step.action {
+                Action::Uses { kind: is, with, .. } if is == kind => Some(with),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(move |(key, value)| match value {
+                Template::Plain(value) if key == name => Some(value),
+                _ => None,
+            })
     }
 
     /// Every command it runs: its triggers', then its steps', each as it

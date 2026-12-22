@@ -96,6 +96,12 @@ impl InboxSender {
         self.letters.take_back(from);
     }
 
+    /// Whose texts the running turn read ([`follow`](Self::follow)).
+    #[cfg(feature = "automations")]
+    pub(crate) fn reading(&self) -> Vec<String> {
+        self.letters.reading()
+    }
+
     /// A turn of main's ended and cost `usd`: whoever follows what it read
     /// hears so.
     pub(crate) fn turn_over(&self, usd: f64) {

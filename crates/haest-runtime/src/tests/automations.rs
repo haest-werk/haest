@@ -3,6 +3,7 @@
 
 #[cfg(feature = "durable")]
 mod kept;
+mod thinks;
 
 use std::{path::Path, sync::Arc, time::Duration};
 

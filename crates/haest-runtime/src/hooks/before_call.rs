@@ -87,6 +87,10 @@ impl AgentHooks for MainHooks {
 
     fn on_compaction(&self, result: &CompactionResult) {
         self.loop_hooks.on_compaction(result);
+        #[cfg(feature = "automations")]
+        if let Some(automations) = self.wakers.as_ref().and_then(|w| w.automations.as_ref()) {
+            automations.compacted(result);
+        }
     }
 
     async fn before_model_call(
