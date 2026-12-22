@@ -45,7 +45,7 @@ impl ModelResolver for ProviderRegistry {
     /// // Only an OpenRouter key: haiku is Haiku over OpenRouter.
     /// let keys = HashMap::from([("OPENROUTER_API_KEY".to_string(), "sk-or-...".to_string())]);
     /// let registry = ProviderRegistry::new(keys).with_aliases(aliases);
-    /// assert_eq!(registry.model_spec_for("haiku", None)?, "openrouter:anthropic/claude-haiku-5.5");
+    /// assert!(registry.model_spec_for("haiku", None)?.starts_with("openrouter:anthropic/claude-haiku-"));
     /// // A model id needs no alias.
     /// assert_eq!(registry.model_spec_for("claude-haiku-5-5", None)?, "openrouter:anthropic/claude-haiku-5.5");
     /// assert_eq!(registry.model_spec_for("anthropic:claude-haiku-5-5", None)?, "anthropic:claude-haiku-5-5");

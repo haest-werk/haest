@@ -23,6 +23,9 @@ fn adopted() -> ModelAliases {
     aliases
 }
 
+/// A model id, which stays on one generation when a newer Haiku is listed:
+/// what the provider-order tests ask for.
+const HAIKU_ID: &str = "claude-haiku-5-5";
 const HAIKU_DIRECT: &str = "anthropic:claude-haiku-5-5";
 const HAIKU_ROUTED: &str = "openrouter:anthropic/claude-haiku-5.5";
 const HAIKU_GO: &str = "opencode-go:claude-haiku-5-5";
@@ -100,7 +103,7 @@ fn on_one_provider_each_catalog_row_is_a_model_of_its_own() {
 fn haiku_prefers_the_direct_api_then_openrouter_then_the_rest() {
     let aliases = adopted();
     assert_eq!(
-        specs(&aliases, "haiku", None),
+        specs(&aliases, HAIKU_ID, None),
         [HAIKU_DIRECT, HAIKU_ROUTED, HAIKU_GO]
     );
 }
@@ -108,10 +111,10 @@ fn haiku_prefers_the_direct_api_then_openrouter_then_the_rest() {
 #[test]
 fn the_provider_the_conversation_is_on_goes_first() {
     let aliases = adopted();
-    let on_routed = specs(&aliases, "haiku", Some("openrouter"));
+    let on_routed = specs(&aliases, HAIKU_ID, Some("openrouter"));
     assert_eq!(on_routed, [HAIKU_ROUTED, HAIKU_DIRECT, HAIKU_GO]);
     // One that does not serve the model changes nothing.
-    assert_eq!(specs(&aliases, "haiku", Some("mistral"))[0], HAIKU_DIRECT);
+    assert_eq!(specs(&aliases, HAIKU_ID, Some("mistral"))[0], HAIKU_DIRECT);
 }
 
 #[test]
@@ -119,7 +122,7 @@ fn the_users_provider_order_goes_before_haests() {
     let aliases = adopted();
     aliases.set_provider_order(["opencode-go", "openrouter"]);
     assert_eq!(
-        specs(&aliases, "haiku", None),
+        specs(&aliases, HAIKU_ID, None),
         [HAIKU_GO, HAIKU_ROUTED, HAIKU_DIRECT]
     );
     assert_eq!(aliases.provider_order(), ["opencode-go", "openrouter"]);
