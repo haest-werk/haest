@@ -2,12 +2,30 @@
 //! own, under launchd on macOS and systemd elsewhere. No secret goes into
 //! its file, which any program of the user's can read.
 
+// The tests read both files, whatever they run on.
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only its file is tested here")
+)]
+mod launchd;
+#[cfg(any(test, not(target_os = "macos")))]
+#[cfg_attr(
+    target_os = "macos",
+    expect(dead_code, reason = "only its file is tested here")
+)]
+mod systemd;
+
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
+use self::launchd as system;
+#[cfg(not(target_os = "macos"))]
+use self::systemd as system;
 use super::{
     Done,
     link::{self, Ask},
@@ -23,7 +41,11 @@ struct Service {
     command: Vec<String>,
     env: Vec<(String, String)>,
     home: String,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Where launchd writes what it says; systemd has the journal.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        expect(dead_code, reason = "systemd has the journal")
+    )]
     log: String,
 }
 
@@ -158,141 +180,6 @@ fn call(program: &str, args: &[&str]) -> Done {
     Err(format!("{program} {}: {why}", args.join(" ")))
 }
 
-#[cfg(target_os = "macos")]
-mod system {
-    use std::{
-        path::{Path, PathBuf},
-        time::Duration,
-    };
-
-    use super::{Done, Service, call};
-
-    const LABEL: &str = "dev.haest.automations";
-
-    pub(super) fn path(home: &Path) -> PathBuf {
-        home.join(format!("Library/LaunchAgents/{LABEL}.plist"))
-    }
-
-    pub(super) fn log(service: &Service) -> String {
-        format!("Its log is {}.", service.log)
-    }
-
-    fn domain() -> String {
-        #[expect(unsafe_code, reason = "getuid(2), which cannot fail")]
-        // SAFETY: it takes nothing and touches no memory.
-        let uid = unsafe { libc::getuid() };
-        format!("gui/{uid}")
-    }
-
-    pub(super) fn start(path: &Path) -> Done {
-        let file = path.display().to_string();
-        let start = || call("launchctl", &["bootstrap", &domain(), &file]);
-        // launchd is still letting go of the one before it, at times.
-        let mut tries = 0;
-        loop {
-            match start() {
-                Err(_) if tries < 10 => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(300));
-                }
-                done => return done,
-            }
-        }
-    }
-
-    pub(super) fn stop(_: &Path) -> Done {
-        call("launchctl", &["bootout", &format!("{}/{LABEL}", domain())])
-    }
-
-    fn text(text: &str) -> String {
-        let text = text.replace('&', "&amp;").replace('<', "&lt;");
-        format!("<string>{}</string>", text.replace('>', "&gt;"))
-    }
-
-    pub(super) fn file(service: &Service) -> String {
-        let command: String = service.command.iter().map(|word| text(word)).collect();
-        let env = (service.env.iter()).map(|(name, value)| {
-            let name = text(name).replace("string>", "key>");
-            format!("    {name}{}\n", text(value))
-        });
-        format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>{LABEL}</string>
-  <key>ProgramArguments</key><array>{command}</array>
-  <key>EnvironmentVariables</key><dict>
-{}  </dict>
-  <key>WorkingDirectory</key>{}
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key>{log}
-  <key>StandardErrorPath</key>{log}
-</dict>
-</plist>
-"#,
-            env.collect::<String>(),
-            text(&service.home),
-            log = text(&service.log),
-        )
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod system {
-    use std::path::{Path, PathBuf};
-
-    use super::{Done, Service, call};
-
-    const UNIT: &str = "haest-automations.service";
-
-    pub(super) fn path(home: &Path) -> PathBuf {
-        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-        let config = config.filter(|dir| dir.is_absolute());
-        (config.unwrap_or_else(|| home.join(".config"))).join(format!("systemd/user/{UNIT}"))
-    }
-
-    pub(super) fn log(_: &Service) -> String {
-        format!(
-            "Its log: journalctl --user -u {UNIT}. For rules that run while you are not logged in: loginctl enable-linger"
-        )
-    }
-
-    pub(super) fn start(_: &Path) -> Done {
-        call("systemctl", &["--user", "daemon-reload"])?;
-        call("systemctl", &["--user", "enable", "--now", UNIT])
-    }
-
-    pub(super) fn stop(path: &Path) -> Done {
-        if !path.exists() {
-            return Ok(());
-        }
-        call("systemctl", &["--user", "disable", "--now", UNIT])
-    }
-
-    /// `word` as one word of a unit file: `%` starts a specifier there.
-    fn word(word: &str) -> String {
-        let word = word.replace('\\', "\\\\").replace('"', "\\\"");
-        format!("\"{}\"", word.replace('%', "%%"))
-    }
-
-    pub(super) fn file(service: &Service) -> String {
-        // `$` stands for a variable in a command, not in `Environment`.
-        let command = service.command.iter().map(|w| word(w).replace('$', "$$"));
-        let command: Vec<_> = command.collect();
-        let env = (service.env.iter())
-            .map(|(name, value)| format!("Environment={}\n", word(&format!("{name}={value}"))));
-        format!(
-            "[Unit]\nDescription=haest automations\n\n[Service]\nExecStart={}\nWorkingDirectory={}\n{}Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
-            command.join(" "),
-            service.home.replace('%', "%%"),
-            env.collect::<String>(),
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,22 +202,26 @@ mod tests {
             home: "/home/me".into(),
             log: "/x/serve.log".into(),
         };
-        let file = system::file(&service);
-        let parts = if cfg!(target_os = "macos") {
+        let has = |file: String, parts: [&str; 3]| {
+            for part in parts {
+                assert!(file.contains(part), "{part}: {file}");
+            }
+        };
+        has(
+            launchd::file(&service),
             [
                 "<string>/a b/haest</string><string>--data-dir=/x&amp;&lt;y&gt;/100%</string>",
                 "<key>PATH</key><string>/bin:/a\"b</string>",
                 "<key>StandardErrorPath</key><string>/x/serve.log</string>",
-            ]
-        } else {
+            ],
+        );
+        has(
+            systemd::file(&service),
             [
                 "ExecStart=\"/a b/haest\" \"--data-dir=/x&<y>/100%%\"\n",
                 "Environment=\"PATH=/bin:/a\\\"b\"\n",
                 "WorkingDirectory=/home/me\n",
-            ]
-        };
-        for part in parts {
-            assert!(file.contains(part), "{part}: {file}");
-        }
+            ],
+        );
     }
 }
