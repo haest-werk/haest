@@ -1,14 +1,14 @@
 //! What the program that runs the rules can do: checked when a rule is
 //! read, so a rule that loads is one that can run.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use crate::rule::TriggerKind;
 
 /// The step kinds a program has for `uses`, what it hears, and the data of
 /// its own that conditions may read.
 ///
-/// `run` steps and `uses: dispatch` need no word here, nor do the triggers
+/// `run` steps, `uses: dispatch` and `uses: exit` need no word here, nor do the triggers
 /// this crate answers for itself.
 ///
 /// # Examples
@@ -26,18 +26,24 @@ pub struct Host {
     kinds: BTreeMap<String, StepKind>,
     hears: Vec<TriggerKind>,
     data: Vec<String>,
+    pub(crate) stop_after: Option<Duration>,
 }
 
 impl Default for Host {
     fn default() -> Self {
         let dispatch = StepKind::new().needs("event-type").takes("client-payload");
+        let exit = StepKind::new().takes("status").takes("message");
         Self {
-            kinds: BTreeMap::from([("dispatch".to_string(), dispatch)]),
+            kinds: BTreeMap::from([
+                ("dispatch".to_string(), dispatch),
+                ("exit".to_string(), exit),
+            ]),
             hears: TriggerKind::ALL
                 .into_iter()
                 .filter(|kind| *kind != TriggerKind::Job)
                 .collect(),
             data: Vec::new(),
+            stop_after: None,
         }
     }
 }
@@ -75,6 +81,14 @@ impl Host {
     #[must_use]
     pub fn data(mut self, name: impl Into<String>) -> Self {
         self.data.push(name.into());
+        self
+    }
+
+    /// A rule that names no `stop-after` is over this long after it was
+    /// made. Without this it goes on until it is removed.
+    #[must_use]
+    pub fn stop_after(mut self, life: Duration) -> Self {
+        self.stop_after = Some(life);
         self
     }
 

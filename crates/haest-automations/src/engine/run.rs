@@ -165,7 +165,7 @@ impl Engine {
     }
 
     #[expect(clippy::too_many_arguments, reason = "one step's end, whole")]
-    fn end_step(
+    pub(super) fn end_step(
         &mut self,
         now: u64,
         name: &str,
@@ -251,7 +251,12 @@ impl Engine {
         let armed = self.rules.get_mut(name).expect("its run goes on");
         let run = armed.run_mut(id).expect("it goes on");
         let chain = with(run.event.chain.clone(), name);
-        // The engine's own kind: it is done as soon as it is said.
+        // The engine's own kinds: done as soon as they are said.
+        if let Work::Uses { kind, with } = &work
+            && kind == "exit"
+        {
+            return self.exit(now, name, id, at, with);
+        }
         if let Work::Uses { kind, with } = &work
             && kind == "dispatch"
         {
@@ -335,6 +340,11 @@ impl Run {
     /// only when they say `cancelled()` or `always()`.
     pub(super) fn stop(&mut self, rule: &str, out: &mut Out) {
         self.cancelled = true;
+        self.stop_steps(rule, out);
+    }
+
+    /// Tell every step that runs to stop.
+    pub(super) fn stop_steps(&mut self, rule: &str, out: &mut Out) {
         for at in 0..self.steps.len() {
             self.tell_to_stop(rule, at, out);
         }

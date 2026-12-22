@@ -5,6 +5,7 @@
 mod armed;
 mod data;
 mod effect;
+mod exit;
 mod hear;
 mod outside;
 mod polls;
@@ -19,7 +20,8 @@ use std::{
 
 use armed::{Armed, Live, ms};
 pub use effect::{
-    Answer, Effect, Entry, Notice, Outcome, Over, SourceId, StepEnd, StepRef, What, Work,
+    Answer, Effect, Entry, ExitStatus, Notice, Outcome, Over, SourceId, StepEnd, StepRef, What,
+    Work,
 };
 use serde_json::{Map, Value};
 use sources::MINUTE;

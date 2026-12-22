@@ -210,6 +210,8 @@ pub(super) struct Run {
     pub(super) steps: Vec<StepState>,
     pub(super) failed: bool,
     pub(super) cancelled: bool,
+    /// A step ended it before its last one.
+    pub(super) left: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -270,9 +272,12 @@ impl Run {
     }
 
     pub(super) fn status(&self) -> JobStatus {
-        match (self.cancelled, self.failed) {
-            (true, _) => JobStatus::Cancelled,
-            (_, true) => JobStatus::Failure,
+        match self {
+            Self {
+                cancelled: true, ..
+            } => JobStatus::Cancelled,
+            Self { failed: true, .. } => JobStatus::Failure,
+            Self { left: true, .. } => JobStatus::Left,
             _ => JobStatus::Success,
         }
     }
@@ -281,7 +286,7 @@ impl Run {
         match self.status() {
             JobStatus::Cancelled => Outcome::Cancelled,
             JobStatus::Failure => Outcome::Failure,
-            JobStatus::Success => Outcome::Success,
+            JobStatus::Success | JobStatus::Left => Outcome::Success,
         }
     }
 

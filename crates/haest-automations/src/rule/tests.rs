@@ -507,3 +507,54 @@ fn the_same_text_read_for_another_host_is_another_rule() {
     let other = Rule::from_yaml(&yaml, &Host::new().step("notify", step)).unwrap();
     assert_ne!(rule(&yaml), other);
 }
+
+/// What is approved is what runs, wherever a rule has a command.
+#[test]
+fn a_rule_says_what_it_runs_and_whether_it_holds() {
+    let rule = rule(
+        "name: x\non:\n  poll: { run: a, every: 1m }\n  command: { run: b }\nhold: true\nsteps:\n  - run: c\n  - parallel:\n      - run: d\n      - uses: notify\n        with: { text: hello }\n",
+    );
+    let commands: Vec<_> = rule.commands().map(|c| c.run.as_str()).collect();
+    assert_eq!(commands, ["a", "b", "c", "d"]);
+    assert_eq!(rule.uses().collect::<Vec<_>>(), ["notify"]);
+    assert!(rule.holds());
+    let plain = with_steps("  - run: a\n");
+    assert!(!self::rule(&plain).holds());
+    assert_ne!(
+        self::rule(&plain),
+        self::rule(&format!("{plain}hold: true\n"))
+    );
+}
+
+#[test]
+fn a_host_gives_the_rules_that_name_no_end_one() {
+    let host = Host::new().stop_after(std::time::Duration::from_secs(60));
+    let stop = |on: &str| {
+        let yaml = format!("name: x\non: {on}\nsteps:\n  - run: a\n");
+        Rule::from_yaml(&yaml, &host).unwrap().on.stop
+    };
+    let after = |seconds| Some(Stop::After(std::time::Duration::from_secs(seconds)));
+    assert_eq!(stop("repository_dispatch"), after(60));
+    assert_eq!(
+        stop("{ schedule: { every: 1h }, stop-after: 1h }"),
+        after(3600)
+    );
+}
+
+#[test]
+fn the_status_of_an_early_end_is_checked_when_it_is_written_out() {
+    let yaml = |with| {
+        format!("name: x\non: workflow_dispatch\nsteps:\n  - uses: exit\n    with: {{ {with} }}\n")
+    };
+    let wrong = yaml("status: warn");
+    assert!(
+        matches!(one_wrong(&wrong), ProblemKind::Expected { what } if what.contains("warning"))
+    );
+    for good in [
+        "status: warning",
+        "message: done",
+        "status: '${{ event.trigger }}'",
+    ] {
+        rule(&yaml(good));
+    }
+}

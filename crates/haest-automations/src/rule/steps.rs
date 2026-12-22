@@ -10,7 +10,7 @@ use super::{
     template::Template,
 };
 use crate::{
-    StepKind,
+    ExitStatus, StepKind,
     condition::Condition,
     problem::{ProblemKind, nearest},
     yaml::Value,
@@ -331,7 +331,16 @@ impl Reader<'_> {
         for name in needs {
             self.needed(&given, name);
         }
-        let with = action(self.entries(&with, scope)?);
+        let entries = self.entries(&with, scope)?;
+        let status = entries.iter().find(|(name, _)| name == "status");
+        if let Some((_, Template::Plain(word))) = status
+            && kind == "exit"
+            && ExitStatus::named(word).is_none()
+        {
+            let at = given.get("status").unwrap_or(with);
+            return self.expected(&at, ExitStatus::WORDS);
+        }
+        let with = action(entries);
         Some((kind, with, does.ends_job))
     }
 }

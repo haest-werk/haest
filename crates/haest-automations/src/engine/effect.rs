@@ -301,6 +301,16 @@ pub enum What {
         /// What went wrong.
         error: Option<String>,
     },
+    /// A `uses: exit` step ended the run early.
+    #[non_exhaustive]
+    Left {
+        /// The run.
+        run: u64,
+        /// How it says the run went.
+        status: ExitStatus,
+        /// Its `message`.
+        message: Option<String>,
+    },
     /// A run ended.
     #[non_exhaustive]
     Ran {
@@ -344,6 +354,19 @@ impl fmt::Display for Outcome {
     }
 }
 
+/// How a `uses: exit` step says the run went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ExitStatus {
+    /// As it should: there was nothing more to do.
+    Success,
+    /// Well enough, and the human is told.
+    Warning,
+    /// The run failed.
+    Failure,
+}
+
 /// Something the human should know.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -360,6 +383,12 @@ pub enum Notice {
     SourceFails {
         /// The last error.
         error: String,
+    },
+    /// A `uses: exit` step ended a run with a warning.
+    #[non_exhaustive]
+    Warned {
+        /// Its `message`.
+        message: Option<String>,
     },
     /// Three runs in a row failed.
     RunsFail,

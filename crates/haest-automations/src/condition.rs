@@ -45,6 +45,8 @@ pub(crate) enum JobStatus {
     Failure,
     /// The run was cancelled.
     Cancelled,
+    /// It was ended early, and well: only `always()` holds.
+    Left,
 }
 
 /// A CEL expression, ready to be asked: every name and function in it is

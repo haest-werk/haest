@@ -73,12 +73,30 @@ struct Owner<P: Program>(Arc<Inner<P>>);
 
 impl<P: Program> Drop for Owner<P> {
     fn drop(&mut self) {
-        let tasks = held(&self.0.tasks).take();
-        tasks
-            .into_iter()
-            .flatten()
-            .for_each(|(_, task)| task.abort());
-        self.0.changed.notify_one();
+        self.0.stop_all();
+    }
+}
+
+/// A [`Runner`] that keeps nothing running: for the program itself, or a
+/// task that only looks on.
+pub struct WeakRunner<P: Program>(Weak<Owner<P>>);
+
+impl<P: Program> WeakRunner<P> {
+    /// The runner, unless it is gone. Let go of it soon: it counts as one.
+    pub fn upgrade(&self) -> Option<Runner<P>> {
+        self.0.upgrade().map(Runner)
+    }
+}
+
+impl<P: Program> Clone for WeakRunner<P> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<P: Program> fmt::Debug for WeakRunner<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WeakRunner").finish_non_exhaustive()
     }
 }
 
@@ -149,6 +167,22 @@ impl<P: Program> Runner<P> {
     /// The program.
     pub fn program(&self) -> &P {
         &self.inner().program
+    }
+
+    /// One that does not keep this one going.
+    pub fn downgrade(&self) -> WeakRunner<P> {
+        WeakRunner(Arc::downgrade(&self.0))
+    }
+
+    /// Stop everything, for good: no rule hears anything any more, and what
+    /// was saved stays as it is, to go on from. Returns once every command
+    /// and step is gone.
+    pub async fn stop(&self) {
+        for task in self.inner().stop_all() {
+            while !task.is_finished() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
     }
 
     /// Data of the host's own ([`Host::data`]).
@@ -407,6 +441,14 @@ impl<P: Program> Inner<P> {
                 this.with(|engine, now| tell(engine, now, end));
             });
         }
+    }
+
+    /// Stop all that runs, and start nothing after it.
+    fn stop_all(&self) -> Vec<AbortHandle> {
+        let tasks = held(&self.tasks).take().unwrap_or_default();
+        self.changed.notify_one();
+        let tasks = tasks.into_values();
+        tasks.inspect(AbortHandle::abort).collect()
     }
 
     fn stop(&self, task: &Task) {

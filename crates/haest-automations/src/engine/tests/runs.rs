@@ -152,3 +152,70 @@ fn the_environment_is_filled_in_for_a_command() {
     let env: Vec<_> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     assert_eq!(env, [("N", "1"), ("T", "a b")]);
 }
+
+/// A run that a step ends with `with`, and then a cleanup.
+fn leave(with: &str) -> World {
+    let mut world = run(&format!(
+        "  - id: a\n    run: a\n  - uses: exit\n    if: steps.a.outcome == 'success'\n    with: {with}\n  - run: b\n  - run: c\n    if: success()\n  - run: broke\n    if: failure()\n  - run: clean\n    if: always()\n"
+    ));
+    world.end(true);
+    world
+}
+
+#[test]
+fn a_step_ends_the_run_early_and_well() {
+    let mut world = leave("{ message: merged already }");
+    assert_eq!(world.going(), ["clean"]);
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Success]);
+    assert!(world.notices.is_empty());
+    let left = What::Left {
+        run: 1,
+        status: ExitStatus::Success,
+        message: Some("merged already".into()),
+    };
+    assert!(world.log("x").contains(&(left, 1)));
+}
+
+#[test]
+fn an_early_end_can_warn_or_fail() {
+    let mut world = leave("{ status: warning, message: 12 }");
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Success]);
+    let message = Some("12".into());
+    assert_eq!(world.notices, [Notice::Warned { message }]);
+
+    let mut world = leave("{ status: failure }");
+    assert_eq!(world.going(), ["broke"]);
+    world.end(true);
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Failure]);
+}
+
+#[test]
+fn a_status_that_turns_out_to_be_none_fails_the_run() {
+    let mut world = leave("{ status: '${{ steps.a.outcome + \"!\" }}' }");
+    assert_eq!(world.going(), ["broke"]);
+    world.end(true);
+    world.end(true);
+    assert_eq!(world.conclusions("x"), [Outcome::Failure]);
+}
+
+#[test]
+fn an_early_end_stops_what_runs_beside_it() {
+    let mut world = run(
+        "  - id: server\n    run: serve\n    background: true\n  - uses: exit\n  - run: test\n  - wait: server\n",
+    );
+    let serve = world.steps[0].0.clone();
+    assert_eq!(world.cancelled, std::slice::from_ref(&serve));
+    assert!(world.conclusions("x").is_empty(), "it is not gone yet");
+    let saved = world.saved.clone();
+    world.end_step(&serve, false);
+    assert!(world.steps.is_empty());
+    assert_eq!(world.conclusions("x"), [Outcome::Success]);
+
+    world.saved = saved;
+    world.crash();
+    assert!(world.steps.is_empty(), "nor does a restart go on with it");
+    assert_eq!(world.conclusions("x"), [Outcome::Success]);
+}

@@ -73,6 +73,7 @@ pub struct Rule {
     pub(crate) max_chain: u32,
     /// None: a schedule alone sets the pace.
     pub(crate) max_per_hour: Option<u32>,
+    hold: bool,
     pub(crate) steps: Vec<Step>,
     pub(crate) yaml: String,
 }
@@ -107,6 +108,7 @@ impl PartialEq for Rule {
             concurrency,
             max_chain,
             max_per_hour,
+            hold,
             steps,
             yaml: _,
         } = self;
@@ -117,11 +119,12 @@ impl PartialEq for Rule {
                 &other.on,
                 &other.conditions,
             )
-            && (concurrency, max_chain, max_per_hour, steps)
+            && (concurrency, max_chain, max_per_hour, hold, steps)
                 == (
                     &other.concurrency,
                     &other.max_chain,
                     &other.max_per_hour,
+                    &other.hold,
                     &other.steps,
                 )
     }
@@ -179,9 +182,38 @@ impl Rule {
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
+
+    /// `hold: true`: a program that would end once it has nothing left to do
+    /// is asked to stay for this rule.
+    pub fn holds(&self) -> bool {
+        self.hold
+    }
+
+    /// The kinds of its `uses` steps, in order.
+    pub fn uses(&self) -> impl Iterator<Item = &str> {
+        self.steps.iter().filter_map(|step| match &step.action {
+            Action::Uses { kind, .. } => Some(kind.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Every command it runs: its triggers', then its steps', each as it
+    /// stands in the rule. No data is ever put into one, so what is approved
+    /// here is what runs.
+    pub fn commands(&self) -> impl Iterator<Item = &Script> {
+        let triggers = self.on.triggers.iter().filter_map(|trigger| match trigger {
+            Trigger::Poll(poll) => Some(&poll.command),
+            Trigger::Command { command, .. } => Some(command),
+            _ => None,
+        });
+        triggers.chain(self.steps.iter().filter_map(|step| match &step.action {
+            Action::Run { script, .. } => Some(script),
+            _ => None,
+        }))
+    }
 }
 
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 11] = [
     "name",
     "description",
     "on",
@@ -191,6 +223,7 @@ const KEYS: [&str; 10] = [
     "concurrency",
     "max-chain",
     "max-per-hour",
+    "hold",
     "steps",
 ];
 
@@ -254,6 +287,7 @@ impl Reader<'_> {
             let most = if costs { COSTLY_PER_HOUR } else { PER_HOUR };
             (!paced).then_some(most)
         });
+        let hold = fields.get("hold").and_then(|at| self.yes(&at));
         let name = name?;
         Some(Rule {
             concurrency: self.concurrency(&fields, &name, each)?,
@@ -263,6 +297,7 @@ impl Reader<'_> {
             conditions,
             max_chain,
             max_per_hour,
+            hold: hold.unwrap_or_default(),
             steps,
             yaml: root.write(),
         })

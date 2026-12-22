@@ -27,8 +27,8 @@ pub use condition::ConditionError;
 pub use cron::{Cron, CronError};
 #[cfg(feature = "rules")]
 pub use engine::{
-    Answer, Effect, Engine, Entry, Logged, Notice, Outcome, Over, RunError, Saved, SourceId,
-    Status, StepEnd, StepRef, What, Work,
+    Answer, Effect, Engine, Entry, ExitStatus, Logged, Notice, Outcome, Over, RunError, Saved,
+    SourceId, Status, StepEnd, StepRef, What, Work,
 };
 #[cfg(feature = "rules")]
 pub use host::{Host, StepKind};
@@ -37,7 +37,7 @@ pub use problem::{Problem, ProblemKind, RuleError};
 #[cfg(feature = "rules")]
 pub use rule::{Rule, Script, TriggerKind};
 #[cfg(feature = "runner")]
-pub use runner::{Command, Lines, Program, Runner, StepRun, run_process};
+pub use runner::{Command, Lines, Program, Runner, StepRun, WeakRunner, run_process};
 #[cfg(feature = "rules")]
 pub use yaml::YamlError;
 pub use zone::Zone;

@@ -24,7 +24,8 @@ impl Reader<'_> {
     /// each change), and what shells the rule names for all its commands.
     pub(super) fn on(&mut self, at: &At<'_>, conditions: bool, shell: &Script) -> On {
         let before = self.problems.len();
-        let on = self.triggers(at, conditions, shell);
+        let mut on = self.triggers(at, conditions, shell);
+        on.stop = on.stop.or(self.host.stop_after.map(Stop::After));
         if on.triggers.is_empty() && self.problems.len() == before {
             self.expected::<()>(at, "at least one trigger, as `schedule` or `poll`");
         }

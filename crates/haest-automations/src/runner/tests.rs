@@ -214,6 +214,26 @@ async fn the_last_runner_gone_stops_everything() {
 }
 
 #[tokio::test]
+async fn a_runner_stopped_leaves_nothing_behind_and_starts_nothing() {
+    let file = File::new("stop");
+    let yaml = format!(
+        "name: x\non:\n  command: {{ run: \"{}\" }}\n  repository_dispatch:\nsteps:\n  - uses: say\n",
+        long(&file.0)
+    );
+    let (runner, told) = runner(&[&yaml]);
+    until("its number", || written(&file.0).is_some()).await;
+    let weak = runner.downgrade();
+    assert!(weak.upgrade().is_some());
+    runner.stop().await;
+    until("its end", || !alive(&written(&file.0).unwrap())).await;
+    runner.dispatch("go", Value::Null, Vec::new());
+    assert!(held(&told.did).is_empty(), "nor is the rule over");
+    assert!(held(&told.saved).contains_key("x"));
+    drop(runner);
+    assert!(weak.upgrade().is_none());
+}
+
+#[tokio::test]
 async fn what_was_saved_goes_on_in_another_runner() {
     let (first, told) = runner(&[
         "name: x\non: repository_dispatch\nsteps:\n  - uses: hang\n  - uses: say\n    if: failure()\n    with: { text: after }\n",
