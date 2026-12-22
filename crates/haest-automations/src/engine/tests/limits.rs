@@ -129,6 +129,20 @@ fn a_paused_rule_hears_nothing_and_finishes_what_it_began() {
     assert_eq!(world.steps.len(), 1);
 }
 
+/// `max-chain` counts them.
+#[test]
+fn events_made_one_were_led_to_by_as_many_runs_as_the_longer_chain_of_them() {
+    let chain = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let event = |names| state::Event {
+        chain: chain(names),
+        ..Default::default()
+    };
+    let mut one = event(&["a", "a", "b"]);
+    one.merge(event(&["a", "c"]));
+    one.chain.sort();
+    assert_eq!(one.chain, chain(&["a", "a", "b", "c"]));
+}
+
 /// What somebody asked for is its own run, with its own inputs.
 #[test]
 fn a_run_by_hand_is_made_one_with_no_other() {

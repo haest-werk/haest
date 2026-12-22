@@ -73,7 +73,11 @@ fn a_command_that_fails_is_started_again_and_one_that_is_done_is_not() {
         let source = world.listening.pop().unwrap();
         let effects = world.engine.ended(world.now, &source, Some(1));
         world.take(effects);
-        assert!(world.listening.is_empty(), "after a pause");
+        world.pass(999);
+        assert!(
+            world.listening.is_empty(),
+            "after a pause of a second or more"
+        );
         world.pass(MINUTE);
         assert_eq!(world.listening.len(), 1);
         let late = world.engine.heard(world.now, &source, "ERROR");

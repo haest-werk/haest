@@ -47,8 +47,14 @@ fn a_command_cut_off_is_not_run_twice_and_a_harmless_step_is() {
     let mut world = World::new(&[TWO]);
     world.send("go");
     world.end(true);
+    world.now += MINUTE;
     world.crash();
     assert_eq!(world.going(), ["again"]);
+    let since = |world: &World| match &world.saved["x"].state.running[0].steps[1] {
+        state::StepState::Running { since, .. } => *since,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(since(&world), world.now, "it has its whole time again");
     assert!(world.notices.is_empty());
     world.end(true);
     world.end(true);

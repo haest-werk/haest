@@ -155,6 +155,21 @@ fn each_new_item_is_an_event_of_its_own_and_only_once() {
 }
 
 #[test]
+fn an_item_is_not_lost_in_another_event_that_waits() {
+    let mut world = World::new(&[&ISSUES
+        .replace("on:", "on:\n  repository_dispatch:")
+        .replace("if: item.open\n", "")]);
+    world.poll("[]");
+    world.send("1");
+    world.send("2");
+    world.poll(&issues(&[]));
+    world.end(true);
+    assert_eq!(input(&world.steps[0].1)["event"]["type"], "2");
+    world.end(true);
+    assert_eq!(input(&world.steps[0].1)["item"]["n"], 1);
+}
+
+#[test]
 fn an_item_over_the_cap_comes_again_later() {
     let yaml = format!("{ISSUES}max-per-hour: 2\n");
     let mut world = World::new(&[&yaml]);
