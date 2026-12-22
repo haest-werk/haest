@@ -2,7 +2,7 @@
 //! the caps in force, and a meter's spend as the human reads it
 //! ([`spent`]).
 
-use super::{LedgerSnapshot, hold::Holds};
+use super::{LedgerSnapshot, hold::Holds, temporary::TemporaryCaps};
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
     messages::dollars,
@@ -22,6 +22,8 @@ pub(super) struct State {
     pub(super) usd_estimated: bool,
     pub(super) unpriced_tokens: u64,
     pub(super) set: ConversationCapOverrides,
+    /// In force over `set` until their moment; never in a snapshot.
+    pub(super) temporary: Option<TemporaryCaps>,
     pub(super) warnings: Watch<LedgerSite>,
     pub(super) defaults: ConversationCaps,
     pub(super) remedies: Remedies,
@@ -37,6 +39,7 @@ impl State {
             usd_estimated: false,
             unpriced_tokens: 0,
             set: ConversationCapOverrides::default(),
+            temporary: None,
             warnings: Watch::default(),
             defaults,
             remedies: Remedies::default(),
@@ -44,15 +47,41 @@ impl State {
         }
     }
 
-    /// The caps in force: each one the human set, else the default.
+    /// The caps in force: each one the temporary one, else the one the human
+    /// set, else the default. Temporary ones past their moment are gone
+    /// already: [`Ledger::state`](super::Ledger::state) ends them.
     pub(super) fn caps(&self) -> ConversationCaps {
+        let temporary = self.temporary.map(|t| t.caps).unwrap_or_default();
         ConversationCaps {
-            max_usd: self.set.max_usd.unwrap_or(self.defaults.max_usd),
-            max_unpriced_tokens: self
-                .set
-                .max_unpriced_tokens
+            max_usd: (temporary.max_usd)
+                .or(self.set.max_usd)
+                .unwrap_or(self.defaults.max_usd),
+            max_unpriced_tokens: (temporary.max_unpriced_tokens)
+                .or(self.set.max_unpriced_tokens)
                 .unwrap_or(self.defaults.max_unpriced_tokens),
         }
+    }
+
+    /// A lasting cap, in place of the temporary one for the same cap.
+    pub(super) fn set_cap(&mut self, cap: ConversationCap) {
+        let mut meanwhile = self.temporary.map(|t| t.caps).unwrap_or_default();
+        match cap {
+            ConversationCap::Usd(v) => {
+                self.set.max_usd = Some(v);
+                meanwhile.max_usd = None;
+            }
+            ConversationCap::UnpricedTokens(v) => {
+                self.set.max_unpriced_tokens = Some(v);
+                meanwhile.max_unpriced_tokens = None;
+            }
+        }
+        self.temporary =
+            (self.temporary)
+                .filter(|_| !meanwhile.is_empty())
+                .map(|t| TemporaryCaps {
+                    caps: meanwhile,
+                    ..t
+                });
     }
 
     pub(super) fn snapshot(&self) -> LedgerSnapshot {
@@ -93,7 +122,11 @@ impl State {
     /// What is spent counts as heard: a warning already past its mark stays
     /// quiet, one under it re-arms.
     pub(super) fn rearm(&mut self) {
-        let readings = self.readings();
+        self.settle(self.readings());
+    }
+
+    /// Takes `readings` as heard.
+    pub(super) fn settle(&mut self, readings: [Reading; 2]) {
         self.warnings
             .settle(|m| readings.into_iter().find(|r| r.meter == m));
     }

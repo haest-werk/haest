@@ -21,6 +21,13 @@ terminal's question apart from an approval (Fixes, below).
   one, `Engine` runs them with no clock, disk or runtime of its own, and
   `Runner` (feature `runner`) does it on tokio for any program that brings its
   steps. haest itself takes only its cron parser yet.
+- haest-core: `Ledger::set_temporary_caps(caps, until_ms)`, conversation caps
+  that end by themselves at a moment of the wall clock, and
+  `Ledger::temporary_caps`, the ones in force (`ledger::TemporaryCaps`: `caps`,
+  `until_ms`). Never in a `LedgerSnapshot`: a resumed conversation has its
+  lasting caps. An empty override ends them early, `Ledger::set_cap` replaces
+  the one for its cap, `Ledger::restore` ends them all, and the 80% warning is
+  heard again once they end.
 - haest-providers: the catalog's direct `mistral:` rows, `mistral:mistral-5-flash`
   and `mistral:mistral-5-nano` (Mistral 5, Public Preview; 1M window, 256K
   output, Mistral's list prices $0.21 / $0.60 and $0.105 / $0.30 per million

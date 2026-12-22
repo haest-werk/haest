@@ -8,9 +8,10 @@
 //! that did, billed TOKENS for every call that did not. Counting an unpriced
 //! call as $0 would be the "spent nothing" vs "measured nothing" lie.
 //!
-//! Only the human raises it ([`Ledger::set_cap`], through the host). Snapshots
-//! are absolute -- the latest wins -- so replaying the session log restores it,
-//! and a cleared conversation carries it forward.
+//! Only the human raises it, through the host: to last ([`Ledger::set_cap`])
+//! or for a while ([`Ledger::set_temporary_caps`]). Snapshots are absolute --
+//! the latest wins -- so replaying the session log restores it, and a cleared
+//! conversation carries it forward; temporary caps are never in one.
 //!
 //! A host makes a [`Ledger`], a cheap `Clone` whose clones are the one
 //! ledger, and hands a clone to [`SharedDeps::with_ledger`](crate::SharedDeps::with_ledger)
@@ -29,6 +30,7 @@
 
 pub(crate) mod hold;
 mod state;
+mod temporary;
 mod texts;
 
 use std::{
@@ -41,9 +43,11 @@ use serde::{Deserialize, Serialize};
 pub use hold::{Hold, NotAvailable};
 use state::State;
 pub(crate) use state::spent;
+pub use temporary::TemporaryCaps;
 
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
+    deps::now_ms,
     messages::{Usage, add_cost, is_false, real_cost},
     newest::Newest,
     remedy::Remedies,
@@ -169,12 +173,14 @@ impl fmt::Debug for Ledger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("Ledger");
         match self.state.try_lock() {
-            Ok(state) => out
-                .field("usd", &state.usd)
-                .field("usd_estimated", &state.usd_estimated)
-                .field("unpriced_tokens", &state.unpriced_tokens)
-                .field("held", &state.holds.total())
-                .field("caps", &state.caps()),
+            Ok(mut state) => {
+                state.end_temporary_caps(now_ms());
+                out.field("usd", &state.usd)
+                    .field("usd_estimated", &state.usd_estimated)
+                    .field("unpriced_tokens", &state.unpriced_tokens)
+                    .field("held", &state.holds.total())
+                    .field("caps", &state.caps())
+            }
             Err(_) => out.field("state", &format_args!("<locked>")),
         };
         out.finish_non_exhaustive()
@@ -201,11 +207,13 @@ impl Ledger {
         }
     }
 
-    /// The ledger's sums. The lock is held only while haest's own sums run,
-    /// never a hook, a remedy or a threshold's code, so none of them that
-    /// panics can poison it.
+    /// The ledger's sums, with temporary caps past their moment ended. The
+    /// lock is held only while haest's own sums run, never a hook, a remedy
+    /// or a threshold's code, so none of them that panics can poison it.
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().expect("ledger lock poisoned")
+        let mut state = self.state.lock().expect("ledger lock poisoned");
+        state.end_temporary_caps(now_ms());
+        state
     }
 
     /// Hand the hooks what a change left them, the ledger unlocked: the
@@ -274,25 +282,29 @@ impl Ledger {
         self.state().unpriced_tokens
     }
 
-    /// The caps in force: each one the human set, else the default.
+    /// The caps in force: each one the temporary one
+    /// ([`set_temporary_caps`](Self::set_temporary_caps)), else the one the
+    /// human set, else the default.
     pub fn caps(&self) -> ConversationCaps {
         self.state().caps()
     }
 
-    /// The state to persist; `caps` names only what the human set.
+    /// The state to persist; `caps` names only what the human set to last.
     pub fn snapshot(&self) -> LedgerSnapshot {
         self.state().snapshot()
     }
 
     /// Take a snapshot's state (replaying a session log); persists nothing.
     /// A spend already past 80% of a cap does not warn again. Holds stay:
-    /// they are this process's spenders, never in a snapshot.
+    /// they are this process's spenders, never in a snapshot. Temporary caps
+    /// end.
     pub fn restore(&self, s: &LedgerSnapshot) {
         let mut state = self.state();
         state.usd = s.usd;
         state.usd_estimated = s.usd_estimated;
         state.unpriced_tokens = s.unpriced_tokens;
         state.set = s.caps.unwrap_or_default();
+        state.temporary = None;
         state.rearm();
     }
 
@@ -331,14 +343,12 @@ impl Ledger {
         self.report(report);
     }
 
-    /// A new cap, from the human. The warning re-arms, so the next crossing is heard too.
+    /// A new cap, from the human, in place of a temporary one for the same
+    /// cap. The warning re-arms, so the next crossing is heard too.
     pub fn set_cap(&self, cap: ConversationCap) {
         let report = {
             let mut state = self.state();
-            match cap {
-                ConversationCap::Usd(v) => state.set.max_usd = Some(v),
-                ConversationCap::UnpricedTokens(v) => state.set.max_unpriced_tokens = Some(v),
-            }
+            state.set_cap(cap);
             state.rearm();
             self.persists.put(state.snapshot());
             Report {
