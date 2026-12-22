@@ -262,9 +262,6 @@ impl Engine {
         for name in back {
             self.start_sources(now, &name);
             let running = &self.rules[&name].state.running;
-            for run in running {
-                self.spans.began(now, run.id, run.chain(&name));
-            }
             for run in running.iter().map(|run| run.id).collect::<Vec<_>>() {
                 self.advance(now, &name, run);
             }
@@ -337,6 +334,7 @@ impl Engine {
         let by = self.latest.saturating_sub(now);
         if by > MINUTE {
             self.latest = now;
+            self.spans.set_back(by);
             self.rules.values_mut().for_each(|a| a.set_back(now, by));
         }
         for name in self.rules.keys().cloned().collect::<Vec<_>>() {

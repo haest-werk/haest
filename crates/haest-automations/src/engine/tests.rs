@@ -85,6 +85,7 @@ impl World {
                     let run = kept.state.running.iter().find(|r| r.id == step.run());
                     let state = &run.expect("a run is saved before it starts").steps[step.step()];
                     assert!(state.is_running(), "{state:?}");
+                    self.engine.step_began(self.now, &step);
                     self.steps.push((step, (work, input)));
                 }
                 Effect::Cancel { step } => self.cancelled.push(step),

@@ -377,10 +377,9 @@ impl<P: Program> Inner<P> {
                     }
                 };
                 let news = News::new(self.lines(&source), changed);
-                self.listen(
-                    source,
-                    async move { runner.program.watch(watch, news).await },
-                );
+                self.listen(source, async move {
+                    runner.program.watch(watch, news).await.map(|()| 0)
+                });
             }
             Effect::Start {
                 step,
@@ -389,8 +388,13 @@ impl<P: Program> Inner<P> {
                 chain,
             } => {
                 let (rule, run) = (step.rule().to_string(), step.run());
-                let this = Arc::downgrade(self);
+                let (this, begun) = (Arc::downgrade(self), step.clone());
                 let work = async move {
+                    runner.program.ready(&work).await;
+                    runner.with(|engine, now| {
+                        engine.step_began(now, &begun);
+                        Vec::new()
+                    });
                     match work {
                         Work::Run { script, env } => {
                             let mut command = Command::new(script);

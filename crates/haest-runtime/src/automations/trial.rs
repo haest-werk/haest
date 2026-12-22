@@ -1,7 +1,7 @@
 //! A rule tried out before it is armed (`dry_run`): its polls run once, the
 //! files it would watch are counted, and nothing else happens.
 
-use haest_automations::{Command, Effect, Engine, Program, Rule, Watch, What, Work};
+use haest_automations::{Command, Effect, Engine, Files, Program, Rule, Watch, What, Work};
 
 use super::{Automations, text};
 
@@ -23,11 +23,10 @@ impl Automations {
                 Effect::Poll {
                     source, command, ..
                 } => (source, command),
-                Effect::Watch {
-                    watch: Watch::Files(files),
-                    ..
-                } => {
-                    said.push(match_now(program.here(Watch::Files(files))).await);
+                Effect::Watch { watch, .. } => {
+                    if let Watch::Files(files) = program.here(watch) {
+                        said.push(match_now(files).await);
+                    }
                     continue;
                 }
                 _ => continue,
@@ -75,10 +74,7 @@ impl Automations {
 
 /// Which files a rule would watch: a pattern that is wrong matches none, and
 /// its rule would never fire.
-async fn match_now(watch: Watch) -> String {
-    let Watch::Files(files) = watch else {
-        return String::new();
-    };
+async fn match_now(files: Files) -> String {
     let all = match tokio::task::spawn_blocking(move || files.matching()).await {
         Ok(Ok(all)) => all,
         Ok(Err(error)) => return format!("It cannot watch: {error}"),

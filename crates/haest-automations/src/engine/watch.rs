@@ -2,13 +2,13 @@
 
 use std::collections::VecDeque;
 
-use super::{Effect, Engine, SourceId, What, state::Event};
+use super::{Effect, Engine, SourceId, StepRef, What, state::Event};
 use crate::{
     Change,
     rule::{FileTrigger, MAX_PATHS, Trigger},
 };
 
-/// How long a run that ended is remembered: longer than any change of its
+/// How long a step that ended is remembered: longer than any change of its
 /// takes to be told.
 const KEPT: u64 = 60 * 1000;
 
@@ -16,13 +16,15 @@ const KEPT: u64 = 60 * 1000;
 /// last timer tick).
 const COARSE: u64 = 10;
 
-/// When which runs went: a file that changed meanwhile may be their doing.
+/// When which steps were at work: a file that changed meanwhile may be their
+/// doing.
 #[derive(Debug, Default)]
 pub(super) struct Spans(VecDeque<Span>);
 
 #[derive(Debug)]
 struct Span {
-    run: u64,
+    /// The step's start, which no other has.
+    token: u64,
     /// The rules whose runs led to it, its own last.
     chain: Vec<String>,
     from: u64,
@@ -30,27 +32,31 @@ struct Span {
 }
 
 impl Spans {
-    /// The run `run` of the last rule in `chain` begins.
-    pub(super) fn began(&mut self, now: u64, run: u64, chain: Vec<String>) {
+    fn began(&mut self, now: u64, token: u64, chain: Vec<String>) {
         (self.0).retain(|span| span.to.is_none_or(|to| to.saturating_add(KEPT) >= now));
         self.0.push_back(Span {
-            run,
+            token,
             chain,
             from: now.saturating_sub(COARSE),
             to: None,
         });
     }
 
-    pub(super) fn ended(&mut self, now: u64, rule: &str, run: u64) {
-        let ours = |span: &&mut Span| {
-            span.run == run && span.to.is_none() && span.chain.last().is_some_and(|r| r == rule)
-        };
-        if let Some(span) = self.0.iter_mut().find(ours) {
+    pub(super) fn ended(&mut self, now: u64, token: u64) {
+        if let Some(span) = self.0.iter_mut().find(|span| span.token == token) {
             span.to = Some(now);
         }
     }
 
-    /// The rules whose runs went at `at`, and those that led to them.
+    /// The clock was set back.
+    pub(super) fn set_back(&mut self, by: u64) {
+        for span in &mut self.0 {
+            span.from = span.from.saturating_sub(by);
+            span.to = span.to.map(|to| to.saturating_sub(by));
+        }
+    }
+
+    /// The rules whose steps were at work at `at`, and those that led to them.
     fn chain(&self, at: u64) -> Vec<String> {
         let mut chain = Vec::new();
         for span in &self.0 {
@@ -74,10 +80,22 @@ pub(super) fn join(chain: &mut Vec<String>, more: &[String]) {
 }
 
 impl Engine {
+    /// The work of a step that was [started](Effect::Start) begins: what
+    /// files change from here to its [end](Self::step_ended) is taken for
+    /// its doing. Say so before it can change any.
+    pub fn step_began(&mut self, now: u64, step: &StepRef) {
+        let run = (self.rules.get(&step.rule))
+            .and_then(|armed| armed.state.running.iter().find(|run| run.id == step.run));
+        if let Some(run) = run {
+            self.spans.began(now, step.token, run.chain(&step.rule));
+        }
+    }
+
     /// Files a rule [watches](Effect::Watch) changed: all that did in a
-    /// short while are one event. What changed while a run went counts as
-    /// caused by it, so a rule does not hear what its own steps wrote
-    /// (nor what somebody else wrote meanwhile: who did cannot be known).
+    /// short while are one event. What changed while a step was at work
+    /// counts as caused by it, so a rule does not hear what its own steps
+    /// wrote (nor what somebody else wrote meanwhile: who did cannot be
+    /// known).
     pub fn changed(&mut self, now: u64, source: &SourceId, changes: Vec<Change>) -> Vec<Effect> {
         if let Some(armed) = source.owner(&mut self.rules) {
             let at = source.trigger;

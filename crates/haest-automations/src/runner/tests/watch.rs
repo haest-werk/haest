@@ -11,7 +11,7 @@ use crate::{Files, Watch};
 fn hear(
     watch: Watch,
 ) -> (
-    tokio::task::JoinHandle<io::Result<i32>>,
+    tokio::task::JoinHandle<io::Result<()>>,
     Arc<Mutex<Vec<String>>>,
 ) {
     let heard = Arc::new(Mutex::new(Vec::new()));
@@ -62,7 +62,9 @@ async fn files_are_heard_as_one_event_a_burst() {
     let dir = dir.path();
     put(dir, "src/old.rs", "1");
     put(dir, "src/gone.rs", "1");
-    let watch = files(dir, &["**/*.rs"], &["gen/**"]);
+    // One that names a directory, one that is absolute.
+    let old = dir.join("old/**").display().to_string();
+    let watch = files(dir, &["**/*.rs"], &["gen", &old]);
     let (task, heard) = hear(Watch::Files(watch));
     on(dir, &heard).await;
 
@@ -71,7 +73,13 @@ async fn files_are_heard_as_one_event_a_burst() {
     put(dir, "src/old.rs.tmp", "2");
     fs::rename(dir.join("src/old.rs.tmp"), dir.join("src/old.rs")).unwrap();
     fs::remove_file(dir.join("src/gone.rs")).unwrap();
-    for other in ["src/x.txt", "gen/a.rs", "target/a.rs", "sub/.git/a.rs"] {
+    for other in [
+        "src/x.txt",
+        "gen/a.rs",
+        "old/b/a.rs",
+        "target/a.rs",
+        "sub/.git/a.rs",
+    ] {
         put(dir, other, "1");
     }
     until("the burst", || !held(&heard).is_empty()).await;
@@ -81,11 +89,6 @@ async fn files_are_heard_as_one_event_a_burst() {
         ["created src/deep/new.rs, deleted src/gone.rs, modified src/old.rs"]
     );
     assert!(!task.is_finished());
-
-    fs::remove_dir_all(dir).unwrap();
-    let end = tokio::time::timeout(Duration::from_secs(10), task).await;
-    let error = end.unwrap().unwrap().unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,12 +109,73 @@ async fn a_disk_that_tells_nothing_is_looked_at() {
     .await;
 }
 
-#[tokio::test]
-async fn a_directory_that_is_not_there_is_an_error() {
+/// Nothing in it is lost: neither what is made with it, nor what is in
+/// another one of its name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_may_come_and_go_and_come_again() {
     let dir = tempfile::tempdir().unwrap();
-    let watch = files(dir.path(), &["nope/*.rs"], &[]);
-    let error = hear(Watch::Files(watch)).0.await.unwrap().unwrap_err();
-    assert!(error.to_string().contains("nope"), "{error}");
+    let dir = dir.path();
+    let (task, heard) = hear(Watch::Files(files(dir, &["out/**"], &[])));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let said = async |what: &str| {
+        let all = || held(&heard).join(", ");
+        for _ in 0..100 {
+            if all().ends_with(what) {
+                return held(&heard).clear();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("not {what}: {}", all());
+    };
+    put(dir, "out/a", "1");
+    said("created out/a").await;
+    fs::remove_dir_all(dir.join("out")).unwrap();
+    put(dir, "out/b", "1");
+    said("deleted out/a, created out/b").await;
+    put(dir, "out/b", "22");
+    said("modified out/b").await;
+    assert!(!task.is_finished());
+}
+
+/// A build that writes without end where nobody looks puts off no event.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_left_out_does_not_hold_up_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let (_task, heard) = hear(Watch::Files(files(dir, &["**/*.rs"], &["gen"])));
+    on(dir, &heard).await;
+    let started = std::time::Instant::now();
+    put(dir, "a.rs", "1");
+    while held(&heard).is_empty() {
+        for noise in ["target/x.rs", "gen/x.rs", "log.txt"] {
+            put(dir, noise, &format!("{:?}", started.elapsed()));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(started.elapsed() < Duration::from_secs(6), "held up");
+    }
+    assert_eq!(*held(&heard), ["created a.rs"]);
+}
+
+/// What cannot be read is not gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_cannot_be_read_keeps_its_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    put(dir, "in/a", "1");
+    let watch = Files {
+        every: Some(Duration::from_millis(50)),
+        ..files(dir, &["**"], &[])
+    };
+    let (_task, heard) = hear(Watch::Files(watch));
+    on(dir, &heard).await;
+    let mode = |mode| fs::set_permissions(dir.join("in"), fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    let hidden = fs::read_dir(dir.join("in")).is_err();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    mode(0o755).unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Root reads all the same.
+    assert!(!hidden || held(&heard).is_empty(), "{:?}", held(&heard));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -126,7 +190,7 @@ async fn a_process_is_watched_to_its_end() {
     child.kill().unwrap();
     child.wait().unwrap();
     let end = tokio::time::timeout(Duration::from_secs(5), task).await;
-    assert_eq!(end.unwrap().unwrap().unwrap(), 0);
+    end.unwrap().unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -152,16 +216,29 @@ async fn a_socket_is_this_user_s_and_hands_on_lines() {
 
     let error = hear(socket()).0.await.unwrap().unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
+    // The next one waits for it to let go: a rule that is replaced.
+    let next = hear(socket());
     task.abort();
-    until("it is removed", || !path.exists()).await;
+    let answers = || std::os::unix::net::UnixStream::connect(&path).is_ok();
+    until("the old one is gone", || task.is_finished()).await;
+    until("the next one", answers).await;
+    // Removed by somebody, it is an error, so that it is made again.
+    fs::remove_file(&path).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(10), next.0).await;
+    let error = end.unwrap().unwrap().unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
+
+    // One of another kind is not ours to judge.
+    let other = std::os::unix::net::UnixDatagram::bind(&path).unwrap();
+    assert!(hear(socket()).0.await.unwrap().is_err());
+    assert!(path.exists());
+    drop(other);
+    fs::remove_file(&path).unwrap();
 
     // One left behind by a program that was killed is replaced; a file is not.
     drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
     let (task, heard) = hear(socket());
-    until("a socket that answers", || {
-        std::os::unix::net::UnixStream::connect(&path).is_ok()
-    })
-    .await;
+    until("a socket that answers", answers).await;
     assert!(held(&heard).is_empty());
     task.abort();
     until("it is removed", || !path.exists()).await;
@@ -191,4 +268,22 @@ async fn a_rule_that_writes_what_it_watches_runs_once_a_save() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "b\ndone\n");
     fs::write(&file, "c\n").unwrap();
     until("the next save", || runner.status("fmt").unwrap().runs == 2).await;
+}
+
+/// What it deletes is its doing too, though nothing is left to say when.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_that_deletes_what_it_watches_runs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "out/deep/a.txt", "a");
+    let yaml = format!(
+        "name: clean\non:\n  file: {{ paths: '{0}/**' }}\nsteps:\n  - run: rm -rf {0}/out\n",
+        dir.path().display()
+    );
+    let (runner, _told) = runner(&[&yaml]);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    put(dir.path(), "go", "1");
+    until("it ran", || !dir.path().join("out").exists()).await;
+    let log = || format!("{:?}", runner.log("clean"));
+    until("its own work is heard", || log().contains("Cycle")).await;
+    assert_eq!(runner.status("clean").unwrap().runs, 1, "{}", log());
 }

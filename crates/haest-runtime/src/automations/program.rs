@@ -10,7 +10,7 @@ use std::{
 
 use haest_automations::{
     Answer, Command, Lines, News, Notice, Over, Program, Saved, StepEnd, StepRun, Watch,
-    WeakRunner, run_watch,
+    WeakRunner, Work, run_watch,
 };
 use haest_core::{
     WorkspaceMode, WorkspaceRef, deps::ClockRef, ledger::Ledger, run::RunStoreRef,
@@ -172,15 +172,12 @@ impl Glue {
         spent.usd
     }
 
-    /// Wake main with the step's prompt, between two turns of its own, and
-    /// wait until a turn that read it is over: what fires meanwhile is made
-    /// one, and waits its turn (E32, E33). A run that is stopped before then
-    /// takes its prompt back.
+    /// Wake main with the step's prompt and wait until a turn that read it is
+    /// over: what fires meanwhile is made one, and waits its turn (E33). A
+    /// run that is stopped before then takes its prompt back.
     async fn prompt(&self, step: &StepRun) -> Result<(), String> {
         let most = most_usd(&step.with)?;
         let gone = || "no turn of the conversation read it".to_string();
-        let mut turn = self.turn.subscribe();
-        (turn.wait_for(Option::is_none).await.ok()).ok_or_else(gone)?;
         if let Some(why) = self.parts.ledger.exhausted() {
             return Err(why);
         }
@@ -245,11 +242,6 @@ impl Program for Glue {
     /// Through the workspace, as Bash runs a command: its sandbox, its
     /// environment and its shell.
     async fn run(&self, command: Command, lines: Option<Lines>) -> io::Result<Answer> {
-        // A step's: plan mode changes nothing until it is off (E30). A
-        // poll or a watched command only looks.
-        while command.input.is_some() && self.parts.plan.is_on() {
-            tokio::time::sleep(PLAN_LOOK).await;
-        }
         self.may_run().map_err(io::Error::other)?;
         let opts = ExecOptions::new(self.parts.hooks.settings().cwd.clone(), LONGEST);
         let _stops_with_this = opts.cancel.clone().drop_guard();
@@ -279,8 +271,24 @@ impl Program for Glue {
         end_of(&jobs.get(&id).ok_or_else(none)?)
     }
 
-    async fn watch(&self, watch: Watch, news: News) -> io::Result<i32> {
+    async fn watch(&self, watch: Watch, news: News) -> io::Result<()> {
         run_watch(self.here(watch), news).await
+    }
+
+    /// A prompt waits for the turn that runs to end (E32); a command until
+    /// plan mode, which changes nothing, is off (E30).
+    async fn ready(&self, work: &Work) {
+        match work {
+            Work::Uses { kind, .. } if kind == PROMPT => {
+                let _ = self.turn.subscribe().wait_for(Option::is_none).await;
+            }
+            Work::Run { .. } => {
+                while self.parts.plan.is_on() {
+                    tokio::time::sleep(PLAN_LOOK).await;
+                }
+            }
+            _ => {}
+        }
     }
 
     fn now(&self) -> u64 {

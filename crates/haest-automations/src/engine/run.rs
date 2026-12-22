@@ -29,8 +29,10 @@ enum Turn {
 }
 
 impl Engine {
-    /// A step that was [started](Effect::Start) has ended.
+    /// A step that was [started](Effect::Start) has ended. Say so of one
+    /// that was told to stop too, and of one whose rule is gone.
     pub fn step_ended(&mut self, now: u64, step: &StepRef, mut end: StepEnd) -> Vec<Effect> {
+        self.spans.ended(now, step.token);
         let state = (self.rules.get(&step.rule))
             .and_then(|armed| armed.state.running.iter().find(|run| run.id == step.run))
             .and_then(|run| run.steps.get(step.step));
@@ -86,7 +88,6 @@ impl Engine {
         armed.state.runs += 1;
         let run = armed.state.runs;
         let chain = with(event.chain.clone(), name);
-        self.spans.began(now, run, chain.clone());
         armed.state.running.push(Run {
             id: run,
             event,
@@ -298,7 +299,6 @@ impl Engine {
         // Those no `wait` came for.
         run.failed |= (0..rule.steps.len()).any(|at| run.spoiled_by(rule, at));
         let conclusion = run.conclusion();
-        self.spans.ended(now, name, id);
         match conclusion {
             Outcome::Failure => {
                 armed.state.failures += 1;

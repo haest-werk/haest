@@ -11,7 +11,11 @@ use super::Lines;
 use crate::{Change, Watch};
 
 /// How often to look whether a process is still there.
-const LOOK: Duration = Duration::from_millis(500);
+const PROCESS: Duration = Duration::from_millis(500);
+
+/// How often to look at what the system says nothing of: files where it
+/// tells of no changes, a directory or a socket that somebody removed.
+const LOOK: Duration = Duration::from_secs(5);
 
 /// Where what a [`Watch`] hears goes.
 #[derive(Clone)]
@@ -53,23 +57,26 @@ impl fmt::Debug for News {
 ///   comparing each file's size, time and number with those before. A burst
 ///   is one call: after half a second with nothing more, 10 s at most.
 ///   `.git`, `target` and `node_modules` are left out unless a pattern names
-///   them. Without the feature `watch`, or where the system tells of no
-///   changes, it looks every 5 s.
+///   them, and no link is followed. A directory that is not there has no
+///   files in it until it is. Without the feature `watch`, or where the
+///   system tells of no changes, it looks every 5 s.
 /// - A process: one that is gone already ends at once.
-/// - A socket: made for this user alone (mode 0600), and removed at the end.
+/// - A socket: for this user (mode 0600) and root alone, and removed at the
+///   end.
 ///
 /// # Errors
 ///
-/// A directory to watch is not there (any more), more than 100,000 files
-/// match, another program has the socket, or this system has none of it.
-pub async fn run_watch(watch: Watch, news: News) -> io::Result<i32> {
+/// More than 100,000 files match, or more than a million are where it looks;
+/// another program has the socket, or somebody removed it; this system has
+/// none of it.
+pub async fn run_watch(watch: Watch, news: News) -> io::Result<()> {
     match watch {
         Watch::Files(files) => files::watch(files, news).await,
         Watch::Process { pid } => {
             while is_there(pid)? {
-                tokio::time::sleep(LOOK).await;
+                tokio::time::sleep(PROCESS).await;
             }
-            Ok(0)
+            Ok(())
         }
         #[cfg(unix)]
         Watch::Socket { path } => socket::listen(&crate::rule::at_home(&path), news.lines()).await,

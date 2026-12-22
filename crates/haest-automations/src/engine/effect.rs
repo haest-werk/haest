@@ -67,7 +67,8 @@ pub enum Effect {
         /// The source.
         source: SourceId,
     },
-    /// Do this step, and hand its end to
+    /// Do this step: say when its work begins
+    /// ([`step_began`](super::Engine::step_began)), and hand its end to
     /// [`step_ended`](super::Engine::step_ended).
     #[non_exhaustive]
     Start {

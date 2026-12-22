@@ -11,13 +11,13 @@ use std::{
 use serde_json::{Map, Value};
 
 use super::{News, run_watch};
-use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd, Watch};
+use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd, Watch, Work};
 
 /// The program around the rules. Only [`step`](Self::step) is its own to
 /// write; the rest has a default that runs commands as processes and keeps
 /// nothing.
 ///
-/// Write the first three as `async fn`. Such a future is dropped when its
+/// Write those that return a future as `async fn`. Such a future is dropped when its
 /// work is no longer wanted (a step cancelled, a rule removed), so what it
 /// holds must stop with it; one that panics has failed. The other methods
 /// are called one at a time and in order, with the rules locked: they must
@@ -50,8 +50,17 @@ pub trait Program: Send + Sync + 'static {
 
     /// Listen to `watch` until it is over: a program changes what is
     /// watched here ([`Watch::within`]), or who may.
-    fn watch(&self, watch: Watch, news: News) -> impl Future<Output = io::Result<i32>> + Send {
+    fn watch(&self, watch: Watch, news: News) -> impl Future<Output = io::Result<()>> + Send {
         run_watch(watch, news)
+    }
+
+    /// Wait until a step may begin, when the program holds steps back for
+    /// something. A file that changes meanwhile is nobody's doing yet, so
+    /// rules hear of it; one that changes later, while the step is at work,
+    /// is taken for its doing.
+    fn ready(&self, work: &Work) -> impl Future<Output = ()> + Send {
+        let _ = work;
+        std::future::ready(())
     }
 
     /// The time, in ms since the epoch.

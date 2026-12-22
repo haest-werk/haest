@@ -226,6 +226,47 @@ fn a_rule_does_not_hear_what_its_own_run_changed() {
     assert_eq!(input(&world.steps[0].1)["event"]["paths"], json!(["src/b"]));
 }
 
+/// Its last write is still its doing, and nothing after it is: also when the
+/// rule is another one by then, or its step was only told to stop.
+#[test]
+fn a_rule_that_was_taken_away_leaves_no_run_behind() {
+    let yaml = files("", "  - run: fmt\n");
+    let mut world = World::new(&[&yaml]);
+    world.changed("x", vec![change("src/a", T0)]);
+    let (old, _) = world.steps.remove(0);
+    let effects = world.engine.remove(world.now, "x");
+    world.take(effects);
+    world.pass(100);
+    let effects = world.engine.add(world.now, rule(&yaml));
+    world.take(effects);
+    world.changed("x", vec![change("src/a", world.now)]);
+    assert_eq!(world.last("x"), What::Cycle, "it is not gone yet");
+    world.end_step(&old, false);
+    world.pass(100);
+    world.changed("x", vec![change("src/a", world.now)]);
+    assert_eq!(world.going(), ["fmt"]);
+}
+
+/// A step the program holds back has done nothing yet.
+#[test]
+fn what_changes_before_a_step_s_work_begins_is_heard() {
+    let mut world = World::new(&[&files("", "  - run: fmt\n")]);
+    let source = world.listening[0].clone();
+    let effects = (world.engine).changed(T0, &source, vec![change("src/a", T0)]);
+    let Some(Effect::Start { step, .. }) = effects.last() else {
+        panic!("{effects:?}");
+    };
+    world.pass(MINUTE);
+    let effects = (world.engine).changed(world.now, &source, vec![change("src/b", world.now)]);
+    world.take(effects);
+    assert_eq!(world.last("x"), What::Queued);
+    world.pass(100);
+    world.engine.step_began(world.now, step);
+    let effects = (world.engine).changed(world.now, &source, vec![change("src/b", world.now)]);
+    world.take(effects);
+    assert_eq!(world.last("x"), What::Cycle);
+}
+
 /// A run of tests that changes nothing it watches is to hear every save.
 #[test]
 fn a_rule_may_ask_for_what_changed_during_its_own_run() {

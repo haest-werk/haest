@@ -104,11 +104,15 @@ unless a pattern names them.
 - **A burst is one event.** A `git checkout` of 4,000 files fires once, half a
   second after the last (10 s at most): `files` is how many, `paths` the first
   20, `path` and `type` those of the first.
-- **A rule does not wake itself.** What changed while a run went is taken for
-  that run's doing, so a rule that formats `*.rs` on save does not loop, nor do
-  two rules that write each other's files. haest cannot know who wrote a file,
-  so your own save at that moment is left out too, and the log says so. A rule
+- **A rule does not wake itself.** What changed while a step was at work is
+  taken for that step's doing, so a rule that formats `*.rs` on save does not
+  loop, nor do two rules that write each other's files. haest cannot know who
+  wrote a file, so your own save at that moment is left out too, and the log
+  says so. A step that still waits (for the running turn, or for plan mode to
+  end) is not at work yet. A rule
   that changes nothing it watches sets `self-events: true` and hears all.
+- **A directory that is not there yet**, `dist/` before the first build, has no
+  files in it: the rule hears of them when it comes. Links are not followed.
 - **Disks that tell nothing**, on the network for one: `every: 10s` looks that
   often.
 
@@ -119,7 +123,7 @@ failed is not known. After a restart of haest a new process may have the same
 number: it cannot tell.
 
 `socket: { path: run/build.sock }` makes a Unix socket that only you can write
-to (mode 0600), for as long as the rule is armed. Any program of yours can wake
+to (mode 0600; root can too), for as long as the rule is armed. Any program of yours can wake
 the rule with a line:
 
 ```bash
