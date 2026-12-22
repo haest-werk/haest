@@ -20,7 +20,26 @@ terminal's question apart from an approval (Fixes, below).
   too (`background`, `parallel`, `wait`, `cancel`). `Rule` reads and checks
   one, `Engine` runs them with no clock, disk or runtime of its own, and
   `Runner` (feature `runner`) does it on tokio for any program that brings its
-  steps. haest itself takes only its cron parser yet.
+  steps. A step can end its run early (`uses: exit`: success, warning or
+  failure).
+- haest-runtime (EXPERIMENTAL, feature `automations`, on in haest-cli):
+  automations in a conversation, behind the new `automations` setting (off in
+  bare, on in the `claude` and `full` profiles; `HAEST_AUTOMATIONS`,
+  `--automations`). The model arms a rule with `AutomationCreate` (`dry_run`
+  tries it), changes it with `AutomationUpdate`, reads it and its log with
+  `AutomationGet` and lists all with `AutomationList`, and the built-in
+  `automations` skill has the syntax. A rule's commands are approved once,
+  when it is made, as Bash commands are; a `prompt` step wakes the model
+  between turns. `/automations` lists, shows, pauses, runs and stops them, and
+  `haest automations check <file>` reads a rule and says every mistake. With
+  `durable` on each is kept in the session file (`tool_state` records, key
+  `automations`) and a resume goes on with it. See docs/automations.md.
+  New API: `Ui::automations` with `AutomationState`, `check_automation`;
+  haest-settings: `Settings::automations`; haest-mods: `Mods::before` is
+  public.
+- Wire: a frame `automations` (`{"type":"automations","all":[...]}`), every
+  automation each time one of them changes. haest-wire:
+  `Outbound::Automations`, `AutomationInfo`.
 - haest-runtime: `/budget agent-turns <n>` caps the turns agents and jobs may
   start in a row with no message from the human, in place of
   `max_agent_turns`; `off` lifts it. What was held then runs ahead of the next
@@ -1364,6 +1383,8 @@ terminal's question apart from an approval (Fixes, below).
   - haest-runtime: the Agent tool's `model` parameter names no aliases
     unless the user has some, so the tool list (and a cached prompt
     prefix) moves when one is adopted.
+- haest-settings' `Settings` gains the field `automations` (T192, PLAN D109;
+  `false` in `Settings::bare`): a struct literal without `..` names it.
 - haest-settings' `Settings` gains the field `loops` (T182, PLAN D106;
   `false` in `Settings::bare`): a struct literal without `..` names it.
 - haest-runtime: `Runtime::set_model_spec` takes a name too and returns

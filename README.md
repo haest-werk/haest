@@ -554,6 +554,13 @@ one-shot job is not run: the model asks you whether to run it now. A print
 mode resume (`haest -p --resume`) runs none of them. Details in
 [docs/loop.md](docs/loop.md).
 
+With the `automations` setting on (EXPERIMENTAL; the `claude` and `full`
+profiles), the model can also arm rules that wait for something, check a
+condition, and only then run commands, tell you or start a turn: "tell me when
+CI goes red". A rule is written as a GitHub Actions workflow is, and
+`/automations` lists them. Details in
+[docs/automations.md](docs/automations.md).
+
 Background jobs (`run_in_background` on Bash, or a Bash call still running
 after `bash_yield`; Monitor streams a command's lines, TaskStop stops either)
 exist only in the real workspace; haest kills them when it exits on its

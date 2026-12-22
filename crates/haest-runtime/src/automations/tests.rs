@@ -10,14 +10,18 @@ use serde_json::json;
 use super::*;
 
 #[test]
-fn every_rule_in_the_skill_reads() {
-    let rules: Vec<_> = (skill::BODY.split("```yaml\n").skip(1))
-        .map(|rest| rest.split("```").next().unwrap())
-        .collect();
-    assert!(rules.len() >= 5, "{}", rules.len());
-    for rule in rules {
-        if let Err(e) = check_automation(rule) {
-            panic!("{e}\n{rule}");
+fn every_rule_in_the_skill_and_the_docs_reads() {
+    let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/automations.md");
+    let docs = std::fs::read_to_string(docs).unwrap();
+    for (text, least) in [(skill::BODY, 5), (docs.as_str(), 3)] {
+        let rules: Vec<_> = (text.split("```yaml\n").skip(1))
+            .map(|rest| rest.split("```").next().unwrap())
+            .collect();
+        assert!(rules.len() >= least, "{}", rules.len());
+        for rule in rules {
+            if let Err(e) = check_automation(rule) {
+                panic!("{e}\n{rule}");
+            }
         }
     }
 }

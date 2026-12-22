@@ -1,0 +1,195 @@
+# Automations
+
+EXPERIMENTAL. An automation is a rule: `on` something, `if` it matters, do
+some `steps`. A rule can watch a command's answer, the lines of a log, the
+clock or another rule, run commands when something happens, tell you, or wake
+the model. Waiting costs no model call: a turn is spent only when a rule says
+so.
+
+Automations are off by default. The [`automations`](settings.md#automations)
+setting turns them on, and the `claude` and `full` profiles have it on.
+
+You make one by asking: "tell me when CI on PR 412 goes red", "run the tests
+every night and only bother me if they fail". The model writes the rule, tries
+it, and arms it.
+
+```yaml
+name: red-ci
+description: PR 412 is to go in today; a red check has to be fixed.
+on:
+  poll:
+    run: gh pr checks 412 --json name,bucket
+    every: 1m
+    for: 2m
+  cooldown: 15m
+if: event.json.exists(c, c.bucket == 'fail')
+steps:
+  - uses: prompt
+    with:
+      prompt: CI is red on PR 412. Read the failing job and fix it.
+```
+
+The syntax is GitHub Actions' wherever the thing is the same. A rule is one
+job on this machine, so `steps` sit at the top and there is no `jobs` or
+`runs-on`.
+
+## Which tool for what
+
+| You want | Use |
+| --- | --- |
+| a prompt again on an interval, or until a goal is met | [`/loop`](loop.md) |
+| a prompt at a time | a cron job (`CronCreate`) |
+| the output of one command over the next minutes | Monitor |
+| anything with a condition, steps that need no model, or a watch over days | an automation |
+
+## Looking after them
+
+| You type | What happens |
+| --- | --- |
+| `/automations` | lists them, with the loops |
+| `/automations show red-ci` | the rule, where it stands, the last of its log |
+| `/automations log red-ci` | every event it heard, and why it did or did not fire |
+| `/automations pause red-ci`, `resume red-ci` | it hears nothing in between |
+| `/automations run deploy env=staging` | runs it now, with inputs |
+| `/automations stop red-ci`, `stop all` | ends it, and its run |
+
+`haest automations check rule.yml` reads a rule and says every mistake in it
+with its line. It runs nothing.
+
+## `on`: what wakes it
+
+| Trigger | Event | Its fields |
+| --- | --- | --- |
+| `poll` | a command's answer, `every` so often | `exit_code`, `text`, `json`, `changed` |
+| `poll` with `each` and `key` | one for each new item of a list | the same, and `item` |
+| `command` | each line of a command that keeps running (`tail -F app.log`) | `type`, `line`, `json`, `exit_code` |
+| `job` | the same for a background job of the conversation | the same |
+| `schedule` | a `cron` expression, an interval (`every`) or a time (`at`) | `scheduled`, `missed` |
+| `repository_dispatch` | another rule sent it (`uses: dispatch`) | `type`, `client_payload` |
+| `workflow_dispatch` | you ran it by hand | `inputs` |
+| `workflow_run` | another rule's run began or ended | `type`, `workflow`, `conclusion` |
+
+A `poll` with an `if` fires when the condition starts to hold, and again only
+after it was false in between (`fire: rise`). Without an `if` it fires when
+the answer changes (`fire: change`); `fire: every` fires each time. `for: 2m`
+asks that it hold that long first. With `each`, what is in the list at the
+first poll is learned and does not fire, unless `initial: fire`.
+
+Beside the triggers: `cooldown` (not again so soon), `settle` (wait until
+events stop coming, then fire once), `settle-max`, and `stop-after`. A rule
+that names no `stop-after` ends after 30 days.
+
+Schedules are in local time unless a `timezone` says otherwise. When the
+machine slept through a time, the rule makes one late run.
+
+## `if`: conditions
+
+A [CEL](https://cel.dev) expression, or a list that must all hold. It reads
+`event`, `prev` (the event before), `item`, `inputs`, `rule` and `now`. A name
+that does not exist is an error, never false. Write `has(event.json.x)` where
+a field may be missing.
+
+## `steps`: what it does
+
+They run in order. The first that fails ends the run, but for steps that say
+`if: failure()` or `if: always()`.
+
+| Step | What it does |
+| --- | --- |
+| `run` | a command, through the conversation's shell and sandbox |
+| `uses: prompt` | wakes the model with a prompt and what the rule read; always the last step |
+| `uses: notify` | tells you, with no turn |
+| `uses: dispatch` | sends an event to other rules |
+| `uses: exit` | ends the run here |
+
+What woke the rule is there for every step. A `run` step reads it in two ways:
+
+```yaml
+name: errors
+on:
+  command: { run: tail -F app.log }
+if: event.line.contains('ERROR')
+env:
+  LINE: ${{ event.line }}
+steps:
+  - run: echo "$LINE" >> errors.txt    # by name
+  - run: jq -r .event.line >> all.txt  # as JSON on standard input
+```
+
+`${{ }}` stands only for a whole value of `env` or `with`. It is refused
+inside a command, so nothing an event says can become part of one.
+
+A step with an `id` hands on what it printed: `steps.<id>.outputs.stdout`,
+`.stderr`, `.exit_code` and `.json`.
+
+### Ending a run early
+
+A step's `if` skips that step. To stop because of what a step found out, use
+`uses: exit`:
+
+```yaml
+name: ready
+on: workflow_dispatch
+steps:
+  - id: pr
+    run: gh pr view 412 --json state
+  - if: steps.pr.outputs.json.state == 'MERGED'
+    uses: exit
+    with: { status: success, message: PR 412 is merged already }
+  - uses: prompt
+    with:
+      prompt: Get PR 412 ready to merge.
+```
+
+| `status` | The run | You |
+| --- | --- | --- |
+| `success` (or none) | ended well | see it in the log |
+| `warning` | ended well | are told, with the `message` |
+| `failure` | failed, as when a step fails | are told after three failed runs in a row |
+
+Steps running beside it are stopped. Steps after it with `if: always()` still
+run.
+
+### Side by side
+
+`background: true` starts a step and goes on; a later `wait: <id>`, or
+`wait-all:`, waits for it, and `cancel: <id>` stops it. `parallel:` takes a
+list of steps that run at the same time. At most 10 run at once.
+
+## When runs meet
+
+One run of a rule goes at a time. While it goes, one event waits, and later
+ones are added to it (`event.count`, `event.earlier`); with `each`, every item
+waits its turn. `concurrency` changes that: a `group` shared by several rules,
+`cancel-in-progress: true`, or `queue: max` to make none one.
+
+A rule with a `prompt` runs 12 times an hour at most, any other 60 times;
+`max-per-hour` changes it. A rule does not fire on what its own run caused,
+unless `max-chain` lets it.
+
+## Rules and limits
+
+- **Approved once.** Every command a rule names is approved when the rule is
+  made, as a Bash command is: by the approvals, auto mode and your hooks. It
+  runs later without asking. Changing a rule asks again for what is new.
+- **The model's turns.** A `prompt` wakes the model between turns, never in
+  the middle of one. Its turn counts against
+  [`max_agent_turns`](settings.md#max_agent_turns) and the conversation's
+  budget as any turn you did not type. `max-daily-usd` under a prompt's `with`
+  is a cap for that rule. A restart of haest counts from zero again.
+- **What it read is data.** The event and the steps' outputs reach the model
+  in a block marked as data from outside.
+- **Plan mode.** Steps that run a command wait until it is off. Polls go on.
+- **`-p`** ends when its turn does, and the rules with it. A rule with
+  `hold: true` keeps it open for as long as the rule is armed.
+- **`/clear`** ends them all.
+- **Resume.** With `durable` on, each rule is in the session file. A resume
+  goes on with it where it stood, and a command that may have run already is
+  not run twice (a `prompt` or a `notify` is sent again). `-p --resume` runs
+  none of them and keeps them for the next resume. With `durable` off they end
+  with haest.
+- A conversation holds 50. Subagents make none.
+- Rules live in a conversation: they fire only while a haest runs it.
+
+The engine is a crate of its own, `haest-automations`, with no other haest
+crate under it: a program of yours can run the same rules with its own steps.
