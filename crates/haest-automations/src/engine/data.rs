@@ -22,9 +22,8 @@ pub(super) fn time(ms: u64) -> Value {
 /// An event with every field any trigger of the rule sends, so that a
 /// condition finds a `null` and not a missing name in another's event.
 pub(super) fn empty_event(rule: &Rule, trigger: Value, at: Value) -> Map<String, Value> {
-    let kinds = rule.on.triggers.iter().map(Trigger::kind);
-    let mut data: Map<_, _> = (kinds.flat_map(|kind| kind.fields()))
-        .chain(&EVERY_EVENT)
+    let mut data: Map<_, _> = (rule.on.triggers.iter().flat_map(Trigger::fields))
+        .chain(EVERY_EVENT)
         .map(|field| (field.to_string(), Value::Null))
         .collect();
     data.insert("trigger".into(), trigger);

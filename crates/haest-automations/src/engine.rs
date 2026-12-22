@@ -99,6 +99,13 @@ enum Inner {
         payload: Value,
         chain: Vec<String>,
     },
+    /// An event of the program's own.
+    Own {
+        name: String,
+        kind: String,
+        data: Map<String, Value>,
+        chain: Vec<String>,
+    },
     /// A run of `rule` began, or ended.
     Run {
         rule: String,
@@ -281,13 +288,14 @@ impl Engine {
             })
             .collect();
         let old = self.rules.remove(&name);
-        let armed = Armed {
+        let mut armed = Armed {
             rule: Arc::new(rule),
             state,
             live,
             log: old.map_or_else(VecDeque::new, |old| old.log),
             dirty: true,
         };
+        armed.stirred(now);
         self.rules.insert(name, armed);
     }
 
@@ -323,6 +331,7 @@ impl Engine {
             armed.state.paused = false;
             armed.state.errors = 0;
             armed.dirty = true;
+            armed.stirred(now);
             self.start_sources(now, name);
         }
         self.finish(now)
@@ -340,6 +349,7 @@ impl Engine {
         for name in self.rules.keys().cloned().collect::<Vec<_>>() {
             self.schedules(now, &name);
             self.start_sources(now, &name);
+            self.went_quiet(now, &name);
             self.settled(now, &name);
             self.time_out(now, &name);
         }

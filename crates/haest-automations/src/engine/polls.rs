@@ -81,6 +81,9 @@ impl Armed {
         };
         let before = self.state.sources[at].digest.replace(digest);
         let changed = before.is_some_and(|before| before != digest);
+        if changed {
+            self.stirred(now);
+        }
         let mut event = self.event(now, at, Vec::new());
         for (field, value) in [
             ("exit_code", json!(answer.exit_code)),

@@ -14,16 +14,18 @@ use crate::rule::TriggerKind;
 /// # Examples
 ///
 /// ```
-/// use haest_automations::{Host, StepKind};
+/// use haest_automations::{EventKind, Host, StepKind};
 ///
 /// let host = Host::new()
 ///     .step("slack", StepKind::new().needs("text").takes("channel"))
+///     .event("order", EventKind::new().types(["paid", "sent"]).fields(["total"]))
 ///     .data("load");
 /// # let _ = host;
 /// ```
 #[derive(Debug, Clone)]
 pub struct Host {
     kinds: BTreeMap<String, StepKind>,
+    events: BTreeMap<String, EventKind>,
     hears: Vec<TriggerKind>,
     data: Vec<String>,
     pub(crate) stop_after: Option<Duration>,
@@ -38,6 +40,7 @@ impl Default for Host {
                 ("dispatch".to_string(), dispatch),
                 ("exit".to_string(), exit),
             ]),
+            events: BTreeMap::new(),
             hears: TriggerKind::ALL
                 .into_iter()
                 .filter(|kind| *kind != TriggerKind::Job)
@@ -58,6 +61,15 @@ impl Host {
     #[must_use]
     pub fn step(mut self, name: impl Into<String>, kind: StepKind) -> Self {
         self.kinds.insert(name.into(), kind);
+        self
+    }
+
+    /// With events of its own: what stands as `<name>` under `on`, and what
+    /// it [emits](crate::Engine::emit). A name that is a [`TriggerKind`]'s
+    /// stays that one's.
+    #[must_use]
+    pub fn event(mut self, name: impl Into<String>, kind: EventKind) -> Self {
+        self.events.insert(name.into(), kind);
         self
     }
 
@@ -96,12 +108,45 @@ impl Host {
         &self.kinds
     }
 
+    pub(crate) fn events(&self) -> &BTreeMap<String, EventKind> {
+        &self.events
+    }
+
     pub(crate) fn has_ears_for(&self, trigger: TriggerKind) -> bool {
         self.hears.contains(&trigger)
     }
 
     pub(crate) fn data_names(&self) -> impl Iterator<Item = &str> {
         self.data.iter().map(String::as_str)
+    }
+}
+
+/// Events a program tells of itself: the `types` a rule may ask for, and the
+/// fields a condition may read beside `type`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventKind {
+    pub(crate) types: Vec<String>,
+    pub(crate) fields: Vec<String>,
+}
+
+impl EventKind {
+    /// Events that say no more than that they are there.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Each is of one of these types.
+    #[must_use]
+    pub fn types(mut self, types: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.types.extend(types.into_iter().map(Into::into));
+        self
+    }
+
+    /// They have these fields; one that says nothing of a field has `null`.
+    #[must_use]
+    pub fn fields(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.fields.extend(fields.into_iter().map(Into::into));
+        self
     }
 }
 

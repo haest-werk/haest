@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Effect, Engine, Inner, RunError, hear::MAX_WAITING};
+use super::{Effect, Engine, Inner, RunError, hear::MAX_WAITING, state::capped};
 use crate::rule::Trigger;
 
 impl Engine {
@@ -18,6 +18,27 @@ impl Engine {
         self.out.inner.push_back(Inner::Dispatch {
             kind: kind.into(),
             payload,
+            chain,
+        });
+        self.finish(now)
+    }
+
+    /// Something happened in the program itself: an event it said it has
+    /// ([`Host::event`](crate::Host::event)), of the type `kind`, with these
+    /// fields. `chain` as for [`dispatch`](Self::dispatch): a rule does not
+    /// hear what its own run led to.
+    pub fn emit(
+        &mut self,
+        now: u64,
+        name: impl Into<String>,
+        kind: impl Into<String>,
+        data: Map<String, Value>,
+        chain: Vec<String>,
+    ) -> Vec<Effect> {
+        self.out.inner.push_back(Inner::Own {
+            name: name.into(),
+            kind: kind.into(),
+            data,
             chain,
         });
         self.finish(now)
@@ -96,8 +117,16 @@ impl Engine {
             let rule = armed.rule.clone();
             for (at, _) in (rule.on.triggers.iter().enumerate()).filter(|(_, t)| inner.wakes(t)) {
                 let mut event = armed.event(now, at, inner.chain().to_vec());
-                let fields = inner.fields().into_iter();
-                (event.data).extend(fields.map(|(name, value)| (name.to_string(), value)));
+                for (name, value) in inner.fields() {
+                    // One nobody said of beforehand is left out.
+                    if let Some(field) = event.data.get_mut(name) {
+                        *field = match value {
+                            Value::String(text) => capped(&text).into(),
+                            other => other,
+                        };
+                    }
+                }
+                armed.stirred(now);
                 armed.hear(now, &self.data, event, &mut self.out);
             }
         }
@@ -107,7 +136,9 @@ impl Engine {
 impl Inner {
     fn chain(&self) -> &[String] {
         match self {
-            Self::Dispatch { chain, .. } | Self::Run { chain, .. } => chain,
+            Self::Dispatch { chain, .. } | Self::Own { chain, .. } | Self::Run { chain, .. } => {
+                chain
+            }
         }
     }
 
@@ -115,6 +146,9 @@ impl Inner {
         match (self, trigger) {
             (Self::Dispatch { kind, .. }, Trigger::RepositoryDispatch { types }) => {
                 types.is_empty() || types.contains(kind)
+            }
+            (Self::Own { name, kind, .. }, Trigger::Own(own)) => {
+                own.name == *name && (own.types.is_empty() || own.types.contains(kind))
             }
             (
                 Self::Run {
@@ -132,11 +166,15 @@ impl Inner {
         }
     }
 
-    fn fields(&self) -> Vec<(&'static str, Value)> {
+    fn fields(&self) -> Vec<(&str, Value)> {
         match self {
             Self::Dispatch { kind, payload, .. } => {
                 vec![("type", json!(kind)), ("client_payload", payload.clone())]
             }
+            Self::Own { kind, data, .. } => (data.iter())
+                .map(|(name, value)| (name.as_str(), value.clone()))
+                .chain([("type", json!(kind))])
+                .collect(),
             Self::Run {
                 rule, conclusion, ..
             } => vec![

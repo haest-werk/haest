@@ -256,6 +256,18 @@ impl<P: Program> Runner<P> {
             .with(|engine, now| engine.dispatch(now, kind, payload, chain));
     }
 
+    /// Tell the rules of an event of the program's own ([`Engine::emit`]).
+    pub fn emit(
+        &self,
+        name: impl Into<String>,
+        kind: impl Into<String>,
+        data: Map<String, Value>,
+        chain: Vec<String>,
+    ) {
+        self.inner()
+            .with(|engine, now| engine.emit(now, name, kind, data, chain));
+    }
+
     /// The rules, by name.
     pub fn rules(&self) -> Vec<Rule> {
         held(&self.inner().engine).rules().cloned().collect()

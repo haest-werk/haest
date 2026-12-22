@@ -100,6 +100,7 @@ impl Engine {
         if let Some(armed) = source.owner(&mut self.rules) {
             let at = source.trigger;
             armed.live[at].failures = 0;
+            armed.stirred(now);
             let rule = armed.rule.clone();
             if let Trigger::File(trigger) = &rule.on.triggers[at] {
                 let FileTrigger { types, own, .. } = &**trigger;

@@ -14,7 +14,7 @@ const STEP: [&str; 3] = ["outcome", "conclusion", "outputs"];
 #[derive(Debug, Clone, Default)]
 pub(super) struct Scope<'a> {
     /// The fields `event` and `prev` can have, from the rule's triggers.
-    pub(super) event: Vec<&'static str>,
+    pub(super) event: Vec<&'a str>,
     /// `item`, with `poll.each`.
     pub(super) item: bool,
     /// What a run by hand is asked for.

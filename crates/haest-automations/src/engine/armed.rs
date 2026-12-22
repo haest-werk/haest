@@ -104,6 +104,16 @@ impl Armed {
         self.dirty = true;
     }
 
+    /// Something came from one of its triggers: what waits for them to be
+    /// quiet waits anew.
+    pub(super) fn stirred(&mut self, now: u64) {
+        for (trigger, live) in self.rule.on.triggers.iter().zip(&mut self.live) {
+            if let Trigger::Quiet { after } = trigger {
+                live.next = (!self.state.stopped).then(|| now.saturating_add(ms(*after)));
+            }
+        }
+    }
+
     /// The first event that waits and may start.
     pub(super) fn first_waiting(&self) -> Option<usize> {
         let paused = self.state.paused;
@@ -150,6 +160,8 @@ impl Armed {
         let dead = (self.rule.on.triggers.iter().zip(&state.sources)).all(|(t, s)| match t {
             Trigger::Schedule(_) => s.next.is_none(),
             Trigger::Command { .. } | Trigger::Job { .. } | Trigger::Process { .. } => s.over,
+            // Quiet of what is over says nothing.
+            Trigger::Quiet { .. } => true,
             _ => false,
         });
         (nothing && dead).then_some(Over::NothingLeft)
@@ -174,7 +186,7 @@ impl Armed {
     }
 
     pub(super) fn event(&self, now: u64, source: usize, chain: Vec<String>) -> Event {
-        let trigger = self.rule.on.triggers[source].kind().name();
+        let trigger = self.rule.on.triggers[source].name();
         Event {
             at: now,
             source,

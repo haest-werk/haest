@@ -644,3 +644,51 @@ fn what_is_watched_is_checked_when_the_rule_is_read() {
         assert!(what.contains(says), "{bad}: {what}");
     }
 }
+
+#[test]
+fn quiet_needs_something_that_can_be_quiet() {
+    assert!(matches!(
+        wrong_on("on: { quiet: 5m }"),
+        ProblemKind::Expected { .. }
+    ));
+    assert!(matches!(
+        wrong_on("on: { quiet: 0s, poll: { run: a, every: 1m } }"),
+        ProblemKind::Expected { .. }
+    ));
+    rule(
+        "name: x\non: { quiet: 5m, poll: { run: a, every: 1m } }\nif: event.trigger == 'quiet' && event.seconds > 1\nsteps:\n  - run: a\n",
+    );
+}
+
+#[test]
+fn an_event_of_the_programs_own_is_checked_as_the_others_are() {
+    use crate::EventKind;
+    let order = EventKind::new().types(["paid", "sent"]).fields(["total"]);
+    let host = host().event("order", order);
+    let read = |on: &str, when: &str| {
+        let yaml = format!("name: x\non: {on}\nif: {when}\nsteps:\n  - run: a\n");
+        Rule::from_yaml(&yaml, &host)
+    };
+    read("order", "event.total > 1 && event.type == 'paid'").unwrap();
+    read(
+        "{ order: { types: [paid, sent] } }",
+        "event.trigger == 'order'",
+    )
+    .unwrap();
+    for (on, when, says) in [
+        ("{ order: { types: payed } }", "true", "paid"),
+        ("{ order: { kinds: paid } }", "true", "kinds"),
+        ("ordre", "true", "order"),
+        ("order", "event.sum > 1", "total"),
+        // Another trigger's field.
+        ("order", "event.line == 'a'", "total"),
+    ] {
+        let error = read(on, when).unwrap_err().to_string();
+        assert!(error.contains(says), "{on} / {when}: {error}");
+    }
+    let unknown = format!(
+        "{}",
+        Rule::from_yaml("name: x\non: order\nsteps:\n  - run: a\n", &Host::new()).unwrap_err()
+    );
+    assert!(unknown.contains("order"), "{unknown}");
+}

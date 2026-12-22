@@ -31,7 +31,7 @@ pub use engine::{
     SourceId, Status, StepEnd, StepRef, What, Work,
 };
 #[cfg(feature = "rules")]
-pub use host::{Host, StepKind};
+pub use host::{EventKind, Host, StepKind};
 #[cfg(feature = "rules")]
 pub use problem::{Problem, ProblemKind, RuleError};
 #[cfg(feature = "rules")]

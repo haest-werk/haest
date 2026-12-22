@@ -21,6 +21,8 @@ pub(super) struct Reader<'h> {
     /// What the rule names under `on`, with those that are wrong: what is
     /// wrong with one is said there, not at each use of its fields.
     pub(super) triggers: Vec<TriggerKind>,
+    /// The fields of the program's own events it names.
+    pub(super) own_fields: Vec<String>,
     /// One of them is a poll with `each`.
     pub(super) each: bool,
     /// The names of the `inputs` it takes.
@@ -84,6 +86,7 @@ impl<'h> Reader<'h> {
             host,
             problems: Vec::new(),
             triggers: Vec::new(),
+            own_fields: Vec::new(),
             each: false,
             inputs: Vec::new(),
             expressions: 0,

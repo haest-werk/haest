@@ -21,6 +21,7 @@ impl Engine {
     pub fn heard(&mut self, now: u64, source: &SourceId, line: &str) -> Vec<Effect> {
         if let Some(armed) = source.owner(&mut self.rules) {
             armed.live[source.trigger].failures = 0;
+            armed.stirred(now);
             if armed.hears_lines(source.trigger) {
                 let mut event = armed.event(now, source.trigger, Vec::new());
                 event.data.insert("type".into(), "line".into());
@@ -144,6 +145,32 @@ impl Engine {
             armed.live[at].busy = true;
             armed.live[at].token = self.token;
             self.out.then.push(effect);
+        }
+    }
+
+    /// Say that nothing came from a rule's triggers for as long as it asked,
+    /// once until something does.
+    pub(super) fn went_quiet(&mut self, now: u64, name: &str) {
+        let Some(armed) = self.rules.get_mut(name).filter(|armed| !armed.state.paused) else {
+            return;
+        };
+        for (at, trigger) in armed.rule.clone().on.triggers.iter().enumerate() {
+            let Trigger::Quiet { after } = trigger else {
+                continue;
+            };
+            let Some(due) = armed.live[at].next.filter(|next| *next <= now) else {
+                continue;
+            };
+            // The machine slept, and what would have said something with it.
+            if now - due > MINUTE {
+                armed.stirred(now);
+                return;
+            }
+            armed.live[at].next = None;
+            let mut event = armed.event(now, at, Vec::new());
+            let length = ms(*after) + (now - due);
+            event.data.insert("seconds".into(), (length / 1000).into());
+            armed.hear(now, &self.data, event, &mut self.out);
         }
     }
 

@@ -268,8 +268,10 @@ impl Reader<'_> {
 
         let host = self.host;
         let (each, inputs) = (self.each, self.inputs.clone());
+        let own = self.own_fields.clone();
+        let event = event_fields(&self.triggers).into_iter();
         let mut scope = Scope {
-            event: event_fields(&self.triggers),
+            event: event.chain(own.iter().map(String::as_str)).collect(),
             item: each,
             inputs: inputs.iter().map(String::as_str).collect(),
             host: host.data_names().collect(),
@@ -279,8 +281,9 @@ impl Reader<'_> {
             .filter_map(|at| self.condition(&at, &scope))
             .collect();
         let others = (self.triggers.iter()).filter(|kind| **kind != TriggerKind::Poll);
-        let others: Vec<_> = others.flat_map(|kind| kind.fields()).collect();
-        (scope.event).retain(|f| !each || !ANSWER.contains(f) || others.contains(&f));
+        let others = others.flat_map(|kind| kind.fields()).copied();
+        let others: Vec<_> = others.chain(own.iter().map(String::as_str)).collect();
+        (scope.event).retain(|f| !each || !ANSWER.contains(f) || others.contains(f));
         let env = self.env(&fields, &scope);
         let mut steps = Steps::new(scope, &shell, &env);
         if let Some(at) = self.needed(&fields, "steps") {

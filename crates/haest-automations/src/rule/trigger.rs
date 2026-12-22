@@ -31,10 +31,12 @@ pub enum TriggerKind {
     WorkflowDispatch,
     /// `workflow_run`: another rule's run.
     WorkflowRun,
+    /// `quiet`: nothing came from the rule's other triggers for this long.
+    Quiet,
 }
 
 impl TriggerKind {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Schedule,
         Self::Poll,
         Self::Command,
@@ -45,6 +47,7 @@ impl TriggerKind {
         Self::RepositoryDispatch,
         Self::WorkflowDispatch,
         Self::WorkflowRun,
+        Self::Quiet,
     ];
 
     /// Its name under `on`.
@@ -60,6 +63,7 @@ impl TriggerKind {
             Self::RepositoryDispatch => "repository_dispatch",
             Self::WorkflowDispatch => "workflow_dispatch",
             Self::WorkflowRun => "workflow_run",
+            Self::Quiet => "quiet",
         }
     }
 
@@ -75,6 +79,7 @@ impl TriggerKind {
             Self::RepositoryDispatch => &["type", "client_payload"],
             Self::WorkflowDispatch => &["inputs"],
             Self::WorkflowRun => &["type", "workflow", "conclusion"],
+            Self::Quiet => &["seconds"],
         }
     }
 }
@@ -100,6 +105,18 @@ pub(crate) enum Trigger {
     RepositoryDispatch { types: Vec<String> },
     WorkflowDispatch { inputs: Vec<Input> },
     WorkflowRun { rules: Vec<String>, types: RunTypes },
+    Quiet { after: Duration },
+    Own(OwnTrigger),
+}
+
+/// An event of the program's own ([`EventKind`](crate::EventKind)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnTrigger {
+    pub(crate) name: String,
+    /// None: every type.
+    pub(crate) types: Vec<String>,
+    /// All it may say.
+    pub(crate) fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,12 +255,33 @@ impl Trigger {
             Self::Schedule(_)
             | Self::RepositoryDispatch { .. }
             | Self::WorkflowDispatch { .. }
-            | Self::WorkflowRun { .. } => false,
+            | Self::WorkflowRun { .. }
+            | Self::Quiet { .. }
+            | Self::Own(_) => false,
         }
     }
 
-    pub(crate) fn kind(&self) -> TriggerKind {
+    /// Its name under `on`.
+    pub(crate) fn name(&self) -> &str {
         match self {
+            Self::Own(own) => &own.name,
+            _ => self.kind().map_or("", TriggerKind::name),
+        }
+    }
+
+    /// The fields its events have, besides those of [`EVERY_EVENT`].
+    pub(crate) fn fields(&self) -> Vec<&str> {
+        match self {
+            Self::Own(own) => (own.fields.iter().map(String::as_str))
+                .chain(["type"])
+                .collect(),
+            _ => self.kind().map_or(&[][..], TriggerKind::fields).to_vec(),
+        }
+    }
+
+    /// None for one of the program's own.
+    fn kind(&self) -> Option<TriggerKind> {
+        Some(match self {
             Self::Schedule(_) => TriggerKind::Schedule,
             Self::Poll(_) => TriggerKind::Poll,
             Self::Command { .. } => TriggerKind::Command,
@@ -254,7 +292,9 @@ impl Trigger {
             Self::RepositoryDispatch { .. } => TriggerKind::RepositoryDispatch,
             Self::WorkflowDispatch { .. } => TriggerKind::WorkflowDispatch,
             Self::WorkflowRun { .. } => TriggerKind::WorkflowRun,
-        }
+            Self::Quiet { .. } => TriggerKind::Quiet,
+            Self::Own(_) => return None,
+        })
     }
 }
 

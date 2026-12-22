@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use super::trigger::{
-    EVERY_EVENT, Each, Fire, Heard, Input, InputKind, On, Poll, RunTypes, Schedule, Script, Stop,
-    Trigger, TriggerKind,
+    EVERY_EVENT, Each, Fire, Heard, Input, InputKind, On, OwnTrigger, Poll, RunTypes, Schedule,
+    Script, Stop, Trigger, TriggerKind,
 };
 use super::{
     reader::{At, Fields, Reader},
     scope::Scope,
 };
-use crate::{Cron, Zone, problem::ProblemKind, yaml::Value};
+use crate::{Cron, EventKind, Host, Zone, problem::ProblemKind, yaml::Value};
 
 /// The keys of `on` beside the triggers.
 const LIMITS: [&str; 4] = ["cooldown", "settle", "settle-max", "stop-after"];
@@ -29,6 +29,9 @@ impl Reader<'_> {
         if on.triggers.is_empty() && self.problems.len() == before {
             self.expected::<()>(at, "at least one trigger, as `schedule` or `poll`");
         }
+        if !on.triggers.is_empty() && on.triggers.iter().all(is_quiet) {
+            self.expected::<()>(at, "another trigger beside `quiet`: the one that is quiet");
+        }
         on
     }
 
@@ -42,9 +45,8 @@ impl Reader<'_> {
             }
             return on;
         }
-        let known: Vec<_> = (TriggerKind::ALL.iter().map(|k| k.name()))
-            .chain(LIMITS)
-            .collect();
+        let host = self.host;
+        let known: Vec<_> = trigger_names(host).chain(LIMITS).collect();
         let Some(fields) = self.map(at, &known) else {
             return on;
         };
@@ -97,11 +99,27 @@ impl Reader<'_> {
         shell: &Script,
         found: &mut Vec<Trigger>,
     ) {
+        let host = self.host;
+        let nothing = crate::yaml::Node {
+            line: at.node.line,
+            value: Value::Empty,
+        };
+        let with = with.cloned();
+        let named_alone = with.is_none();
+        let with = with.unwrap_or(At {
+            node: &nothing,
+            place: at.place.clone(),
+        });
         let Some(kind) = TriggerKind::ALL.into_iter().find(|k| k.name() == name) else {
+            if let Some(kind) = host.events().get(name) {
+                self.own_fields.extend(kind.fields.iter().cloned());
+                self.own_fields.push("type".into());
+                found.extend(self.own(name, kind, &with));
+                return;
+            }
             // In a map, `only` said so.
-            if with.is_none() {
-                let known = TriggerKind::ALL.iter().map(|k| k.name());
-                let nearest = crate::problem::nearest(name, known);
+            if named_alone {
+                let nearest = crate::problem::nearest(name, trigger_names(host));
                 let key = name.into();
                 self.wrong(at, ProblemKind::UnknownKey { key, nearest });
             }
@@ -112,14 +130,6 @@ impl Reader<'_> {
             let trigger = name.into();
             return self.wrong(at, ProblemKind::NotHeard { trigger });
         }
-        let nothing = crate::yaml::Node {
-            line: at.node.line,
-            value: Value::Empty,
-        };
-        let with = with.cloned().unwrap_or(At {
-            node: &nothing,
-            place: at.place.clone(),
-        });
         match kind {
             TriggerKind::Schedule => {
                 found.extend((with.items().iter()).filter_map(|one| self.schedule(one)));
@@ -140,7 +150,24 @@ impl Reader<'_> {
             }
             TriggerKind::WorkflowDispatch => found.extend(self.by_hand(&with)),
             TriggerKind::WorkflowRun => found.extend(self.rule_run(&with)),
+            TriggerKind::Quiet => {
+                let after = self.at_least_a_second(&with);
+                found.extend(after.map(|after| Trigger::Quiet { after }));
+            }
         }
+    }
+
+    fn own(&mut self, name: &str, kind: &EventKind, at: &At<'_>) -> Option<Trigger> {
+        let fields = self.map(at, &["types"])?;
+        let choices: Vec<_> = kind.types.iter().map(|t| (t.as_str(), t)).collect();
+        let named = fields.get("types").map_or_else(Vec::new, |at| at.items());
+        let types = (named.iter()).map(|item| self.one_of(item, &choices).cloned());
+        let types = types.collect::<Option<_>>()?;
+        Some(Trigger::Own(OwnTrigger {
+            name: name.to_string(),
+            types,
+            fields: kind.fields.clone(),
+        }))
     }
 
     fn schedule(&mut self, at: &At<'_>) -> Option<Trigger> {
@@ -406,6 +433,14 @@ impl Reader<'_> {
             kind,
         })
     }
+}
+
+fn trigger_names(host: &Host) -> impl Iterator<Item = &str> {
+    (TriggerKind::ALL.iter().map(|k| k.name())).chain(host.events().keys().map(String::as_str))
+}
+
+fn is_quiet(trigger: &Trigger) -> bool {
+    matches!(trigger, Trigger::Quiet { .. })
 }
 
 /// The fields an event of any of `kinds` can have.

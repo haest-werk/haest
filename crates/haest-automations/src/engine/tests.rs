@@ -6,11 +6,12 @@ mod properties;
 mod restarts;
 mod runs;
 mod sources;
+mod told;
 
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{Change, ChangeKind, StepKind};
+use crate::{Change, ChangeKind, EventKind, StepKind};
 
 /// 2027-01-15 08:00 UTC.
 const T0: u64 = 1_800_000_000_000;
@@ -24,6 +25,10 @@ fn host() -> Host {
         .step("again", StepKind::new().repeatable())
         .step("prompt", StepKind::new().needs("prompt").ends_job().costs())
         .hears(crate::TriggerKind::Job)
+        .event(
+            "order",
+            EventKind::new().types(["paid", "sent"]).fields(["total"]),
+        )
         .data("session")
 }
 
