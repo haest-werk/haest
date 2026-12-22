@@ -17,18 +17,18 @@ const T0: u64 = 1_800_000_000_000;
 const MINUTE: u64 = 60_000;
 
 /// Every cap in force, as the ledger and the loop read them.
-fn caps(rt: &Runtime<Arc<Recorded>>) -> (ConversationCaps, TurnCaps) {
+fn caps(rt: &Runtime<Recorded>) -> (ConversationCaps, TurnCaps) {
     let shared = rt.agent().deps().shared();
     let turn = shared.turn_caps().turn_caps(rt.agent().model_spec());
     (shared.ledger().unwrap().caps(), turn.unwrap())
 }
 
-async fn run(rt: &mut Runtime<Arc<Recorded>>, line: &str) {
+async fn run(rt: &mut Runtime<Recorded>, line: &str) {
     let outcome = rt.slash(line, &CancellationToken::new()).await;
     assert_eq!(outcome, Slash::Done, "{line}");
 }
 
-async fn runtime() -> Runtime<Arc<Recorded>> {
+async fn runtime() -> Runtime<Recorded> {
     let mut rt = keyed(&Arc::new(MemFs::new()), Resume::New).await;
     run(&mut rt, "/spend 10 tokens 1000 turn 2 steps 7").await;
     rt
