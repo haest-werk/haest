@@ -44,9 +44,12 @@ fn the_pane_draws_what_ran_before_each_row_from_its_start() {
     pty.type_keys("\x1b[3;1R");
     prompt_after(&pty, "the second answer");
     let screen = pty.screen();
-    let bare = screen
-        .match_indices('\n')
-        .find(|(at, _)| !screen[..*at].ends_with('\r'));
+    // One right after a move to a row's start scrolls a region of the
+    // screen: the drawing's own, and no row's end.
+    let bare = screen.match_indices('\n').find(|(at, _)| {
+        let before = &screen[..*at];
+        !before.ends_with('\r') && !before.ends_with(";1H")
+    });
     assert!(
         bare.is_none(),
         "a row ends in a bare line feed:\n{screen:?}"
