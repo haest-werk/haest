@@ -140,7 +140,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn take(&mut self, event: Event, mark: Marker, source: &Source) -> Result<(), YamlError> {
+    fn take(&mut self, event: Event, mark: Marker, source: &Source<'_>) -> Result<(), YamlError> {
         let line = mark.line();
         match event {
             Event::DocumentStart => {
@@ -207,7 +207,7 @@ fn scalar(
     text: String,
     style: TScalarStyle,
     mark: Marker,
-    source: &Source,
+    source: &Source<'_>,
 ) -> Result<Value, YamlError> {
     let quoted = matches!(
         style,

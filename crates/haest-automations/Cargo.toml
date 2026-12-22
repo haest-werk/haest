@@ -19,9 +19,8 @@ workspace = true
 # Events only: src/yaml.rs reads the raw text, never the crate's loaded values.
 yaml-rust2 = { version = "0.13", default-features = false }
 serde_json = { workspace = true }
-# The conditions (src/condition.rs). No default features: no `chrono`
-# timestamps, no regex cache beyond what the standard functions need.
-cel = "0.16.1"
+# The conditions (src/condition.rs), without the default `ext_encoders`.
+cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"] }
 thiserror = { workspace = true }
 
 [package.metadata.docs.rs]
