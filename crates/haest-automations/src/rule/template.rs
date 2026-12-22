@@ -2,14 +2,15 @@
 //! value. An expression is a whole value and its result stays data: nothing
 //! is ever pasted into a text, so nothing in an event can break out of one.
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 
 use super::{
     reader::{At, Reader},
     scope::Scope,
 };
 use crate::{
-    Condition, ConditionError, JobStatus,
+    ConditionError,
+    condition::{Condition, Data},
     problem::ProblemKind,
     yaml::{Value, plain_json},
 };
@@ -24,19 +25,15 @@ pub(crate) enum Template {
 
 impl Template {
     /// Its value over `data`.
-    pub(crate) fn fill(
-        &self,
-        data: &Map<String, Json>,
-        status: JobStatus,
-    ) -> Result<Json, ConditionError> {
+    pub(crate) fn fill(&self, data: &Data<'_>) -> Result<Json, ConditionError> {
         Ok(match self {
             Self::Plain(value) => value.clone(),
-            Self::Expression(expression) => expression.value(data, status)?,
+            Self::Expression(expression) => expression.value(data)?,
             Self::List(items) => (items.iter())
-                .map(|item| item.fill(data, status))
+                .map(|item| item.fill(data))
                 .collect::<Result<_, _>>()?,
             Self::Map(entries) => (entries.iter())
-                .map(|(name, value)| Ok((name.clone(), value.fill(data, status)?)))
+                .map(|(name, value)| Ok((name.clone(), value.fill(data)?)))
                 .collect::<Result<_, ConditionError>>()?,
         })
     }
@@ -50,8 +47,9 @@ impl Reader<'_> {
                 self.wrong(at, ProblemKind::CutByComment);
                 None
             }
-            Value::Text(text) if text.contains("${{") => self.filled(at, text, scope),
-            Value::Quoted(text) if text.contains("${{") => self.filled(at, text, scope),
+            Value::Text(text) | Value::Quoted(text) if text.contains("${{") => {
+                self.filled(at, text, scope)
+            }
             Value::Text(text) => Some(Template::Plain(plain_json(text))),
             Value::Quoted(text) => Some(Template::Plain(text.as_str().into())),
             Value::List(_) => {

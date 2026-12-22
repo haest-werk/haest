@@ -3,11 +3,7 @@
 
 use std::fmt::Write as _;
 
-use super::{Entry, Node, Value};
-
-/// The longest name of a map's entry. YAML takes 1024 characters, and an
-/// escaped one is up to 10 times as long as its text.
-const MAX_KEY: usize = 100;
+use super::{Entry, MAX_DEPTH, MAX_KEY, Node, Value};
 
 impl Node {
     /// This tree as YAML.
@@ -19,38 +15,44 @@ impl Node {
 
     /// `json` as a tree. A `null` in a map is an entry left out, except in
     /// the data under a step's `with` and for `wait-all`, which takes
-    /// nothing. None when an entry's name is too long to write.
-    pub(crate) fn from_json(json: &serde_json::Value) -> Option<Self> {
-        node(json, false)
+    /// nothing. An `Err` is what it must be instead.
+    pub(crate) fn from_json(json: &serde_json::Value) -> Result<Self, String> {
+        node(json, false, 0)
     }
 }
 
-fn node(json: &serde_json::Value, data: bool) -> Option<Node> {
+fn node(json: &serde_json::Value, data: bool, depth: usize) -> Result<Node, String> {
     use serde_json::Value as Json;
+    if depth > MAX_DEPTH {
+        return Err(format!("nested {MAX_DEPTH} levels deep at most"));
+    }
     let value = match json {
         Json::Null | Json::Bool(_) | Json::Number(_) => Value::Text(json.to_string()),
         Json::String(text) => Value::Quoted(text.clone()),
         Json::Array(items) => {
-            Value::List((items.iter().map(|i| node(i, data))).collect::<Option<_>>()?)
+            let items = items.iter().map(|item| node(item, data, depth + 1));
+            Value::List(items.collect::<Result<_, _>>()?)
         }
         Json::Object(map) => Value::Map(
             (map.iter())
                 .filter(|(name, value)| data || !value.is_null() || *name == "wait-all")
-                .map(|(name, value)| entry(name, value, data))
-                .collect::<Option<_>>()?,
+                .map(|(name, value)| entry(name, value, data, depth + 1))
+                .collect::<Result<_, _>>()?,
         ),
     };
-    Some(Node { line: 0, value })
+    Ok(Node { line: 0, value })
 }
 
-fn entry(name: &str, value: &serde_json::Value, data: bool) -> Option<Entry> {
+fn entry(name: &str, value: &serde_json::Value, data: bool, depth: usize) -> Result<Entry, String> {
     if name.chars().count() > MAX_KEY {
-        return None;
+        return Err(format!(
+            "a map whose keys have {MAX_KEY} characters at most"
+        ));
     }
-    Some(Entry {
+    Ok(Entry {
         key: name.to_string(),
         line: 0,
-        value: node(value, data || name == "with")?,
+        value: node(value, data || name == "with", depth)?,
     })
 }
 

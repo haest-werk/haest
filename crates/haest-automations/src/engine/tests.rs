@@ -37,7 +37,7 @@ struct World {
     now: u64,
     polls: Vec<SourceId>,
     listening: Vec<SourceId>,
-    steps: Vec<(StepRef, Work)>,
+    steps: Vec<(StepRef, (Work, Value))>,
     cancelled: Vec<StepRef>,
     notices: Vec<Notice>,
     over: Vec<(String, Over)>,
@@ -69,19 +69,21 @@ impl World {
             match effect {
                 Effect::Record(_) => {}
                 Effect::Save(saved) => {
-                    self.saved.insert(saved.name().to_string(), *saved);
+                    self.saved.insert(saved.name().to_string(), saved);
                 }
                 Effect::Poll { source, .. } => self.polls.push(source),
                 Effect::Listen { source, .. } | Effect::Follow { source, .. } => {
                     self.listening.push(source);
                 }
                 Effect::Unlisten { source } => self.listening.retain(|s| *s != source),
-                Effect::Start { step, work, .. } => {
+                Effect::Start {
+                    step, work, input, ..
+                } => {
                     let kept = &self.saved[step.rule()];
                     let run = kept.state.running.iter().find(|r| r.id == step.run());
                     let state = &run.expect("a run is saved before it starts").steps[step.step()];
                     assert!(state.is_running(), "{state:?}");
-                    self.steps.push((step, work));
+                    self.steps.push((step, (work, input)));
                 }
                 Effect::Cancel { step } => self.cancelled.push(step),
                 Effect::Tell { notice, .. } => self.notices.push(notice),
@@ -159,8 +161,8 @@ impl World {
     /// The commands that run.
     fn going(&self) -> Vec<String> {
         (self.steps.iter())
-            .map(|(_, work)| match work {
-                Work::Run { shell, .. } => shell.run.clone(),
+            .map(|(_, (work, _))| match work {
+                Work::Run { script, .. } => script.run.clone(),
                 Work::Uses { kind, .. } => kind.clone(),
             })
             .collect()
@@ -187,10 +189,7 @@ impl World {
     }
 }
 
-/// What a command got as its input.
-fn input(work: &Work) -> &Value {
-    match work {
-        Work::Run { input, .. } => input,
-        Work::Uses { .. } => panic!("no command: {work:?}"),
-    }
+/// What a step may read.
+fn input(step: &(Work, Value)) -> &Value {
+    &step.1
 }

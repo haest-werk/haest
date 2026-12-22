@@ -17,6 +17,8 @@ pub(super) struct Scope<'a> {
     pub(super) event: Vec<&'static str>,
     /// `item`, with `poll.each`.
     pub(super) item: bool,
+    /// What a run by hand is asked for.
+    pub(super) inputs: Vec<&'a str>,
     /// The names of the host's own data.
     pub(super) host: Vec<&'a str>,
     /// The steps before this one, None outside a step.
@@ -29,17 +31,9 @@ pub(super) struct Before {
     pub(super) id: String,
     /// Where it is among the rule's steps.
     pub(super) at: usize,
-    pub(super) state: State,
-}
-
-/// Whether a step's result is there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum State {
-    Ended,
-    /// It runs in the background, and no `wait` for it came yet.
-    Open,
-    /// The same, and it was told to stop.
-    Cancelled,
+    /// Whether its result is there: it does not run in the background, or a
+    /// `wait` for it came.
+    pub(super) ended: bool,
 }
 
 impl Scope<'_> {
@@ -57,6 +51,7 @@ impl Scope<'_> {
         match (path[0].as_str(), field) {
             (name @ ("event" | "prev"), Some(field)) => has(name, field, &self.event),
             ("rule", Some(field)) => has("rule", field, &RULE),
+            ("inputs", Some(field)) => has("inputs", field, &self.inputs),
             ("steps", field) => self.step(field, path.get(2).map(String::as_str)),
             _ => Ok(()),
         }
@@ -65,12 +60,10 @@ impl Scope<'_> {
     fn step(&self, id: Option<&str>, field: Option<&str>) -> Result<(), ProblemKind> {
         let id = id.ok_or(ProblemKind::WhichStep)?;
         let known = (self.steps.into_iter().flatten()).find(|s| s.id == id);
-        match known.map(|s| s.state) {
+        match known.map(|s| s.ended) {
             None => Err(ProblemKind::NoSuchStep { id: id.into() }),
-            Some(State::Open | State::Cancelled) => {
-                Err(ProblemKind::NotWaitedFor { id: id.into() })
-            }
-            Some(State::Ended) => field.map_or(Ok(()), |f| has(&format!("steps.{id}"), f, &STEP)),
+            Some(false) => Err(ProblemKind::NotWaitedFor { id: id.into() }),
+            Some(true) => field.map_or(Ok(()), |f| has(&format!("steps.{id}"), f, &STEP)),
         }
     }
 }

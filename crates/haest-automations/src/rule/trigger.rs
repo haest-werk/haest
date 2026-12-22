@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::{Condition, Cron, Zone};
+use crate::{Cron, Zone, condition::Condition};
 
 /// What wakes a rule, by its name under `on`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +61,10 @@ impl TriggerKind {
     }
 }
 
+/// The fields of a poll's answer that an item's event leaves out once its
+/// conditions were asked: a hundred items would carry the whole answer each.
+pub(crate) const ANSWER: [&str; 2] = ["text", "json"];
+
 /// The fields every event has: its trigger's name, when it came, how many
 /// it stands for when several were made one, and those others.
 pub(crate) const EVERY_EVENT: [&str; 4] = ["trigger", "at", "count", "earlier"];
@@ -70,7 +74,7 @@ pub(crate) const EVERY_EVENT: [&str; 4] = ["trigger", "at", "count", "earlier"];
 pub(crate) enum Trigger {
     Schedule(Schedule),
     Poll(Box<Poll>),
-    Command { command: Shell, heard: Heard },
+    Command { command: Script, heard: Heard },
     Job { id: String, heard: Heard },
     RepositoryDispatch { types: Vec<String> },
     WorkflowDispatch { inputs: Vec<Input> },
@@ -87,7 +91,7 @@ pub(crate) enum Schedule {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Poll {
-    pub(crate) command: Shell,
+    pub(crate) command: Script,
     pub(crate) every: Duration,
     pub(crate) fire: Fire,
     /// How long the conditions must hold first (`for`).
@@ -145,10 +149,10 @@ pub(crate) enum InputKind {
     Choice(Vec<String>),
 }
 
-/// A command and where it runs.
+/// A command, and how and where it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub struct Shell {
+pub struct Script {
     /// The command.
     pub run: String,
     /// The shell to run it in, when the rule names one.

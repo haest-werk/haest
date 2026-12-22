@@ -76,8 +76,8 @@ fn it_holds_whatever_happens() {
                     }
                     let kept: Vec<_> = world.saved.values().map(|s| s.state.clone()).collect();
                     for (now, kept) in before.iter().zip(&kept) {
-                        // `last` and `digest` change with each answer, and
-                        // are kept with the next thing that matters.
+                        // `last` has the time of an answer that says what the
+                        // one before said, too.
                         assert_eq!(now.running.len(), kept.running.len());
                         assert_eq!(
                             (&now.waiting, &now.settling),
@@ -86,6 +86,7 @@ fn it_holds_whatever_happens() {
                         assert_eq!((&now.fired, now.runs), (&kept.fired, kept.runs));
                         for (now, kept) in now.sources.iter().zip(&kept.sources) {
                             assert_eq!((now.level, now.since), (kept.level, kept.since));
+                            assert_eq!(now.digest, kept.digest);
                             assert_eq!(now.next, kept.next);
                         }
                     }

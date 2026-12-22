@@ -125,10 +125,10 @@ fn a_run_by_hand_takes_its_inputs_and_asks_no_condition() {
         Err(RunError::UnknownInput { .. })
     ));
     let effects = run(json!({ "n": "4" })).unwrap();
-    let Some(Effect::Start { work, .. }) = effects.last() else {
+    let Some(Effect::Start { input, .. }) = effects.last() else {
         panic!("{effects:?}")
     };
-    assert_eq!(input(work)["inputs"], json!({ "n": 4, "dry": true }));
+    assert_eq!(input["inputs"], json!({ "n": 4, "dry": true }));
     assert!(matches!(
         engine.run(T0, "y", &Map::new()),
         Err(RunError::NoRule { .. })

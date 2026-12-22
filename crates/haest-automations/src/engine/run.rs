@@ -7,7 +7,8 @@ use super::{
     state::{Run, StepState},
 };
 use crate::{
-    Condition, ConditionError, JobStatus, Rule,
+    ConditionError, Rule,
+    condition::{Clock, Condition, Data, JobStatus},
     rule::{Action, Step, Template, Then},
 };
 
@@ -23,7 +24,7 @@ enum Turn {
     Stay,
     /// Go on with the next one.
     On,
-    Start(Work),
+    Start(Work, Value),
     End(Outcome, Option<String>),
 }
 
@@ -53,73 +54,77 @@ impl Engine {
     /// Start the runs of events whose turn it is: one for each group that
     /// has none going, the oldest event first.
     pub(super) fn start_waiting(&mut self, now: u64) {
-        while let Some(name) = self.next_in_line() {
-            let armed = self.rules.get_mut(&name).expect("it was just found");
-            let event = armed.state.waiting.pop_front().expect("one waits");
-            armed.state.runs += 1;
-            let run = armed.state.runs;
-            let steps = vec![StepState::Waiting; armed.rule.steps.len()];
-            let chain = event.chain.clone();
-            armed.state.running.push(Run {
-                id: run,
-                yaml: None,
-                rule: None,
-                event,
-                at: 0,
-                steps,
-                failed: false,
-                cancelled: false,
-            });
-            armed.dirty = true;
-            armed.note(now, &mut self.out, What::Fired { run });
-            self.out.inner.push_back(Inner::Run {
-                chain: with(chain, &name),
-                rule: name.clone(),
-                conclusion: None,
-            });
-            self.advance(now, &name, run);
+        loop {
+            if let Some((name, at)) = self.next_in_line() {
+                self.begin(now, &name, at);
+            } else if !self.make_way(now) {
+                return;
+            }
         }
-        self.make_way(now);
     }
 
-    fn next_in_line(&self) -> Option<String> {
+    /// The rule that comes next, and which of its events.
+    fn next_in_line(&self) -> Option<(String, usize)> {
         (self.rules.iter())
-            .filter_map(|(name, armed)| Some((armed.state.waiting.front()?.at, name, armed)))
-            .filter(|(_, _, armed)| !self.busy(&armed.rule.concurrency.group))
-            .min_by_key(|(at, name, _)| (*at, *name))
-            .map(|(_, name, _)| name.clone())
+            .filter(|(_, armed)| !self.busy(&armed.rule.concurrency.group))
+            .filter_map(|(name, armed)| {
+                let at = armed.first_waiting()?;
+                Some((armed.state.waiting[at].at, name, at))
+            })
+            .min()
+            .map(|(_, name, at)| (name.clone(), at))
     }
 
     fn busy(&self, group: &str) -> bool {
         (self.rules.values())
-            .any(|a| a.rule.concurrency.group == group && !a.state.running.is_empty())
+            .any(|a| (a.state.running.iter()).any(|run| run.group(&a.rule) == group))
     }
 
-    /// Stop the runs that a waiting one is to take the place of.
-    fn make_way(&mut self, now: u64) {
+    fn begin(&mut self, now: u64, name: &str, at: usize) {
+        let armed = self.rules.get_mut(name).expect("it was just found");
+        let event = armed.state.waiting.remove(at).expect("it was just found");
+        armed.state.runs += 1;
+        let run = armed.state.runs;
+        let chain = with(event.chain.clone(), name);
+        armed.state.running.push(Run {
+            id: run,
+            event,
+            steps: vec![StepState::Waiting; armed.rule.steps.len()],
+            ..Run::default()
+        });
+        armed.dirty = true;
+        armed.note(now, &mut self.out, What::Fired { run });
+        self.out.inner.push_back(Inner::Run {
+            chain,
+            rule: name.to_string(),
+            conclusion: None,
+        });
+        self.advance(now, name, run);
+    }
+
+    /// Stop the runs that a waiting one is to take the place of; whether
+    /// there were any.
+    fn make_way(&mut self, now: u64) -> bool {
         let groups: Vec<_> = (self.rules.values())
-            .filter(|armed| !armed.state.waiting.is_empty())
+            .filter(|armed| armed.first_waiting().is_some())
             .filter(|armed| armed.rule.concurrency.then == Then::Cancel)
             .map(|armed| armed.rule.concurrency.group.clone())
             .collect();
         let mut stopped = Vec::new();
         for (name, armed) in &mut self.rules {
-            if groups.contains(&armed.rule.concurrency.group) {
-                for run in armed.state.running.iter_mut().filter(|run| !run.cancelled) {
+            for run in armed.state.running.iter_mut().filter(|run| !run.cancelled) {
+                if groups.iter().any(|group| group == run.group(&armed.rule)) {
                     run.stop(name, &mut self.out);
                     armed.dirty = true;
                     stopped.push((name.clone(), run.id));
                 }
             }
         }
-        let any = !stopped.is_empty();
-        for (name, run) in stopped {
-            self.advance(now, &name, run);
-        }
         // One with nothing left to stop is over already.
-        if any {
-            self.start_waiting(now);
+        for (name, run) in &stopped {
+            self.advance(now, name, *run);
         }
+        !stopped.is_empty()
     }
 
     /// Say of each event that still waits that it does, once.
@@ -150,7 +155,7 @@ impl Engine {
         }
         for (run, at) in late {
             let armed = self.rules.get_mut(name).expect("it was there");
-            if let Some(run) = armed.state.running.iter_mut().find(|r| r.id == run) {
+            if let Some(run) = armed.run_mut(run) {
                 run.tell_to_stop(name, at, &mut self.out);
             }
             let error = Some("it took longer than its `timeout-minutes`".to_string());
@@ -215,14 +220,13 @@ impl Engine {
             match turn {
                 Turn::Stay => return,
                 Turn::On => {}
-                Turn::Start(work) => self.start(now, name, id, at, work),
+                Turn::Start(work, input) => self.start(now, name, id, at, work, input),
                 Turn::End(outcome, error) => {
                     self.end_step(now, name, id, at, outcome, Map::new(), error);
                 }
             }
             let armed = self.rules.get_mut(name).expect("its run goes on");
-            let run = armed.state.running.iter_mut().find(|run| run.id == id);
-            let run = run.expect("it goes on");
+            let run = armed.run_mut(id).expect("it goes on");
             match &rule.steps[at].action {
                 Action::Wait(on) if !run.steps[at].is_running() => {
                     run.failed |= on.iter().any(|at| run.spoiled_by(&rule, *at));
@@ -242,11 +246,10 @@ impl Engine {
         }
     }
 
-    fn start(&mut self, now: u64, name: &str, id: u64, at: usize, work: Work) {
+    fn start(&mut self, now: u64, name: &str, id: u64, at: usize, work: Work, input: Value) {
         let token = self.token();
         let armed = self.rules.get_mut(name).expect("its run goes on");
-        let run = armed.state.running.iter_mut().find(|run| run.id == id);
-        let run = run.expect("it goes on");
+        let run = armed.run_mut(id).expect("it goes on");
         let chain = with(run.event.chain.clone(), name);
         // The engine's own kind: it is done as soon as it is said.
         if let Work::Uses { kind, with } = &work
@@ -275,7 +278,12 @@ impl Engine {
             step: at,
             token,
         };
-        self.out.then.push(Effect::Start { step, work, chain });
+        self.out.then.push(Effect::Start {
+            step,
+            work,
+            input,
+            chain,
+        });
     }
 
     fn end_run(&mut self, now: u64, name: &str, id: u64, rule: &Rule) {
@@ -362,8 +370,9 @@ impl Run {
             Action::Wait(_) | Action::Cancel(_) => return Turn::On,
             Action::Run { .. } | Action::Uses { .. } => {}
         }
-        let status = self.status();
-        match applies(step.condition.as_ref(), data, status) {
+        let (clock, status) = (Clock::new(), self.status());
+        let asked = Data::new(&clock, data, status);
+        match applies(step.condition.as_ref(), &asked, status) {
             Err(error) => {
                 let error = format!("its `if` could not be read: {error}");
                 return Turn::End(Outcome::Failure, Some(error));
@@ -375,8 +384,16 @@ impl Run {
         if step.background && beside.count() >= MAX_BACKGROUND {
             return Turn::Stay;
         }
-        match work(&step.action, data, status) {
-            Ok(work) => Turn::Start(work),
+        match work(&step.action, &asked) {
+            Ok(work) => Turn::Start(
+                work,
+                json!({
+                    "event": data["event"],
+                    "steps": data["steps"],
+                    "inputs": data["inputs"],
+                    "item": data.get("item"),
+                }),
+            ),
             Err(error) => Turn::End(Outcome::Failure, Some(error.to_string())),
         }
     }
@@ -386,42 +403,32 @@ impl Run {
 /// also needs it to stand well.
 fn applies(
     condition: Option<&Condition>,
-    data: &Map<String, Value>,
+    data: &Data<'_>,
     status: JobStatus,
 ) -> Result<bool, ConditionError> {
     let well = status == JobStatus::Success;
     match condition {
         None => Ok(well),
-        Some(condition) if condition.asks_status() => condition.holds(data, status),
-        Some(condition) => Ok(well && condition.holds(data, status)?),
+        Some(condition) if condition.asks_status() => condition.holds(data),
+        Some(condition) => Ok(well && condition.holds(data)?),
     }
 }
 
-fn work(
-    action: &Action,
-    data: &Map<String, Value>,
-    status: JobStatus,
-) -> Result<Work, ConditionError> {
+fn work(action: &Action, data: &Data<'_>) -> Result<Work, ConditionError> {
     let fill = |entries: &[(String, Template)]| {
         (entries.iter())
-            .map(|(name, value)| Ok((name.clone(), value.fill(data, status)?)))
+            .map(|(name, value)| Ok((name.clone(), value.fill(data)?)))
             .collect::<Result<Map<_, _>, ConditionError>>()
     };
     Ok(match action {
-        Action::Run { shell, env } => Work::Run {
-            shell: shell.clone(),
+        Action::Run { script, env } => Work::Run {
+            script: script.clone(),
             env: (fill(env)?.into_iter())
                 .map(|(name, value)| match value {
                     Value::String(text) => (name, text),
                     other => (name, other.to_string()),
                 })
                 .collect(),
-            input: json!({
-                "event": data["event"],
-                "steps": data["steps"],
-                "inputs": data["inputs"],
-                "item": data.get("item"),
-            }),
         },
         Action::Uses { kind, with, .. } => Work::Uses {
             kind: kind.clone(),

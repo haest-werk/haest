@@ -1,7 +1,7 @@
 //! Polls: when an answer is an event, and what became of the last one.
 
 use std::{
-    collections::VecDeque,
+    collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
 };
 
@@ -13,12 +13,14 @@ use super::{
     state::{Event, capped},
 };
 use crate::{
-    ConditionError, JobStatus,
-    rule::{Each, Fire, Poll, Trigger},
+    ConditionError,
+    condition::{Clock, Data, JobStatus},
+    rule::{ANSWER, Each, Fire, Poll, Trigger},
 };
 
-/// The longest answer to a poll, in bytes.
-const MAX_ANSWER: usize = 1024 * 1024;
+/// The longest answer to a poll, in bytes. It is kept with each event that
+/// waits, and saved.
+const MAX_ANSWER: usize = 256 * 1024;
 
 /// How many seen items are kept, at least.
 const MIN_SEEN: usize = 2000;
@@ -95,7 +97,10 @@ impl Armed {
                 if answer.exit_code != 0 && answer.stdout.trim().is_empty() {
                     // `test -f x` says something by its exit code alone, a
                     // failed `curl -s` does not: the condition tells.
-                    if let Err(error) = self.unmet(now, host, &event) {
+                    let clock = Clock::new();
+                    let data = self.data(now, host, &event);
+                    let data = Data::new(&clock, &data, JobStatus::Success);
+                    if let Err(error) = self.unmet(&data) {
                         self.state.sources[at].digest = before;
                         return Some(format!("exit code {}, and {error}", answer.exit_code));
                     }
@@ -107,6 +112,7 @@ impl Armed {
             self.note(now, out, what);
         }
         self.state.sources[at].last = Some(last);
+        self.dirty |= before != Some(digest);
         None
     }
 
@@ -140,7 +146,7 @@ impl Armed {
                 match (poll.fire, source.level) {
                     (Fire::Rise, true) => Some(What::StillTrue),
                     (Fire::Change, false) => Some(What::Unchanged),
-                    _ if now < *source.since.get_or_insert(now) + ms(poll.hold) => {
+                    _ if now < (source.since.get_or_insert(now)).saturating_add(ms(poll.hold)) => {
                         Some(What::Holding)
                     }
                     _ => {
@@ -172,25 +178,36 @@ impl Armed {
         out: &mut Out,
     ) -> Option<What> {
         let at = event.source;
-        let named = match self.named_items(now, host, &event, each) {
+        if let Err(what) = self.hears_of(&event) {
+            return Some(what);
+        }
+        // Converted once for all of them: there may be thousands.
+        let (clock, data) = (Clock::new(), self.data(now, host, &event));
+        let mut data = Data::new(&clock, &data, JobStatus::Success);
+        let named = match named_items(each, &mut data) {
             Ok(named) => named,
             Err(error) => {
                 let error = error.to_string();
                 return Some(What::ConditionFailed { error });
             }
         };
+        let event = event.without(&ANSWER);
         let keep = MIN_SEEN.max(named.len() * 2);
         let first = self.state.sources[at].seen.is_none();
         let mut seen = self.state.sources[at].seen.take().unwrap_or_default();
-        let (mut learned, mut said, mut fired) = (0, None, false);
+        let mut known: HashSet<String> = seen.iter().cloned().collect();
+        let (mut learned, mut fired) = (0, false);
+        let (mut said, mut unmatched) = (None, None);
         for (name, item) in named {
-            if seen.contains(&name) {
+            if known.contains(&name) {
                 continue;
             }
-            let mut event = event.clone();
-            event.item = Some(item);
-            said = match self.judge(now, host, &event, out) {
-                Err(What::NoMatch { .. }) => continue,
+            data.set("item", &item);
+            said = match self.holds(&data, out) {
+                Err(what @ What::NoMatch { .. }) => {
+                    unmatched = Some(what);
+                    continue;
+                }
                 Err(what) => Some(what),
                 Ok(()) if first && !each.initial => {
                     learned += 1;
@@ -198,13 +215,19 @@ impl Armed {
                 }
                 Ok(()) => {
                     fired = true;
+                    let item = Some(item);
+                    let event = Event {
+                        item,
+                        ..event.clone()
+                    };
                     self.admit(now, event)
                 }
             };
             // Not seen: the next poll brings it again.
-            if !matches!(said, None | Some(What::Settling | What::Merged)) {
+            if said.is_some() {
                 break;
             }
+            known.insert(name.clone());
             seen.push_back(name);
             self.dirty = true;
         }
@@ -214,37 +237,29 @@ impl Armed {
         self.dirty |= first;
         match said {
             None if first && !each.initial => Some(What::Learned { items: learned }),
-            None if !fired => Some(What::NothingNew),
+            None if !fired => unmatched.or(Some(What::NothingNew)),
             said => said,
         }
     }
+}
 
-    /// The items of an answer, each with its name.
-    fn named_items(
-        &self,
-        now: u64,
-        host: &Map<String, Value>,
-        event: &Event,
-        each: &Each,
-    ) -> Result<VecDeque<(String, Value)>, ConditionError> {
-        let mut data = self.data(now, host, event);
-        let list = each.list.value(&data, JobStatus::Success)?;
-        let Value::Array(items) = list else {
-            return Err(ConditionError::Failed {
-                what: "`each` is no list".into(),
-            });
-        };
-        (items.into_iter())
-            .map(|item| {
-                data.insert("item".into(), item.clone());
-                let name = match each.name.value(&data, JobStatus::Success)? {
-                    Value::String(name) => name,
-                    other => other.to_string(),
-                };
-                Ok((name, item))
-            })
-            .collect()
-    }
+/// The items of an answer, each with its name.
+fn named_items(each: &Each, data: &mut Data<'_>) -> Result<Vec<(String, Value)>, ConditionError> {
+    let Value::Array(items) = each.list.value(data)? else {
+        return Err(ConditionError::Failed {
+            what: "`each` is no list".into(),
+        });
+    };
+    (items.into_iter())
+        .map(|item| {
+            data.set("item", &item);
+            let name = match each.name.value(data)? {
+                Value::String(name) => name,
+                other => other.to_string(),
+            };
+            Ok((name, item))
+        })
+        .collect()
 }
 
 /// An answer that says something. `Err` is why it does not.

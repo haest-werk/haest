@@ -10,14 +10,18 @@ mod trigger;
 
 pub(crate) use steps::{Action, Step};
 pub(crate) use template::Template;
-pub(crate) use trigger::{EVERY_EVENT, Each, Fire, Heard, On, Poll, Schedule, Stop, Trigger};
-pub use trigger::{Shell, TriggerKind};
+pub(crate) use trigger::{
+    ANSWER, EVERY_EVENT, Each, Fire, Heard, On, Poll, Schedule, Stop, Trigger,
+};
+pub use trigger::{Script, TriggerKind};
 
 use crate::{
-    Condition, Host, RuleError,
+    Host, RuleError,
+    condition::Condition,
     problem::{Problem, ProblemKind},
     yaml::{self, Node},
 };
+use on::event_fields;
 use reader::{At, Fields, Reader};
 use scope::Scope;
 use steps::Steps;
@@ -94,7 +98,32 @@ pub(crate) enum Then {
 /// layout of their files.
 impl PartialEq for Rule {
     fn eq(&self, other: &Self) -> bool {
-        self.yaml == other.yaml
+        // Named one by one, so that a new field is not forgotten here.
+        let Self {
+            name,
+            description,
+            on,
+            conditions,
+            concurrency,
+            max_chain,
+            max_per_hour,
+            steps,
+            yaml: _,
+        } = self;
+        (name, description, on, conditions)
+            == (
+                &other.name,
+                &other.description,
+                &other.on,
+                &other.conditions,
+            )
+            && (concurrency, max_chain, max_per_hour, steps)
+                == (
+                    &other.concurrency,
+                    &other.max_chain,
+                    &other.max_per_hour,
+                    &other.steps,
+                )
     }
 }
 
@@ -117,13 +146,13 @@ impl Rule {
     ///
     /// Everything that is wrong with it.
     pub fn from_json(json: &serde_json::Value, host: &Host) -> Result<Self, RuleError> {
-        let problem = |what: &str| Problem {
+        let problem = |what| Problem {
             line: None,
             place: String::new(),
-            kind: ProblemKind::Expected { what: what.into() },
+            kind: ProblemKind::Expected { what },
         };
         let written = Node::from_json(json)
-            .ok_or_else(|| RuleError::Problems(vec![problem("a map with shorter keys")]))?
+            .map_err(|what| RuleError::Problems(vec![problem(what)]))?
             .write();
         Self::from_yaml(&written, host).map_err(|error| match error {
             // Its lines are those of a file nobody has seen.
@@ -166,12 +195,12 @@ const KEYS: [&str; 10] = [
 ];
 
 fn read(root: &Node, host: &Host) -> Result<Rule, RuleError> {
-    let mut reader = Reader {
-        host,
-        problems: Vec::new(),
-    };
+    let mut reader = Reader::new(host);
     let rule = reader.rule(root);
     match rule {
+        // What is saved must load again, and it is longer than what was read
+        // when that had its lists in `[]`.
+        Some(rule) if rule.yaml.len() > yaml::MAX_BYTES => Err(yaml::YamlError::TooLong.into()),
         Some(rule) if reader.problems.is_empty() => Ok(rule),
         _ => Err(RuleError::Problems(reader.problems)),
     }
@@ -193,16 +222,20 @@ impl Reader<'_> {
             .unwrap_or_default();
 
         let host = self.host;
-        let each = (on.triggers.iter()).any(|t| matches!(t, Trigger::Poll(p) if p.each.is_some()));
-        let scope = Scope {
-            event: self.event_fields(on.triggers.iter().map(Trigger::kind)),
+        let (each, inputs) = (self.each, self.inputs.clone());
+        let mut scope = Scope {
+            event: event_fields(&self.triggers),
             item: each,
+            inputs: inputs.iter().map(String::as_str).collect(),
             host: host.data_names().collect(),
             steps: None,
         };
         let conditions: Vec<_> = (conditions.iter().flat_map(At::items))
             .filter_map(|at| self.condition(&at, &scope))
             .collect();
+        let others = (self.triggers.iter()).filter(|kind| **kind != TriggerKind::Poll);
+        let others: Vec<_> = others.flat_map(|kind| kind.fields()).collect();
+        (scope.event).retain(|f| !each || !ANSWER.contains(f) || others.contains(&f));
         let env = self.env(&fields, &scope);
         let mut steps = Steps::new(scope, &shell, &env);
         if let Some(at) = self.needed(&fields, "steps") {
@@ -235,8 +268,8 @@ impl Reader<'_> {
         })
     }
 
-    fn defaults(&mut self, fields: &Fields<'_>) -> Shell {
-        let mut shell = Shell::default();
+    fn defaults(&mut self, fields: &Fields<'_>) -> Script {
+        let mut shell = Script::default();
         let run = (fields.get("defaults"))
             .and_then(|at| self.map(&at, &["run"]))
             .and_then(|defaults| defaults.get("run"))
@@ -279,6 +312,10 @@ impl Reader<'_> {
         match (queue, cancel) {
             (Some((Some(Then::Queue), at)), Some(Some(true))) => {
                 let (one, other) = ("queue: max".into(), "cancel-in-progress".into());
+                self.wrong(&at, ProblemKind::Conflict { one, other });
+            }
+            (_, Some(Some(true))) if each => {
+                let (one, other) = ("poll.each".into(), "cancel-in-progress".into());
                 self.wrong(&at, ProblemKind::Conflict { one, other });
             }
             (_, Some(Some(true))) => found.then = Then::Cancel,

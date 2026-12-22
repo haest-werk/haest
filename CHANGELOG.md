@@ -18,8 +18,9 @@ terminal's question apart from an approval (Fixes, below).
   no other haest crate): automations as files in GitHub Actions' syntax,
   `on` some event, `if` a CEL condition holds, run some `steps`, side by side
   too (`background`, `parallel`, `wait`, `cancel`). `Rule` reads and checks
-  one, `Engine` runs them with no clock, disk or runtime of its own. haest
-  itself takes only its cron parser yet.
+  one, `Engine` runs them with no clock, disk or runtime of its own, and
+  `Runner` (feature `runner`) does it on tokio for any program that brings its
+  steps. haest itself takes only its cron parser yet.
 - haest-providers: the catalog's direct `mistral:` rows, `mistral:mistral-5-flash`
   and `mistral:mistral-5-nano` (Mistral 5, Public Preview; 1M window, 256K
   output, Mistral's list prices $0.21 / $0.60 and $0.105 / $0.30 per million

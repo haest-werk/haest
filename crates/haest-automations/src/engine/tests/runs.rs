@@ -43,7 +43,7 @@ fn a_later_step_gets_what_an_earlier_one_gave() {
     outputs.insert("stdout".into(), "é".repeat(100_000).into());
     let effects = world.engine.step_ended(T0, &step, StepEnd::ok(outputs));
     world.take(effects);
-    let Work::Uses { with, .. } = &world.steps[0].1 else {
+    let Work::Uses { with, .. } = &world.steps[0].1.0 else {
         panic!("a note")
     };
     assert_eq!(with["text"], 7);
@@ -145,10 +145,10 @@ fn a_condition_of_a_step_that_cannot_be_read_fails_it() {
 #[test]
 fn the_environment_is_filled_in_for_a_command() {
     let world = run("  - run: echo $N $T\n    env: { N: '${{ event.count }}', T: 'a b' }\n");
-    let Work::Run { env, shell, .. } = &world.steps[0].1 else {
+    let Work::Run { env, script, .. } = &world.steps[0].1.0 else {
         panic!("a command")
     };
-    assert_eq!(shell.run, "echo $N $T");
+    assert_eq!(script.run, "echo $N $T");
     let env: Vec<_> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     assert_eq!(env, [("N", "1"), ("T", "a b")]);
 }

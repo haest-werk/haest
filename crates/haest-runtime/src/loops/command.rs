@@ -50,7 +50,8 @@ fn start<U: Ui>(rt: &Runtime<U>, loops: &LoopHub, args: &str) -> Slash {
         }
         Err(Refused::OutOfRange(given)) => {
             rt.hooks().error(&format!(
-                "{given} is no interval for a loop: from 1m to 7d. {LOOP_USAGE}"
+                "{given} is no interval for a loop: from 1m to {}d. {LOOP_USAGE}",
+                super::LOOP_LIFE_DAYS
             ));
             return Slash::Done;
         }

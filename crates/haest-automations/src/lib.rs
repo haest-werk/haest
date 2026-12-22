@@ -3,7 +3,7 @@
 //!
 //! It depends on no other haest crate. What a program can do is its own: it
 //! registers its kinds of step, and hands in the time and the events.
-#![cfg_attr(all(doctest, feature = "rules"), doc = include_str!("../README.md"))]
+#![cfg_attr(all(doctest, feature = "runner"), doc = include_str!("../README.md"))]
 
 #[cfg(feature = "rules")]
 mod condition;
@@ -16,12 +16,14 @@ mod host;
 mod problem;
 #[cfg(feature = "rules")]
 mod rule;
+#[cfg(feature = "runner")]
+mod runner;
 #[cfg(feature = "rules")]
 mod yaml;
 mod zone;
 
 #[cfg(feature = "rules")]
-pub use condition::{Condition, ConditionError, JobStatus};
+pub use condition::ConditionError;
 pub use cron::{Cron, CronError};
 #[cfg(feature = "rules")]
 pub use engine::{
@@ -33,7 +35,9 @@ pub use host::{Host, StepKind};
 #[cfg(feature = "rules")]
 pub use problem::{Problem, ProblemKind, RuleError};
 #[cfg(feature = "rules")]
-pub use rule::{Rule, Shell, TriggerKind};
+pub use rule::{Rule, Script, TriggerKind};
+#[cfg(feature = "runner")]
+pub use runner::{Command, Lines, Program, Runner, StepRun, run_process};
 #[cfg(feature = "rules")]
 pub use yaml::YamlError;
 pub use zone::Zone;

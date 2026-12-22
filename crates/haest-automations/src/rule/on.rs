@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::trigger::{
-    EVERY_EVENT, Each, Fire, Heard, Input, InputKind, On, Poll, RunTypes, Schedule, Shell, Stop,
+    EVERY_EVENT, Each, Fire, Heard, Input, InputKind, On, Poll, RunTypes, Schedule, Script, Stop,
     Trigger, TriggerKind,
 };
 use super::{
@@ -22,7 +22,7 @@ const SETTLE_MOST: u32 = 20;
 impl Reader<'_> {
     /// `at`, with the conditions there are `if` or not (a poll then fires on
     /// each change), and what shells the rule names for all its commands.
-    pub(super) fn on(&mut self, at: &At<'_>, conditions: bool, shell: &Shell) -> On {
+    pub(super) fn on(&mut self, at: &At<'_>, conditions: bool, shell: &Script) -> On {
         let before = self.problems.len();
         let on = self.triggers(at, conditions, shell);
         if on.triggers.is_empty() && self.problems.len() == before {
@@ -31,7 +31,7 @@ impl Reader<'_> {
         on
     }
 
-    fn triggers(&mut self, at: &At<'_>, conditions: bool, shell: &Shell) -> On {
+    fn triggers(&mut self, at: &At<'_>, conditions: bool, shell: &Script) -> On {
         let mut on = On::default();
         if !matches!(at.node.value, Value::Map(_)) {
             for item in at.items() {
@@ -65,8 +65,17 @@ impl Reader<'_> {
             let key = "settle".into();
             self.wrong(&fields.at, ProblemKind::Missing { key });
         }
+        self.merged_items(&fields);
         on.stop = fields.get("stop-after").and_then(|at| self.stop(&at));
         on
+    }
+
+    /// An `each` whose items would be made one.
+    fn merged_items(&mut self, fields: &Fields<'_>) {
+        if let Some(at) = fields.get("settle").filter(|_| self.each) {
+            let (one, other) = ("poll.each".into(), "settle".into());
+            self.wrong(&at, ProblemKind::Conflict { one, other });
+        }
     }
 
     fn stop(&mut self, at: &At<'_>) -> Option<Stop> {
@@ -84,7 +93,7 @@ impl Reader<'_> {
         at: &At<'_>,
         with: Option<&At<'_>>,
         conditions: bool,
-        shell: &Shell,
+        shell: &Script,
         found: &mut Vec<Trigger>,
     ) {
         let Some(kind) = TriggerKind::ALL.into_iter().find(|k| k.name() == name) else {
@@ -97,6 +106,7 @@ impl Reader<'_> {
             }
             return;
         };
+        self.triggers.push(kind);
         if !self.host.has_ears_for(kind) {
             let trigger = name.into();
             return self.wrong(at, ProblemKind::NotHeard { trigger });
@@ -189,7 +199,7 @@ impl Reader<'_> {
         }
     }
 
-    fn poll(&mut self, at: &At<'_>, conditions: bool, shell: &Shell) -> Option<Trigger> {
+    fn poll(&mut self, at: &At<'_>, conditions: bool, shell: &Script) -> Option<Trigger> {
         let keys = [
             "run",
             "shell",
@@ -212,6 +222,7 @@ impl Reader<'_> {
         let fire = fields.get("fire").map(|at| self.one_of(&at, &fires));
         let hold = fields.get("for").map(|at| self.duration(&at));
         let each = fields.get("each").map(|list| self.each(&fields, &list));
+        self.each |= each.is_some();
         for (key, needs) in [("key", "each"), ("initial", "each")] {
             if let Some(at) = fields.get(key).filter(|_| fields.get(needs).is_none()) {
                 self.wrong(&at, ProblemKind::Missing { key: needs.into() });
@@ -237,7 +248,7 @@ impl Reader<'_> {
 
     fn each(&mut self, fields: &Fields<'_>, list: &At<'_>) -> Option<Each> {
         let mut scope = Scope {
-            event: self.event_fields([TriggerKind::Poll].into_iter()),
+            event: event_fields(&[TriggerKind::Poll]),
             ..Scope::default()
         };
         let list = self.condition(list, &scope);
@@ -252,23 +263,9 @@ impl Reader<'_> {
         })
     }
 
-    /// The fields an event of any of `kinds` can have.
-    pub(super) fn event_fields(
-        &self,
-        kinds: impl Iterator<Item = TriggerKind>,
-    ) -> Vec<&'static str> {
-        let mut fields = EVERY_EVENT.to_vec();
-        for field in kinds.flat_map(TriggerKind::fields) {
-            if !fields.contains(field) {
-                fields.push(field);
-            }
-        }
-        fields
-    }
-
     /// `run`, `shell` and `working-directory`, the last two from `defaults`
     /// where they are not given.
-    pub(super) fn shell(&mut self, fields: &Fields<'_>, defaults: &Shell) -> Option<Shell> {
+    pub(super) fn shell(&mut self, fields: &Fields<'_>, defaults: &Script) -> Option<Script> {
         let mut text = |key: &str, default: &Option<String>| match fields.get(key) {
             Some(at) => self.text(&at).map(|t| Some(t.to_string())),
             None => Some(default.clone()),
@@ -281,14 +278,14 @@ impl Reader<'_> {
             self.wrong(&run, ProblemKind::Interpolated);
             return None;
         }
-        Some(Shell {
+        Some(Script {
             run: command.to_string(),
             shell: shell?,
             working_directory: working_directory?,
         })
     }
 
-    fn command(&mut self, at: &At<'_>, shell: &Shell) -> Option<Trigger> {
+    fn command(&mut self, at: &At<'_>, shell: &Script) -> Option<Trigger> {
         let fields = self.map(at, &["run", "shell", "working-directory", "types"])?;
         let command = self.shell(&fields, shell);
         let heard = self.heard(&fields)?;
@@ -345,6 +342,7 @@ impl Reader<'_> {
         let mut inputs = Vec::new();
         if let Some(at) = fields.get("inputs") {
             for (name, value) in self.open_map(&at)?.all() {
+                self.inputs.push(name.to_string());
                 inputs.extend(self.input(name, &value));
             }
         }
@@ -392,4 +390,15 @@ impl Reader<'_> {
             kind,
         })
     }
+}
+
+/// The fields an event of any of `kinds` can have.
+pub(super) fn event_fields(kinds: &[TriggerKind]) -> Vec<&'static str> {
+    let mut fields = EVERY_EVENT.to_vec();
+    for field in kinds.iter().flat_map(|kind| kind.fields()) {
+        if !fields.contains(field) {
+            fields.push(field);
+        }
+    }
+    fields
 }

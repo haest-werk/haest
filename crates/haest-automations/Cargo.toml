@@ -1,6 +1,6 @@
 [package]
 name = "haest-automations"
-description = "Automations as files: events, conditions and steps in GitHub Actions syntax, run by an engine with no clock, disk or runtime of its own. Usable without haest"
+description = "Automations as files: events, conditions and steps in GitHub Actions syntax, run by a small engine. Usable without haest"
 # Its own version, as haest-issues has: it depends on no haest crate, and is
 # meant for programs that are not haest.
 version = "0.1.0"
@@ -18,7 +18,17 @@ workspace = true
 [features]
 default = ["rules"]
 # Rule files and their conditions. Off, there is the cron parser alone.
-rules = ["dep:cel", "dep:chrono-tz", "dep:serde", "dep:serde_json", "dep:yaml-rust2"]
+rules = [
+    "dep:cel",
+    "dep:chrono-tz",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:yaml-rust2",
+    # A number is written back exactly as it was read.
+    "serde_json/float_roundtrip",
+]
+# The engine run on tokio: timers, commands as processes, the program's steps.
+runner = ["rules", "dep:async-trait", "dep:rustix", "dep:tokio"]
 
 [dependencies]
 # Local wall-clock time and its daylight-saving changes.
@@ -33,6 +43,15 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 # The conditions (src/condition.rs), without the default `ext_encoders`.
 cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"], optional = true }
+async-trait = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# A command is stopped with everything it started: its process group.
+rustix = { version = "1.1", features = ["process"], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [package.metadata.docs.rs]
 all-features = true

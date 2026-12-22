@@ -142,7 +142,8 @@ fn each_new_item_is_an_event_of_its_own_and_only_once() {
     assert_eq!(input(&world.steps[0].1)["item"]["n"], 4);
     world.end(true);
     assert_eq!(world.poll(&issues(&[1, 2, 3, 4])), 0);
-    assert_eq!(world.last("x"), What::NothingNew);
+    let closed = What::NoMatch { condition: 1 };
+    assert_eq!(world.last("x"), closed, "the others are not open");
     assert_eq!(world.poll("[]"), 0);
     assert_eq!(
         world.poll(&issues(&[1, 5])),
@@ -167,4 +168,38 @@ fn an_item_over_the_cap_comes_again_later() {
     world.pass(HOUR);
     assert_eq!(world.poll(&issues(&[1, 2, 3])), 1);
     assert_eq!(input(&world.steps[0].1)["item"]["n"], 3);
+}
+
+#[test]
+fn an_item_its_condition_refuses_is_not_called_old() {
+    let mut world = World::new(&[ISSUES]);
+    world.poll("[]");
+    world.poll(&issues(&[]));
+    assert_eq!(world.last("x"), What::NoMatch { condition: 1 });
+}
+
+/// A list of thousands once took 10 s to go through.
+#[test]
+fn a_long_list_is_gone_through_at_once() {
+    let mut world = World::new(&[&ISSUES.replace("if: item.open\n", "if: item.n >= 0\n")]);
+    let list: Vec<_> = (0..8000).map(|n| json!({ "n": n })).collect();
+    let list = Value::from(list).to_string();
+    let begun = std::time::Instant::now();
+    world.poll(&list);
+    world.poll(&list);
+    assert_eq!(world.last("x"), What::NothingNew);
+    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+}
+
+#[test]
+fn a_step_reads_the_answer_before_the_one_that_fired() {
+    let steps = "  - uses: note\n    with: { text: '${{ prev.text }}' }\n";
+    let yaml = RED.replace("  - run: fix\n", steps);
+    let mut world = World::new(&[&yaml]);
+    world.poll("green");
+    world.poll("red");
+    let Work::Uses { with, .. } = &world.steps[0].1.0 else {
+        panic!("a uses step")
+    };
+    assert_eq!(with["text"], "green");
 }

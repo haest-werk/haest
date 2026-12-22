@@ -5,7 +5,7 @@
 
 use cel::{
     Env,
-    common::ast::{CallExpr, ComprehensionExpr, EntryExpr, Expr},
+    common::ast::{CallExpr, ComprehensionExpr, EntryExpr, Expr, LiteralValue},
 };
 
 use super::ConditionError;
@@ -14,6 +14,10 @@ use super::ConditionError;
 /// level in a debug build: 48 levels overflow a tokio worker's 2 MiB
 /// (measured), and the caller has used some of it already.
 const MAX_DEPTH: usize = 20;
+
+/// The most sums in one expression: without a name for a value of its own,
+/// what `+` builds is at most this many times what is there.
+const MAX_SUMS: usize = 16;
 
 /// The functions of ours, all without arguments.
 const STATUS: [&str; 4] = ["success", "failure", "cancelled", "always"];
@@ -29,6 +33,7 @@ pub(super) fn check(expr: &Expr, names: &[&str], env: &Env) -> Result<(), Condit
         env,
         bound: Vec::new(),
         depth: 0,
+        sums: 0,
     }
     .expr(expr)
 }
@@ -39,6 +44,7 @@ struct Walk<'a> {
     /// The variables of the loops around this place.
     bound: Vec<&'a str>,
     depth: usize,
+    sums: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -55,25 +61,12 @@ impl<'a> Walk<'a> {
     fn parts(&mut self, expr: &'a Expr) -> Result<(), ConditionError> {
         match expr {
             Expr::Ident(name) => self.name(name),
-            Expr::Select(select) => self.expr(&select.operand.expr),
-            Expr::Call(call) => self.call(call),
-            Expr::List(list) => list.elements.iter().try_for_each(|e| self.expr(&e.expr)),
-            Expr::Map(map) => (map.entries.iter()).try_for_each(|entry| self.entry(&entry.expr)),
-            Expr::Struct(made) => {
-                (made.entries.iter()).try_for_each(|entry| self.entry(&entry.expr))
+            Expr::Call(call) => {
+                self.call(call)?;
+                children(expr).into_iter().try_for_each(|e| self.expr(e))
             }
             Expr::Comprehension(each) => self.each(each),
-            Expr::Literal(_) | Expr::Unspecified => Ok(()),
-        }
-    }
-
-    fn entry(&mut self, entry: &'a EntryExpr) -> Result<(), ConditionError> {
-        match entry {
-            EntryExpr::StructField(field) => self.expr(&field.value.expr),
-            EntryExpr::MapEntry(entry) => {
-                self.expr(&entry.key.expr)?;
-                self.expr(&entry.value.expr)
-            }
+            other => children(other).into_iter().try_for_each(|e| self.expr(e)),
         }
     }
 
@@ -87,8 +80,16 @@ impl<'a> Walk<'a> {
         })
     }
 
-    fn call(&mut self, call: &'a CallExpr) -> Result<(), ConditionError> {
+    /// Whether the call itself is one there is.
+    fn call(&mut self, call: &CallExpr) -> Result<(), ConditionError> {
         let name = call.func_name.as_str();
+        self.sums += usize::from(name == "_+_");
+        if self.sums > MAX_SUMS {
+            return Err(ConditionError::ManySums);
+        }
+        if is_status(call) {
+            return Ok(());
+        }
         if call.target.is_none() && METHODS.contains(&name) {
             return Err(ConditionError::WriteAsMethod {
                 name: name.to_string(),
@@ -96,15 +97,12 @@ impl<'a> Walk<'a> {
         }
         // An operator's name (`_||_`, `@not_strictly_false`) cannot be typed.
         let typed = name.starts_with(|c: char| c.is_ascii_alphabetic());
-        if typed && !STATUS.contains(&name) && self.env.function(name).is_none() {
+        if typed && self.env.function(name).is_none() {
             return Err(ConditionError::UnknownFunction {
                 name: name.to_string(),
             });
         }
-        if let Some(target) = &call.target {
-            self.expr(&target.expr)?;
-        }
-        call.args.iter().try_for_each(|a| self.expr(&a.expr))
+        Ok(())
     }
 
     /// `exists`, `all`, `filter` and the like, which the parser turns into a
@@ -162,85 +160,80 @@ fn collects_other(each: &ComprehensionExpr) -> bool {
     in_step(&each.loop_step.expr, each)
 }
 
+/// `success()` and the like: a function of ours, with nothing in it.
+fn is_status(call: &CallExpr) -> bool {
+    call.target.is_none() && call.args.is_empty() && STATUS.contains(&call.func_name.as_str())
+}
+
+/// What `expr` is made of.
+fn children(expr: &Expr) -> Vec<&Expr> {
+    fn entry(entry: &EntryExpr) -> Vec<&Expr> {
+        match entry {
+            EntryExpr::StructField(field) => vec![&field.value.expr],
+            EntryExpr::MapEntry(entry) => vec![&entry.key.expr, &entry.value.expr],
+        }
+    }
+    match expr {
+        Expr::Select(select) => vec![&select.operand.expr],
+        Expr::Call(call) => (call.target.iter().map(|t| &**t).chain(&call.args))
+            .map(|part| &part.expr)
+            .collect(),
+        Expr::List(list) => list.elements.iter().map(|e| &e.expr).collect(),
+        Expr::Map(map) => map.entries.iter().flat_map(|e| entry(&e.expr)).collect(),
+        Expr::Struct(made) => made.entries.iter().flat_map(|e| entry(&e.expr)).collect(),
+        Expr::Comprehension(each) => vec![
+            &each.iter_range.expr,
+            &each.accu_init.expr,
+            &each.loop_cond.expr,
+            &each.loop_step.expr,
+            &each.result.expr,
+        ],
+        Expr::Ident(_) | Expr::Literal(_) | Expr::Unspecified => Vec::new(),
+    }
+}
+
 /// Whether `expr` asks how the job stands (`failure()`, `always()`).
 pub(super) fn asks_status(expr: &Expr) -> bool {
-    match expr {
-        Expr::Call(call) => {
-            (call.target.is_none() && STATUS.contains(&call.func_name.as_str()))
-                || (call.target.iter().map(|t| &**t).chain(&call.args))
-                    .any(|part| asks_status(&part.expr))
-        }
-        Expr::Select(select) => asks_status(&select.operand.expr),
-        Expr::Comprehension(each) => asks_status(&each.loop_step.expr),
-        _ => false,
-    }
+    matches!(expr, Expr::Call(call) if is_status(call))
+        || children(expr).into_iter().any(asks_status)
 }
 
 /// Every name `expr` reads with the fields written after it, a loop's own
 /// variables aside.
 pub(super) fn paths(expr: &Expr) -> Vec<Vec<String>> {
-    let mut found = Vec::new();
-    collect(expr, &mut found);
-    found
-}
-
-fn collect(expr: &Expr, found: &mut Vec<Vec<String>>) {
     if let Some(path) = path(expr) {
-        found.push(path);
-        return;
+        return vec![path];
     }
-    match expr {
-        Expr::Select(select) => collect(&select.operand.expr, found),
-        Expr::Call(call) => {
-            for part in call.target.iter().map(|t| &**t).chain(&call.args) {
-                collect(&part.expr, found);
-            }
-        }
-        Expr::List(list) => list.elements.iter().for_each(|e| collect(&e.expr, found)),
-        Expr::Map(map) => map.entries.iter().for_each(|e| entry(&e.expr, found)),
-        Expr::Struct(made) => made.entries.iter().for_each(|e| entry(&e.expr, found)),
-        Expr::Comprehension(each) => {
-            collect(&each.iter_range.expr, found);
-            let mut inside = Vec::new();
-            for part in [
-                &each.accu_init,
-                &each.loop_cond,
-                &each.loop_step,
-                &each.result,
-            ] {
-                collect(&part.expr, &mut inside);
-            }
-            let own = [
-                Some(&each.iter_var),
-                each.iter_var2.as_ref(),
-                Some(&each.accu_var),
-            ];
-            inside.retain(|path| !own.contains(&path.first()));
-            found.append(&mut inside);
-        }
-        Expr::Ident(_) | Expr::Literal(_) | Expr::Unspecified => {}
+    let mut parts = children(expr).into_iter();
+    // A loop's variables are not there yet where it says what it goes over.
+    let first = parts.next().map(paths).unwrap_or_default();
+    let mut rest: Vec<_> = parts.flat_map(paths).collect();
+    if let Expr::Comprehension(each) = expr {
+        let own = [
+            Some(&each.iter_var),
+            each.iter_var2.as_ref(),
+            Some(&each.accu_var),
+        ];
+        rest.retain(|path| !own.contains(&path.first()));
     }
+    first.into_iter().chain(rest).collect()
 }
 
-fn entry(entry: &EntryExpr, found: &mut Vec<Vec<String>>) {
-    match entry {
-        EntryExpr::StructField(field) => collect(&field.value.expr, found),
-        EntryExpr::MapEntry(entry) => {
-            collect(&entry.key.expr, found);
-            collect(&entry.value.expr, found);
-        }
-    }
-}
-
-/// `a.b.c` and nothing else.
+/// `a.b.c`, or the same as `a['b'].c`, and nothing else.
 fn path(expr: &Expr) -> Option<Vec<String>> {
-    match expr {
-        Expr::Ident(name) => Some(vec![name.clone()]),
-        Expr::Select(select) => {
-            let mut path = path(&select.operand.expr)?;
-            path.push(select.field.clone());
-            Some(path)
-        }
-        _ => None,
-    }
+    let (of, field) = match expr {
+        Expr::Ident(name) => return Some(vec![name.clone()]),
+        Expr::Select(select) => (&select.operand.expr, select.field.clone()),
+        Expr::Call(call) if call.func_name == "_[_]" => match call.args.as_slice() {
+            [of, at] => match &at.expr {
+                Expr::Literal(LiteralValue::String(field)) => (&of.expr, field.inner().to_string()),
+                _ => return None,
+            },
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let mut path = path(of)?;
+    path.push(field);
+    Some(path)
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::Saved;
-use crate::Shell;
+use crate::Script;
 
 /// Something to do, in the order given. A [`Save`](Effect::Save) comes
 /// before every start it covers: write it down first, and a crash loses no
@@ -14,29 +14,34 @@ use crate::Shell;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Effect {
-    /// Something happened, for the log.
+    /// Something happened, for the log. The same thing again and again (a
+    /// poll that says what it said before) is recorded once:
+    /// [`log`](super::Engine::log) has how often it came.
     Record(Entry),
     /// Keep this in the place of what was kept of the rule before.
-    Save(Box<Saved>),
+    Save(Saved),
     /// Run this command and hand its answer to
     /// [`polled`](super::Engine::polled). Every one is owed an answer, a
     /// failure too: the next poll waits for it.
+    #[non_exhaustive]
     Poll {
         /// Who asks.
         source: SourceId,
         /// The command.
-        command: Shell,
+        command: Script,
     },
     /// Start this command, and hand its lines to
     /// [`heard`](super::Engine::heard) and its end to
     /// [`ended`](super::Engine::ended).
+    #[non_exhaustive]
     Listen {
         /// Who asks.
         source: SourceId,
         /// The command.
-        command: Shell,
+        command: Script,
     },
     /// The same for a job that runs already.
+    #[non_exhaustive]
     Follow {
         /// Who asks.
         source: SourceId,
@@ -44,27 +49,34 @@ pub enum Effect {
         job: String,
     },
     /// Nobody listens to this source any more: stop its command.
+    #[non_exhaustive]
     Unlisten {
         /// The source.
         source: SourceId,
     },
     /// Do this step, and hand its end to
     /// [`step_ended`](super::Engine::step_ended).
+    #[non_exhaustive]
     Start {
         /// The step.
         step: StepRef,
         /// What to do.
         work: Work,
+        /// What it may read, as JSON: `event`, `steps`, `inputs`, `item`. A
+        /// command gets it on its standard input.
+        input: Value,
         /// The rules whose runs led here, this one last: what the step
         /// causes carries it along.
         chain: Vec<String>,
     },
     /// Stop this step; its end is still to be told.
+    #[non_exhaustive]
     Cancel {
         /// The step.
         step: StepRef,
     },
     /// Tell the human.
+    #[non_exhaustive]
     Tell {
         /// The rule it is about.
         rule: String,
@@ -72,6 +84,7 @@ pub enum Effect {
         notice: Notice,
     },
     /// The rule is over and gone: drop what was kept of it.
+    #[non_exhaustive]
     Over {
         /// The rule.
         rule: String,
@@ -127,15 +140,15 @@ impl StepRef {
 #[non_exhaustive]
 pub enum Work {
     /// A command.
+    #[non_exhaustive]
     Run {
         /// The command.
-        shell: Shell,
+        script: Script,
         /// What to add to its environment.
         env: Vec<(String, String)>,
-        /// What to write to its input, as JSON: `event`, `steps`, `inputs`.
-        input: Value,
     },
     /// A step kind of the program's own.
+    #[non_exhaustive]
     Uses {
         /// Its name.
         kind: String,
@@ -218,6 +231,7 @@ pub struct Entry {
 #[non_exhaustive]
 pub enum What {
     /// A run began.
+    #[non_exhaustive]
     Fired {
         /// The run, counted from 1.
         run: u64,
@@ -227,6 +241,7 @@ pub enum What {
     /// The event was added to one that waits already.
     Merged,
     /// A condition does not hold.
+    #[non_exhaustive]
     NoMatch {
         /// Which, counted from 1.
         condition: usize,
@@ -235,9 +250,11 @@ pub enum What {
     StillTrue,
     /// The poll's answer is the one it gave last time.
     Unchanged,
-    /// The poll's answer has no item that is new.
+    /// The poll's answer has no item that is new. (One the conditions refuse
+    /// stays new, and is a [`NoMatch`](Self::NoMatch).)
     NothingNew,
     /// The first answer: its items count as seen.
+    #[non_exhaustive]
     Learned {
         /// How many.
         items: usize,
@@ -250,23 +267,28 @@ pub enum What {
     Cooldown,
     /// It fired as often as it may in an hour.
     Capped,
-    /// As many events wait as may.
+    /// As many events wait as may (100).
     Full,
     /// Its own run caused the event.
     Cycle,
     /// The rule is paused.
     Paused,
+    /// Its `stop-after` came, and it only ends the runs it began.
+    Stopped,
     /// A condition could not be read. That is never "false".
+    #[non_exhaustive]
     ConditionFailed {
         /// Why.
         error: String,
     },
     /// A poll or a command failed.
+    #[non_exhaustive]
     SourceFailed {
         /// Why.
         error: String,
     },
     /// A step ended.
+    #[non_exhaustive]
     Step {
         /// The run.
         run: u64,
@@ -278,6 +300,7 @@ pub enum What {
         error: Option<String>,
     },
     /// A run ended.
+    #[non_exhaustive]
     Ran {
         /// The run.
         run: u64,
@@ -325,11 +348,13 @@ impl fmt::Display for Outcome {
 pub enum Notice {
     /// Its conditions could not be read three times in a row, so it is
     /// paused.
+    #[non_exhaustive]
     PausedOnErrors {
         /// The last error.
         error: String,
     },
     /// A poll or a command failed three times in a row. It is still tried.
+    #[non_exhaustive]
     SourceFails {
         /// The last error.
         error: String,
@@ -338,6 +363,7 @@ pub enum Notice {
     RunsFail,
     /// These steps were cut off by a crash. They may have run, so they are
     /// not started again.
+    #[non_exhaustive]
     MayHaveRun {
         /// Their names.
         steps: Vec<String>,

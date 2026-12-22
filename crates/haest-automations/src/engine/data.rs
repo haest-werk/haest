@@ -21,15 +21,14 @@ pub(super) fn time(ms: u64) -> Value {
 
 /// An event with every field any trigger of the rule sends, so that a
 /// condition finds a `null` and not a missing name in another's event.
-pub(super) fn empty_event(rule: &Rule, source: usize, now: u64) -> Map<String, Value> {
+pub(super) fn empty_event(rule: &Rule, trigger: Value, at: Value) -> Map<String, Value> {
     let kinds = rule.on.triggers.iter().map(Trigger::kind);
     let mut data: Map<_, _> = (kinds.flat_map(|kind| kind.fields()))
         .chain(&EVERY_EVENT)
         .map(|field| (field.to_string(), Value::Null))
         .collect();
-    let trigger = rule.on.triggers[source].kind().name();
-    data.insert("trigger".into(), trigger.into());
-    data.insert("at".into(), time(now));
+    data.insert("trigger".into(), trigger);
+    data.insert("at".into(), at);
     data.insert("count".into(), 1.into());
     data.insert("earlier".into(), json!([]));
     data
@@ -60,11 +59,9 @@ impl Armed {
     ) -> Map<String, Value> {
         let state = &self.state;
         let mut data = host.clone();
-        let previous = state.sources.get(event.source).and_then(|s| s.last.clone());
-        let previous = previous.unwrap_or_else(|| {
-            let mut none = empty_event(&self.rule, event.source, now);
-            none.insert("at".into(), Value::Null);
-            none.into()
+        let previous = event.prev.clone().unwrap_or_else(|| {
+            let trigger = event.data.get("trigger").cloned().unwrap_or_default();
+            empty_event(&self.rule, trigger, Value::Null).into()
         });
         data.insert("prev".into(), previous);
         data.insert("event".into(), event.data.clone().into());

@@ -287,7 +287,7 @@ fn json_leaves_out_what_is_null_but_not_in_data() {
         "name: a\nsteps:\n  - wait-all: null\n  - with:\n      x: null\n"
     );
     let long = serde_json::json!({ "x".repeat(2000): 1 });
-    assert_eq!(Node::from_json(&long), None);
+    assert!(Node::from_json(&long).unwrap_err().contains("100"));
 }
 
 /// The parser's own positions are off after such a block.

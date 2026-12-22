@@ -1,7 +1,10 @@
 use serde_json::json;
 
 use super::*;
-use crate::{ConditionError, StepKind};
+use crate::{
+    ConditionError, StepKind, YamlError,
+    condition::{Clock, Data, JobStatus},
+};
 
 fn host() -> Host {
     Host::new()
@@ -231,7 +234,10 @@ fn a_step_reads_only_steps_that_have_ended() {
             ProblemKind::NotWaitedFor { .. }
         ));
     }
-    for hidden in ["steps['a'].outcome == 'x'", "size(steps) > 1"] {
+    rule(&with_steps(&format!(
+        "{first}  - run: b\n    if: steps['a'].outcome == 'x'\n"
+    )));
+    for hidden in ["steps[event.at].outcome == 'x'", "size(steps) > 1"] {
         assert_eq!(
             wrong_step(&format!("{first}  - run: b\n    if: \"{hidden}\"\n")),
             ProblemKind::WhichStep
@@ -274,8 +280,14 @@ fn a_step_that_ends_the_job_is_last_and_alone() {
     ] {
         assert!(matches!(wrong_step(&steps), ProblemKind::EndsTheJob { .. }));
     }
-    for between in ["  - wait: a\n", "  - cancel: a\n"] {
-        rule(&with_steps(&format!("{open}{between}{prompt}")));
+    let cancel = "  - cancel: a\n";
+    assert!(matches!(
+        wrong_step(&format!("{open}{cancel}{prompt}")),
+        ProblemKind::EndsTheJob { .. }
+    ));
+    for wait in ["  - wait: a\n", "  - wait-all:\n"] {
+        rule(&with_steps(&format!("{open}{wait}{prompt}")));
+        rule(&with_steps(&format!("{open}{cancel}{wait}{prompt}")));
     }
 }
 
@@ -300,7 +312,9 @@ fn a_step_kind_takes_what_it_says() {
         panic!("a uses step")
     };
     let data = json!({ "event": { "at": 7 } });
-    let filled = (with[1].1).fill(data.as_object().unwrap(), crate::JobStatus::Success);
+    let clock = Clock::new();
+    let data = Data::new(&clock, data.as_object().unwrap(), JobStatus::Success);
+    let filled = with[1].1.fill(&data);
     assert_eq!(
         filled.unwrap(),
         json!({ "n": 5, "v": "1.10", "s": "5", "at": 7 })
@@ -369,4 +383,127 @@ fn a_rule_that_does_not_load_always_says_why() {
         }
     }
     assert!(loaded > 0);
+}
+
+/// What is wrong with a trigger or a step is said once, there.
+#[test]
+fn one_mistake_is_one_problem() {
+    let poll =
+        "name: x\non:\n  poll: { run: a, every: 5 }\nif: event.json > 1\nsteps:\n  - run: a\n";
+    assert!(matches!(one_wrong(poll), ProblemKind::Expected { .. }));
+    let step = "  - id: a\n    uses: nosuch\n  - run: b\n    if: steps.a.outcome == 'failure'\n";
+    assert!(matches!(
+        wrong_step(step),
+        ProblemKind::UnknownStepKind { .. }
+    ));
+    let input = "name: x\non:\n  workflow_dispatch: { inputs: { n: { type: nomber } } }\nif: inputs.n > 1\nsteps:\n  - run: a\n";
+    assert!(matches!(one_wrong(input), ProblemKind::Expected { .. }));
+    let found = wrong(&with_steps("  - run: a\nfoo:\n  a: b\n"));
+    assert_eq!(found[0].0, 5, "the line of the key, not of what is in it");
+    assert_eq!(
+        wrong("name:\non: workflow_dispatch\nsteps:\n  - run: a\n")[0].0,
+        1
+    );
+}
+
+#[test]
+fn a_name_in_quotes_and_an_input_are_checked_too() {
+    for wrong in ["event['nmae'] == 'a'", "inputs.nope == 'a'"] {
+        let on = format!("on: workflow_dispatch\nif: \"{wrong}\"");
+        assert!(
+            matches!(wrong_on(&on), ProblemKind::UnknownField { .. }),
+            "{wrong}"
+        );
+    }
+}
+
+/// An item carries itself, not the whole answer, and none is made one with
+/// another.
+#[test]
+fn what_would_lose_an_item_is_refused() {
+    let each = |more: &str, step: &str| {
+        format!(
+            "name: x\non:\n  poll: {{ run: a, every: 5s, each: event.json, key: item.n }}\n{more}steps:\n  - run: a\n    env: {{ N: '${{{{ {step} }}}}' }}\n"
+        )
+    };
+    rule(&each("if: event.json.size() > 1\n", "item.n"));
+    assert!(matches!(
+        one_wrong(&each("", "event.json.size()")),
+        ProblemKind::UnknownField { .. }
+    ));
+    for merges in [
+        "  settle: 5s\n",
+        "concurrency: { cancel-in-progress: true }\n",
+    ] {
+        assert!(matches!(
+            one_wrong(&each(merges, "item.n")),
+            ProblemKind::Conflict { .. }
+        ));
+    }
+}
+
+/// Every size has an end, and what loads can be saved and loaded again.
+#[test]
+fn a_rule_has_an_end_in_every_direction() {
+    let parallel = format!("  - parallel:\n{}", "      - run: a\n".repeat(3000));
+    let conditions: String = (0..5000)
+        .map(|n| format!("  - event.count > {n}\n"))
+        .collect();
+    let names: String = (0..101).map(|n| format!("  A{n}: b\n")).collect();
+    for yaml in [
+        with_steps(&parallel),
+        with_steps(&"  - run: a\n".repeat(101)),
+        format!("name: x\non: workflow_dispatch\nif:\n{conditions}steps:\n  - run: a\n"),
+        format!("name: x\non: workflow_dispatch\nenv:\n{names}steps:\n  - run: a\n"),
+    ] {
+        assert!(matches!(one_wrong(&yaml), ProblemKind::Expected { .. }));
+    }
+    let long = with_steps(&format!(
+        "  - uses: dispatch\n    with: {{ event-type: a, client-payload: [{}1] }}\n",
+        "1,".repeat(60_000)
+    ));
+    let key = with_steps(&format!(
+        "  - uses: dispatch\n    with:\n      event-type: a\n      client-payload:\n        ? {}\n        : b\n",
+        "k".repeat(1500)
+    ));
+    let error = |yaml: &str| Rule::from_yaml(yaml, &host()).unwrap_err();
+    assert_eq!(error(&long), RuleError::Yaml(YamlError::TooLong));
+    assert_eq!(error(&key), RuleError::Yaml(YamlError::LongKey { line: 8 }));
+    let deep = (0..1000).fold(json!(1), |inside, _| json!([inside]));
+    let deep = Rule::from_json(&json!({ "name": deep }), &host()).unwrap_err();
+    assert!(deep.to_string().contains("levels deep"), "{deep}");
+}
+
+#[test]
+fn a_number_in_json_stays_a_number() {
+    let data = json!([
+        0.1,
+        1e300,
+        5e-324,
+        123_456_789.123_456_79,
+        0.30000000000000004,
+        u64::MAX
+    ]);
+    let json = json!({
+        "name": "x",
+        "on": "workflow_dispatch",
+        "steps": [{ "uses": "dispatch", "with": { "event-type": "a", "client-payload": data } }],
+    });
+    let rule = Rule::from_json(&json, &host()).unwrap();
+    let Action::Uses { with, .. } = &rule.steps[0].action else {
+        panic!("a uses step")
+    };
+    let clock = Clock::new();
+    let nothing = Data::new(&clock, &serde_json::Map::new(), JobStatus::Success);
+    let payload = with.iter().find(|(name, _)| name == "client-payload");
+    assert_eq!(payload.unwrap().1.fill(&nothing).unwrap(), data);
+}
+
+/// The host may do a step another way than when the rule was read before.
+#[test]
+fn the_same_text_read_for_another_host_is_another_rule() {
+    let yaml = with_steps("  - uses: notify\n    with: { text: a }\n");
+    let step = StepKind::new().needs("text").repeatable();
+    let other = Rule::from_yaml(&yaml, &Host::new().step("notify", step)).unwrap();
+    assert_ne!(rule(&yaml), other);
 }

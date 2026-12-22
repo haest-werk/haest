@@ -5,14 +5,27 @@ use std::time::Duration;
 
 use super::{duration, scope::Scope};
 use crate::{
-    Condition, Host,
+    Host,
+    condition::Condition,
     problem::{Problem, ProblemKind, nearest},
+    rule::TriggerKind,
     yaml::{Entry, Node, Value},
 };
+
+/// The most expressions in a rule: each is parsed on a thread of its own.
+const MAX_EXPRESSIONS: usize = 500;
 
 pub(super) struct Reader<'h> {
     pub(super) host: &'h Host,
     pub(super) problems: Vec<Problem>,
+    /// What the rule names under `on`, with those that are wrong: what is
+    /// wrong with one is said there, not at each use of its fields.
+    pub(super) triggers: Vec<TriggerKind>,
+    /// One of them is a poll with `each`.
+    pub(super) each: bool,
+    /// The names of the `inputs` it takes.
+    pub(super) inputs: Vec<String>,
+    expressions: usize,
 }
 
 /// A value and where it is.
@@ -65,10 +78,25 @@ impl<'n> Fields<'n> {
     }
 }
 
-impl Reader<'_> {
+impl<'h> Reader<'h> {
+    pub(super) fn new(host: &'h Host) -> Self {
+        Self {
+            host,
+            problems: Vec::new(),
+            triggers: Vec::new(),
+            each: false,
+            inputs: Vec::new(),
+            expressions: 0,
+        }
+    }
+
     pub(super) fn wrong(&mut self, at: &At<'_>, kind: ProblemKind) {
+        self.wrong_on(at.node.line, at, kind);
+    }
+
+    fn wrong_on(&mut self, line: usize, at: &At<'_>, kind: ProblemKind) {
         self.problems.push(Problem {
-            line: Some(at.node.line),
+            line: Some(line),
             place: at.place.clone(),
             kind,
         });
@@ -102,7 +130,9 @@ impl Reader<'_> {
     }
 
     pub(super) fn only(&mut self, fields: &Fields<'_>, keys: &[&str]) {
-        for (key, value) in fields.all().filter(|(key, _)| !keys.contains(key)) {
+        let given = fields.entries.iter();
+        for entry in given.filter(|entry| !keys.contains(&entry.key.as_str())) {
+            let key = entry.key.as_str();
             let kind = match key {
                 "jobs" | "runs-on" | "strategy" | "matrix" | "needs" => {
                     ProblemKind::NoJobs { key: key.into() }
@@ -112,7 +142,7 @@ impl Reader<'_> {
                     nearest: nearest(key, keys.iter().copied()),
                 },
             };
-            self.wrong(&value, kind);
+            self.wrong_on(entry.line, &fields.child(entry), kind);
         }
     }
 
@@ -128,6 +158,8 @@ impl Reader<'_> {
     /// Free text: a ` #` in it must not have cut it.
     pub(super) fn text<'n>(&mut self, at: &At<'n>) -> Option<&'n str> {
         match &at.node.value {
+            // Nothing, to any other reader of YAML.
+            Value::Text(text) if matches!(text.as_str(), "null" | "~") => self.expected(at, "text"),
             Value::Text(text) | Value::Quoted(text) if !text.trim().is_empty() => Some(text),
             Value::Cut(_) => {
                 self.wrong(at, ProblemKind::CutByComment);
@@ -223,6 +255,15 @@ impl Reader<'_> {
         text: &str,
         scope: &Scope<'_>,
     ) -> Option<Condition> {
+        self.expressions += 1;
+        if self.expressions > MAX_EXPRESSIONS {
+            // Said once: there may be thousands.
+            if self.expressions == MAX_EXPRESSIONS + 1 {
+                let what = format!("one of {MAX_EXPRESSIONS} expressions at most");
+                self.expected::<()>(at, &what);
+            }
+            return None;
+        }
         let before = self.problems.len();
         let found = Condition::compile(text.trim(), &scope.names())
             .map_err(|e| self.wrong(at, ProblemKind::Condition(e)))

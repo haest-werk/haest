@@ -23,19 +23,58 @@ steps:
       text: ${{ steps.largest.outputs.stdout }}
 ```
 
-`slack` is a step kind of your own program. You name it, and you do it:
+`slack` is a step kind of your own program. You name it and you do it; the
+`runner` feature does the rest:
+
+```rust,no_run
+use haest_automations::{Host, Program, Rule, Runner, Saved, StepEnd, StepKind, StepRun};
+
+struct Bot;
+
+#[async_trait::async_trait]
+impl Program for Bot {
+    async fn step(&self, step: StepRun) -> StepEnd {
+        match step.kind.as_str() {
+            "slack" => println!("#ops: {}", step.with["text"]),
+            other => return StepEnd::failed(format!("no step {other}"), Default::default()),
+        }
+        StepEnd::ok(Default::default())
+    }
+
+    // Keep it, and after a restart hand it to `Runner::restore`.
+    fn save(&self, saved: &Saved) {
+        let _ = std::fs::write(
+            format!("state/{}.json", saved.name()),
+            serde_json::to_vec(saved).unwrap_or_default(),
+        );
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let host = Host::new().step("slack", StepKind::new().needs("text"));
+    let runner = Runner::new(Bot);
+    runner.add(Rule::from_yaml(&std::fs::read_to_string("disk-full.yml")?, &host)?);
+    std::future::pending().await
+}
+```
+
+Commands run as processes of their own, get the event as JSON on their
+standard input, and hand on what they print (`outputs.stdout`,
+`outputs.json`). A program with a sandbox runs them its own way
+(`Program::run`).
+
+Without the feature there is the engine alone: no clock, no threads, no disk.
+You say what time it is, and do what it asks:
 
 ```rust
-use haest_automations::{Effect, Engine, Host, Rule, RuleError, StepKind};
+use haest_automations::{Effect, Engine, Host, Rule, RuleError};
 
 fn main() -> Result<(), RuleError> {
-    let host = Host::new().step("slack", StepKind::new().needs("text"));
     let rule = Rule::from_yaml(
-        "name: hello\non: { schedule: { every: 1h } }\nsteps:\n  - uses: slack\n    with: { text: hi }\n",
-        &host,
+        "name: hello\non: { schedule: { every: 1h } }\nsteps:\n  - run: ./backup.sh\n",
+        &Host::new(),
     )?;
-
-    // No clock, no threads: you say what time it is, and do what it asks.
     let mut engine = Engine::new();
     let mut now = 1_800_000_000_000;
     let mut effects = engine.add(now, rule);
@@ -73,4 +112,5 @@ fn main() -> Result<(), RuleError> {
 | Feature | |
 |---|---|
 | `rules` (default) | rules, conditions and the engine |
+| `runner` | the engine on tokio, with commands as processes |
 | none | the cron parser alone: `Cron` and `Zone` |

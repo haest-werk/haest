@@ -4,7 +4,8 @@ use std::{collections::VecDeque, sync::Arc};
 
 use super::{
     Effect, Entry, Logged, Out, Over, What, data,
-    state::{Event, State},
+    hear::MAX_ERRORS,
+    state::{Event, Run, State},
 };
 use crate::{
     Rule,
@@ -66,22 +67,83 @@ impl Armed {
         self.dirty = true;
     }
 
+    /// What goes on when `new`, the state of another version of the rule,
+    /// takes this one's place.
+    pub(super) fn replaced_by(&mut self, new: State) -> State {
+        let old = std::mem::take(&mut self.state);
+        let mut state = State {
+            created: new.created,
+            sources: new.sources,
+            stopped: false,
+            paused: old.paused && old.errors < MAX_ERRORS,
+            errors: 0,
+            ..old
+        };
+        for run in &mut state.running {
+            run.yaml.get_or_insert_with(|| self.rule.yaml.clone());
+            run.rule.get_or_insert_with(|| self.rule.clone());
+        }
+        state
+    }
+
+    /// The clock was set back by `by` ms. With it goes every time kept, or
+    /// the rule would wait for one that is far off now.
+    pub(super) fn set_back(&mut self, now: u64, by: u64) {
+        self.state.set_back(by);
+        for next in self.live.iter_mut().filter_map(|l| l.next.as_mut()) {
+            *next = next.saturating_sub(by);
+        }
+        let schedules = self.rule.on.triggers.iter().zip(&mut self.state.sources);
+        for (trigger, source) in schedules {
+            source.next = source.next.and_then(|next| match trigger {
+                Trigger::Schedule(Schedule::Every(_)) => Some(next.saturating_sub(by)),
+                Trigger::Schedule(schedule) => schedule.first(now),
+                _ => None,
+            });
+        }
+        self.dirty = true;
+    }
+
+    /// The first event that waits and may start.
+    pub(super) fn first_waiting(&self) -> Option<usize> {
+        let paused = self.state.paused;
+        (self.state.waiting.iter()).position(|event| !paused || event.by_hand)
+    }
+
+    pub(super) fn run_mut(&mut self, id: u64) -> Option<&mut Run> {
+        self.state.running.iter_mut().find(|run| run.id == id)
+    }
+
     /// When its `stop-after` comes.
-    pub(super) fn stops(&self) -> Option<u64> {
+    fn stops(&self) -> Option<u64> {
         self.rule.on.stop.map(|stop| match stop {
             Stop::After(length) => self.state.created.saturating_add(ms(length)),
             Stop::At(at) => at,
         })
     }
 
+    /// Hear and begin nothing more when its `stop-after` is here.
+    pub(super) fn stop_when_due(&mut self, now: u64, out: &mut Out) {
+        if self.state.stopped || self.stops().is_none_or(|stop| stop > now) {
+            return;
+        }
+        self.unlisten(out);
+        self.live.iter_mut().for_each(|live| live.next = None);
+        self.state.sources.iter_mut().for_each(|s| s.next = None);
+        self.state.waiting.clear();
+        self.state.settling = None;
+        self.state.stopped = true;
+        self.dirty = true;
+    }
+
     /// Why it is over, when it is: nothing of it goes on, and its time is up
     /// or nothing can wake it.
-    pub(super) fn over(&self, now: u64) -> Option<Over> {
+    pub(super) fn over(&self) -> Option<Over> {
         let state = &self.state;
         if !state.running.is_empty() {
             return None;
         }
-        if self.stops().is_some_and(|stop| stop <= now) {
+        if state.stopped {
             return Some(Over::StopAfter);
         }
         let nothing = state.waiting.is_empty() && state.settling.is_none();
@@ -104,9 +166,7 @@ impl Armed {
             );
             times.extend((state.settling.as_ref()).map(|s| self.release(s)));
         }
-        if state.running.is_empty() {
-            times.extend(self.stops());
-        }
+        times.extend(self.stops().filter(|_| !state.stopped));
         for run in &state.running {
             times.extend(run.timeouts(&self.rule));
         }
@@ -114,14 +174,16 @@ impl Armed {
     }
 
     pub(super) fn event(&self, now: u64, source: usize, chain: Vec<String>) -> Event {
+        let trigger = self.rule.on.triggers[source].kind().name();
         Event {
             at: now,
             source,
-            data: data::empty_event(&self.rule, source, now),
-            item: None,
+            data: data::empty_event(&self.rule, trigger.into(), data::time(now)),
+            prev: self.state.sources[source].last.clone(),
             inputs: data::default_inputs(&self.rule),
             chain,
             fresh: true,
+            ..Event::default()
         }
     }
 }

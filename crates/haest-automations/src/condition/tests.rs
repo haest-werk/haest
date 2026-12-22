@@ -21,7 +21,8 @@ fn data() -> Map<String, Value> {
 }
 
 fn holds_in(text: &str, status: JobStatus) -> Result<bool, ConditionError> {
-    Condition::compile(text, &NAMES)?.holds(&data(), status)
+    let clock = Clock::new();
+    Condition::compile(text, &NAMES)?.holds(&Data::new(&clock, &data(), status))
 }
 
 fn holds(text: &str) -> Result<bool, ConditionError> {
@@ -39,6 +40,9 @@ fn what_a_rule_asks_is_answered() {
         "['.rs', '.toml'].exists(end, event.path.endsWith(end))",
         "event.path.matches('^src/.*[.]rs$')",
         "!has(event.missing)",
+        // Whole numbers of JSON count with those written here.
+        "size(event.lines) + event.runs.size() == 3",
+        "event.many[3] * 2 + 1 == 7 && event.many[3] - 5 == -2",
     ] {
         assert_eq!(holds(text), Ok(true), "{text}");
     }
@@ -91,6 +95,11 @@ fn an_unknown_name_or_function_is_found_before_it_runs() {
             name: "contains".into()
         }
     );
+    for no_such in ["success(1) == 1", "event.path.failure()"] {
+        let error = compile(no_such);
+        let unknown = matches!(error, ConditionError::UnknownFunction { .. });
+        assert!(unknown, "{no_such}: {error}");
+    }
     assert!(matches!(
         compile("event.path =="),
         ConditionError::Syntax { .. }
@@ -127,6 +136,8 @@ fn an_expression_that_would_eat_the_memory_is_refused() {
     ] {
         assert_eq!(holds(&text), Err(ConditionError::BuildsData), "{text}");
     }
+    let sum = vec!["event.s"; 18].join(" + ");
+    assert_eq!(holds(&sum), Err(ConditionError::ManySums));
     assert_eq!(
         holds(&format!("true{}", " || true".repeat(1_000))),
         Err(ConditionError::TooLong)
@@ -181,11 +192,14 @@ fn a_long_list_of_alternatives_is_not_deep() {
 fn a_value_comes_out_as_json() {
     let value = |text| {
         let c = Condition::compile(text, &NAMES).unwrap();
-        c.value(&data(), JobStatus::Success).unwrap()
+        let clock = Clock::new();
+        c.value(&Data::new(&clock, &data(), JobStatus::Success))
+            .unwrap()
     };
     assert_eq!(value("event.lines"), json!(["ok", "ERROR x"]));
     assert_eq!(value("steps.test.outputs.json"), json!({ "ours": true }));
     assert_eq!(value("size(event.lines)"), json!(2));
+    assert_eq!(value("event.many[2] + 1"), json!(3));
 }
 
 #[test]
@@ -198,4 +212,21 @@ fn the_paths_it_reads_are_listed() {
     let has = |p: &[&str]| paths.iter().any(|got| got == p);
     assert!(has(&["steps", "test", "outcome"]), "{paths:?}");
     assert!(has(&["event", "runs"]), "{paths:?}");
+}
+
+#[test]
+fn a_question_about_the_job_is_found_wherever_it_is() {
+    for (text, asks) in [
+        ("failure()", true),
+        ("[failure()].exists(f, f)", true),
+        ("{'a': always()}.a", true),
+        ("event.failure == 'x'", false),
+    ] {
+        let c = Condition::compile(text, &NAMES).ok();
+        if let Some(c) = c {
+            assert_eq!(c.asks_status(), asks, "{text}");
+        } else {
+            assert!(text.starts_with('['), "a loop over what it makes: {text}");
+        }
+    }
 }

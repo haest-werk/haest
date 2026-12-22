@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Effect, Engine, Inner, RunError};
+use super::{Effect, Engine, Inner, RunError, hear::MAX_WAITING};
 use crate::rule::Trigger;
 
 impl Engine {
@@ -23,13 +23,13 @@ impl Engine {
         self.finish(now)
     }
 
-    /// Run a rule by hand: its conditions and limits are not asked. A text
-    /// is read as the type its input has.
+    /// Run a rule by hand, a paused one too: its conditions and limits are
+    /// not asked. A text is read as the type its input has.
     ///
     /// # Errors
     ///
-    /// The rule is not there or is not run by hand, or the inputs are not
-    /// those it takes.
+    /// The rule is not there, is not run by hand or has stopped, or the
+    /// inputs are not those it takes.
     pub fn run(
         &mut self,
         now: u64,
@@ -50,7 +50,14 @@ impl Engine {
             .ok_or_else(|| RunError::NotByHand {
                 rule: name.to_string(),
             })?;
+        if armed.state.stopped {
+            return Err(RunError::Stopped { rule: name.into() });
+        }
+        if armed.state.waiting.len() >= MAX_WAITING {
+            return Err(RunError::Full { rule: name.into() });
+        }
         let mut event = armed.event(now, at, Vec::new());
+        event.by_hand = true;
         for (input, value) in inputs {
             let wrong = || RunError::WrongInput {
                 input: input.clone(),

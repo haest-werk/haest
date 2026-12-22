@@ -60,19 +60,13 @@ impl Zone {
     /// when it does twice, None when it never does.
     #[cfg(feature = "rules")]
     pub(crate) fn point(self, wall: chrono::NaiveDateTime) -> Option<i64> {
-        use chrono::TimeZone as _;
+        fn first(zone: &impl chrono::TimeZone, wall: chrono::NaiveDateTime) -> Option<i64> {
+            (zone.from_local_datetime(&wall).earliest()).map(|at| at.timestamp_millis())
+        }
         match self.0 {
-            Clock::Local => Local
-                .from_local_datetime(&wall)
-                .earliest()
-                .map(|t| t.timestamp_millis()),
-            Clock::Fixed(offset) => {
-                (offset.from_local_datetime(&wall).earliest()).map(|t| t.timestamp_millis())
-            }
-            Clock::Named(zone) => zone
-                .from_local_datetime(&wall)
-                .earliest()
-                .map(|t| t.timestamp_millis()),
+            Clock::Local => first(&Local, wall),
+            Clock::Fixed(offset) => first(&offset, wall),
+            Clock::Named(zone) => first(&zone, wall),
         }
     }
 }

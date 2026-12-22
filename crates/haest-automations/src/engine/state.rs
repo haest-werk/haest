@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Outcome, StepEnd};
-use crate::{JobStatus, Rule, rule::Action};
+use crate::{Host, Rule, RuleError, condition::JobStatus, rule::Action};
 
 /// The most of a text an event or a step's output keeps, in bytes.
 pub(super) const MAX_TEXT: usize = 64 * 1024;
@@ -21,10 +21,29 @@ const MAX_EARLIER: usize = 20;
 pub struct Saved {
     pub(super) name: String,
     pub(super) yaml: String,
-    pub(super) state: State,
+    pub(super) state: Box<State>,
 }
 
 impl Saved {
+    /// The rule, how it stood, and the steps that were cut off and may have
+    /// run.
+    pub(super) fn load(&self, host: &Host) -> Result<(Rule, State, Vec<String>), RuleError> {
+        let rule = Rule::from_yaml(&self.yaml, host)?;
+        let mut state = (*self.state).clone();
+        (state.sources).resize_with(rule.on.triggers.len(), Source::default);
+        let mut cut_off = Vec::new();
+        for run in &mut state.running {
+            if let Some(yaml) = &run.yaml {
+                run.rule = Some(Arc::new(Rule::from_yaml(yaml, host)?));
+            }
+            let own = run.rule.clone();
+            let own = own.as_deref().unwrap_or(&rule);
+            run.steps.resize_with(own.steps.len(), Default::default);
+            cut_off.extend(run.cut_off(own));
+        }
+        Ok((rule, state, cut_off))
+    }
+
     /// The rule's name.
     pub fn name(&self) -> &str {
         &self.name
@@ -40,6 +59,8 @@ impl Saved {
 #[serde(default)]
 pub(super) struct State {
     pub(super) created: u64,
+    /// When it was saved.
+    pub(super) seen: u64,
     /// How many runs began.
     pub(super) runs: u64,
     /// When it fired in the last hour, oldest first.
@@ -49,6 +70,8 @@ pub(super) struct State {
     pub(super) failures: u32,
     pub(super) errors: u32,
     pub(super) paused: bool,
+    /// Its `stop-after` came.
+    pub(super) stopped: bool,
     pub(super) sources: Vec<Source>,
     pub(super) settling: Option<Settling>,
     /// The events that wait for a run of the group to end.
@@ -67,7 +90,8 @@ pub(super) struct Source {
     pub(super) level: bool,
     /// Since when it holds, for `for`.
     pub(super) since: Option<u64>,
-    /// The last event, `prev` to a condition.
+    /// The last event, `prev` to a condition. What a command printed since
+    /// something else was saved is not: it prints anew after a restart.
     pub(super) last: Option<Value>,
     /// The items seen, oldest first; None before the first answer.
     pub(super) seen: Option<VecDeque<String>>,
@@ -78,7 +102,8 @@ pub(super) struct Source {
 }
 
 /// An event that waits until no more come.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Settling {
     pub(super) event: Event,
     /// When to stop waiting: after a quiet while, and in any case.
@@ -86,17 +111,24 @@ pub(super) struct Settling {
     pub(super) latest: u64,
 }
 
-/// Something a rule heard.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Something a rule heard. It has all a run needs: the rule may have other
+/// triggers by then.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Event {
     pub(super) at: u64,
-    /// The trigger it came from.
+    /// The trigger it came from, while the rule hears it.
+    #[serde(skip)]
     pub(super) source: usize,
     /// What a condition reads as `event`.
     pub(super) data: Map<String, Value>,
+    /// The same of the one before it.
+    pub(super) prev: Option<Value>,
     /// The new item, with `poll.each`.
     pub(super) item: Option<Value>,
     pub(super) inputs: Map<String, Value>,
+    /// Somebody asked for this run.
+    pub(super) by_hand: bool,
     /// The rules whose runs led to it.
     pub(super) chain: Vec<String>,
     /// It has not been noted yet that it waits.
@@ -105,6 +137,27 @@ pub(super) struct Event {
 }
 
 impl Event {
+    /// Whether it is a run of its own: made one with another, an item or
+    /// somebody's inputs would be lost.
+    pub(super) fn alone(&self) -> bool {
+        self.by_hand || self.item.is_some()
+    }
+
+    /// Without `fields`, in the event and the one before it.
+    pub(super) fn without(mut self, fields: &[&str]) -> Self {
+        for data in [
+            Some(&mut self.data),
+            self.prev.as_mut().and_then(Value::as_object_mut),
+        ] {
+            for (name, value) in data.into_iter().flatten() {
+                if fields.contains(&name.as_str()) {
+                    *value = Value::Null;
+                }
+            }
+        }
+        self
+    }
+
     /// `later` in this one's place, with this one among its `earlier`.
     pub(super) fn merge(&mut self, mut later: Self) {
         let mut before = std::mem::take(&mut self.data);
@@ -112,7 +165,8 @@ impl Event {
             Some(Value::Array(list)) => list,
             _ => Vec::new(),
         };
-        let count = |data: &Map<String, Value>| data["count"].as_u64().unwrap_or(1);
+        let count =
+            |data: &Map<String, Value>| (data.get("count").and_then(Value::as_u64)).unwrap_or(1);
         let total = count(&before) + count(&later.data);
         let mut earlier = list(&mut before);
         earlier.push(before.into());
@@ -127,11 +181,14 @@ impl Event {
         earlier.drain(..earlier.len() - kept);
         later.data.insert("earlier".into(), earlier.into());
         later.data.insert("count".into(), total.into());
-        for rule in std::mem::take(&mut self.chain) {
-            if !later.chain.contains(&rule) {
-                later.chain.push(rule);
+        // As often as in the longer of the two: `max-chain` counts them.
+        for rule in &self.chain {
+            let count = |chain: &[String]| chain.iter().filter(|r| *r == rule).count();
+            if count(&later.chain) < count(&self.chain) {
+                later.chain.push(rule.clone());
             }
         }
+        later.prev = self.prev.take();
         later.fresh = self.fresh;
         later.at = self.at;
         *self = later;
@@ -139,7 +196,8 @@ impl Event {
 }
 
 /// One run of a rule's steps.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Run {
     pub(super) id: u64,
     /// The rule as it was when the run began, when it is another one now.
@@ -159,14 +217,17 @@ pub(super) enum StepState {
     #[default]
     Waiting,
     Running {
+        #[serde(default)]
         since: u64,
         /// It was told to stop.
+        #[serde(default)]
         told: bool,
         #[serde(skip)]
         token: u64,
     },
     Ended {
         outcome: Outcome,
+        #[serde(default)]
         outputs: Map<String, Value>,
     },
 }
@@ -177,7 +238,37 @@ impl StepState {
     }
 }
 
+impl State {
+    /// Every time kept, `by` ms earlier; a schedule's next is its rule's to
+    /// find.
+    pub(super) fn set_back(&mut self, by: u64) {
+        let events = (self.waiting.iter_mut()).chain(self.settling.as_mut().map(|s| &mut s.event));
+        let mut times: Vec<_> = events.map(|event| &mut event.at).collect();
+        times.push(&mut self.created);
+        times.extend(&mut self.fired);
+        times.extend(&mut self.last_fired);
+        times.extend(self.sources.iter_mut().filter_map(|s| s.since.as_mut()));
+        let steps = self.running.iter_mut().flat_map(|run| &mut run.steps);
+        times.extend(steps.filter_map(|step| match step {
+            StepState::Running { since, .. } => Some(since),
+            _ => None,
+        }));
+        times
+            .into_iter()
+            .for_each(|time| *time = time.saturating_sub(by));
+        if let Some(settling) = &mut self.settling {
+            settling.quiet = settling.quiet.saturating_sub(by);
+            settling.latest = settling.latest.saturating_sub(by);
+        }
+    }
+}
+
 impl Run {
+    /// The group it is in: that of the rule it began as.
+    pub(super) fn group<'a>(&'a self, rule: &'a Rule) -> &'a str {
+        &self.rule.as_deref().unwrap_or(rule).concurrency.group
+    }
+
     pub(super) fn status(&self) -> JobStatus {
         match (self.cancelled, self.failed) {
             (true, _) => JobStatus::Cancelled,
@@ -234,13 +325,14 @@ impl Run {
     pub(super) fn cut_off(&mut self, rule: &Rule) -> Vec<String> {
         let mut lost = Vec::new();
         for (at, step) in rule.steps.iter().enumerate() {
-            if !self.steps[at].is_running() {
+            let StepState::Running { told, .. } = self.steps[at] else {
                 continue;
-            }
+            };
             match step.action {
+                _ if told => self.end(at, Outcome::Cancelled, Map::new()),
                 Action::Uses {
                     repeatable: true, ..
-                } if !self.cancelled => {
+                } => {
                     self.steps[at] = StepState::Waiting;
                     self.at = self.at.min(at);
                 }

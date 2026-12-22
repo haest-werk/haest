@@ -27,9 +27,8 @@ const MONTHS: [&str; 12] = [
 
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
-/// How far ahead a match is looked for: past every leap-day and weekday
-/// combination, so an expression with no match in it never has one
-/// (`0 0 30 2 *`).
+/// How far ahead a match is looked for: past every leap day, the one round
+/// 2100 too, so an expression with no match in it has none (`0 0 30 2 *`).
 const SEARCH_DAYS: i64 = 8 * 366;
 
 /// A cron expression: `minute hour day-of-month month day-of-week`, each a
@@ -76,6 +75,7 @@ pub enum CronError {
     #[error(
         "`{given}` has {count} field(s); a cron expression has 5: minute hour day-of-month month day-of-week (`*/5 * * * *`, `0 9 * * 1-5`)"
     )]
+    #[non_exhaustive]
     FieldCount {
         /// The text.
         given: String,
@@ -84,6 +84,7 @@ pub enum CronError {
     },
     /// One of its fields does not read.
     #[error("{field} field `{given}`: {problem}")]
+    #[non_exhaustive]
     Field {
         /// Which: `minute`, `hour`, `day of month`, `month` or `day of week`.
         field: &'static str,
@@ -94,8 +95,16 @@ pub enum CronError {
     },
 }
 
+impl std::str::FromStr for Cron {
+    type Err = CronError;
+
+    fn from_str(text: &str) -> Result<Self, CronError> {
+        Self::parse(text)
+    }
+}
+
 impl Cron {
-    /// `text` read as a 5-field expression.
+    /// `text` read as a 5-field expression; [`str::parse`] does the same.
     ///
     /// # Errors
     ///

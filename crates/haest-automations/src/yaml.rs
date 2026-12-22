@@ -7,6 +7,8 @@
 mod source;
 mod write;
 
+use std::collections::HashSet;
+
 use yaml_rust2::{
     Event,
     parser::Parser,
@@ -17,7 +19,11 @@ use yaml_rust2::{
 const MAX_DEPTH: usize = 32;
 
 /// The longest a file may be, in bytes.
-const MAX_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_BYTES: usize = 256 * 1024;
+
+/// The longest name of a map's entry. YAML takes 1024 characters, and an
+/// escaped one is up to 10 times as long as its text.
+const MAX_KEY: usize = 100;
 
 use source::Source;
 pub(crate) use write::plain_json;
@@ -28,6 +34,7 @@ pub(crate) use write::plain_json;
 pub enum YamlError {
     /// The YAML parser refused it.
     #[error("line {line}: {what} (a value with special characters in it needs quotes around it)")]
+    #[non_exhaustive]
     Syntax {
         /// Where.
         line: usize,
@@ -37,6 +44,7 @@ pub enum YamlError {
     /// An unquoted value starts with a character YAML gives a meaning of its
     /// own (`*`, `&` or `!`), so its text would be lost.
     #[error("line {line}: put quotes around a value that starts with `{first}`")]
+    #[non_exhaustive]
     NeedsQuotes {
         /// Where.
         line: usize,
@@ -46,12 +54,14 @@ pub enum YamlError {
     /// A line starting with `#` under a `|` block, indented less than the
     /// block: YAML drops it as a comment.
     #[error("line {line}: indent this block evenly: a line in it that starts with # would be lost")]
+    #[non_exhaustive]
     LostLine {
         /// Where the block starts.
         line: usize,
     },
     /// The same key twice in one map.
     #[error("line {line}: `{key}` is given twice")]
+    #[non_exhaustive]
     RepeatedKey {
         /// Where the second one is.
         line: usize,
@@ -60,18 +70,28 @@ pub enum YamlError {
     },
     /// A key that is not plain text (a list, a map, nothing).
     #[error("line {line}: a key must be text")]
+    #[non_exhaustive]
     KeyNotText {
         /// Where.
         line: usize,
     },
     /// More than one document in the file (`---`).
     #[error("line {line}: a file holds one document")]
+    #[non_exhaustive]
     SecondDocument {
         /// Where the second one starts.
         line: usize,
     },
+    /// A key longer than any rule needs.
+    #[error("line {line}: a key has {MAX_KEY} characters at most")]
+    #[non_exhaustive]
+    LongKey {
+        /// Where.
+        line: usize,
+    },
     /// Nested deeper than any rule needs.
     #[error("line {line}: nested too deep")]
+    #[non_exhaustive]
     TooDeep {
         /// Where.
         line: usize,
@@ -236,14 +256,22 @@ fn scalar(
 /// A map's keys and values, as the parser gives them, paired.
 fn entries(items: Vec<Node>) -> Result<Vec<Entry>, YamlError> {
     let mut entries: Vec<Entry> = Vec::with_capacity(items.len() / 2);
+    let mut given = HashSet::with_capacity(items.len() / 2);
     let mut items = items.into_iter();
-    while let (Some(key), Some(value)) = (items.next(), items.next()) {
+    while let (Some(key), Some(mut value)) = (items.next(), items.next()) {
         let line = key.line;
         let (Value::Text(key) | Value::Quoted(key)) = key.value else {
             return Err(YamlError::KeyNotText { line });
         };
-        if entries.iter().any(|e| e.key == key) {
+        if key.chars().count() > MAX_KEY {
+            return Err(YamlError::LongKey { line });
+        }
+        if !given.insert(key.clone()) {
             return Err(YamlError::RepeatedKey { line, key });
+        }
+        // The parser has nothing where it stops at what comes next.
+        if value.value == Value::Empty {
+            value.line = line;
         }
         entries.push(Entry { key, line, value });
     }

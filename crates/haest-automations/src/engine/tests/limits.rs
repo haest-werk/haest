@@ -128,3 +128,55 @@ fn a_paused_rule_hears_nothing_and_finishes_what_it_began() {
     world.send("c");
     assert_eq!(world.steps.len(), 1);
 }
+
+/// What somebody asked for is its own run, with its own inputs.
+#[test]
+fn a_run_by_hand_is_made_one_with_no_other() {
+    let yaml = "name: x\non:\n  workflow_dispatch: { inputs: { env: { default: dev } } }\n  repository_dispatch:\nsteps:\n  - run: a\n";
+    let mut world = World::new(&[yaml]);
+    world.send("1");
+    let inputs = json!({ "env": "prod" });
+    let effects = (world.engine).run(world.now, "x", inputs.as_object().unwrap());
+    world.take(effects.unwrap());
+    world.send("2");
+    world.end(true);
+    assert_eq!(input(&world.steps[0].1)["inputs"]["env"], "prod");
+    world.end(true);
+    assert_eq!(input(&world.steps[0].1)["event"]["type"], "2");
+}
+
+#[test]
+fn a_rule_past_its_end_begins_nothing_more() {
+    let yaml = dispatched("x", "  stop-after: +1h\nconcurrency: { queue: max }");
+    let mut world = World::new(&[&yaml]);
+    world.send("1");
+    world.send("2");
+    world.pass(2 * HOUR);
+    world.send("late");
+    assert_eq!(world.last("x"), What::Stopped);
+    world.end(true);
+    assert!(world.steps.is_empty());
+    assert_eq!(world.over, [("x".to_string(), Over::StopAfter)]);
+}
+
+#[test]
+fn a_paused_rule_begins_only_what_a_hand_asks() {
+    let yaml = dispatched("x", "  workflow_dispatch:\nconcurrency: { queue: max }");
+    let mut world = World::new(&[&yaml]);
+    world.send("1");
+    world.send("2");
+    let effects = world.engine.pause(world.now, "x");
+    world.take(effects);
+    world.end(true);
+    assert!(world.steps.is_empty());
+    let effects = world.engine.run(world.now, "x", &Map::new());
+    world.take(effects.unwrap());
+    assert_eq!(
+        input(&world.steps[0].1)["event"]["trigger"],
+        "workflow_dispatch"
+    );
+    world.end(true);
+    let effects = world.engine.resume(world.now, "x");
+    world.take(effects);
+    assert_eq!(input(&world.steps[0].1)["event"]["type"], "2", "it waited");
+}

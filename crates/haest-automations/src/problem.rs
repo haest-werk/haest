@@ -72,6 +72,7 @@ impl fmt::Display for Problem {
 pub enum ProblemKind {
     /// A key no rule has there.
     #[error("there is no key `{key}` here{}", meant(nearest.as_deref()))]
+    #[non_exhaustive]
     UnknownKey {
         /// The key.
         key: String,
@@ -80,18 +81,21 @@ pub enum ProblemKind {
     },
     /// A key of GitHub's that has no place in a rule.
     #[error("a rule is one job on this machine: its `steps` sit at the top, there is no `{key}`")]
+    #[non_exhaustive]
     NoJobs {
         /// The key.
         key: String,
     },
     /// A key that must be there is not.
     #[error("`{key}` is missing")]
+    #[non_exhaustive]
     Missing {
         /// The key.
         key: String,
     },
     /// The value is of another kind than the key takes.
     #[error("this must be {what}")]
+    #[non_exhaustive]
     Expected {
         /// What it takes, in words.
         what: String,
@@ -101,6 +105,7 @@ pub enum ProblemKind {
     CutByComment,
     /// Keys that do not go together.
     #[error("`{one}` and `{other}` do not go together")]
+    #[non_exhaustive]
     Conflict {
         /// One of them.
         one: String,
@@ -116,7 +121,8 @@ pub enum ProblemKind {
     )]
     Interpolated,
     /// A field that data does not have.
-    #[error("`{name}` has no `{field}`; it has {}", known.join(", "))]
+    #[error("`{name}` has no `{field}`; it has {}", listed(known))]
+    #[non_exhaustive]
     UnknownField {
         /// The data's name.
         name: String,
@@ -127,12 +133,14 @@ pub enum ProblemKind {
     },
     /// A trigger this program does not hear.
     #[error("`{trigger}` is not heard here")]
+    #[non_exhaustive]
     NotHeard {
         /// The trigger.
         trigger: String,
     },
     /// A `uses` this program does not know.
     #[error("there is no step `{kind}`{}; there is {}", meant(nearest.as_deref()), known.join(", "))]
+    #[non_exhaustive]
     UnknownStepKind {
         /// The kind.
         kind: String,
@@ -143,12 +151,14 @@ pub enum ProblemKind {
     },
     /// Two steps with one id.
     #[error("another step has the id `{id}`")]
+    #[non_exhaustive]
     RepeatedId {
         /// The id.
         id: String,
     },
     /// A name that is no step's before this one.
     #[error("no step before this one has the id `{id}`")]
+    #[non_exhaustive]
     NoSuchStep {
         /// The id.
         id: String,
@@ -158,22 +168,32 @@ pub enum ProblemKind {
     WhichStep,
     /// The result of a background step, read before a `wait` for it.
     #[error("`{id}` may still be running here: put `wait: {id}` before this")]
+    #[non_exhaustive]
     NotWaitedFor {
         /// The step's id.
         id: String,
     },
     /// A `wait` or `cancel` for a step that does not run in the background.
     #[error("`{id}` does not run in the background")]
+    #[non_exhaustive]
     NotInBackground {
         /// The step's id.
         id: String,
     },
     /// A step that ends the job is not the last thing the job does.
     #[error("`{kind}` ends the job, so it must be the last step, with nothing still running")]
+    #[non_exhaustive]
     EndsTheJob {
         /// The step's kind.
         kind: String,
     },
+}
+
+fn listed(known: &[String]) -> String {
+    if known.is_empty() {
+        return "nothing here".into();
+    }
+    known.join(", ")
 }
 
 fn meant(nearest: Option<&str>) -> String {

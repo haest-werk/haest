@@ -4,18 +4,23 @@
 use std::time::Duration;
 
 use super::{
-    Shell,
+    Script,
     reader::{At, Fields, Reader},
-    scope::{Before, Scope, State},
+    scope::{Before, Scope},
     template::Template,
 };
 use crate::{
-    Condition, StepKind,
+    StepKind,
+    condition::Condition,
     problem::{ProblemKind, nearest},
+    yaml::Value,
 };
 
 /// The most steps a rule may have.
 const MAX_STEPS: usize = 100;
+
+/// The most names of an `env`.
+const MAX_ENV: usize = 100;
 
 /// How long a step may take when it does not say, in minutes: GitHub's.
 const TIMEOUT: u32 = 360;
@@ -35,7 +40,7 @@ pub(crate) struct Step {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Action {
     Run {
-        shell: Shell,
+        script: Script,
         env: Vec<(String, Template)>,
     },
     Uses {
@@ -68,14 +73,16 @@ pub(super) struct Steps<'s> {
     /// The background steps no `wait` came for yet, with or without an id.
     open: Vec<usize>,
     scope: Scope<'s>,
-    shell: &'s Shell,
+    shell: &'s Script,
     env: &'s [(String, Template)],
     /// The step that ended the job, by kind.
     ended: Option<String>,
+    /// It was said that there are too many.
+    full: bool,
 }
 
 impl<'s> Steps<'s> {
-    pub(super) fn new(scope: Scope<'s>, shell: &'s Shell, env: &'s [(String, Template)]) -> Self {
+    pub(super) fn new(scope: Scope<'s>, shell: &'s Script, env: &'s [(String, Template)]) -> Self {
         Self {
             steps: Vec::new(),
             before: Vec::new(),
@@ -84,6 +91,7 @@ impl<'s> Steps<'s> {
             shell,
             env,
             ended: None,
+            full: false,
         }
     }
 
@@ -105,27 +113,19 @@ impl<'s> Steps<'s> {
         reader.wrong(at, kind);
         None
     }
-
-    fn set(&mut self, at: usize, state: State) {
-        self.open.retain(|open| *open != at);
-        for step in self.before.iter_mut().filter(|s| s.at == at) {
-            step.state = state;
-        }
-    }
 }
 
 impl Reader<'_> {
     pub(super) fn steps(&mut self, at: &At<'_>, steps: &mut Steps<'_>) {
         let before = self.problems.len();
         for item in at.items() {
-            if steps.steps.len() >= MAX_STEPS {
-                self.expected::<()>(&item, &format!("one of {MAX_STEPS} steps at most"));
-                return;
-            }
             if let Some(kind) = steps.ended.take() {
                 self.wrong(&item, ProblemKind::EndsTheJob { kind });
             }
             self.step(&item, steps, false);
+            if steps.full {
+                return;
+            }
         }
         if steps.steps.is_empty() && self.problems.len() == before {
             self.expected::<()>(at, "at least one step");
@@ -134,6 +134,12 @@ impl Reader<'_> {
 
     /// One step; `parallel` for one inside such a block.
     fn step(&mut self, at: &At<'_>, steps: &mut Steps<'_>, parallel: bool) {
+        if steps.steps.len() >= MAX_STEPS {
+            if !std::mem::replace(&mut steps.full, true) {
+                self.expected::<()>(at, &format!("one of {MAX_STEPS} steps at most"));
+            }
+            return;
+        }
         let Some(fields) = self.open_map(at) else {
             return;
         };
@@ -145,6 +151,11 @@ impl Reader<'_> {
         let Some((action, value)) = self.one_key(&fields, actions) else {
             return;
         };
+        let label = match action {
+            "run" | "uses" | "parallel" => None,
+            _ => fields.get("name").and_then(|at| self.text(&at)),
+        };
+        let label = label.unwrap_or(action);
         match action {
             "run" | "uses" => self.work(&fields, action, steps, parallel),
             "parallel" => {
@@ -153,18 +164,17 @@ impl Reader<'_> {
                 for item in value.items() {
                     self.step(&item, steps, true);
                 }
-                self.wait("parallel", (first..steps.steps.len()).collect(), steps);
+                self.wait(label, (first..steps.steps.len()).collect(), steps);
             }
             "wait" => {
                 self.only(&fields, &["wait", "name"]);
                 let found: Vec<_> = (value.items().iter())
                     .filter_map(|item| steps.background(self, item))
                     .collect();
-                self.wait("wait", found, steps);
+                self.wait(label, found, steps);
             }
             "wait-all" => {
                 self.only(&fields, &["wait-all", "name"]);
-                use crate::yaml::Value;
                 match &value.node.value {
                     Value::Empty => {}
                     Value::Text(word) if word == "true" || word == "null" => {}
@@ -172,23 +182,22 @@ impl Reader<'_> {
                         .expected::<()>(&value, "nothing after it")
                         .unwrap_or(()),
                 }
-                self.wait("wait-all", steps.open.clone(), steps);
+                self.wait(label, steps.open.clone(), steps);
             }
             _ => {
                 self.only(&fields, &["cancel", "name"]);
                 if let Some(found) = steps.background(self, &value) {
-                    steps.set(found, State::Cancelled);
-                    steps
-                        .steps
-                        .push(Step::plain("cancel", Action::Cancel(found)));
+                    let step = Step::plain(label, Action::Cancel(found));
+                    steps.steps.push(step);
                 }
             }
         }
     }
 
     fn wait(&mut self, label: &str, on: Vec<usize>, steps: &mut Steps<'_>) {
-        for at in &on {
-            steps.set(*at, State::Ended);
+        steps.open.retain(|open| !on.contains(open));
+        for step in steps.before.iter_mut().filter(|s| on.contains(&s.at)) {
+            step.ended = true;
         }
         steps.steps.push(Step::plain(label, Action::Wait(on)));
     }
@@ -220,28 +229,24 @@ impl Reader<'_> {
             self.wrong(at, ProblemKind::Conflict { one, other });
         }
         let background = parallel || matches!(background, Some((Some(true), _)));
-        let (label, action, kind) = if action == "run" {
-            let (shell, env) = (self.shell(fields, steps.shell), self.env(fields, &scope));
-            let Some(shell) = shell else { return };
-            let label = shell.run.lines().next().unwrap_or_default().to_string();
-            let mut all = steps.env.to_vec();
-            all.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
-            all.extend(env);
-            (label, Action::Run { shell, env: all }, None)
+        let made = if action == "run" {
+            let (script, env) = (self.shell(fields, steps.shell), self.env(fields, &scope));
+            script.map(|script| {
+                let label = script.run.lines().next().unwrap_or_default().to_string();
+                let mut all = steps.env.to_vec();
+                all.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
+                all.extend(env);
+                (label, Action::Run { script, env: all }, false)
+            })
         } else {
-            let Some((kind, with)) = self.uses(fields, &scope) else {
-                return;
-            };
-            let repeatable = self.host.kinds()[&kind].repeatable;
-            let ends = self.host.kinds()[&kind].ends_job;
-            let action = Action::Uses {
-                kind: kind.clone(),
-                with,
-                repeatable,
-            };
-            (kind.clone(), action, ends.then_some(kind))
+            self.uses(fields, &scope)
         };
-        if let Some(kind) = kind {
+        // The rule does not load then. Its id is one all the same, or each
+        // use of it would be said to be wrong too.
+        let (label, action, ends_job) =
+            made.unwrap_or_else(|| (String::new(), Action::Wait(Vec::new()), false));
+        if ends_job {
+            let kind = label.clone();
             if background || !steps.open.is_empty() {
                 self.wrong(&fields.at, ProblemKind::EndsTheJob { kind });
             } else {
@@ -249,15 +254,12 @@ impl Reader<'_> {
             }
         }
         let at = steps.steps.len();
-        let state = if background {
-            State::Open
-        } else {
-            State::Ended
-        };
         steps.open.extend(background.then_some(at));
-        steps
-            .before
-            .extend((id.clone()).map(|id| Before { id, at, state }));
+        steps.before.extend((id.clone()).map(|id| Before {
+            id,
+            at,
+            ended: !background,
+        }));
         steps.steps.push(Step {
             id,
             label: name.map_or(label, str::to_string),
@@ -278,6 +280,10 @@ impl Reader<'_> {
         let Some(at) = fields.get("env") else {
             return Vec::new();
         };
+        if matches!(&at.node.value, Value::Map(entries) if entries.len() > MAX_ENV) {
+            self.expected::<()>(&at, &format!("{MAX_ENV} names at most"));
+            return Vec::new();
+        }
         let entries = self.entries(&at, scope).unwrap_or_default();
         for (name, _) in &entries {
             let good = (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -289,16 +295,13 @@ impl Reader<'_> {
         entries
     }
 
-    /// `uses` with its `with`, checked against what the host says it takes.
-    fn uses(
-        &mut self,
-        fields: &Fields<'_>,
-        scope: &Scope<'_>,
-    ) -> Option<(String, Vec<(String, Template)>)> {
+    /// `uses` with its `with`, checked against what the host says it takes:
+    /// its kind, what it does, and whether that ends the job.
+    fn uses(&mut self, fields: &Fields<'_>, scope: &Scope<'_>) -> Option<(String, Action, bool)> {
         let at = fields.get("uses")?;
         let kind = self.name(&at, true)?;
         let host = self.host;
-        let Some(StepKind { needs, takes, .. }) = host.kinds().get(&kind) else {
+        let Some(does) = host.kinds().get(&kind) else {
             let known = || host.kinds().keys().map(String::as_str);
             let unknown = ProblemKind::UnknownStepKind {
                 nearest: nearest(&kind, known()),
@@ -308,19 +311,28 @@ impl Reader<'_> {
             self.wrong(&at, unknown);
             return None;
         };
+        let StepKind { needs, takes, .. } = does;
+        let action = |with| Action::Uses {
+            kind: kind.clone(),
+            with,
+            repeatable: does.repeatable,
+        };
         let Some(with) = fields.get("with") else {
             for name in needs {
                 let key = format!("with.{name}");
                 self.wrong(&fields.at, ProblemKind::Missing { key });
             }
-            return needs.is_empty().then(|| (kind, Vec::new()));
+            return needs
+                .is_empty()
+                .then(|| (kind.clone(), action(Vec::new()), does.ends_job));
         };
         let keys: Vec<_> = needs.iter().chain(takes).map(String::as_str).collect();
         let given = self.map(&with, &keys)?;
         for name in needs {
             self.needed(&given, name);
         }
-        Some((kind, self.entries(&with, scope)?))
+        let with = action(self.entries(&with, scope)?);
+        Some((kind, with, does.ends_job))
     }
 }
 
