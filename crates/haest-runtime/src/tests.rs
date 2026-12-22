@@ -369,6 +369,7 @@ mod side_question;
 mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;
+mod spend;
 mod subagent_cache;
 mod subagent_context;
 mod subagent_model;

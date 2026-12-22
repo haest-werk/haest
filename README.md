@@ -168,7 +168,7 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | `/alias [name [provider:model ...]]` | List the model aliases and what each runs on now, show one, or set one (saved in your config.toml) |
 | `/unalias <name>` | Take away an alias you set, here and in your config.toml |
 | `/effort [level]` | Show the reasoning effort, or set it (`default`: the model's own) |
-| `/budget [usd]` | Show what you've spent and the limits, or set a dollar limit. `/budget tokens <n>` limits tokens for models with no price. `0` removes a limit |
+| `/budget [usd]`, `/spend` | Show what you've spent and every limit, or set limits: `<usd>`, `tokens <n>` (models with no price), `turn <usd>` and `steps <n>` (model calls a turn), several at once. `0` removes one. End with `for 2h`, `for 30m` or `today` to change them for a while; a turn limit without that lasts until haest exits. `off [30m\|2h\|today]` lifts them all (an hour by default), `on` ends that early |
 | `/compact` | Summarize the conversation so far, to free its context window |
 | `/btw <question>` | Ask a quick side question about the conversation; nothing is saved |
 | `/clear` | Start a fresh session |

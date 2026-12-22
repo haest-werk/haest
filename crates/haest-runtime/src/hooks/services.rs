@@ -33,10 +33,13 @@ impl ToolServices for RuntimeHooks {
     }
 }
 
-/// The token caps follow the model's window.
+/// The token caps follow the model's window; the human's own (`/budget`) go
+/// over the settings'.
 impl TurnCapsSource for RuntimeHooks {
     fn turn_caps(&self, spec: &str) -> Option<TurnCaps> {
-        Some(self.0.settings.turn_caps_for(self.window(spec)))
+        let mut caps = self.0.settings.turn_caps_for(self.window(spec));
+        self.apply_human_caps(&mut caps);
+        Some(caps)
     }
 }
 

@@ -14,6 +14,7 @@ mod meter;
 mod numbering;
 mod overrides;
 mod services;
+mod turn_caps;
 mod wakers;
 
 use std::{
@@ -40,6 +41,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use self::before_call::MainHooks;
 pub(crate) use self::compact::Compact;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
+pub(crate) use self::turn_caps::TurnCapOverrides;
 #[cfg(feature = "session")]
 pub(crate) use self::wakers::due;
 pub(crate) use self::wakers::{Wakers, begin_turn};
@@ -92,6 +94,8 @@ struct Shared {
     manual_compaction: AtomicBool,
     /// What a peer changed about compaction while it runs.
     compact_overrides: Arc<CompactOverrides>,
+    /// The caps on each turn the human changed (`/budget`).
+    turn_caps: Mutex<turn_caps::HumanTurnCaps>,
     /// The numbers of the session file's messages.
     numbering: Mutex<Numbering>,
     /// Main's history file, with `history_file` on.
@@ -138,6 +142,7 @@ impl RuntimeHooks {
             model_spec: Mutex::new(model_spec),
             effort: Mutex::new(effort),
             effort_notes: Mutex::default(),
+            turn_caps: Mutex::default(),
             facts,
             manual_compaction: AtomicBool::new(false),
             compact_overrides: Arc::default(),

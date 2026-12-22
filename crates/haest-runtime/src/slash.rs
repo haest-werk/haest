@@ -4,11 +4,11 @@
 //! skill's body and goes to the model; anything else starting with `/` is
 //! sent as typed.
 
-use haest_core::{Effort, caps::ConversationCap, error::report};
+use haest_core::{Effort, error::report};
 use haest_mods::CommandOutcome;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui, alias, refused, sandbox};
+use crate::{Runtime, Ui, alias, refused, sandbox, spend};
 
 /// What a line came to ([`Runtime::slash`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +45,7 @@ const fn builtin(
 }
 
 /// haest's own slash commands, as [`Runtime::slash`] runs them before the
-/// mods' and the skills' (`quit` is `exit`'s other name).
+/// mods' and the skills' (`quit` is `exit`'s other name, `spend` is `budget`'s).
 pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin(
         "model",
@@ -69,8 +69,10 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     ),
     builtin(
         "budget",
-        "Show the spend and its caps, or set a cap",
-        Some("usd | tokens <n>"),
+        "Show the spend and its caps, set a cap, or lift them all for a while (also /spend)",
+        Some(
+            "[usd] [tokens <n>] [turn <usd>] [steps <n>] [for <N>m|<N>h | today] | off [30m|2h|today] | on",
+        ),
     ),
     builtin(
         "compact",
@@ -105,7 +107,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget or /spend [usd] [tokens <n>] [turn <usd>] [steps <n>] [for 2h | today] (caps; off [30m|2h|today] lifts them all, on ends that), /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
@@ -142,7 +144,7 @@ impl<U: Ui + 'static> Runtime<U> {
             "alias" => alias::alias(self, args).await,
             "unalias" => alias::unalias(self, args).await,
             "effort" => effort(self, args),
-            "budget" => budget(self, args),
+            "budget" | "spend" => spend::spend(self, args),
             "compact" => {
                 // A failure was said to the UI; /compact has nothing more to do.
                 let _ = self.compact(cancel).await;
@@ -236,43 +238,6 @@ fn effort<U: Ui>(rt: &mut Runtime<U>, arg: &str) {
     };
     rt.set_effort(effort);
     rt.hooks().info(&format!("Effort set to {}", label(effort)));
-}
-
-/// `/budget` shows the ledger; `/budget 40` sets the USD cap; `/budget tokens 4e7` the unpriced-token cap.
-fn budget<U: Ui>(rt: &mut Runtime<U>, args: &str) {
-    let Some(ledger) = rt.agent().deps().shared().ledger().cloned() else {
-        return rt.hooks().info("This conversation has no ledger.");
-    };
-    if args.is_empty() {
-        return rt.hooks().info(&ledger.summary());
-    }
-    let (tokens, raw) = match args.split_once(char::is_whitespace) {
-        Some((k, v)) if k.eq_ignore_ascii_case("tokens") => (true, v.trim()),
-        _ => (false, args),
-    };
-    let value = raw
-        .trim_start_matches('$')
-        .parse::<f64>()
-        .ok()
-        // Tokens are whole: a fraction is refused, never cut to a smaller
-        // cap (0.5 cut to 0 would remove it).
-        .filter(|v| v.is_finite() && *v >= 0.0 && (!tokens || v.fract() == 0.0));
-    let Some(value) = value else {
-        return rt.hooks().error(&format!(
-            "\"{args}\" is not a budget. Usage: /budget (show), /budget <usd>, /budget tokens <n>. 0 removes the cap."
-        ));
-    };
-    let cap = if tokens {
-        ConversationCap::UnpricedTokens(value as u64)
-    } else {
-        ConversationCap::Usd(value)
-    };
-    ledger.set_cap(cap);
-    let state = ledger
-        .exhausted()
-        .unwrap_or_else(|| "haest can continue.".into());
-    let text = format!("{} {state}", ledger.summary());
-    rt.hooks().info(&text);
 }
 
 async fn clear<U: Ui>(rt: &mut Runtime<U>) {

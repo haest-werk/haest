@@ -30,6 +30,12 @@ async fn an_agent_s_slash_line_runs_no_command_and_a_person_s_does() {
     let _ = backend.turn(Input::new("/plan", Origin::Agent)).await;
     let planning = backend.snapshot().await.unwrap().plan_mode;
     assert!(!planning, "an agent's /plan changed nothing");
+    let cap = backend.snapshot().await.unwrap().max_usd;
+    for line in ["/spend 3", "/budget off"] {
+        let _ = backend.turn(Input::new(line, Origin::Agent)).await;
+        let now = backend.snapshot().await.unwrap().max_usd;
+        assert_eq!(now, cap, "an agent's {line} changed nothing");
+    }
     let said = backend.history().await.unwrap().messages;
     assert!(
         (said.iter())

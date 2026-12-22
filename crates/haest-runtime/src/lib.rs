@@ -236,6 +236,7 @@ mod sessions;
 mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;
+mod spend;
 mod store;
 #[cfg(test)]
 mod testkit;
