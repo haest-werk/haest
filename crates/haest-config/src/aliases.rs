@@ -105,7 +105,11 @@ mod tests {
         let aliases = model_aliases(&table, &[], &mut notes);
         assert!(notes.is_empty(), "{notes:?}");
         let opus = aliases.alias("opus").unwrap();
-        assert_eq!(opus.specs()[0], "anthropic:claude-opus-5-5");
+        let newest = (haest_providers::Catalog::builtin().models())
+            .filter(|m| m.spec.starts_with("anthropic:") && m.tier.as_deref() == Some("opus"))
+            .max_by(|a, b| a.generation.partial_cmp(&b.generation).unwrap())
+            .unwrap();
+        assert_eq!(opus.specs()[0], newest.spec);
         assert_eq!(aliases.alias("fast").unwrap().specs(), ["a:b"]);
         let back = ModelAliasTable::from_raw(&table.to_raw().unwrap()).unwrap();
         assert_eq!(back, table);
