@@ -83,10 +83,10 @@ async fn a_one_shot_cron_loop_runs_once_and_ends() {
 }
 
 #[tokio::test]
-async fn a_recurring_cron_loop_runs_once_more_after_seven_days_and_ends() {
+async fn a_recurring_cron_loop_runs_once_more_after_its_life_and_ends() {
     let (hub, now, mut queue) = utc_hub();
     hub.schedule("daily", cron("0 9 * * *"), true).unwrap();
-    // Its first match past its life: Jan 22 09:00 (life ends at 08:00).
+    // Its first match past its life: Feb 14 09:00 (life ends at 08:00).
     now.store(T0 + LOOP_LIFE_MS + 60 * MIN, Ordering::Relaxed);
     hub.fire_due();
     let input = queue.take(&control()).expect("the last run");
@@ -118,7 +118,7 @@ async fn cron_create_schedules_in_claude_codes_shape() {
     .unwrap();
     assert!(said.starts_with("Scheduled recurring job loop-1"), "{said}");
     assert!(said.contains("Next run:"), "{said}");
-    assert!(said.contains("ends after 7 days"), "{said}");
+    assert!(said.contains("ends after 30 days"), "{said}");
     assert!(said.contains("lives in this process only"), "{said}");
     assert!(matches!(
         hub.list()[0].pace,

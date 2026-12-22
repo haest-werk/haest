@@ -61,9 +61,9 @@ impl TriggerKind {
     }
 }
 
-/// The fields every event has: its trigger's name, when it came, and how
-/// many it stands for when several were made one.
-pub(crate) const EVERY_EVENT: [&str; 3] = ["trigger", "at", "count"];
+/// The fields every event has: its trigger's name, when it came, how many
+/// it stands for when several were made one, and those others.
+pub(crate) const EVERY_EVENT: [&str; 4] = ["trigger", "at", "count", "earlier"];
 
 /// One thing a rule listens to.
 #[derive(Debug, Clone, PartialEq)]

@@ -307,6 +307,17 @@ fn a_step_kind_takes_what_it_says() {
     );
 }
 
+#[test]
+fn the_readmes_rule_loads() {
+    let readme = include_str!("../../README.md");
+    let yaml = (readme.split("```yaml\n").nth(1))
+        .and_then(|rest| rest.split("```").next())
+        .expect("it shows a rule");
+    let host = Host::new().step("slack", StepKind::new().needs("text"));
+    let rule = Rule::from_yaml(yaml, &host).unwrap();
+    assert_eq!(rule.steps.len(), 2);
+}
+
 /// Whatever is wrong with a rule, it says something.
 #[test]
 fn a_rule_that_does_not_load_always_says_why() {

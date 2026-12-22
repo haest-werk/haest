@@ -546,7 +546,7 @@ check the deploy` runs a prompt now and then every 5 minutes, and `/loop`
 with no interval lets the model pace it with `ScheduleWakeup`, as in Claude
 Code. The model can also schedule a prompt on a cron expression in local
 time (`CronCreate`, `CronList`, `CronDelete`). A run is a turn of its own,
-between turns only, for 7 days at most. With `durable` on, every loop is
+between turns only, for 30 days at most. With `durable` on, every loop is
 kept in the session file and a resume brings it back. A recurring loop that
 missed runs while haest was not running runs once, late, right after the
 resume, however many runs it missed, and then keeps its schedule. A missed

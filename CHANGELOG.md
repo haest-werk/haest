@@ -14,6 +14,12 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- haest-automations 0.1.0 (EXPERIMENTAL, a new crate with its own version, on
+  no other haest crate): automations as files in GitHub Actions' syntax,
+  `on` some event, `if` a CEL condition holds, run some `steps`, side by side
+  too (`background`, `parallel`, `wait`, `cancel`). `Rule` reads and checks
+  one, `Engine` runs them with no clock, disk or runtime of its own. haest
+  itself takes only its cron parser yet.
 - haest-providers: the catalog's direct `mistral:` rows, `mistral:mistral-5-flash`
   and `mistral:mistral-5-nano` (Mistral 5, Public Preview; 1M window, 256K
   output, Mistral's list prices $0.21 / $0.60 and $0.105 / $0.30 per million
@@ -63,7 +69,7 @@ terminal's question apart from an approval (Fixes, below).
   gets Claude Code's `CronCreate` (`cron`, `prompt`, `recurring`,
   `durable`), `CronDelete` (`id`) and `CronList`: a prompt scheduled on a
   5-field cron expression in local time (`*/5 * * * *`, `3 9 * * 1-5`),
-  recurring (7 days, like every loop) or one-shot (`recurring: false`). A
+  recurring (30 days, like every loop) or one-shot (`recurring: false`). A
   job is a loop: `/loop` lists and stops it, and `CronList`/`CronDelete`
   see `/loop`'s loops too. With `durable` on, every loop (fixed,
   self-paced, cron) is kept in the session file (`tool_state` records
@@ -91,7 +97,7 @@ terminal's question apart from an approval (Fixes, below).
   into the inbox between turns only (never steered into a running one, as
   Claude Code fires its jobs only while idle), counted against
   `max_agent_turns`; while a fixed loop's run waits unread (the gate holds
-  it, or a turn runs), its next slots are skipped. A loop lives 7 days (its first run due after that is its last),
+  it, or a turn runs), its next slots are skipped. A loop lives 30 days (its first run due after that is its last),
   20 at most, in memory only. A self-paced turn that ends with nothing
   scheduling its next run is reminded once, then the loop ends and the
   human is told; a scheduled run keeps the quiet nudge away and `-p`

@@ -58,11 +58,12 @@ fn entry(name: &str, value: &serde_json::Value, data: bool) -> Option<Entry> {
 /// `null` when it is written exactly as JSON writes it, else its text. So
 /// `1.10` and `015` stay the text they are.
 pub(crate) fn plain_json(text: &str) -> serde_json::Value {
-    serde_json::from_str(text)
-        .ok()
-        .filter(|json: &serde_json::Value| {
-            !(json.is_string() || json.is_array() || json.is_object()) && json.to_string() == text
-        })
+    let scalar = |json: &serde_json::Value| {
+        let written = json.to_string();
+        !(json.is_string() || json.is_array() || json.is_object()) && written == text
+    };
+    (serde_json::from_str(text).ok())
+        .filter(scalar)
         .unwrap_or_else(|| text.into())
 }
 

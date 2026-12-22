@@ -17,7 +17,7 @@ cannot (it has no ScheduleWakeup), so tell the user instead.
 1. Read the request for two things: the CADENCE (an interval the user named, such as \
 \"every 10 minutes\"; none means you pick it from what you see each run) and the EXIT \
 CONDITION (\"until the tests pass\", \"until it scores at least 8/10\"; none means it runs \
-until the user stops it or 7 days pass).
+until the user stops it or 30 days pass).
 2. Do the first run now, in this turn: the work the loop repeats, once.
 3. Write the tick prompt, complete on its own, since a later run reads it without this \
 conversation's context in mind: the goal, the exit condition, what to report, and \"once \

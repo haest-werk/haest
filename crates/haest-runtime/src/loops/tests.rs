@@ -90,7 +90,7 @@ async fn a_fixed_loops_slots_are_skipped_while_its_last_run_is_unread() {
 }
 
 #[tokio::test]
-async fn a_loop_runs_once_more_after_seven_days_and_ends() {
+async fn a_loop_runs_once_more_after_its_life_and_ends() {
     let (hub, now, mut queue) = hub();
     hub.start("check", Cadence::Every(60 * MIN)).unwrap();
     now.store(T0 + LOOP_LIFE_MS, Ordering::Relaxed);

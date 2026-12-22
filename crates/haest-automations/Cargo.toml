@@ -18,7 +18,7 @@ workspace = true
 [features]
 default = ["rules"]
 # Rule files and their conditions. Off, there is the cron parser alone.
-rules = ["dep:cel", "dep:chrono-tz", "dep:serde_json", "dep:yaml-rust2"]
+rules = ["dep:cel", "dep:chrono-tz", "dep:serde", "dep:serde_json", "dep:yaml-rust2"]
 
 [dependencies]
 # Local wall-clock time and its daylight-saving changes.
@@ -28,6 +28,8 @@ thiserror = { workspace = true }
 chrono-tz = { version = "0.10", optional = true, default-features = false }
 # Events only: src/yaml.rs reads the raw text, never the crate's loaded values.
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }
+# What the engine saves.
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 # The conditions (src/condition.rs), without the default `ext_encoders`.
 cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"], optional = true }

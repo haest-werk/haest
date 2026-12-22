@@ -193,12 +193,15 @@ async fn a_fixed_loops_run_waits_for_the_turn_then_runs_from_the_inbox() {
 }
 
 #[tokio::test]
-async fn a_loop_ends_after_its_last_run_at_seven_days() {
+async fn a_loop_ends_after_its_last_run_when_its_life_is_over() {
     let wall = FakeWallClock::install(T0);
     let model = ScriptedProvider::new([text_answer("Run."), text_answer("Last run.")]);
     let mut rt = built(settings(true, "anthropic:claude-haiku-5-5"), &model).await;
     typed_loop(&mut rt, "1d tidy the notes").await;
-    assert_eq!(tick_at(&mut rt, &wall, T0 + 7 * 24 * 60 * MIN).await, 1);
+    assert_eq!(
+        tick_at(&mut rt, &wall, T0 + crate::loops::LOOP_LIFE_MS).await,
+        1
+    );
     assert!(rt.loops.as_ref().unwrap().list().is_empty());
     assert!(!Driven::expecting(&rt), "nothing more to wait for");
     rt.shut_down().await;

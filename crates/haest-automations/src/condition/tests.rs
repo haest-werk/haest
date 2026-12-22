@@ -147,7 +147,8 @@ fn no_shape_nests_into_a_stack_overflow() {
     let around = |open: &str, n: usize, close: &str| {
         format!("{}event.path{}", open.repeat(n), close.repeat(n))
     };
-    let shapes: [fn(&dyn Fn(&str, usize, &str) -> String, usize) -> String; 10] = [
+    type Shape = fn(&dyn Fn(&str, usize, &str) -> String, usize) -> String;
+    let shapes: [Shape; 10] = [
         |a, n| a("(", n, ")"),
         |a, n| a("[", n, "]"),
         |a, n| a("{1:", n, "}"),

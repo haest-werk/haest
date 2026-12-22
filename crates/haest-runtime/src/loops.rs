@@ -48,14 +48,14 @@ pub(crate) use self::{
 use crate::inbox::InboxSender;
 
 /// How long a loop lives: it runs one last time at its first run due after
-/// this, then ends (Claude Code's recurring jobs: 7 days).
+/// this, then ends (PLAN D109; Claude Code's recurring jobs: 7 days).
 pub(crate) const LOOP_LIFE_MS: u64 = LOOP_LIFE_DAYS * 24 * 60 * 60 * 1000;
 
 /// [`LOOP_LIFE_MS`] in days, as the texts say it.
-pub(crate) const LOOP_LIFE_DAYS: u64 = 7;
+pub(crate) const LOOP_LIFE_DAYS: u64 = 30;
 
 /// The most loops a conversation holds at once.
-pub(crate) const MAX_LOOPS: usize = 20;
+pub(crate) const MAX_LOOPS: usize = 50;
 
 /// The shortest interval a fixed loop runs on (`/loop` rounds up to it).
 pub(crate) const MIN_EVERY_MS: u64 = 60_000;

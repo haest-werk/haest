@@ -10,7 +10,7 @@ mod trigger;
 
 pub(crate) use steps::{Action, Step};
 pub(crate) use template::Template;
-pub(crate) use trigger::{EVERY_EVENT, Each, Fire, InputKind, On, Poll, Schedule, Stop, Trigger};
+pub(crate) use trigger::{EVERY_EVENT, Each, Fire, Heard, On, Poll, Schedule, Stop, Trigger};
 pub use trigger::{Shell, TriggerKind};
 
 use crate::{
@@ -70,7 +70,7 @@ pub struct Rule {
     /// None: a schedule alone sets the pace.
     pub(crate) max_per_hour: Option<u32>,
     pub(crate) steps: Vec<Step>,
-    yaml: String,
+    pub(crate) yaml: String,
 }
 
 /// What happens when a rule fires while another run of its group is going.

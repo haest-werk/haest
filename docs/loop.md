@@ -103,7 +103,7 @@ wall-clock times.
 A cron job is a loop like the others, with an id such as `loop-3`:
 `/loop` lists it and `/loop stop` ends it. `CronList` shows the model every
 loop, `/loop`'s included, and `CronDelete` ends one by its id. A new job
-makes no run until its first match. A recurring job lives 7 days, as every
+makes no run until its first match. A recurring job lives 30 days, as every
 loop does; a one-shot job (`recurring: false`) runs once at its next
 match and ends.
 
@@ -130,7 +130,7 @@ it stood, with the same id, and haest tells you which ones go on:
   so it can land right before the next one. A `*/1 * * * *` job killed at
   11:39:45 and resumed at 11:41:58 missed 11:40 and 11:41. It makes one
   late run at about 11:42:00 and then runs at 11:42, 11:43, and so on.
-- A loop whose 7 days ended meanwhile makes its last run, and ends.
+- A loop whose 30 days ended meanwhile makes its last run, and ends.
 - A one-shot job that came due meanwhile is not run. It ends, and the
   model is told to ask you whether to run it now, as Claude Code does with
   a missed one-shot task.
@@ -155,9 +155,9 @@ killed right after a run, that run may be made again at the resume.
 
 ## Limits
 
-- A loop lives 7 days. Its first run due after that is its last, and then
+- A loop lives 30 days. Its first run due after that is its last, and then
   it ends. A one-shot cron job ends with its run.
-- A conversation holds at most 20 loops, cron jobs included. A resume brings
+- A conversation holds at most 50 loops, cron jobs included. A resume brings
   back the first 20 a session file keeps and warns about the rest; they stay
   in the file, and a resume after you end some brings them back.
 - Without `durable`, loops live in the running conversation only. Nothing

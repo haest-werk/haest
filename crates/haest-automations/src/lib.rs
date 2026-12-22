@@ -3,10 +3,13 @@
 //!
 //! It depends on no other haest crate. What a program can do is its own: it
 //! registers its kinds of step, and hands in the time and the events.
+#![cfg_attr(all(doctest, feature = "rules"), doc = include_str!("../README.md"))]
 
 #[cfg(feature = "rules")]
 mod condition;
 mod cron;
+#[cfg(feature = "rules")]
+mod engine;
 #[cfg(feature = "rules")]
 mod host;
 #[cfg(feature = "rules")]
@@ -20,6 +23,11 @@ mod zone;
 #[cfg(feature = "rules")]
 pub use condition::{Condition, ConditionError, JobStatus};
 pub use cron::{Cron, CronError};
+#[cfg(feature = "rules")]
+pub use engine::{
+    Answer, Effect, Engine, Entry, Logged, Notice, Outcome, Over, RunError, Saved, SourceId,
+    Status, StepEnd, StepRef, What, Work,
+};
 #[cfg(feature = "rules")]
 pub use host::{Host, StepKind};
 #[cfg(feature = "rules")]

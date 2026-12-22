@@ -131,6 +131,6 @@ mod tests {
         assert_eq!(parse("5m"), Err(Refused::NoPrompt));
         assert_eq!(parse(""), Err(Refused::NoPrompt));
         assert!(matches!(parse("0m ping"), Err(Refused::OutOfRange(_))));
-        assert!(matches!(parse("8d ping"), Err(Refused::OutOfRange(_))));
+        assert!(matches!(parse("31d ping"), Err(Refused::OutOfRange(_))));
     }
 }
