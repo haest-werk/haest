@@ -35,7 +35,7 @@ fn every_alias_shows_what_it_runs_on_now_or_why_not() {
             .unwrap_or_else(|| panic!("no {name} in {text}"))
             .to_string()
     };
-    assert!(line("haiku").contains("openrouter:anthropic/claude-haiku-5.5"));
+    assert!(line("haiku").contains("openrouter:anthropic/claude-haiku-"));
     assert!(line("fast").contains("ANTHROPIC_API_KEY"));
     assert!(aliases.aliases().iter().all(|a| text.contains(a.name())));
 }

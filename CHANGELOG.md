@@ -2041,6 +2041,9 @@ terminal's question apart from an approval (Fixes, below).
   the whole wait on tokio's clock, which on some systems stands still
   meanwhile, so a job for 09:00 on a laptop that slept six hours could run
   six hours late. See Breaking changes for a host's own `Driven`.
+- Every crate, haest-gui included: `serde_json` 1.0.157 is now the oldest
+  accepted. Earlier ones have RUSTSEC-2026-0649, -0650 and -0659; with
+  1.0.154, crafted JSON could overflow the stack.
 - haest-workspace (F1): a detached job whose processes could not fork (a
   full process table, a process limit) lost its lease and its output cap
   and ran on for good. The bash wrapper's watchdog forked at every look
