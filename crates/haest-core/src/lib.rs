@@ -209,6 +209,13 @@ pub mod workspace;
 /// the API, and not covered by semver. It changes in any release.
 #[doc(hidden)]
 pub mod __private {
+    /// The longest a timer for a wall-clock time sleeps before it looks at
+    /// the wall clock again. tokio's clock follows no step of the wall
+    /// clock, and on some systems does not count the time the machine
+    /// slept: haest-session's idle tick and haest-durable's `TimerWaker`
+    /// are at most this late after either.
+    pub const MAX_SLEEP: std::time::Duration = std::time::Duration::from_secs(60);
+
     /// For [`word_enum!`](crate::word_enum)'s serde impls in any crate,
     /// whatever serde it depends on.
     pub use serde;

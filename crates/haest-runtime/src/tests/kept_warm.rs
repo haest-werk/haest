@@ -16,13 +16,14 @@ use haest_core::{
     cache::PrewarmRefused,
     caps::SubagentCaps,
     fs::MemFs,
-    testing::{text_answer, tool_answer},
+    testing::{FakeWallClock, text_answer, tool_answer},
 };
 use haest_session::{Hub, Input, SessionHandle, start};
 use haest_settings::{BuiltinTools, CacheSettings, Settings};
 use serde_json::json;
 use tokio::time::sleep;
 
+use super::idle::time_passes;
 use crate::{BuildOptions, HubUi, Runtime, RuntimeInputs, World, build, testkit::Deny};
 
 /// What one pre-warm costs.
@@ -133,11 +134,12 @@ async fn after_a_turn(model: &Model) -> SessionHandle<Runtime<HubUi>> {
 
 #[tokio::test(start_paused = true)]
 async fn an_idle_session_keeps_a_kept_subagents_cache_warm_on_the_conversations_spend() {
+    let wall = FakeWallClock::install(1_800_000_000_000);
     let model = Model::default();
     let session = after_a_turn(&model).await;
     let before = session.snapshot().await.unwrap().usd.unwrap_or(0.0);
     // 4m30s, 9m and 13m30s: three pings of the scout's; main's one wrote.
-    sleep(Duration::from_secs(14 * 60)).await;
+    time_passes(&wall, 14 * 60).await;
     assert_eq!(model.pings(), 3);
     let after = session.snapshot().await.unwrap().usd.unwrap_or(0.0);
     let cost = after - before;

@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -29,13 +29,32 @@ use haest_wire::Outbound;
 use super::support::{until, within};
 use crate::{Body, Hub, Input, SessionHandle, start};
 
-/// tokio's clock, from a start in the past: paused time moves it.
-struct TokioClock(tokio::time::Instant);
+/// tokio's clock, from a start in the past: paused time moves it, and so
+/// does the time the machine slept, which tokio's own clock does not count.
+#[derive(Clone)]
+struct TokioClock {
+    start: tokio::time::Instant,
+    slept_ms: Arc<AtomicU64>,
+}
+
+impl TokioClock {
+    fn new() -> Self {
+        Self {
+            start: tokio::time::Instant::now(),
+            slept_ms: Arc::default(),
+        }
+    }
+
+    /// The machine sleeps `s` seconds.
+    fn machine_sleeps(&self, s: u64) {
+        self.slept_ms.fetch_add(s * 1_000, Ordering::SeqCst);
+    }
+}
 
 impl Clock for TokioClock {
     fn now_ms(&self) -> u64 {
-        let since = u64::try_from(self.0.elapsed().as_millis()).unwrap_or(u64::MAX);
-        1_000_000 + since
+        let since = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        1_000_000 + since + self.slept_ms.load(Ordering::SeqCst)
     }
 }
 
@@ -129,9 +148,19 @@ fn cached(
     policy: impl Into<CachePolicyRef>,
     history: Vec<Message>,
 ) -> (Agent, Arc<Warned>) {
+    cached_on(TokioClock::new(), models, policy, history)
+}
+
+/// [`cached`], on a clock the test keeps.
+fn cached_on(
+    clock: TokioClock,
+    models: impl Into<ModelResolverRef>,
+    policy: impl Into<CachePolicyRef>,
+    history: Vec<Message>,
+) -> (Agent, Arc<Warned>) {
     let warned = Arc::new(Warned::default());
     let shared = SharedDeps::new(models, "/", ShutWorkspace)
-        .with_clock(TokioClock(tokio::time::Instant::now()))
+        .with_clock(clock)
         .with_hooks(warned.clone())
         .with_facts(Priced);
     let opts = (AgentOptions::new("scripted:m"))
@@ -179,6 +208,25 @@ async fn an_idle_session_pings_its_cache_until_a_ping_writes() {
         "at 4.5, 9, 13.5 min"
     );
     assert_eq!(warned.count(), 1, "the ping that wrote");
+    session.close().await;
+}
+
+/// tokio's clock can stand still while the machine sleeps, so a tick due
+/// meanwhile comes within a minute of the machine waking, never as late as
+/// the machine slept.
+#[tokio::test(start_paused = true)]
+async fn a_tick_due_while_the_machine_slept_comes_within_a_minute() {
+    let p = ScriptedProvider::new([text_answer("hi"), ping(90, 0)]);
+    let clock = TokioClock::new();
+    let policy = Always(IdleAction::Ping);
+    let (agent, _warned) = cached_on(clock.clone(), p.resolver(), policy, Vec::new());
+    let session = start(agent, Hub::new("s1"));
+    says(&session, "go").await;
+    sleep_s(10).await;
+    // The ping is due at 270 s; the cache is warm until 300.
+    clock.machine_sleeps(215);
+    sleep_s(60).await;
+    assert_eq!(prewarms(&p), [false, true]);
     session.close().await;
 }
 

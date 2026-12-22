@@ -276,7 +276,10 @@ pub trait Driven: Send + 'static {
     /// How long from now until the next [`idle_tick`](Self::idle_tick) is
     /// due, or None when none is. The driver asks each time it waits between
     /// turns, a `Hold` held or not (a tick is not a turn), and sleeps that
-    /// long beside its requests. Default: never. An [`Agent`]:
+    /// long beside its requests. It asks again at least once a minute, and
+    /// ticks once the answer is a minute or less and has passed: so answer
+    /// from the wall clock, and a tick due while the machine slept comes
+    /// within a minute of its waking. Default: never. An [`Agent`]:
     /// [`Agent::next_cache_tick`], when its prompt cache is about to expire.
     fn next_idle_tick(&self) -> Option<Duration> {
         None

@@ -16,7 +16,7 @@ use tokio::task::AbortHandle;
 /// The longest a [`TimerWaker`] timer sleeps before it looks at the wall
 /// clock again: how late a ring may come after the clock steps or the
 /// machine sleeps.
-pub const MAX_SLEEP: Duration = Duration::from_secs(60);
+pub const MAX_SLEEP: Duration = haest_core::__private::MAX_SLEEP;
 
 /// EXPERIMENTAL: a [`Waker`] over tokio timers, in the process: each armed
 /// run's alarm rings when the wall clock ([`now_ms`]) reaches its time, at

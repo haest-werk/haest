@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use haest_core::fs::MemFs;
+use haest_core::{fs::MemFs, testing::FakeWallClock};
 use haest_providers::testing::{FakeHttp, FakeReply, typed_sse};
 use haest_session::{Body, Hub, Input, start};
 use haest_settings::{CacheSettings, Settings};
@@ -36,8 +36,19 @@ fn pinged(read: u64, wrote: u64) -> Value {
     })
 }
 
+/// `secs` pass on both clocks, tokio's paused one and `wall`, a second at a
+/// time: the session's idle ticks are due by the wall clock.
+pub(super) async fn time_passes(wall: &FakeWallClock, secs: u64) {
+    let from = haest_core::now_ms();
+    for s in 1..=secs {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        wall.set(from + s * 1_000);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_idle_session_keeps_mains_cache_warm_until_a_ping_writes() {
+    let wall = FakeWallClock::install(1_800_000_000_000);
     let http = FakeHttp::new([
         FakeReply::sse(answered()),
         FakeReply::json(&pinged(900, 0)),
@@ -68,7 +79,7 @@ async fn an_idle_session_keeps_mains_cache_warm_until_a_ping_writes() {
     let session = start(rt, hub);
     let end = session.turn(Input::human("hi")).await.unwrap();
     assert_eq!(end.error, None);
-    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    time_passes(&wall, 3_600).await;
     session.close().await;
 
     let caps: Vec<Value> = (http.requests().iter())

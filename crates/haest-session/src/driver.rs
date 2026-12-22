@@ -14,7 +14,7 @@ mod waits;
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
-use haest_core::{TurnInput, TurnOutcome};
+use haest_core::{__private::MAX_SLEEP, TurnInput, TurnOutcome};
 use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -225,8 +225,9 @@ impl<D: Driven> Driver<D> {
                 // polled: `select!` evaluates a disabled branch's expression.
                 () = async { driven.arrival().await }, if free => {}
                 () = tokio::time::sleep(SETTLE_POLL), if poll => {}
-                () = tokio::time::sleep(tick.unwrap_or_default()), if tick.is_some() => {
-                    tick_due = true;
+                // A tick further off is asked for again after `MAX_SLEEP`.
+                () = tokio::time::sleep(tick.unwrap_or_default().min(MAX_SLEEP)), if tick.is_some() => {
+                    tick_due = tick <= Some(MAX_SLEEP);
                 }
             }
             if tick_due {

@@ -1924,6 +1924,13 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-session: an idle tick due while the machine slept (a loop's or cron
+  job's run, a prompt cache's ping or compaction) comes within a minute of
+  the machine waking, as `TimerWaker`'s alarms do (T188). The driver slept
+  the whole wait on tokio's clock, which on some systems stands still
+  meanwhile, so a job for 09:00 on a laptop that slept six hours could run
+  six hours late. `Driven::next_idle_tick` is now asked at least once a
+  minute: a host's own answers from the wall clock.
 - haest-workspace (F1): a detached job whose processes could not fork (a
   full process table, a process limit) lost its lease and its output cap
   and ran on for good. The bash wrapper's watchdog forked at every look
