@@ -4,6 +4,7 @@
 use std::{sync::Arc, time::Duration};
 
 use haest_core::{
+    InputPart,
     caps::{ConversationCaps, SubagentBudgets, TurnCaps},
     fs::MemFs,
     testing::FakeWallClock,
@@ -184,12 +185,12 @@ async fn a_line_it_cannot_read_whole_changes_nothing() {
 async fn status_says_the_caps_and_changes_none() {
     let _wall = FakeWallClock::install(T0);
     let mut rt = runtime().await;
-    run(&mut rt, "/spend turn 123 steps 456 for 5m").await;
+    run(&mut rt, "/spend turn 123 steps 456 agent-turns 789 for 5m").await;
     let before = caps(&rt);
     for line in ["/spend", "/budget status"] {
         run(&mut rt, line).await;
         let said = rt.ui().infos().last().cloned().unwrap();
-        for cap in ["$10", "1000", "$123", "456"] {
+        for cap in ["$10", "1000", "$123", "456", "789"] {
             assert!(said.contains(cap), "{line} says {cap}: {said}");
         }
         assert_eq!(caps(&rt), before, "{line}");
@@ -228,4 +229,57 @@ async fn a_subagents_spend_cap_is_the_humans_from_the_next_one_on() {
     capped(&rt, "$3");
     run(&mut rt, "/spend agent 4 agent 5").await;
     capped(&rt, "$3");
+}
+
+/// An agent starts a turn: whether it runs, not held.
+fn agent_turn(rt: &mut Runtime<Recorded>) -> bool {
+    rt.inbox_mut().agent_turn("ping").is_some()
+}
+
+#[tokio::test]
+async fn the_turns_agents_start_in_a_row_are_capped_as_the_human_says() {
+    let wall = FakeWallClock::install(T0);
+    let mut settings = hardcoded();
+    settings.max_agent_turns = 2;
+    let fs = Arc::new(MemFs::new());
+    let mut rt = keyed_with(&fs, settings, BuildOptions::default()).await;
+    // After a message from the human, how many run before one is held.
+    let run_in_a_row = |rt: &mut Runtime<Recorded>| {
+        let _ = rt.inbox_mut().human("go on");
+        (0..9).take_while(|_| agent_turn(rt)).count()
+    };
+    assert_eq!(run_in_a_row(&mut rt), 2, "the setting's");
+    run(&mut rt, "/spend agent-turns 3").await;
+    assert_eq!(run_in_a_row(&mut rt), 3);
+    for bad in ["1.5", "4 agent-turns 5", "x", ""] {
+        run(&mut rt, &format!("/spend agent-turns {bad}")).await;
+        assert_eq!(run_in_a_row(&mut rt), 3, "{bad:?} changes nothing");
+    }
+    run(&mut rt, "/spend agent-turns 5 for 5m").await;
+    assert_eq!(run_in_a_row(&mut rt), 5);
+    run(&mut rt, "/spend on").await;
+    assert_eq!(run_in_a_row(&mut rt), 3);
+    run(&mut rt, "/spend off 5m").await;
+    assert_eq!(run_in_a_row(&mut rt), 9, "lifted");
+    wall.set(T0 + 5 * MINUTE);
+    assert_eq!(run_in_a_row(&mut rt), 3, "it ended by itself");
+    run(&mut rt, "/spend agent-turns 0").await;
+    assert_eq!(run_in_a_row(&mut rt), 9, "0 removes it");
+}
+
+/// Lifted with turns held: the next one carries them; no message from the
+/// human is needed.
+#[tokio::test]
+async fn a_lift_lets_the_held_turns_go_with_the_next() {
+    let _wall = FakeWallClock::install(T0);
+    let mut rt = runtime().await;
+    run(&mut rt, "/spend agent-turns 1").await;
+    assert!(agent_turn(&mut rt));
+    assert!(!agent_turn(&mut rt));
+    assert_eq!(rt.inbox().held(), 1);
+    run(&mut rt, "/spend off").await;
+    let input = rt.inbox_mut().agent_turn("pong").unwrap();
+    let said: Vec<&str> = input.parts().iter().map(InputPart::text).collect();
+    assert_eq!(said, ["ping", "pong"]);
+    assert_eq!(rt.inbox().held(), 0);
 }

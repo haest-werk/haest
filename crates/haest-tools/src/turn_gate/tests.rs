@@ -170,3 +170,24 @@ fn turns_counted_meanwhile_add_to_the_streak_given_back() {
     g.give_back(took);
     assert_eq!(g.agent_turn("m5"), None, "3 + 1 turns in a row: held");
 }
+
+/// A cap raised or lifted while turns are held: the next one runs with them
+/// ahead of it, once, in order; the streak goes on, so a cap back in force
+/// holds at once.
+#[test]
+fn what_a_lifted_cap_held_runs_ahead_of_the_next_turn() {
+    let (mut g, notices) = gate(1);
+    assert!(g.agent_turn("m1").is_some());
+    assert_eq!(g.agent_turn("m2"), None);
+    assert_eq!(g.agent_turn("m3"), None);
+    g.set_cap(0);
+    assert_eq!(g.held(), 2, "nothing runs until the next turn");
+    let input = g.agent_turn("m4").unwrap();
+    let said: Vec<&str> = input.parts().iter().map(InputPart::text).collect();
+    assert_eq!(said, ["m2", "m3", "m4"]);
+    assert_eq!(g.held(), 0);
+    assert_eq!(g.agent_turn("m5"), Some(TurnInput::from("m5")), "once");
+    g.set_cap(1);
+    assert_eq!(g.agent_turn("m6"), None);
+    assert_eq!(notices.lock().unwrap().len(), 2, "said again: a new hold");
+}

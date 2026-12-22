@@ -159,6 +159,14 @@ impl AgentTurnGate {
         self
     }
 
+    /// The cap from the next turn on (0 = never holds), the streak as it is.
+    /// What is held once the streak is under it runs with the next turn no
+    /// human started ([`agent_turn`](Self::agent_turn)), or with the human's
+    /// message, whichever is first.
+    pub fn set_cap(&mut self, cap: u32) {
+        self.cap = cap;
+    }
+
     /// The human posted `text`: the streak ends, and anything held rides in
     /// ahead of their message ([`Held::to_input`]). Returns the input to
     /// run: the human's message last, holding `text` alone.
@@ -198,10 +206,12 @@ impl AgentTurnGate {
 
     /// A turn the human did not start, on `input`. The input to run it with
     /// (from half the cap, haest's note that counts the streak ahead of it:
-    /// the reminders due), or None: held until the human posts. A warning
-    /// due goes to the notice.
+    /// the reminders due), or None: held until the human posts, or until a
+    /// turn after the cap is raised or lifted ([`set_cap`](Self::set_cap)),
+    /// which runs with what was held ahead of its `input`. A warning due goes
+    /// to the notice.
     pub fn agent_turn(&mut self, input: impl Into<TurnInput>) -> Option<TurnInput> {
-        let input = input.into();
+        let mut input = input.into();
         if self.cap > 0 && self.streak >= self.cap {
             if self.held.is_empty() {
                 let text = format!(
@@ -213,6 +223,10 @@ impl AgentTurnGate {
             }
             self.held.push(input);
             return None;
+        }
+        if !self.held.is_empty() {
+            self.held.push(input);
+            input = self.held.drain(..).flatten().collect();
         }
         self.streak += 1;
         self.thresholds.next_turn();

@@ -13,7 +13,7 @@ use haest_core::{
 
 use crate::{Runtime, Ui, hooks::TurnCapOverrides};
 
-const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, agent <usd>, steps <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while; /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
+const USAGE: &str = "Usage: /budget (show), or any of <usd>, tokens <n>, turn <usd>, agent <usd>, steps <n>, agent-turns <n>, then \"for <N>m\", \"for <N>h\" or \"today\" for a while; /budget off [30m|2h|today] lifts them all (1h), /budget on ends that. 0 removes a cap. Nothing changed.";
 
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
@@ -54,6 +54,7 @@ impl Change {
             steps: Some(0),
             time: Some(Duration::ZERO),
             agent_usd: Some(0.0),
+            agent_turns: Some(0),
         },
     };
 
@@ -68,9 +69,8 @@ impl Change {
                     .is_some(),
                 "turn" => turn.usd.replace(amount(words.next()?)?).is_some(),
                 "agent" => turn.agent_usd.replace(amount(words.next()?)?).is_some(),
-                "steps" => (turn.steps)
-                    .replace(u32::try_from(whole(words.next()?)?).ok()?)
-                    .is_some(),
+                "steps" => turn.steps.replace(count(words.next()?)?).is_some(),
+                "agent-turns" => turn.agent_turns.replace(count(words.next()?)?).is_some(),
                 usd => conversation.max_usd.replace(amount(usd)?).is_some(),
             };
             if twice {
@@ -105,6 +105,10 @@ fn amount(word: &str) -> Option<f64> {
 /// remove it).
 fn whole(word: &str) -> Option<u64> {
     amount(word).filter(|v| v.fract() == 0.0).map(|v| v as u64)
+}
+
+fn count(word: &str) -> Option<u32> {
+    u32::try_from(whole(word)?).ok()
 }
 
 fn millis(time: &str) -> Option<u64> {
@@ -177,12 +181,15 @@ fn status<U: Ui>(rt: &Runtime<U>, ledger: &Ledger) -> String {
         cap("minutes", "", caps.max_turn_time.as_secs_f64() / 60.0),
         cap("tokens", "", caps.max_turn_tokens as f64),
     ];
-    let agent = (rt.hooks().human_caps().agent_usd).unwrap_or(rt.hooks().settings().subagents.usd);
+    let (human, settings) = (rt.hooks().human_caps(), rt.hooks().settings());
+    let agent = human.agent_usd.unwrap_or(settings.subagents.usd);
+    let agent_turns = human.agent_turns.unwrap_or(settings.max_agent_turns);
     let mut text = format!(
-        "{}\nEach turn: {}.\nEach subagent: {} (one already running keeps its own).",
+        "{}\nEach turn: {}.\nEach subagent: {} (one already running keeps its own).\nWith no message from you: {}.",
         ledger.summary(),
         turn.join(", "),
-        cap("USD", "$", agent)
+        cap("USD", "$", agent),
+        cap("turns in a row", "", f64::from(agent_turns))
     );
     let conversation = ledger.temporary_caps().map(|t| {
         let named = [
@@ -198,6 +205,7 @@ fn status<U: Ui>(rt: &Runtime<U>, ledger: &Ledger) -> String {
             t.time.map(|_| "turn minutes"),
             t.tokens.map(|_| "turn tokens"),
             t.agent_usd.map(|_| "subagent USD"),
+            t.agent_turns.map(|_| "turns in a row"),
         ];
         (named.into_iter().flatten().collect(), until_ms)
     });

@@ -16,6 +16,8 @@ pub(crate) struct TurnCapOverrides {
     pub(crate) time: Option<Duration>,
     /// One subagent's spend, for those started from now on.
     pub(crate) agent_usd: Option<f64>,
+    /// Turns in a row no human started, before the inbox's gate holds.
+    pub(crate) agent_turns: Option<u32>,
 }
 
 impl TurnCapOverrides {
@@ -34,6 +36,7 @@ impl TurnCapOverrides {
             steps: self.steps.or(under.steps),
             time: self.time.or(under.time),
             agent_usd: self.agent_usd.or(under.agent_usd),
+            agent_turns: self.agent_turns.or(under.agent_turns),
         }
     }
 
@@ -45,6 +48,7 @@ impl TurnCapOverrides {
             steps: self.steps.filter(|_| named.steps.is_none()),
             time: self.time.filter(|_| named.time.is_none()),
             agent_usd: self.agent_usd.filter(|_| named.agent_usd.is_none()),
+            agent_turns: (self.agent_turns).filter(|_| named.agent_turns.is_none()),
         }
     }
 }

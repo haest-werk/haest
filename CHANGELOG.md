@@ -21,6 +21,11 @@ terminal's question apart from an approval (Fixes, below).
   one, `Engine` runs them with no clock, disk or runtime of its own, and
   `Runner` (feature `runner`) does it on tokio for any program that brings its
   steps. haest itself takes only its cron parser yet.
+- haest-runtime: `/budget agent-turns <n>` caps the turns agents and jobs may
+  start in a row with no message from the human, in place of
+  `max_agent_turns`; `off` lifts it. What was held then runs ahead of the next
+  such turn. haest-tools: `AgentTurnGate::set_cap`, the cap from the next turn
+  on.
 - haest-runtime: `/budget agent <usd>` caps what each subagent started from
   then on may spend; `off` lifts it. haest-tools: `SubagentParent::subagent_usd`,
   a defaulted method, is that live cap.

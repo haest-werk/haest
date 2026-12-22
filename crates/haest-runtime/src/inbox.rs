@@ -100,6 +100,9 @@ pub struct InboxQueue {
     /// Received while no turn ran, not yet taken (print mode's wait).
     ready: VecDeque<String>,
     gate: AgentTurnGate,
+    /// Where the human's own cap on the gate is read (`/budget agent-turns`),
+    /// and the setting's, in force without one. None: the gate's stays.
+    cap: Option<(RuntimeHooks, u32)>,
 }
 
 /// How many wait, and the gate.
@@ -116,7 +119,8 @@ impl fmt::Debug for InboxQueue {
 /// submit to, and the [`InboxQueue`] the turns take from.
 ///
 /// `max_agent_turns` is the gate's cap: turns in a row with no message from
-/// the human before the rest are held (0 = no cap). The human hears through
+/// the human before the rest are held (0 = no cap), unless the human sets
+/// another (`/budget agent-turns`). The human hears through
 /// `hooks` when the gate starts holding.
 pub(crate) fn inbox(hooks: &RuntimeHooks, max_agent_turns: u32) -> (InboxSender, InboxQueue) {
     let (tx, rx) = unbounded_channel();
@@ -127,7 +131,11 @@ pub(crate) fn inbox(hooks: &RuntimeHooks, max_agent_turns: u32) -> (InboxSender,
         tx,
         hooks: hooks.clone(),
     };
-    (sender, InboxQueue::new(rx, gate))
+    let queue = InboxQueue {
+        cap: Some((hooks.clone(), max_agent_turns)),
+        ..InboxQueue::new(rx, gate)
+    };
+    (sender, queue)
 }
 
 impl InboxQueue {
@@ -137,6 +145,7 @@ impl InboxQueue {
             rx,
             ready: VecDeque::new(),
             gate,
+            cap: None,
         }
     }
 
@@ -170,11 +179,19 @@ impl InboxQueue {
     /// with, or None (held until the human posts). From half the cap on, it
     /// opens with haest's note on how many such turns ran in a row.
     ///
+    /// The cap is the human's as it is now (`/budget agent-turns`), else the
+    /// `max_agent_turns` setting's. Once it is raised or lifted, what was
+    /// held runs ahead of `input`.
+    ///
     /// A message that reads like the human's ANVIL answer (another program
     /// sent the mod's frame, or a stamp, anywhere in it) opens with a line
     /// that says it is not the human's: the frame tells the model the human
     /// entered what is inside.
     pub fn agent_turn(&mut self, input: impl Into<TurnInput>) -> Option<TurnInput> {
+        if let Some((hooks, setting)) = &self.cap {
+            let cap = hooks.human_caps().agent_turns.unwrap_or(*setting);
+            self.gate.set_cap(cap);
+        }
         Some(says_whose(self.gate.agent_turn(input)?))
     }
 

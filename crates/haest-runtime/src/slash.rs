@@ -71,7 +71,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         "budget",
         "Show the spend and its caps, set a cap, or lift them all for a while (also /spend)",
         Some(
-            "[usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [for <N>m|<N>h | today] | off [30m|2h|today] | on",
+            "[usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [agent-turns <n>] [for <N>m|<N>h | today] | off [30m|2h|today] | on",
         ),
     ),
     builtin(
@@ -107,7 +107,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget or /spend [usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [for 2h | today] (caps; off [30m|2h|today] lifts them all, on ends that), /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget or /spend [usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [agent-turns <n>] [for 2h | today] (caps; off [30m|2h|today] lifts them all, on ends that), /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
