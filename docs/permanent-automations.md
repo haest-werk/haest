@@ -36,7 +36,8 @@ steps:
    terminal answers; no flag does.
 4. `haest automations install`, once, has the system run the approved rules: at
    every login, and again after a crash (launchd on macOS, a systemd user unit
-   on Linux). Without it, `haest automations serve` runs them in a terminal.
+   on Linux). Without it, `haest automations serve` runs them in a terminal,
+   until that is closed.
 
 **What runs is what you approved.** haest keeps a copy, and only that copy runs.
 When the file changes, by your hand or a model's, you are told, and the
@@ -49,7 +50,8 @@ change any file of yours, these included.)
 
 A repository may bring rules along in `.haest/automations/`. They never run by
 themselves: `haest automations list` names them, and `haest automations approve
-.haest/automations/x.yml` copies one into yours.
+.haest/automations/x.yml` copies one into yours. `haest automations test` on
+such a file shows it and asks first: its poll is a command, and runs as you.
 
 ## Looking after them
 
@@ -63,7 +65,7 @@ themselves: `haest automations list` names them, and `haest automations approve
 | `cancel triage` | stops its runs, not the rule |
 | `pause triage`, `resume triage` | it hears nothing in between |
 | `dispatch deployed '{"to":"prod"}'` | sends every rule an event (`on: repository_dispatch`) |
-| `revoke triage` | takes the approval back: it stops, the file stays |
+| `revoke triage` | takes the approval back: it stops, and what it still had to do is dropped. The file stays |
 | `uninstall` | undoes `install` |
 
 `list`, `show` and `log` take `--json`.
@@ -99,7 +101,7 @@ Starts a haest in the background, gives it the prompt and what the rule read
 | Under `with` | |
 | --- | --- |
 | `prompt` | what to do. Written out in the rule: no `${{ }}` |
-| `name` | keeps one conversation over many runs. `${{ }}` may give it |
+| `name` | keeps one conversation over many runs of this rule. `${{ }}` may give it |
 | `working-directory` | where it works; your home without it |
 | `profile`, `model` | as `--profile` and `--model`; else your settings |
 | `max-daily-usd` | no more starts this day once the rule has cost that much |
@@ -145,7 +147,8 @@ steps:
 ### `secrets`
 
 A command prints each secret when a step needs it. It is never in the rule or
-in what haest keeps, and `***` stands for it in what the step prints:
+in what haest keeps, and `***` stands for it in what the step prints, as it is
+or as JSON writes it. A step that encodes it (base64, say) prints it:
 
 ```yaml
 name: ship

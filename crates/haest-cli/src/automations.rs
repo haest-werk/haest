@@ -124,9 +124,22 @@ pub(crate) enum AutomationsAction {
 type Done = Result<(), String>;
 
 pub(crate) async fn run(action: AutomationsAction, loaded: &Loaded) -> ExitCode {
+    let done = match Places::of(loaded) {
+        Err(why) => Err(why),
+        Ok(at) => act(action, at).await,
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            why.lines().for_each(|l| errln!("{}", inert(l)));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn act(action: AutomationsAction, at: Places) -> Done {
     use AutomationsAction as A;
-    let at = Places::of(loaded);
-    let done = match action {
+    match action {
         A::Check { file } => commands::check(&at, &file),
         A::List { json } => commands::list(&at, json),
         A::Show { name, json } => commands::show(&at, &name, json),
@@ -155,12 +168,5 @@ pub(crate) async fn run(action: AutomationsAction, loaded: &Loaded) -> ExitCode 
         A::Serve => supervisor::serve(at).await,
         A::Install => install::install(&at),
         A::Uninstall => install::uninstall(&at),
-    };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            why.lines().for_each(|l| errln!("{}", inert(l)));
-            ExitCode::FAILURE
-        }
     }
 }

@@ -3,12 +3,11 @@
 //!
 //! It is a background session like any (`haest --bg`), so its human can
 //! `haest attach` to it, and answers its approvals there. A `name` keeps one
-//! conversation over many runs: the session is resumed each time, and joined
-//! where it runs already.
+//! conversation over many runs of its rule: the session is resumed each
+//! time, and joined where it runs already.
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs, io,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, PoisonError},
@@ -20,15 +19,17 @@ use haest::{
     automations::{StepEnd, StepKind, StepRun},
     core::{StopReason, error::report, session::sessions_dir},
     session::Body,
-    transport::{UnixPeer, connect_session, reply_result},
-    wire::{Access, Control, Origin, Outbound, Request, Snapshot},
+    transport::{TransportError, UnixPeer, connect_session, reply_result},
+    wire::{Access, Control, Origin, Outbound, Request, Snapshot, State},
 };
 use serde_json::{Map, Value, json};
 use tokio::{process::Command, sync::mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    install::on_path,
     notify::{say, show},
+    program::plain,
     rules::{Places, read, write},
 };
 use crate::{daemon::already_running, short};
@@ -92,6 +93,8 @@ impl Sessions {
         let stop = CancellationToken::new();
         let _stops_with_this = stop.clone().drop_guard();
         let name = step.with.get("name").map(plain).filter(|n| !n.is_empty());
+        // Each rule has its own: what was read may pick a name.
+        let name = name.map(|name| format!("{}/{name}", step.rule));
         let turn = name.clone().map(|name| {
             let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
             turns.entry(name).or_default().clone()
@@ -158,12 +161,15 @@ impl Sessions {
     }
 }
 
-fn plain(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
+/// What came of a turn so far.
+#[derive(Default)]
+struct Seen {
+    /// The session's last answer.
+    text: String,
+    /// What its answers cost.
+    usd: f64,
+    /// It asked for an approval.
+    asked: bool,
 }
 
 fn failed(why: impl Into<String>) -> (String, Map<String, Value>) {
@@ -182,10 +188,10 @@ impl Work {
         };
         let peer = connect_session(&self.this.control, &sid).await;
         let mut peer = peer.map_err(|e| failed(report(&e)))?;
-        let mut asked = false;
-        let did = self.turn(&mut peer, name_is, &mut asked).await;
+        let mut seen = Seen::default();
+        let did = self.turn(&mut peer, name_is, &mut seen).await;
         // Whoever answered an approval may be in it still.
-        if ours && !asked {
+        if ours && !seen.asked {
             let _ = tokio::time::timeout(SOON, close(peer)).await;
         }
         did
@@ -235,7 +241,7 @@ impl Work {
         &self,
         peer: &mut UnixPeer,
         name_is: &mpsc::UnboundedSender<(String, String)>,
-        asked: &mut bool,
+        seen: &mut Seen,
     ) -> Did {
         if peer.access() != Access::Command {
             return Err(failed("the session may only be watched"));
@@ -249,7 +255,6 @@ impl Work {
             after: u64::MAX,
             follow: true,
         };
-        let refused = |e: haest::transport::TransportError| failed(report(&e));
         soon(peer.call(events, |_| {})).await.map_err(failed)?;
         if self.stop.is_cancelled() {
             return Err(failed("it was stopped"));
@@ -258,12 +263,58 @@ impl Work {
             text: self.prompt(),
             origin: Some(Origin::Agent),
         };
-        let id = peer.send(turn).await.map_err(refused)?;
-        let (mut text, mut stopped) = (String::new(), false);
-        let end = loop {
+        let id = peer.send(turn).await.map_err(|e| failed(report(&e)))?;
+        // Somebody's turn runs, and this one joined it: theirs to stop.
+        let joined = before.state != State::Idle;
+        let end = self.follow(peer, &id, joined, seen).await;
+        let after = now(peer).await;
+        let cost = match &after {
+            Ok(after) => after.usd.unwrap_or_default() - before.usd.unwrap_or_default(),
+            // It is gone, and what it answered is paid for all the same.
+            Err(_) => seen.usd,
+        };
+        let cost = cost.max(0.0);
+        self.step.spent(cost);
+        let (end, after) = (end.map_err(failed)?, after.map_err(failed)?);
+        if let Some(name) = &self.name {
+            // A `/clear` made it another session.
+            let _ = name_is.send((name.clone(), after.session.clone()));
+        }
+        let text = &seen.text;
+        let gave = Map::from_iter([
+            (
+                "json".to_string(),
+                serde_json::from_str(text.trim()).unwrap_or_default(),
+            ),
+            ("text".to_string(), json!(text)),
+            ("session".to_string(), json!(after.session)),
+            ("cost_usd".to_string(), json!(cost)),
+        ]);
+        if end["stopReason"] == json!(StopReason::EndTurn) {
+            return Ok(gave);
+        }
+        let why = end["error"].as_str().or(end["stopReason"].as_str());
+        let why = why.unwrap_or("it did not say why");
+        Err((format!("the session did not finish: {why}"), gave))
+    }
+
+    /// Read on until the turn `id` is over: how it ended.
+    async fn follow(
+        &self,
+        peer: &mut UnixPeer,
+        id: &str,
+        joined: bool,
+        seen: &mut Seen,
+    ) -> Result<Value, String> {
+        let refused = |e: TransportError| report(&e);
+        let mut stopped = false;
+        loop {
             let frame = tokio::select! {
                 frame = peer.recv() => frame,
                 () = self.stop.cancelled(), if !stopped => {
+                    if joined {
+                        return Err("it was stopped, and the session goes on with its human's turn".into());
+                    }
                     stopped = true;
                     let stop = Request::Control(Control::Interrupt);
                     peer.send(stop).await.map_err(refused)?;
@@ -271,16 +322,17 @@ impl Work {
                 }
             };
             let frame = match frame {
-                None => return Err(failed("the session ended before its answer")),
-                Some(Err(haest::transport::TransportError::NotAFrame(_))) => continue,
+                None => return Err("the session ended before its answer".into()),
+                Some(Err(TransportError::NotAFrame(_))) => continue,
                 Some(frame) => frame.map_err(refused)?,
             };
             match frame.body {
                 Body::Wire(Outbound::Reply(reply)) if reply.id == id => {
-                    break reply_result(&reply).map_err(refused)?;
+                    let end = reply_result(&reply).map_err(refused)?;
+                    return Ok(end.unwrap_or_default());
                 }
                 Body::Wire(Outbound::ApprovalAsk(ask)) => {
-                    *asked = true;
+                    seen.asked = true;
                     let id = short(&frame.sid);
                     let what = format!(
                         "Waits for your answer to: {}. haest attach {id}",
@@ -288,34 +340,15 @@ impl Work {
                     );
                     show(&self.step.rule, &what).await;
                 }
-                Body::Loop(LoopEvent::Assistant { message }) if frame.path.is_main() => {
-                    text = message.text();
+                Body::Loop(LoopEvent::Assistant { message }) => {
+                    seen.usd += message.usage.cost_usd.unwrap_or_default();
+                    if frame.path.is_main() {
+                        seen.text = message.text();
+                    }
                 }
                 _ => {}
             }
-        };
-        let after = now(peer).await.map_err(failed)?;
-        let cost = after.usd.unwrap_or_default() - before.usd.unwrap_or_default();
-        self.step.spent(cost.max(0.0));
-        if let Some(name) = &self.name {
-            // A `/clear` made it another session.
-            let _ = name_is.send((name.clone(), after.session.clone()));
         }
-        let mut gave = Map::new();
-        gave.insert(
-            "json".into(),
-            serde_json::from_str(text.trim()).unwrap_or_default(),
-        );
-        gave.insert("text".into(), json!(text));
-        gave.insert("session".into(), json!(after.session));
-        gave.insert("cost_usd".into(), json!(cost.max(0.0)));
-        let end = end.unwrap_or_default();
-        if end["stopReason"] == json!(StopReason::EndTurn) {
-            return Ok(gave);
-        }
-        let why = end["error"].as_str().or(end["stopReason"].as_str());
-        let why = why.unwrap_or("it did not say why");
-        Err((format!("the session did not finish: {why}"), gave))
     }
 
     fn prompt(&self) -> String {
@@ -342,13 +375,9 @@ fn home_path(path: &str, home: &Path) -> PathBuf {
 /// The `haest` on PATH, which is how the human starts it: a wrapper there
 /// may hand it its keys, and the supervisor has none. Else this one.
 fn program() -> Result<PathBuf, String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let found = std::env::split_paths(&path).map(|dir| dir.join("haest"));
-    let mut found = found.filter(|path| fs::metadata(path).is_ok_and(|at| at.is_file()));
-    match found.next() {
-        Some(found) => Ok(found),
-        None => std::env::current_exe().map_err(|e: io::Error| e.to_string()),
-    }
+    on_path()
+        .map_or_else(std::env::current_exe, Ok)
+        .map_err(|e| e.to_string())
 }
 
 /// What a session says of itself now.
@@ -357,9 +386,7 @@ async fn now(peer: &mut UnixPeer) -> Result<Snapshot, String> {
     serde_json::from_value(now.unwrap_or_default()).map_err(|e| e.to_string())
 }
 
-async fn soon<T>(
-    answer: impl Future<Output = Result<T, haest::transport::TransportError>>,
-) -> Result<T, String> {
+async fn soon<T>(answer: impl Future<Output = Result<T, TransportError>>) -> Result<T, String> {
     match tokio::time::timeout(SOON, answer).await {
         Ok(answer) => answer.map_err(|e| report(&e)),
         Err(_) => Err(format!("no answer in {} s", SOON.as_secs())),

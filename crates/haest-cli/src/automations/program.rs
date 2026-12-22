@@ -4,15 +4,24 @@
 use std::{io, sync::Arc};
 
 use haest::automations::{
-    Answer, Command, Entry, Lines, News, Notice, Over, Program, Saved, StepEnd, StepRun, Store,
-    Watch, run_process, run_watch,
+    Answer, Command, Entry, Lines, News, Notice, Over, Program, Rule, Saved, StepEnd, StepRun,
+    Store, Watch, run_process, run_watch,
 };
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::{
     notify::{say, show},
     rules::Places,
 };
+
+/// `value` as a person writes it: nothing for null.
+pub(super) fn plain(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
 
 /// The supervisor's [`Program`].
 pub(super) struct Permanent {
@@ -47,11 +56,7 @@ impl Program for Permanent {
     async fn step(&self, step: StepRun) -> StepEnd {
         match step.kind.as_str() {
             "notify" => {
-                let text = match &step.with["text"] {
-                    serde_json::Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                };
-                let shown = show(&step.rule, &text).await;
+                let shown = show(&step.rule, &plain(&step.with["text"])).await;
                 StepEnd::ok(Map::from_iter([("shown".into(), json!(shown))]))
             }
             #[cfg(feature = "daemon")]
@@ -79,7 +84,8 @@ impl Program for Permanent {
         self.keep(&entry.rule, |store| store.record(entry));
     }
 
-    fn over(&self, rule: &str, why: Over) {
+    fn over(&self, over: &Rule, why: Over) {
+        let rule = over.name();
         say(&format!(
             "{rule} is over: {}",
             match why {
@@ -88,7 +94,7 @@ impl Program for Permanent {
             }
         ));
         self.keep(rule, |store| {
-            self.at.end(rule)?;
+            self.at.end(over)?;
             store.remove(rule)
         });
     }

@@ -88,8 +88,12 @@ pub(super) fn uninstall(at: &Places) -> Done {
     if !path.exists() {
         return Err("Nothing is installed.".into());
     }
-    system::stop(&path)?;
+    let stopped = system::stop(&path);
     std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // One that was not running cannot be stopped, and need not be.
+    if link::ask(&at.control, &Ask::Look)?.is_some() {
+        stopped?;
+    }
     errln!("The rules do not run any more. Their files and approvals stay.");
     Ok(())
 }
@@ -119,7 +123,8 @@ fn wrapper() -> Option<PathBuf> {
     (found.canonicalize().ok()? != this).then_some(found)
 }
 
-fn on_path() -> Option<PathBuf> {
+/// The `haest` the human starts.
+pub(super) fn on_path() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let mut all = std::env::split_paths(&path).map(|dir| dir.join("haest"));
     all.find(|path| path.is_file())

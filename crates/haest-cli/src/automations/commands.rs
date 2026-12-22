@@ -11,11 +11,13 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Done,
+    approve::yes,
     link::{self, Answer, Ask},
     program::Permanent,
-    rules::{self, Kept, Places, Standing, is_yaml, read, yaml_files},
+    rules::{self, Kept, Places, Standing, is_name, is_yaml, read, yaml_files},
 };
 use crate::{
+    ask,
     render::inert,
     say::{errln, outln},
 };
@@ -78,6 +80,9 @@ fn standing(name: &str, kept: &Kept, answer: Option<&Answer>) -> String {
         None => "it does not run: haest automations show says why".into(),
     });
     let runs = runs.unwrap_or_else(|| "nothing runs it".into());
+    if let Some(problem) = &kept.problem {
+        return format!("{runs}; its file does not read: {problem}");
+    }
     match kept.standing() {
         Standing::New => "waits for your approval".into(),
         Standing::Approved => runs,
@@ -90,7 +95,9 @@ fn standing(name: &str, kept: &Kept, answer: Option<&Answer>) -> String {
 pub(super) fn list(at: &Places, as_json: bool) -> Done {
     let answer = status(at)?;
     let all = at.rules().map_err(|e| e.to_string())?;
-    let here = yaml_files(&at.cwd.join(".haest/automations")).unwrap_or_default();
+    let mut here = yaml_files(&at.cwd.join(".haest/automations")).unwrap_or_default();
+    // The human is to paste it into a shell.
+    here.retain(|name, _| is_name(name));
     if as_json {
         let rules = (all.iter()).map(|(name, kept)| about(name, kept, answer.as_ref()));
         outln!("{}", Value::Array(rules.collect()));
@@ -204,24 +211,55 @@ pub(super) fn log(at: &Places, name: &str, as_json: bool) -> Done {
     Ok(())
 }
 
+/// The file a command was given.
+pub(super) struct Asked {
+    pub name: String,
+    pub text: String,
+    /// It is one of the permanent rules' own, not one from elsewhere.
+    pub own: bool,
+}
+
 /// The file `rule` stands for: a path, or a permanent rule's name.
-pub(super) fn file_of(at: &Places, rule: &str) -> Result<(String, String), String> {
+pub(super) fn file_of(at: &Places, rule: &str) -> Result<Asked, String> {
     let path = Path::new(rule);
     if !is_yaml(path) && !rule.contains('/') {
         let kept = find(at, rule)?;
         let file = (kept.file).ok_or_else(|| format!("The file of `{rule}` is gone."))?;
-        return Ok((rule.to_string(), file.1));
+        return match kept.problem {
+            Some(problem) => Err(problem),
+            None => Ok(Asked {
+                name: rule.to_string(),
+                text: file.1,
+                own: true,
+            }),
+        };
     }
     let path = at.cwd.join(path);
     let text = read(&path).map_err(|e| e.to_string())?;
     let name = path.file_stem().and_then(|stem| stem.to_str());
     let name = name.ok_or_else(|| format!("{} is no rule's name", path.display()))?;
-    Ok((name.to_string(), text))
+    Ok(Asked {
+        name: name.to_string(),
+        text,
+        own: is_among(at, &path),
+    })
 }
 
 pub(super) async fn test(at: &Places, rule: &str) -> Done {
-    let (name, text) = file_of(at, rule)?;
+    let Asked { name, text, own } = file_of(at, rule)?;
     let rule = rules::rule(&name, &text)?;
+    // Whoever wrote it, its polls are commands, and run as the human.
+    if !own {
+        ask::interactive(false).map_err(|why| {
+            format!("Its polls would run as you and it is none of your rules, so a person says yes first, and {why}.")
+        })?;
+        rule.to_yaml()
+            .lines()
+            .for_each(|l| errln!("  {}", inert(l)));
+        if !yes(&format!("Run the polls of {name} now, as you?")).await {
+            return Err("Not tried.".into());
+        }
+    }
     std::env::set_current_dir(&at.home).map_err(|e| e.to_string())?;
     let program = Permanent::new(at.clone().into(), None);
     for line in rehearse(&program, rule, &at.home).await {

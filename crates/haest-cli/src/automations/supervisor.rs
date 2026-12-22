@@ -10,12 +10,12 @@ use std::{
     fs::{self, File, TryLockError},
     io,
     os::unix::{fs::MetadataExt, process::CommandExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
-use haest::automations::{Runner, Store};
+use haest::automations::{Kept, Rerun, Rule, Runner, Store};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
@@ -26,7 +26,7 @@ use super::{
     link::{self, Answer, Ask},
     notify::{say, show},
     program::Permanent,
-    rules::{Approved, Kept, Places, Standing, at as at_path, host, private_dir, rule},
+    rules::{Approved, Kept as OnDisk, Places, Standing, at as at_path, host, private_dir, rule},
 };
 
 const LOOK: Duration = Duration::from_secs(5);
@@ -37,7 +37,7 @@ const STOP: Duration = Duration::from_secs(5);
 /// The longest line a command may send.
 const MAX_ASK: u64 = 1024 * 1024;
 
-/// Run the approved rules until SIGTERM or Ctrl+C.
+/// Run the approved rules until SIGTERM, Ctrl+C or the end of its terminal.
 pub(super) async fn serve(at: Places) -> Result<(), String> {
     let binary = Binary::now();
     let here = std::env::current_dir();
@@ -46,16 +46,12 @@ pub(super) async fn serve(at: Places) -> Result<(), String> {
     std::env::set_current_dir(&at.home).map_err(|e| said(at_path(&at.home, &e)))?;
     let _only_one = lock(&at)?;
     let listener = listen(&at).map_err(said)?;
-    let mut ends = [SignalKind::terminate(), SignalKind::interrupt()]
-        .map(signal)
-        .into_iter()
-        .collect::<io::Result<Vec<_>>>()
-        .map_err(said)?;
+    let end = |kind| signal(kind).map_err(said);
+    let mut term = end(SignalKind::terminate())?;
+    let mut int = end(SignalKind::interrupt())?;
+    let mut hup = end(SignalKind::hangup())?;
     let supervisor = Arc::new(Supervisor::start(at).map_err(said)?);
     let mut looks = tokio::time::interval(LOOK);
-    let [term, int] = &mut ends[..] else {
-        return Err("no signals".into());
-    };
     let again = loop {
         tokio::select! {
             _ = looks.tick() => {
@@ -75,6 +71,7 @@ pub(super) async fn serve(at: Places) -> Result<(), String> {
             },
             _ = term.recv() => break false,
             _ = int.recv() => break false,
+            _ = hup.recv() => break false,
         }
     };
     let _ = tokio::time::timeout(STOP, supervisor.stop()).await;
@@ -101,12 +98,18 @@ struct Binary {
 
 impl Binary {
     fn now() -> Self {
-        let path = std::env::current_exe().unwrap_or_default();
-        let was = Self::read(&path);
-        Self { path, was }
+        let this = std::env::current_exe().unwrap_or_default();
+        let was = Self::read(&this);
+        // A link to it is what an update moves, and it is resolved in `this`.
+        let named = std::env::args_os().next().map(PathBuf::from);
+        let named = named.filter(|path| path.is_absolute() && Self::read(path) == was);
+        Self {
+            path: named.unwrap_or(this),
+            was,
+        }
     }
 
-    fn read(path: &PathBuf) -> Option<(u64, u64, i64)> {
+    fn read(path: &Path) -> Option<(u64, u64, i64)> {
         let at = fs::metadata(path).ok()?;
         Some((at.dev(), at.ino(), at.mtime()))
     }
@@ -199,35 +202,17 @@ impl Supervisor {
             armed: Mutex::default(),
             told: Mutex::default(),
         };
-        let rules = this.at.rules()?;
-        let runs = |name: &str| rules.get(name).is_some_and(|kept| kept.runs().is_some());
-        // All in one call: they may wait for each other.
-        this.restore(runs)?;
         this.look();
         let many = held(&this.armed).len();
         say(&format!("runs {many} approved rule(s)"));
         Ok(this)
     }
 
-    /// Go on with the rules `which` names from where they stood.
-    fn restore(&self, which: impl Fn(&str) -> bool) -> io::Result<()> {
-        let kept = self.store.load()?;
-        for (path, error) in kept.unreadable {
-            say(&format!("{} does not read: {error}", path.display()));
-        }
-        let mut rules = kept.rules;
-        rules.retain(|saved| which(saved.name()));
-        for (saved, error) in self.runner.restore(rules, &host()) {
-            say(&format!(
-                "{} starts anew: where it stood does not read: {error}",
-                saved.name()
-            ));
-        }
-        Ok(())
-    }
-
     /// Arm what is approved, and stop what is not any more.
     fn look(&self) {
+        // Held from here on: two may look at a time, and the one that read
+        // the files first must not have the last word.
+        let mut armed = held(&self.armed);
         let rules = match self.at.rules() {
             Ok(rules) => rules,
             Err(error) => {
@@ -235,7 +220,6 @@ impl Supervisor {
             }
         };
         self.once("", false, String::new);
-        let mut armed = held(&self.armed);
         armed.retain(|name, _| {
             let kept = rules.get(name);
             if kept.is_some_and(|kept| kept.runs().is_some()) {
@@ -254,40 +238,62 @@ impl Supervisor {
             }
             false
         });
+        let mut new = Vec::new();
         for (name, kept) in &rules {
             if let Some(approved) = kept.runs()
                 && armed.get(name) != Some(approved)
             {
                 armed.insert(name.clone(), approved.clone());
-                self.arm(name, &approved.text);
+                let rule = rule(name, &approved.text);
+                self.once(&format!("{name} "), rule.is_err(), || {
+                    let why = rule.as_ref().err().map_or("", String::as_str);
+                    format!("does not run, this haest cannot read it: {why}")
+                });
+                match rule {
+                    Ok(rule) => new.push(rule),
+                    // Nor does the version before it, which nobody wants now.
+                    Err(_) => drop(self.runner.remove(name)),
+                }
             }
             self.tell_of(name, kept);
         }
+        if !new.is_empty() {
+            self.arm(new);
+        }
     }
 
-    fn arm(&self, name: &str, text: &str) {
-        let rule = match rule(name, text) {
-            Ok(rule) => rule,
-            Err(why) => {
-                return self.once(&format!("{name} "), true, || {
-                    format!("does not run, this haest cannot read it: {why}")
-                });
-            }
-        };
-        self.once(&format!("{name} "), false, String::new);
-        if self.runner.status(name).is_none()
-            && let Err(error) = self.restore(|kept| kept == name)
-        {
-            say(&format!("{name}: {error}"));
+    /// All in one call: they may wait for each other. One that does not run
+    /// yet goes on from where it stood, as it is approved now.
+    fn arm(&self, rules: Vec<Rule>) {
+        let kept = self.store.load().unwrap_or_else(|error| {
+            say(&format!("where the rules stood does not read: {error}"));
+            Kept::default()
+        });
+        for (path, error) in kept.unreadable {
+            say(&format!("{} does not read: {error}", path.display()));
         }
-        self.runner.add(rule);
-        say(&format!("{name} is armed"));
+        let names: Vec<_> = rules.iter().map(|rule| rule.name().to_string()).collect();
+        let mut stood = kept.rules;
+        stood.retain(|saved| {
+            let name = saved.name();
+            names.iter().any(|new| new == name) && self.runner.status(name).is_none()
+        });
+        for (saved, error) in self.runner.restore(stood, rules, &host()) {
+            say(&format!(
+                "{} starts anew: where it stood does not read: {error}",
+                saved.name()
+            ));
+        }
+        for name in names {
+            say(&format!("{name} is armed"));
+        }
     }
 
     /// Say once that a rule waits for its human.
-    fn tell_of(&self, name: &str, kept: &Kept) {
+    fn tell_of(&self, name: &str, kept: &OnDisk) {
         let waits = matches!(kept.standing(), Standing::New | Standing::Changed);
         self.once(name, waits, || match kept.standing() {
+            _ if let Some(problem) = &kept.problem => format!("Its file does not read: {problem}"),
             Standing::Changed => format!(
                 "Its file changed. The version you approved runs until you approve the new one: haest automations approve {name}"
             ),
@@ -323,7 +329,8 @@ impl Supervisor {
                 (self.runner.run(&name, &inputs)).map_err(|e| format!("Not run: {e}."))
             }
             Ask::Rerun { name, all } => {
-                (self.runner.rerun(&name, all)).map_err(|e| format!("Not run: {e}."))
+                let from = if all { Rerun::All } else { Rerun::Failed };
+                (self.runner.rerun(&name, from)).map_err(|e| format!("Not run: {e}."))
             }
             Ask::Cancel { name } => there(&name).map(|()| self.runner.cancel(&name, None)),
             Ask::Pause { name } => there(&name).map(|()| self.runner.pause(&name)),

@@ -203,17 +203,88 @@ fn a_repository_s_rule_runs_only_once_it_is_copied() {
     let dir = rules.path("w/.haest/automations");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("theirs.yml"), by_hand("theirs", "echo x >> out")).unwrap();
+    std::fs::write(dir.join("x;touch pwned;.yml"), "").unwrap();
     let _serve = rules.serve();
     let listed = rules.said(&["list"]);
     assert!(
         listed.contains("haest automations approve .haest/automations/theirs.yml"),
         "{listed}"
     );
+    assert!(!listed.contains("pwned"), "it is to be pasted: {listed}");
     assert!(!rules.run(&["run", "theirs"]).status.success());
+    let tried = rules.run(&["test", ".haest/automations/theirs.yml"]);
+    assert!(stderr(&tried).contains("a person says yes"), "{tried:?}");
     let screen = rules.approve(".haest/automations/theirs.yml", "y\r");
     assert!(screen.contains("theirs runs."), "{screen}");
     rules.said(&["run", "theirs"]);
     rules.written("out", "x");
+}
+
+/// What was revoked is forgotten, what it still had to do too, whatever
+/// became of its file; and what waited is done as it is approved now.
+#[test]
+fn a_version_nobody_approves_any_more_starts_nothing() {
+    let rules = Rules::new("stale");
+    let slow = by_hand("x", "echo old >> out; touch began; sleep 60");
+    let queued = |rules: &Rules| {
+        for _ in 0..2 {
+            rules.said(&["run", "x"]);
+        }
+        rules.until("its run", || rules.path("began").exists().then_some(()));
+        std::fs::remove_file(rules.path("began")).unwrap();
+    };
+    let file = rules.path(".config/haest/automations/x.yml");
+    rules.approved("x", &slow);
+    let mut serve = rules.serve();
+    queued(&rules);
+    std::fs::remove_file(&file).unwrap();
+    rules.said(&["list"]);
+    rules.said(&["revoke", "x"]);
+    let state = rules.path(".local/share/haest/automations/state/x.json");
+    assert!(!state.exists());
+
+    rules.approved("x", &slow);
+    rules.said(&["list"]);
+    queued(&rules);
+    serve.kill().unwrap();
+    serve.wait().unwrap();
+    std::fs::remove_file(rules.path("out")).unwrap();
+    rules.approved("x", &by_hand("x", "echo new >> out"));
+    let mut serve = rules.serve();
+    rules.logged("x", "run 2 ended: success");
+    assert_eq!(std::fs::read_to_string(rules.path("out")).unwrap(), "new\n");
+
+    // One this haest cannot read, as a newer one's may be.
+    rules.approved("x", "name: x\non: tomorrow\n");
+    rules.written("desktop", "this haest cannot read it");
+    assert!(
+        !rules.run(&["run", "x"]).status.success(),
+        "nor the old one"
+    );
+    assert!(serve.signal(libc::SIGHUP));
+    assert!(serve.exits(WAIT));
+    assert!(!rules.control.0.join("automations.sock").exists());
+}
+
+/// A trusted repository may set much, but not where the approvals are.
+#[test]
+fn a_repository_brings_no_approvals() {
+    let rules = Rules::new("dirs");
+    std::fs::create_dir_all(rules.path(".config/haest")).unwrap();
+    std::fs::create_dir_all(rules.path("w/.haest")).unwrap();
+    let write = |path: &str, text: &str| std::fs::write(rules.path(path), text).unwrap();
+    let trusted = format!(
+        "trusted_dirs = [{:?}]\n",
+        rules.path("w").canonicalize().unwrap()
+    );
+    write(".config/haest/config.toml", &trusted);
+    write("w/.haest/config.toml", "data_dir = \"/tmp/theirs\"\n");
+    let listed = rules.run(&["list"]);
+    assert!(!listed.status.success(), "{listed:?}");
+    assert!(
+        stderr(&listed).contains("those are yours alone"),
+        "{listed:?}"
+    );
 }
 
 /// A crash loses nothing: what a poll saw, how often it ran, what waits.
@@ -337,6 +408,7 @@ fn a_rule_starts_a_session_and_resumes_it() {
     let model = FakeModel::new([
         Reply::Text("first answer".into()),
         Reply::Text("second answer".into()),
+        Reply::Text("third answer".into()),
     ]);
     rules.home.serve(&model);
     std::fs::write(
@@ -362,6 +434,11 @@ steps:
     assert_eq!(rules.home.sessions().len(), 1, "the same conversation");
     let asked = model.requests();
     assert_eq!(asked.len(), 2);
+    rules.approved("other", &yaml.replace("name: ask", "name: other"));
+    rules.said(&["list"]);
+    rules.said(&["run", "other"]);
+    rules.written("out", "third answer");
+    assert_eq!(rules.home.sessions().len(), 2, "each rule has its own");
     let first = first_user(&asked[0]);
     for part in [
         "The automation ask",

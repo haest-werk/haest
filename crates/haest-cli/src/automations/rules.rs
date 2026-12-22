@@ -13,7 +13,7 @@ use std::{
 
 use haest::{
     automations::{Host, Rule, StepKind, Store},
-    config::Loaded,
+    config::{Loaded, ProjectFile, Source},
 };
 
 /// Where the permanent rules and what haest keeps of them are.
@@ -37,12 +37,24 @@ pub(super) struct Places {
 }
 
 impl Places {
-    pub(super) fn of(loaded: &Loaded) -> Self {
-        let s = &loaded.config.settings;
+    /// An error when a repository's config says where they are: it would
+    /// bring its own approvals along.
+    pub(super) fn of(loaded: &Loaded) -> Result<Self, String> {
+        let (s, resolved) = (&loaded.config.settings, &loaded.resolved);
+        if let (ProjectFile::Read(project), said) =
+            (&resolved.project_file, resolved.source("data_dir"))
+            && (matches!(&said, Source::File(file) if file == project)
+                || matches!(said, Source::Profile(_)))
+        {
+            return Err(format!(
+                "{} may set `data_dir`, where the approvals of your rules are, and those are yours alone. Run this somewhere else, or name your own with --data-dir.",
+                project.display(),
+            ));
+        }
         let env = (loaded.child_env.vars().iter())
             .chain(loaded.passed_env.vars())
             .map(|(name, value)| (name.clone(), value.clone()));
-        Self {
+        Ok(Self {
             files: s.config_dir.join("automations"),
             kept: s.data_dir.join("automations"),
             control: loaded.config.control_dir(),
@@ -51,7 +63,7 @@ impl Places {
             home: s.home.clone(),
             cwd: s.cwd.clone(),
             env: env.collect(),
-        }
+        })
     }
 
     /// Where each rule stands, and the logs.
@@ -72,15 +84,25 @@ impl Places {
     pub(super) fn rules(&self) -> io::Result<BTreeMap<String, Kept>> {
         let mut all: BTreeMap<String, Kept> = BTreeMap::new();
         for (name, path) in yaml_files(&self.files)? {
-            let text = read(&path)?;
-            all.entry(name).or_default().file = Some((path, text));
+            // One that does not read stops no other, nor its approved copy.
+            let (text, problem) = match there(read(&path)) {
+                Ok(Some(text)) => (text, None),
+                Ok(None) => continue,
+                Err(error) => (String::new(), Some(error.to_string())),
+            };
+            let kept = all.entry(name).or_default();
+            (kept.file, kept.problem) = (Some((path, text)), problem);
         }
         for (name, path) in yaml_files(&self.approved())? {
-            let (text, at) = (read(&path)?, fs::metadata(&path)?.modified()?);
-            all.entry(name).or_default().approved = Some(Approved { text, at });
+            let at = fs::metadata(&path).and_then(|at| at.modified());
+            if let (Some(text), Some(at)) = (there(read(&path))?, there(at)?) {
+                all.entry(name).or_default().approved = Some(Approved { text, at });
+            }
         }
         for (name, path) in yaml_files(&self.ended())? {
-            all.entry(name).or_default().ended = Some(read(&path)?);
+            if let Some(text) = there(read(&path))? {
+                all.entry(name).or_default().ended = Some(text);
+            }
         }
         Ok(all)
     }
@@ -97,10 +119,17 @@ impl Places {
         gone(&copy(&self.ended(), name))
     }
 
-    /// The rule `name` is over: it does not start anew at the next look.
-    pub(super) fn end(&self, name: &str) -> io::Result<()> {
+    /// `over` is: it does not start anew at the next look. One approved in
+    /// its place meanwhile does.
+    pub(super) fn end(&self, over: &Rule) -> io::Result<()> {
+        let name = over.name();
+        let approved = copy(&self.approved(), name);
+        let text = there(read(&approved))?;
+        if text.is_none_or(|text| rule(name, &text).as_ref() != Ok(over)) {
+            return Ok(());
+        }
         private_dir(&self.ended())?;
-        fs::rename(copy(&self.approved(), name), copy(&self.ended(), name))
+        fs::rename(approved, copy(&self.ended(), name))
     }
 }
 
@@ -116,6 +145,8 @@ pub(super) struct Approved {
 #[derive(Debug, Default)]
 pub(super) struct Kept {
     pub file: Option<(PathBuf, String)>,
+    /// Why the file does not read, when it does not. Its text is empty.
+    pub problem: Option<String>,
     pub approved: Option<Approved>,
     ended: Option<String>,
 }
@@ -192,6 +223,12 @@ pub(super) fn rule(name: &str, text: &str) -> Result<Rule, String> {
     ))
 }
 
+/// `name` can be a rule's: nothing in it means anything to a shell.
+pub(super) fn is_name(name: &str) -> bool {
+    let good = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    !name.is_empty() && !name.starts_with('-') && name.chars().all(good)
+}
+
 /// The YAML files right in `dir`, by their names without the ending. None
 /// when there is no such directory.
 pub(super) fn yaml_files(dir: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
@@ -202,7 +239,7 @@ pub(super) fn yaml_files(dir: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
     let mut files = BTreeMap::new();
     for entry in entries {
         let path = entry?.path();
-        let yaml = is_yaml(&path);
+        let yaml = is_yaml(&path) && path.is_file();
         let name = path.file_stem().and_then(OsStr::to_str);
         // An editor's own files beside it (`.#x.yml`) are no rules.
         if let Some(name) = name.filter(|name| yaml && !name.starts_with('.')) {
@@ -226,14 +263,22 @@ pub(super) fn at(path: &Path, error: &io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 
+/// `found`, or None when it is not there: whatever listed it a moment ago.
+fn there<T>(found: io::Result<T>) -> io::Result<Option<T>> {
+    match found {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        found => found.map(Some),
+    }
+}
+
 fn copy(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.yml"))
 }
 
 fn gone(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(at(path, &error)),
-        _ => Ok(()),
+    match there(fs::remove_file(path)) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(at(path, &error)),
     }
 }
 
