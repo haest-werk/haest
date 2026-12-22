@@ -44,22 +44,27 @@ impl Worktrees {
         })
     }
 
-    /// The repository's own directory, for one of its worktrees: haest's go
-    /// there, for one inside another goes with it.
+    /// The repository's own directory: haest's worktrees go there, for one
+    /// inside another goes with it. A submodule's is its git directory.
     pub(super) async fn main_of(
         &self,
         repo: &Path,
         cancel: &CancellationToken,
     ) -> Result<PathBuf, String> {
-        let list = self.git(repo, &["worktree", "list", "--porcelain"], cancel);
-        let list = list.await?;
-        let mut lines = list.lines();
-        let main = lines.next().and_then(|line| line.strip_prefix("worktree "));
-        let main = Path::new(main.unwrap_or_default());
-        // A submodule's is named by its git directory, which is none.
-        let is_one =
-            lines.next() == Some("bare") || self.0.workspace.fs().exists(&main.join(".git")).await;
-        Ok(if is_one { main } else { repo }.to_path_buf())
+        let all = self.worktrees(repo, cancel).await?;
+        (all.into_iter().next()).ok_or_else(|| "git lists no worktree".to_owned())
+    }
+
+    /// Every worktree of the repository at `at`, the main one first.
+    async fn worktrees(
+        &self,
+        at: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<PathBuf>, String> {
+        let list = ["worktree", "list", "--porcelain"];
+        let list = self.git(at, &list, cancel).await?;
+        let paths = list.lines().filter_map(|l| l.strip_prefix("worktree "));
+        Ok(paths.map(PathBuf::from).collect())
     }
 
     /// Whether `repo` has `branch`.
@@ -123,14 +128,17 @@ impl Worktrees {
         // Not a turn's to cut off.
         let cancel = &CancellationToken::new();
         let (home, path) = (home_of(top), top.to_string_lossy());
+        let branch = branch_of(top);
         let _ = (self.git(home, &["worktree", "unlock", &path], cancel)).await;
         if !self.0.workspace.fs().exists(top).await {
             // Never made, or removed by hand. Not forced: a branch with
             // commits of its own stays.
-            let _ = self.git(home, &["worktree", "prune"], cancel).await;
-            let _ = (self.git(home, &["branch", "-d", &branch_of(top)], cancel)).await;
+            self.forget(top, cancel).await;
+            let _ = (self.git(home, &["branch", "-d", &branch], cancel)).await;
             return None;
         }
+        let at = ["rev-parse", &format!("refs/heads/{branch}")];
+        let before = self.git(home, &at, cancel).await;
         match self.holds(top, cancel).await {
             Ok(None) => {}
             Ok(Some(what)) => return Some(what.to_owned()),
@@ -141,8 +149,21 @@ impl Worktrees {
         if let Err(why) = removed {
             return Some(format!("it could not be removed: {why}"));
         }
-        let _ = (self.git(home, &["branch", "-D", &branch_of(top)], cancel)).await;
+        // Somebody else may have committed to it since.
+        if before.is_ok() && self.git(home, &at, cancel).await == before {
+            let _ = (self.git(home, &["branch", "-D", &branch], cancel)).await;
+        }
         None
+    }
+
+    /// Git is to forget the worktree `top`, whose directory is gone. Never
+    /// `git worktree prune`: that forgets the human's too, one on a disk
+    /// that is not there now.
+    pub(super) async fn forget(&self, top: &Path, cancel: &CancellationToken) {
+        let path = top.to_string_lossy();
+        for args in [["worktree", "unlock", &path], ["worktree", "remove", &path]] {
+            let _ = self.git(home_of(top), &args, cancel).await;
+        }
     }
 
     /// What would be lost with `top`.
@@ -157,6 +178,11 @@ impl Worktrees {
             if self.0.workspace.fs().exists(&top.join(path)).await {
                 return Ok(Some("a rebase, a merge or the like is under way in it"));
             }
+        }
+        // Status says nothing of one in a directory git ignores.
+        let all = self.worktrees(top, cancel).await?;
+        if all.iter().any(|one| one != top && one.starts_with(top)) {
+            return Ok(Some("another git worktree is inside it"));
         }
         let status = ["status", "--porcelain", "--untracked-files=normal"];
         let changed = !self.git(top, &status, cancel).await?.is_empty();

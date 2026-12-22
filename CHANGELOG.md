@@ -2024,6 +2024,9 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-workspace: `RealFs::try_lock` never locks a file its path no longer
+  names. A lock file its holder removed just then could be held by one while
+  another made and held a new one (T198).
 - haest-runtime: a loop or cron job that is stopped (`/loop stop`,
   `CronDelete`, `/clear`) takes its waiting run along (T196). A run already
   in the inbox outlived its loop, so main read the prompt of a loop that was

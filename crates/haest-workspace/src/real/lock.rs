@@ -3,6 +3,7 @@
 use std::{
     fs::{File, TryLockError},
     io,
+    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -13,10 +14,25 @@ use super::fs::open_file;
 /// An exclusive `flock(2)` on the file at `path` (made if missing), held
 /// until the lock drops.
 pub(super) async fn exclusive(path: &Path) -> io::Result<Option<FsLock>> {
-    let file = open_to_lock(path).await?.into_std().await;
-    match lock_exclusive(&file) {
-        Ok(()) => Ok(Some(FsLock::new(Held(file)))),
-        Err(e) if takes_no_locks(&e) => Ok(None),
+    loop {
+        let file = open_to_lock(path).await?.into_std().await;
+        match lock_exclusive(&file) {
+            // Its last holder removed it after it was opened here: the next
+            // one to come would make another, and both would hold `path`.
+            Ok(()) if !names(path, &file)? => {}
+            Ok(()) => return Ok(Some(FsLock::new(Held(file)))),
+            Err(e) if takes_no_locks(&e) => return Ok(None),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Whether `path` is still the open `file`.
+fn names(path: &Path, file: &File) -> io::Result<bool> {
+    let open = file.metadata()?;
+    match std::fs::metadata(path) {
+        Ok(now) => Ok((now.dev(), now.ino()) == (open.dev(), open.ino())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
 }

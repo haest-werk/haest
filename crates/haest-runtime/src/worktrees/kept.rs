@@ -68,8 +68,10 @@ impl Worktrees {
                 continue;
             };
             let top = dir.join(name);
-            // A durable job of this conversation may outlive a process.
-            if cancel.is_cancelled() || self.jobs_in(&top) {
+            // Let go of since the look at the directory: the human's now. A
+            // durable job of this conversation may outlive a process.
+            let there = self.0.workspace.fs().exists(&lock_of(&top)).await;
+            if !there || cancel.is_cancelled() || self.jobs_in(&top) {
                 continue;
             }
             let agents = kept.get(&top).map(|looked| looked.agents);

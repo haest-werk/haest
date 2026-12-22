@@ -161,6 +161,72 @@ async fn it_outlives_the_worktree_haest_ran_in() {
     );
 }
 
+/// A submodule's main worktree is its git directory: an agent's own agent
+/// has a worktree beside its starter's there too, which goes alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_a_submodule_none_is_inside_another() {
+    let project = Project::new();
+    let outer = project.repo().with_file_name("outer");
+    std::fs::create_dir(&outer).unwrap();
+    git(&outer, &["init", "-q", "-b", "main"]);
+    let from = project.repo().display().to_string();
+    let add = [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "--quiet",
+        "add",
+        &from,
+        "sub",
+    ];
+    git(&outer, &add);
+    let settings = Settings {
+        cwd: outer.join("sub"),
+        ..project.settings()
+    };
+    let haest = Haest::of(settings, Resume::New).await;
+    let out = haest.alone("one", "isolated: echo x > new.txt; pwd").await;
+    let out = out.unwrap();
+    assert_eq!(out.left, None, "{}", out.text);
+    let left = Path::new(out.text.lines().next().unwrap());
+    assert!(!left.display().to_string().contains("-one"), "{left:?}");
+    assert_eq!(
+        std::fs::read_to_string(left.join("new.txt")).unwrap(),
+        "x\n"
+    );
+}
+
+/// Status says nothing of a worktree in a directory git ignores.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_with_a_worktree_of_the_agents_own_inside_is_kept() {
+    let project = Project::new();
+    let info = project.repo().join(".git/info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("exclude"), "mine/\n").unwrap();
+    let haest = project.haest().await;
+    let task = "git worktree add -q mine/feat -b feat; echo x > mine/feat/new.txt";
+    let out = haest.alone("ann", task).await.unwrap();
+    assert!(out.text.contains("another git worktree"), "{}", out.text);
+    assert!(out.left.unwrap().join("mine/feat/new.txt").exists());
+}
+
+/// A worktree of the human's whose disk is not there now is not forgotten
+/// when an agent's is made again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_leaves_the_humans_worktrees_alone() {
+    let project = Project::new();
+    let repo = project.repo();
+    let disk = repo.with_file_name("disk");
+    git(&repo, &["worktree", "add", "-q", "-b", "theirs", "../disk"]);
+    let mut haest = project.haest().await;
+    haest.alone("ann", "true").await.unwrap();
+    std::fs::rename(&disk, repo.with_file_name("unplugged")).unwrap();
+    let said = haest.again("ann", "pwd").await;
+    assert!(said.contains("-ann"), "{said}");
+    std::fs::rename(repo.with_file_name("unplugged"), &disk).unwrap();
+    assert_eq!(git(&disk, &["branch", "--show-current"]), "theirs");
+}
+
 /// Git fails to make one: what was there before stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_cannot_be_made_costs_no_branch_there_was() {
@@ -174,6 +240,7 @@ async fn one_that_cannot_be_made_costs_no_branch_there_was() {
 
     // Git makes the worktree, then says it failed.
     let hook = repo.join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(&hook, mode).unwrap();

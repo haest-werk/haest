@@ -44,6 +44,20 @@ async fn a_locked_file_is_refused_until_its_lock_drops() {
     assert!(RealFs.try_lock(&file).await.unwrap().is_some());
 }
 
+/// A holder may remove its lock file: who opened it before gets no lock on
+/// a file nobody finds any more.
+#[test]
+fn a_file_that_was_removed_is_no_longer_what_its_path_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.lock");
+    let opened = File::create(&path).unwrap();
+    assert!(names(&path, &opened).unwrap());
+    std::fs::remove_file(&path).unwrap();
+    assert!(!names(&path, &opened).unwrap());
+    let _another = File::create(&path).unwrap();
+    assert!(!names(&path, &opened).unwrap());
+}
+
 /// A child of this process, stopped between its fork and its exec until
 /// this drops, as every spawn's child is for a moment: meanwhile it shares
 /// every file this process had open at its fork, close-on-exec ones too.

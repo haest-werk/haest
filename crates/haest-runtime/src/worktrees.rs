@@ -239,7 +239,7 @@ impl Worktrees {
             return Ok(());
         }
         let home = home_of(top);
-        let _ = self.git(home, &["worktree", "prune"], cancel).await;
+        self.forget(top, cancel).await;
         let Err(why) = self.add(home, top, cancel).await else {
             return Ok(());
         };
