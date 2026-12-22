@@ -427,6 +427,7 @@ fn every_job_state_reads_apart_with_its_code_or_its_time() {
             status,
             exit_code,
             started,
+            cwd: "/w".into(),
         };
         job.state().to_string()
     };

@@ -149,6 +149,8 @@ pub struct AgentToolOptions {
     pub(super) schema_retries: usize,
     /// Adds the `omit_context` parameter.
     pub(super) omit_context: bool,
+    /// Adds the `isolation` parameter.
+    pub(super) isolation: bool,
 }
 
 impl Default for AgentToolOptions {
@@ -165,6 +167,7 @@ impl Default for AgentToolOptions {
             guidance: false,
             schema_retries: SCHEMA_RETRIES,
             omit_context: false,
+            isolation: false,
         }
     }
 }
@@ -285,6 +288,19 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_omit_context(mut self, on: bool) -> Self {
         self.omit_context = on;
+        self
+    }
+
+    /// The Agent tool takes `isolation` (`true`): `"worktree"` runs the
+    /// subagent in a git worktree of its own, which the host makes
+    /// ([`SpawnInput::isolation`](super::SpawnInput::isolation)). Off by
+    /// default, and a call that asks for one is refused.
+    /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) sets it from
+    /// [`SubagentCaps::isolation`](haest_core::caps::SubagentCaps::isolation)
+    /// (the `subagent_isolation` setting).
+    #[must_use]
+    pub fn with_isolation(mut self, on: bool) -> Self {
+        self.isolation = on;
         self
     }
 

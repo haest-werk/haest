@@ -6,7 +6,9 @@ use std::sync::Arc;
 use haest_automations::{Rule, StepEnd, StepRun};
 use haest_code::{CODE_TOOL_NAME, CodeOutput};
 use haest_core::{Tools, Usage, tool::ToolContext};
-use haest_tools::{AGENT_TOOLS, AgentDirectory, AgentRef, Ending, SpawnInput, SubagentHub};
+use haest_tools::{
+    AGENT_TOOLS, AgentDirectory, AgentRef, Ending, Isolation, SpawnInput, SubagentHub,
+};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -100,6 +102,9 @@ impl Glue {
         if let Some(model) = word("model") {
             input = input.with_model_spec(model);
         }
+        if step.with.contains_key("isolation") {
+            input = input.with_isolation(Isolation::Worktree);
+        }
         if let Some(schema) = step.with.get("schema") {
             input = input.with_schema(schema.clone());
         }
@@ -124,6 +129,8 @@ impl Glue {
         let read = || serde_json::from_str(&out.text).unwrap_or_default();
         gave.insert("json".into(), out.value.clone().unwrap_or_else(read));
         gave.insert("cost_usd".into(), json!(out.cost_usd));
+        // Where its changes are; null when it left none.
+        gave.insert("worktree".into(), json!(out.left));
         gave.insert("text".into(), json!(out.text));
         match out.ending {
             Ending::Answered => Ok(gave),

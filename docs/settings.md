@@ -31,7 +31,7 @@ whole config files.
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`loops`](#loops), [`automations`](#automations), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes), [`subagent_omit_context`](#subagent_omit_context) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes), [`subagent_omit_context`](#subagent_omit_context), [`subagent_isolation`](#subagent_isolation) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`wake_on_arrival`](#wake_on_arrival), [`queued_input`](#queued_input), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
@@ -1095,6 +1095,21 @@ variable      HAEST_SUBAGENT_OMIT_CONTEXT=false
 flag          --subagent-omit-context=false
 ```
 
+### `subagent_isolation`
+
+Whether the Agent tool takes `isolation`: a call that sets it to `worktree` starts a subagent in a git worktree of its own, so several can edit the same files at once.
+Off by default, and on in the `claude` and `full` profiles; off, the Agent tool has no such parameter. It is offered under `workspace = real` only, and a call outside a git repository is refused. The worktree is made from the last commit in `.haest/worktrees/` of the repository, on a branch of its own (`haest/...`); the agents that subagent starts work in it too. When the subagent ends having changed nothing, the worktree and its branch are removed (files git ignores do not count); else both are kept, and its answer says where. It is a place to work, not a sandbox: a command can still reach the rest of the disk. An automation's `uses: agent` takes `isolation: worktree` whatever this says.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_isolation = true
+variable      HAEST_SUBAGENT_ISOLATION=true
+flag          --subagent-isolation
+```
+
 ## Watching and driving
 
 ### `event_ring`
@@ -1409,6 +1424,7 @@ tools = ["read", "grep", "glob"]
 | [`max_subagents`](#max_subagents) | `20` |
 | [`subagent_usd`](#subagent_usd) | `0` |
 | [`subagent_minutes`](#subagent_minutes) | `0` |
+| [`subagent_isolation`](#subagent_isolation) | `true` |
 
 ### `full` (built in)
 
@@ -1439,6 +1455,7 @@ tools = ["read", "grep", "glob"]
 | [`max_subagents`](#max_subagents) | `20` |
 | [`subagent_usd`](#subagent_usd) | `0` |
 | [`subagent_minutes`](#subagent_minutes) | `0` |
+| [`subagent_isolation`](#subagent_isolation) | `true` |
 | [`anvil`](#anvil) | `choice,gallery,input,scale` |
 | [`thinking_display`](#thinking_display) | `summarized` |
 

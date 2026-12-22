@@ -62,6 +62,14 @@ haest --profile full --subagent-budgets capped
   same conversation. `SendMessage` can take `budget` for that new turn when budgets are on.
   `StopAgent` stops a running subagent by name. See [resume limits](limitations.md) for which
   subagents are retained and what survives a restart.
+- `Agent` can take `isolation: "worktree"` (`subagent_isolation`, on in the `claude` and
+  `full` profiles; it needs a git repository and `workspace = real`). The subagent then works
+  in a git worktree of its own, `.haest/worktrees/<name>` on the branch `haest/<name>`, so
+  several can change the same files at once and yours stay as they are. It starts from the
+  last commit. Changed nothing: the worktree and its branch go when the subagent ends. Else
+  both stay, its answer says where, and merging them is yours or the main agent's:
+  `git merge haest/<name>`, then `git worktree remove` and `git branch -d`. See
+  [its limits](limitations.md).
 
 `haest ctl send` sends to the main conversation. The CLI and wire have no direct command
 for addressing a subagent or changing its running budget, and haest does not expose the

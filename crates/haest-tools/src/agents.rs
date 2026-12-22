@@ -17,6 +17,8 @@ mod sidechain;
 mod tests;
 mod tools;
 
+use std::path::PathBuf;
+
 use async_trait::async_trait;
 use haest_core::{caps::SubagentCaps, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
@@ -26,7 +28,7 @@ pub use error::AgentError;
 pub use events::{AgentMessage, Sender, SubagentEvent};
 pub(crate) use hub::WeakHub;
 pub use hub::{Halted, SubagentHub};
-pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
+pub use member::{Ending, Left, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use options::{AgentToolOptions, SubagentTypes};
 pub use parent::{HumanUsd, InstructionFiles, SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
@@ -54,6 +56,23 @@ impl AgentRef {
             name: MAIN_AGENT.into(),
             depth: 0,
         }
+    }
+}
+
+haest_core::word_enum! {
+    /// Where a subagent works instead of its starter's own directory (the
+    /// Agent tool's `isolation`, in Claude Code's words).
+    ///
+    /// ```
+    /// use haest_tools::Isolation;
+    ///
+    /// assert_eq!("worktree".parse(), Ok(Isolation::Worktree));
+    /// ```
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum Isolation ("isolation") {
+        /// A git worktree of its own, made from the last commit.
+        Worktree = "worktree",
     }
 }
 
@@ -112,6 +131,13 @@ pub struct SpawnInput {
     /// [`start_member`](SubagentParent::start_member) reads a `Some`, and a
     /// member that is resumed or restored keeps it.
     pub omit_context: Option<bool>,
+    /// Where it works, when not where its starter does (T198). The host
+    /// makes the place
+    /// ([`start_member`](SubagentParent::start_member) names it as
+    /// [`MemberRun::cwd`]); the default [`SubagentHub`] refuses the call
+    /// where the host names none. A member that is resumed or restored
+    /// comes with [`MemberStart::cwd`] instead.
+    pub isolation: Option<Isolation>,
     /// The call's `budget`, each value already within the caps (or above
     /// them, for main under
     /// [`SubagentBudgets::Main`](haest_core::caps::SubagentBudgets::Main));
@@ -185,6 +211,13 @@ impl SpawnInput {
         self
     }
 
+    /// The same, in a place of its own (without this, where its starter works).
+    #[must_use]
+    pub fn with_isolation(mut self, isolation: Isolation) -> Self {
+        self.isolation = Some(isolation);
+        self
+    }
+
     /// The same, under this budget (without one, the caps alone).
     #[must_use]
     pub fn with_budget(mut self, budget: SubagentBudget) -> Self {
@@ -237,6 +270,9 @@ pub struct SpawnOutcome {
     /// parent asked for is a result like any other. [`Ending::Answered`] by
     /// default.
     pub ending: Ending,
+    /// The directory of its own the agent worked in, when it is kept because
+    /// there is work in it ([`MemberRun::closing`]); `text` says so too.
+    pub left: Option<PathBuf>,
 }
 
 impl SpawnOutcome {
@@ -248,6 +284,7 @@ impl SpawnOutcome {
             resumable: false,
             value: None,
             ending: Ending::Answered,
+            left: None,
         }
     }
 

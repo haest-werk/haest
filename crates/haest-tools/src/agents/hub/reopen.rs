@@ -14,7 +14,7 @@ use haest_core::{
 };
 use tokio::sync::Mutex;
 
-use super::{Open, Seat, SubagentHub, post::BackgroundEnd};
+use super::{Open, Seat, SubagentHub, member_run::place, post::BackgroundEnd};
 use crate::agents::{
     AgentMessage, Ending, MAIN_AGENT, MemberStart, SpawnInput, SubagentBudget, SubagentEvent,
     members::{HistoryCache, Kept, Moment},
@@ -54,6 +54,7 @@ impl SubagentHub {
             background: true,
             subagent_type: run.subagent_type.clone(),
             omit_context: Some(run.omit_context),
+            isolation: None,
             budget,
             schema: None,
         };
@@ -65,6 +66,7 @@ impl SubagentHub {
             model_spec: kept.model_spec.clone(),
             caps: self.member_caps(budget.as_ref()),
             input,
+            cwd: run.cwd.clone(),
         };
         let seat = Seat::reopened(self, kept, held);
         let said = format!(
@@ -87,7 +89,7 @@ impl SubagentHub {
     /// history, then its turn and its answer, as a background member's. A
     /// panic in the host's code is caught: main reads why, and a run the
     /// host started hears its end first.
-    async fn reopened(&self, seat: Seat, run: Run, start: MemberStart) {
+    async fn reopened(&self, seat: Seat, mut run: Run, start: MemberStart) {
         let (_, effort) = self.0.parent.default_model();
         // One kept on disk only: its history is read before anything starts.
         let history = match seat.on_disk() {
@@ -114,8 +116,9 @@ impl SubagentHub {
                 return self.not_reopened(seat, &run, why);
             }
         };
+        run.cwd = place(&member, &start);
         self.lock_members()
-            .attach(&run.me.name, agent.control(), false);
+            .attach(&run.me.name, agent.control(), false, run.cwd.clone());
         let prompt = start.input.prompt;
         (self.background(seat.started(), run, agent, member, prompt, None)).await;
     }
@@ -167,6 +170,7 @@ impl SubagentHub {
             description: run.description.clone(),
             subagent_type: run.subagent_type.clone(),
             omit_context: run.omit_context,
+            cwd: run.cwd.clone(),
             model_spec: agent.model_spec().to_string(),
             agent: None,
             persisted: false,

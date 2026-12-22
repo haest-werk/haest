@@ -130,8 +130,7 @@ impl JobHub {
             if jobs.running().len() >= MAX_JOBS {
                 return Err(JobError::TooMany { max: MAX_JOBS });
             }
-            let owner = ctx.subagent().map(String::from);
-            let job = jobs.add(command, description, stop.clone(), owner, monitor, muted);
+            let job = jobs.add(command, description, stop.clone(), ctx, monitor, muted);
             shared.running.put(jobs.running());
             job
         };

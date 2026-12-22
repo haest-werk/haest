@@ -275,11 +275,15 @@ steps:
 ```
 
 - `agent`: `prompt`, and `description`, `model`, `schema` (a JSON Schema for
-  its answer), `max-daily-usd`. Outputs: `text`, `json`, `cost_usd`. **It can
+  its answer), `isolation`, `max-daily-usd`. Outputs: `text`, `json`,
+  `cost_usd`, `worktree`. **It can
   only read** unless the rule says `permissions: write`: no tool that changes a
   file, runs a command or starts another agent. It can still fetch a web page
   where the conversation can. With `write` its calls ask as any subagent's do.
-  It needs the `agents` setting.
+  With `isolation: worktree` beside it, the agent works in a git worktree of
+  its own and your files stay as they are: made from the last commit, removed
+  when it changed nothing, else kept, and `outputs.worktree` is where. It
+  needs the `agents` setting.
 - `judge`: `question`, and `model` (else the subagents'), `max-daily-usd`.
   Outputs: `yes` (true or false) and `text`. It has no tools. An answer that is
   neither yes nor no fails the step.
@@ -289,7 +293,7 @@ steps:
   the rule is made; each call it makes is judged when it makes it. It needs the
   `code` setting.
 
-`prompt`, `question`, `permissions` and `code` are written out in the rule: no
+`prompt`, `question`, `permissions`, `isolation` and `code` are written out in the rule: no
 `${{ }}`. What the rule read goes along as data.
 
 ### Ending a run early

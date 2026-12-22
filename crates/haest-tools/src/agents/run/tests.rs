@@ -17,6 +17,7 @@ fn a_cap_of_one_reads_in_the_singular() {
         input: SpawnInput::default(),
         model_spec: "fake:m1".into(),
         caps: MemberCaps::new(1.0, 1, Duration::from_secs(60)),
+        cwd: None,
     };
     let note = subagent_note(&member);
     assert!(note.contains("1 model call,"), "{note}");

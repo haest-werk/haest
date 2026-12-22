@@ -17,6 +17,7 @@ fn job(status: JobStatus, exit_code: Option<i32>) -> Job {
     Job {
         id: "b1".into(),
         command: "cargo build".into(),
+        cwd: "/w".into(),
         description: "build it".into(),
         status,
         exit_code,

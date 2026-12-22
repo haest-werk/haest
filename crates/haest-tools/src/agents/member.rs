@@ -3,7 +3,7 @@
 //! the run it hands back ([`Member`], over a [`MemberRun`]), and how it ended
 //! ([`MemberEnd`]).
 
-use std::{fmt, time::Duration};
+use std::{fmt, path::PathBuf, time::Duration};
 
 use async_trait::async_trait;
 use haest_core::{
@@ -75,6 +75,30 @@ pub struct MemberStart {
     /// The caps it runs under unless its run names others: the hub's, or the
     /// call's budget within them.
     pub caps: MemberCaps,
+    /// Where it works unless its run names another place: where it worked
+    /// before, for one that is resumed or restored, else its starter's own
+    /// [`MemberRun::cwd`]. None is the conversation's directory.
+    pub cwd: Option<PathBuf>,
+}
+
+/// What a member left in the place it worked in ([`MemberRun::closing`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Left {
+    /// Where.
+    pub cwd: PathBuf,
+    /// What whoever reads the member's answer is told below it.
+    pub note: String,
+}
+
+impl Left {
+    /// Work left in `cwd`, `note` saying so.
+    pub fn new(cwd: impl Into<PathBuf>, note: impl Into<String>) -> Self {
+        Self {
+            cwd: cwd.into(),
+            note: note.into(),
+        }
+    }
 }
 
 /// How a member's turn ended.
@@ -250,6 +274,20 @@ pub trait MemberRun: Send + Sync {
     /// [`on_subagent`](super::SubagentParent::on_subagent). Either way the
     /// hub sets its tools, its system prompt and its turn caps.
     fn deps(&self) -> Option<SharedDeps> {
+        None
+    }
+    /// The directory it works in; None = [`MemberStart::cwd`], else its
+    /// deps'. The agents it starts work there too, and a resume of it comes
+    /// back with it as [`MemberStart::cwd`]. A start that asks for an
+    /// [`isolation`](SpawnInput::isolation) names one here, or is refused.
+    fn cwd(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Its turn is over as `ending`: what it left in a place of its own, for
+    /// whoever reads its answer. Awaited before [`end`](Self::end), whenever
+    /// that is called.
+    async fn closing(&self, ending: &Ending) -> Option<Left> {
+        let _ = ending;
         None
     }
     /// Its turn is over and it has left the hub: how it ended, its answer and

@@ -171,6 +171,11 @@ pub struct SubagentCaps {
     /// as they were. haest-runtime also leaves it off for a conversation
     /// whose `context` names no files: there is nothing to leave out.
     pub omit_context: bool,
+    /// Whether the Agent tool offers `isolation`: a subagent started with
+    /// `"worktree"` works in a git worktree of its own (T198). The
+    /// `subagent_isolation` setting; off by default, and on in the `claude`
+    /// and `full` profiles. The host makes the worktree.
+    pub isolation: bool,
 }
 
 /// When a message to a subagent that ended must say it wakes it up
@@ -248,6 +253,7 @@ impl Default for SubagentCaps {
             resumes: 8,
             wake_after: WakeAfter::FollowsCache,
             omit_context: true,
+            isolation: false,
         }
     }
 }

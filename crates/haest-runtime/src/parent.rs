@@ -16,15 +16,17 @@ use haest_core::{
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_providers::{Alias, ModelAliases};
 use haest_tools::{
-    AGENT_TOOLS, AgentToolOptions, HumanUsd, Inbox, InstructionFiles, JobHub, Sidechains,
-    SubagentEvent, SubagentHub, SubagentParent,
+    AGENT_TOOLS, AgentError, AgentToolOptions, HumanUsd, Inbox, InstructionFiles, JobHub, Member,
+    MemberStart, Sidechains, SubagentEvent, SubagentHub, SubagentParent, subagent_note,
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     RuntimeHooks,
     inbox::InboxSender,
     prompt::{AgentPrompt, RuntimePrompt},
     tools::WrappedTools,
+    worktrees::{self, Worktrees},
 };
 
 /// The runtime's [`SubagentParent`]: what a conversation's subagents are
@@ -54,6 +56,8 @@ pub(crate) struct RuntimeParent {
     /// The conversation's background jobs: TaskStop stops them beside
     /// subagents (T94 S4).
     pub(crate) jobs: Option<JobHub>,
+    /// The git worktrees of the subagents that asked for one (T198).
+    pub(crate) worktrees: Worktrees,
     /// Where the session's files are: the ended subagents' histories go
     /// beside the session's own ([`sidechains`](SubagentParent::sidechains)).
     pub(crate) fs: FsRef,
@@ -117,11 +121,13 @@ impl RuntimeParent {
     /// The hub, capped by the settings' `subagents` (how deep they nest, how
     /// many run at once, each one's spend, steps and time). The Agent tool
     /// offers `omit_context` only when `context` names instruction files:
-    /// with none there is nothing to leave out (T157).
+    /// with none there is nothing to leave out (T157); and `isolation` only
+    /// on the real disk (T198).
     pub(crate) fn hub(self) -> SubagentHub {
         let s = self.hooks.settings();
         let caps = SubagentCaps {
             omit_context: s.subagents.omit_context && !s.context.is_empty(),
+            isolation: s.subagents.isolation && self.worktrees.real().is_ok(),
             ..s.subagents
         };
         SubagentHub::new(self, caps)
@@ -164,18 +170,33 @@ impl SubagentParent for RuntimeParent {
         subagent_type != Some(crate::automations::READ_ONLY)
     }
 
-    #[cfg(feature = "automations")]
-    fn subagent_note(&self, member: &haest_tools::MemberStart) -> String {
-        let note = haest_tools::subagent_note(member);
+    fn subagent_note(&self, member: &MemberStart) -> String {
+        let note = subagent_note(member);
+        let main = &self.hooks.settings().cwd;
+        let place = member
+            .cwd
+            .as_deref()
+            .and_then(|cwd| worktrees::note(cwd, main));
+        let place = place.unwrap_or_default();
         if self.has_agent_tools(member.input.subagent_type.as_deref()) {
-            return note;
+            return note + &place;
         }
         // It has no SendMessage to be told of.
         let note = note.split("Messages from other agents").next();
         format!(
-            "{}You can only read: you have no tool that changes a file, runs a command or starts an agent. When the task needs one, say so in your answer.",
+            "{}You can only read: you have no tool that changes a file, runs a command or starts an agent. When the task needs one, say so in your answer.{place}",
             note.unwrap_or_default()
         )
+    }
+
+    /// One that asks for a git worktree of its own, or whose starter works
+    /// in one, works there (T198); any other as the hub runs it.
+    async fn start_member(
+        &self,
+        start: &MemberStart,
+        cancel: &CancellationToken,
+    ) -> Result<Member, AgentError> {
+        self.worktrees.member(start, cancel).await
     }
 
     async fn system_prompt(

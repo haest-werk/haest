@@ -1,6 +1,6 @@
 //! [`Job`]: one background job as it stands, and how the model reads it.
 
-use std::{fmt, time::Instant};
+use std::{fmt, path::PathBuf, time::Instant};
 
 /// Where a job is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,9 @@ pub struct Job {
     pub exit_code: Option<i32>,
     /// When it was started.
     pub started: Instant,
+    /// The directory it was started in; empty when that is not known (a
+    /// durable job an older haest started).
+    pub cwd: PathBuf,
 }
 
 impl Job {

@@ -5,6 +5,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -57,6 +58,8 @@ pub(super) struct Member {
     pending: Vec<String>,
     /// Its turn is a durable run: suspended, it goes on later.
     pub durable: bool,
+    /// Where it works, when not in the conversation's directory.
+    pub cwd: Option<PathBuf>,
     /// It ran before (a restart, or the turn it is resumed from): refused
     /// now, its name stays taken.
     ran_before: bool,
@@ -150,6 +153,13 @@ impl Members {
         self.live.iter_mut().find(|m| m.me.name == name)
     }
 
+    /// Where the running member `name` works, when not in the
+    /// conversation's directory.
+    pub(super) fn cwd_of(&self, name: &str) -> Option<PathBuf> {
+        let m = self.live.iter().find(|m| m.me.name == name)?;
+        m.cwd.clone()
+    }
+
     /// Ever started here (running, or finished and gone).
     pub(super) fn known(&self, name: &str) -> bool {
         self.finished.contains(name) || self.live.iter().any(|m| m.me.name == name)
@@ -211,20 +221,28 @@ impl Members {
             control: None,
             pending: Vec::new(),
             durable: false,
+            cwd: None,
             ran_before: false,
         });
         self.live.last().expect("just pushed")
     }
 
-    /// Its agent exists (`durable`: its turn is a durable run): what waited
-    /// for it is steered in.
-    pub(super) fn attach(&mut self, name: &str, control: AgentControl, durable: bool) {
+    /// Its agent exists, working in `cwd` (`durable`: its turn is a durable
+    /// run): what waited for it is steered in.
+    pub(super) fn attach(
+        &mut self,
+        name: &str,
+        control: AgentControl,
+        durable: bool,
+        cwd: Option<PathBuf>,
+    ) {
         if let Some(m) = self.get_mut(name) {
             for text in m.pending.drain(..) {
                 control.steer(text);
             }
             m.control = Some(control);
             m.durable = durable;
+            m.cwd = cwd;
         }
     }
 

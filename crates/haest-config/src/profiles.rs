@@ -63,6 +63,7 @@ const CLAUDE: RawEntries = &[
     ("max_subagents", "20"),
     ("subagent_usd", "0"),
     ("subagent_minutes", "0"),
+    ("subagent_isolation", "true"),
 ];
 
 /// What `full` adds to `claude`: almost everything haest offers a human at

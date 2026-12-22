@@ -41,6 +41,7 @@ use crate::{
     store::{create, open_session, record_given, record_start, restore, start_on},
     tools::{MainTools, WrappedTools, own_tools},
     web_search::{Search, web_search},
+    worktrees::Worktrees,
     world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
 };
 
@@ -477,6 +478,7 @@ where
         mods: mods.clone(),
         inbox: sender,
         jobs: jobs.clone(),
+        worktrees: Worktrees::new(hooks.clone(), shared.workspace().clone(), jobs.clone()),
         fs: fs.clone(),
         #[cfg(feature = "automations")]
         automations: automations

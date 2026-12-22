@@ -63,6 +63,20 @@ terminal's question apart from an approval (Fixes, below).
   public; haest-tools: `AgentTurnGate::retain` lets go of held messages,
   `SubagentParent::has_agent_tools` (default true) says whether a kind of
   subagent gets agent tools.
+- Subagents in a git worktree of their own (T198), behind the new
+  `subagent_isolation` setting (off in bare, on in the `claude` and `full`
+  profiles; `HAEST_SUBAGENT_ISOLATION`, `--subagent-isolation`): `Agent` takes
+  `isolation: "worktree"`, as Claude Code's does, so several can edit the same
+  files at once. It is made from the last commit in `.haest/worktrees/`, on a
+  branch `haest/...`, and what the agent starts works in it too. One that
+  ends with nothing changed takes it away again; else both stay and the
+  answer says where. An automation's `uses: agent` takes it as well, and
+  `outputs.worktree` is where. haest-core: `SubagentCaps::isolation`.
+  haest-tools: `Isolation`, `SpawnInput::with_isolation`,
+  `AgentToolOptions::with_isolation`; for a host, `MemberStart::cwd`,
+  `MemberRun::cwd` (where a member works, the hub tells the model) and
+  `MemberRun::closing`, awaited before a member is over, whose `Left` is what
+  it left (`SpawnOutcome::left`); `Job::cwd`. See docs/howto.md.
 - Wire: a frame `automations` (`{"type":"automations","all":[...]}`), every
   automation each time one of them changes. haest-wire:
   `Outbound::Automations`, `AutomationInfo`.
@@ -1372,6 +1386,9 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-core: `SubagentCaps` gains `isolation: bool` (T198, Added above); a
+  struct literal that lists every field adds it
+  (`..SubagentCaps::default()` needs nothing).
 - haest-session: `Driven::next_idle_tick` is asked at least once a minute
   and must count down. An answer over a minute that stays the same (a fixed
   interval) never ticks now: keep the deadline and answer the time left to

@@ -77,6 +77,9 @@ pub(super) struct Meta {
     /// written before it says nothing, which is false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub omit_context: bool,
+    /// Where it worked, when not in the conversation's directory (T198).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
     pub model_spec: String,
     pub last_turn: String,
     /// How many times it was resumed: also the generation of its history.

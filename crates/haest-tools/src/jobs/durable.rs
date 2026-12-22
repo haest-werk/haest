@@ -118,6 +118,13 @@ pub(crate) struct JobStart {
     /// started with `run_in_background`, which runs until it ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) timeout_ms: Option<u64>,
+    /// The directory it runs in; empty in an older haest's record.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub(crate) cwd: PathBuf,
+}
+
+fn is_empty(path: &Path) -> bool {
+    path.as_os_str().is_empty()
 }
 
 impl JobStart {
@@ -279,12 +286,11 @@ impl JobHub {
             if jobs.running().len() >= MAX_JOBS {
                 return Err(self.refused(JobError::TooMany { max: MAX_JOBS }));
             }
-            let owner = ctx.subagent().map(String::from);
             let job = jobs.add(
                 command.clone(),
                 description.clone(),
                 stop.clone(),
-                owner,
+                ctx,
                 None,
                 muted,
             );
@@ -316,6 +322,7 @@ impl JobHub {
             files: how.files.clone(),
             run: how.run.clone(),
             timeout_ms: timeout.map(|t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX)),
+            cwd: ctx.cwd().to_path_buf(),
         };
         let deadline = start.deadline(job.started);
         if let Err(e) = how.recorder.record(&JobRecord::Starting(start)).await {
@@ -439,6 +446,7 @@ impl JobHub {
                 status: JobStatus::Running,
                 exit_code: None,
                 started: since(found.t),
+                cwd: start.cwd.clone(),
             };
             if let Some(end) = found.ended {
                 // Its end is recorded. The model is told it again when it

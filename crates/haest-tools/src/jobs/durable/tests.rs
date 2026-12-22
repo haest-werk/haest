@@ -500,6 +500,7 @@ async fn a_start_cut_off_is_reported_as_not_known_and_its_call_answers_so() {
         files: JobFiles::new(rig.jobs_dir.join("cut-off")),
         run: rig.run.clone(),
         timeout_ms: None,
+        cwd: "/w".into(),
     });
     let records = [ToolRecord::new(
         ctx.effect_key().unwrap(),

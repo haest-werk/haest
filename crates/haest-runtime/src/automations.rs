@@ -107,6 +107,7 @@ fn host(parts: &[Part]) -> Host {
             .takes("model")
             .takes("schema")
             .takes_one_of("permissions", ["read", "write"])
+            .takes_one_of("isolation", haest_tools::Isolation::WORDS.iter().copied())
             .spends();
         host = host.step(AGENT, agent.costs());
     }

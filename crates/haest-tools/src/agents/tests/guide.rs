@@ -129,6 +129,7 @@ fn note(usd: f64, steps: u32, time: Duration) -> String {
         },
         model_spec: "scripted:m".into(),
         caps: MemberCaps::new(usd, steps, time),
+        cwd: None,
     })
 }
 

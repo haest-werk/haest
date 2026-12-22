@@ -204,6 +204,14 @@ Sessions:
   counted in "Stopped N subagents"); the second Ctrl+C in a turn does the
   same and exits without waiting. With durable turns off haest stops them and waits for none, as
   it always did. A subagent's background jobs survive as main's do.
+- A subagent's own worktree (`isolation: "worktree"`), as built: it is a
+  place to work, not a sandbox, and a command can still reach the rest of
+  the disk. It starts from the last commit, so what you have not committed
+  is not in it, nor is what git ignores (`node_modules`, `.env`). A file git
+  ignores does not count as a change, and goes with a worktree that is
+  removed. A worktree with a job still running in it is kept; a job another
+  conversation detached there is not known of. After a kill, a worktree
+  nobody changed is cleared up when the next one is made in that repository.
 - Durable subagents, as built: a background answer is noted handed over
   as its starter reads it, without waiting for the disk, so a kill right
   after may hand it over again at the resume. A SendMessage to main

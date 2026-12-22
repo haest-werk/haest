@@ -24,6 +24,9 @@ pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in
 /// delegation prompt"): when to set it and, above all, when never.
 pub(super) const OMIT_CONTEXT: &str = "Leave the instruction files (AGENTS.md, CLAUDE.md) out of the subagent's system prompt, for a subagent that takes everything it needs from your prompt (optional; defaults to false). Set it only for a self-contained, read-only task (search, read, summarize) whose prompt carries everything it needs. Never set it for a subagent that edits files, builds, runs tests or commits: the instruction files hold the rules for those.";
 
+/// The `isolation` parameter's description.
+pub(super) const ISOLATION: &str = "\"worktree\" runs the subagent in a git worktree of its own, so several can edit the same files at once (optional; by default it works in your files). It starts from the last commit: what you have not committed is not there. When it ends having changed nothing, its worktree is removed; else its answer names the path and branch, and you take the changes over from there.";
+
 /// What the Agent tool's guide line adds when `omit_context` is offered: the
 /// same rule, short. The parameter's description carries it too.
 const OMIT_CONTEXT_RULE: &str = "Set `omit_context` only for a self-contained, read-only subagent (search, read, summarize) whose prompt carries everything it needs: it then runs without the instruction files (AGENTS.md, CLAUDE.md). Never for one that edits files, builds, runs tests or commits.";

@@ -3,7 +3,7 @@
 //! child.rs), and what comes back (its last answer, or why there is none,
 //! ending.rs).
 
-use std::{panic::AssertUnwindSafe, time::Duration};
+use std::{panic::AssertUnwindSafe, path::PathBuf, time::Duration};
 
 use futures::FutureExt;
 use haest_core::{
@@ -51,6 +51,9 @@ pub(super) struct Run {
     /// Its system prompt leaves out the instruction files
     /// ([`SpawnInput::omit_context`], settled), for a reopen.
     pub omit_context: bool,
+    /// Where it works, when not in the conversation's directory: for the
+    /// agents it starts, and a reopen.
+    pub cwd: Option<PathBuf>,
     /// How many times it was reopened (T46); None when it ran before a
     /// restart, which is never kept to be reopened.
     pub reopened: Option<u32>,
@@ -79,6 +82,7 @@ impl Run {
             schema: None,
             subagent_type,
             omit_context: false,
+            cwd: None,
             reopened,
         }
     }
@@ -112,6 +116,7 @@ pub fn subagent_note(member: &MemberStart) -> String {
         parent,
         input: SpawnInput { description, .. },
         caps,
+        cwd,
         ..
     } = member;
     let said = caps_said(caps.usd, caps.steps, caps.time);
@@ -120,10 +125,14 @@ pub fn subagent_note(member: &MemberStart) -> String {
     } else {
         format!("Your caps: {}. ", said.join(", "))
     };
+    let place = cwd.as_ref().map_or_else(String::new, |cwd| {
+        let cwd = cwd.display();
+        format!("\n\nYour working directory is {cwd}, not the one named above: relative paths and commands start there.")
+    });
     format!(
         "# You are a subagent
 
-You are agent \"{name}\", started by \"{parent}\" for: {description}
+You are agent \"{name}\", started by \"{parent}\" for: {description}{place}
 
 Do the task, then end your turn with your COMPLETE answer: your final message is returned to \"{parent}\" verbatim, and nobody else reads your transcript. Nobody will answer questions -- if something is ambiguous, take the sensible reading and say which one you took.
 

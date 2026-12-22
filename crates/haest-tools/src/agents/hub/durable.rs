@@ -5,7 +5,7 @@
 //! ([`ResumeCall::Lookup`]); a background member cut off by a stop is taken
 //! on again by [`SubagentHub::adopt`].
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use haest_core::{
     run::{RecordError, Recorder, RunKey, RunStoreRef, ToolRecord},
@@ -99,6 +99,9 @@ pub(crate) struct MemberRecord {
     /// hub settled it when the member started.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub omit_context: bool,
+    /// Where it works, when not in the conversation's directory (T198).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
     #[serde(default)]
@@ -130,6 +133,7 @@ impl MemberRecord {
             background: self.background,
             subagent_type: self.subagent_type.clone(),
             omit_context: Some(self.omit_context),
+            isolation: None,
             budget,
             schema: self.schema.clone(),
         }

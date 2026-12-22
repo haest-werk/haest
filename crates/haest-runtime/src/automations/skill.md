@@ -79,7 +79,7 @@ One expression or a list that must all hold. It reads `event`, `prev` (the event
 
 - `run`: a command, through this conversation's shell. It gets `{event, item, inputs, steps}` as one line of JSON on its standard input. A step with an `id` gives later ones `steps.<id>.outputs.stdout`, `.stderr`, `.exit_code` and `.json`, and `steps.<id>.outcome`.
 - `uses: prompt`, `with: { prompt }`: wakes this conversation between turns, with what the rule read as data below the prompt. Always the last step. `max-daily-usd: 2` stops it for the day once its turns cost that.
-- `uses: agent`, `with: { prompt }`: a subagent does it without this conversation's context, and its answer is `steps.<id>.outputs.text` (`.json` with a `schema`). Prefer it to `prompt` for work this conversation need not know of. It can only read, unless `permissions: write`. Also `description`, `model`, `max-daily-usd`.
+- `uses: agent`, `with: { prompt }`: a subagent does it without this conversation's context, and its answer is `steps.<id>.outputs.text` (`.json` with a `schema`). Prefer it to `prompt` for work this conversation need not know of. It can only read, unless `permissions: write`; add `isolation: worktree` and it changes a git worktree of its own instead of the user's files, and `.worktree` is where it left changes. Also `description`, `model`, `max-daily-usd`.
 - `uses: judge`, `with: { question }`: one cheap yes or no about what the rule read, for what no CEL condition can say: `steps.<id>.outputs.yes`. An unclear answer fails the step.
 - `uses: code`, `with: { code }`: a Code program with `event`, `item`, `inputs`, `steps` as variables. What it returns is `outputs.json`.
 - `uses: notify`, `with: { text }`: a line to the user, no turn.

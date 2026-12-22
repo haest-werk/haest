@@ -2,7 +2,10 @@
 //! with how many subagent model calls had gone out by then, may refuse a
 //! start, and may run a member on a model, caps or deps of its own.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use async_trait::async_trait;
 use haest_core::{
@@ -13,7 +16,7 @@ use haest_core::{
 
 use super::script::Roles;
 use crate::agents::{
-    AgentError, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, SubagentParent,
+    AgentError, Ending, Left, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, SubagentParent,
 };
 
 /// One step of a member's life, with the subagent model calls made before it.
@@ -53,6 +56,9 @@ pub(super) struct Lifecycle {
     /// Run it on deps of its own built afresh: the parent's models and
     /// workspace, and nothing else (no routing key).
     pub fresh_deps: bool,
+    /// Where a member that asks for a place of its own works, which it
+    /// leaves something in.
+    pub place: Option<&'static str>,
     /// Start only once this is notified (the run takes a while to start).
     pub wait: Option<Arc<tokio::sync::Notify>>,
     /// Hear each end only once this is notified (the run takes a while to
@@ -147,6 +153,7 @@ impl Lifecycle {
             provider: provider.clone(),
             deps,
             panics,
+            place: (self.place).filter(|_| start.input.isolation.is_some()),
         }))
     }
 }
@@ -159,6 +166,7 @@ struct Watched {
     deps: Option<SharedDeps>,
     /// Its `caps` panics ([`Lifecycle::panic_build`]).
     panics: bool,
+    place: Option<&'static str>,
 }
 
 #[async_trait]
@@ -172,6 +180,12 @@ impl MemberRun for Watched {
     }
     fn deps(&self) -> Option<SharedDeps> {
         self.deps.clone()
+    }
+    fn cwd(&self) -> Option<PathBuf> {
+        self.place.map(PathBuf::from)
+    }
+    async fn closing(&self, _: &Ending) -> Option<Left> {
+        (self.place).map(|place| Left::new(place, format!("[work left in {place}]")))
     }
     async fn end(self: Box<Self>, end: MemberEnd) {
         if let Some(wait) = &self.lifecycle.end_wait {

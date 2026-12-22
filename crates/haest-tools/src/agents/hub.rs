@@ -212,7 +212,8 @@ impl SubagentHub {
     /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
     /// for main under `main`); main's SendMessage resumes a subagent that
     /// ended when [`SubagentCaps::resumes`] is above 0; and the Agent tool
-    /// takes `omit_context` when [`SubagentCaps::omit_context`] is on. A
+    /// takes `omit_context` when [`SubagentCaps::omit_context`] is on, and
+    /// `isolation` when [`SubagentCaps::isolation`] is. A
     /// program's Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         self.tools_over(self.clone(), me)
@@ -250,6 +251,7 @@ impl SubagentHub {
             max_concurrent: Some(caps.max_concurrent),
             caps: Some(caps),
             omit_context: caps.omit_context,
+            isolation: caps.isolation,
             ..self.0.parent.agent_tool_options()
         }
     }

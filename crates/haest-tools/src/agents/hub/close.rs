@@ -41,7 +41,10 @@ impl SubagentHub {
             keeps_unread,
         } = over;
         let (ending, cost_usd) = (end.ending.clone(), end.spend.usd());
-        self.end_run(member, end, &run.id).await;
+        let kept = self.end_run(member, end, &run.id).await;
+        let told = (kept.as_ref())
+            .map(|kept| format!("\n\n{}", kept.note))
+            .unwrap_or_default();
         // Kept only now: a reopen starts a new run of the host's, which must
         // come after this one's end. One kept says it can be reopened.
         // A member whose durable run goes on later is not kept: that run
@@ -76,7 +79,7 @@ impl SubagentHub {
         } else {
             late
         };
-        let text = text + &after + &self.reopen_note(run, left, &ending);
+        let text = text + &told + &after + &self.reopen_note(run, left, &ending);
         if let Some(message) = resume {
             self.resume_late(message);
         }
@@ -86,6 +89,7 @@ impl SubagentHub {
             resumable: run.key.is_some(),
             value,
             ending,
+            left: kept.map(|kept| kept.cwd),
         };
         (out, keeps_unread.then_some(late))
     }

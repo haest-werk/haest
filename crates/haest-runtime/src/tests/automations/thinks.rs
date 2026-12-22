@@ -107,6 +107,40 @@ async fn an_agent_step_may_change_nothing_unless_the_rule_says_so() {
     drop(rt);
 }
 
+/// An agent step in a worktree of its own (T198): the user's files stay as
+/// they are, and the next step knows where the changes are.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_step_may_work_in_a_worktree_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let ran = std::process::Command::new("sh")
+        .args(["-c", "git init -q && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one"])
+        .current_dir(&repo)
+        .status();
+    assert!(ran.unwrap().success());
+    let rule = by_hand(json!([
+        { "id": "fix", "uses": "agent", "with":
+            { "prompt": "Fix it.", "permissions": "write", "isolation": "worktree" } },
+        { "run": "cat \"$AT/fixed\" > said", "env": { "AT": "${{ steps.fix.outputs.worktree }}" } },
+    ]));
+    let settings = Settings {
+        cwd: repo.clone(),
+        ..with_agents(dir.path())
+    };
+    let (mut rt, model, told) = made(settings, rule, &[]).await;
+    assert!(told.contains("is armed"), "{told}");
+    let fix = json!({ "command": "echo done > fixed", "description": "x" });
+    model.push(tool_answer(&[("w", "Bash", fix)]));
+    model.push(text_answer("Fixed."));
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 1 ended: success").await;
+    let said = std::fs::read_to_string(repo.join("said")).unwrap();
+    assert_eq!(said, "done\n");
+    assert!(!repo.join("fixed").exists());
+    rt.shut_down().await;
+}
+
 /// A read-only agent that calls a tool it was not given is refused it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_only_agent_that_writes_anyway_is_refused() {

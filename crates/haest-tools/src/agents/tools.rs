@@ -13,7 +13,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, SpawnInput, SubagentBudget,
+    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, Isolation, SpawnInput,
+    SubagentBudget,
     budget::{self, Param, TurnLeft},
     schema::NOT_IN_BACKGROUND,
 };
@@ -65,6 +66,22 @@ impl AgentTool {
             return Ok(None);
         }
         opt_bool(input, "omit_context").map(Some)
+    }
+
+    /// The call's `isolation`. Refused where the tool does not offer it: a
+    /// subagent that shared the caller's files instead would be a surprise.
+    fn isolation(&self, input: &JsonMap) -> Result<Option<Isolation>, ToolError> {
+        let Some(word) = opt_str(input, "isolation")? else {
+            return Ok(None);
+        };
+        if !self.opts.isolation {
+            let why = "`isolation` is not available in this conversation: call Agent without it, and the subagent works in your files";
+            return Err(ToolError::Input(why.into()));
+        }
+        let isolation = word.parse::<Isolation>();
+        isolation
+            .map(Some)
+            .map_err(|e| ToolError::Input(e.to_string()))
     }
 
     /// The call's budget, when budgets are on; refused when its time does
@@ -150,6 +167,13 @@ impl Tool for AgentTool {
                 "description": guide::OMIT_CONTEXT
             });
         }
+        if self.opts.isolation {
+            params["properties"]["isolation"] = json!({
+                "type": "string",
+                "enum": Isolation::WORDS,
+                "description": guide::ISOLATION
+            });
+        }
         if let Some(caps) = &self.opts.budget_caps {
             params["properties"]["budget"] =
                 budget::schema(caps, self.opts.budget_reach, Param::Spawn);
@@ -227,6 +251,7 @@ impl Tool for AgentTool {
             background,
             subagent_type: self.subagent_type(&input)?,
             omit_context: self.omit_context(&input)?,
+            isolation: self.isolation(&input)?,
             budget: self.budget(&input, ctx)?,
             schema,
         };

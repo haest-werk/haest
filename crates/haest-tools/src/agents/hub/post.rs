@@ -105,6 +105,7 @@ impl SubagentHub {
         let reopened = Some(kept.reopened + 1);
         let run = Run {
             omit_context: kept.omit_context,
+            cwd: kept.cwd.clone(),
             ..Run::new(member, MAIN_AGENT.into(), description, kind, reopened)
         };
         drop(members);

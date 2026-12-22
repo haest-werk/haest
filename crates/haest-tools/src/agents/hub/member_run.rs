@@ -4,6 +4,7 @@
 use std::{
     any::Any,
     panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
 };
 
 use futures::FutureExt;
@@ -15,8 +16,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Seat, SubagentHub, close::Over};
 use crate::agents::{
-    Ending, InstructionFiles, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend,
-    SubagentBudget, SubagentEvent,
+    Ending, InstructionFiles, Left, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome,
+    Spend, SubagentBudget, SubagentEvent,
     budget::{self, Reach},
     run::{
         ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, TemporaryUsd, drive,
@@ -102,21 +103,22 @@ impl SubagentHub {
             tools.extend(self.member_tools(&run.me));
         }
         let source = self.0.parent.tool_source(tools);
-        let member = member.run();
-        let model_spec = member
-            .model_spec()
-            .unwrap_or_else(|| start.model_spec.clone());
-        let caps = member.caps().unwrap_or(start.caps);
-        // The note tells the member what it runs on: its run's model spec and caps.
+        let its = member.run();
+        let model_spec = its.model_spec().unwrap_or_else(|| start.model_spec.clone());
+        let caps = its.caps().unwrap_or(start.caps);
+        // The note tells the member what it runs on: its run's model spec, caps
+        // and working directory.
+        let cwd = place(member, start);
         let runs = MemberStart {
             model_spec: model_spec.clone(),
             caps,
+            cwd: cwd.clone(),
             ..start.clone()
         };
         let note = self.0.parent.subagent_note(&runs);
         // Its own deps keep their hooks; the conversation's are lent,
         // persisting nothing.
-        let own = (member.deps()).map(|own| or_conversations(own, &self.0.parent.deps()));
+        let own = (its.deps()).map(|own| or_conversations(own, &self.0.parent.deps()));
         let base = own.unwrap_or_else(|| {
             let base = self.0.parent.deps();
             let hooks = ChildHooks {
@@ -130,6 +132,10 @@ impl SubagentHub {
             };
             base.with_hooks(hooks).with_services(services)
         });
+        let base = match cwd {
+            Some(cwd) => base.with_cwd(cwd),
+            None => base,
+        };
         // A typed answer is checked before its turn ends, whoever runs it,
         // as many times as the host says.
         let base = match &start.input.schema {
@@ -141,8 +147,7 @@ impl SubagentHub {
             None => base,
         };
         // Its run's own caps are the host's: no human's cap to follow.
-        let human =
-            (self.0.parent.subagent_usd()).filter(|h| h.temporary && member.caps().is_none());
+        let human = (self.0.parent.subagent_usd()).filter(|h| h.temporary && its.caps().is_none());
         let child_caps = ChildCaps {
             temporary: human.map(|human| TemporaryUsd {
                 parent: self.0.parent.clone(),
@@ -298,16 +303,35 @@ impl SubagentHub {
         Err(p)
     }
 
-    /// The host's run of member `id` hears `end`. A host's end that panics
+    /// The host's run of member `id` hears `end`, and says first what the
+    /// member left, which is told below its answer. A host's end that panics
     /// must not lose the answer: the panic is logged, never raised.
-    pub(super) async fn end_run(&self, member: Member, end: MemberEnd, id: &str) {
-        if let Err(p) = AssertUnwindSafe(member.into_run().end(end))
-            .catch_unwind()
-            .await
-        {
+    pub(super) async fn end_run(
+        &self,
+        member: Member,
+        mut end: MemberEnd,
+        id: &str,
+    ) -> Option<Left> {
+        let run = member.into_run();
+        let mut left = None;
+        let ended = async {
+            left = run.closing(&end.ending).await;
+            if let Some(left) = &left {
+                end.answer = format!("{}\n\n{}", end.answer, left.note);
+            }
+            run.end(end).await;
+        };
+        if let Err(p) = AssertUnwindSafe(ended).catch_unwind().await {
             let why = panic_message(p.as_ref()).unwrap_or("a panic");
             let log = format!("subagent {id}: its run's end panicked: {why}");
             self.0.parent.deps().services().debug(&log);
         }
+        left
     }
+}
+
+/// Where `member` works, when not in the conversation's directory: its run's
+/// place, else the one its start came with.
+pub(super) fn place(member: &Member, start: &MemberStart) -> Option<PathBuf> {
+    member.run().cwd().or_else(|| start.cwd.clone())
 }

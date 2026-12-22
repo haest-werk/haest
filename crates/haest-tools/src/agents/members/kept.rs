@@ -5,7 +5,7 @@
 //! (sidechain.rs): a restart then keeps them, and one pushed out of memory
 //! by newer ones is read back when it is resumed.
 
-use std::{mem, sync::Arc};
+use std::{mem, path::PathBuf, sync::Arc};
 
 use haest_core::{Agent, Message, ledger::Hold};
 use tokio::sync::Mutex;
@@ -38,6 +38,8 @@ pub(in crate::agents) struct Kept {
     pub subagent_type: Option<String>,
     /// Its system prompt leaves out the instruction files (T157).
     pub omit_context: bool,
+    /// Where it worked, when not in the conversation's directory (T198).
+    pub cwd: Option<PathBuf>,
     /// The model it ran on.
     pub model_spec: String,
     /// Its agent as its last turn ended; None while only its card is in

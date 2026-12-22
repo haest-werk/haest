@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use haest_core::{
     run::{Recorder, RunKey},
+    tool::ToolContext,
     workspace::{DetachRef, JobFiles},
 };
 use tokio_util::sync::CancellationToken;
@@ -209,7 +210,7 @@ impl Jobs {
         command: String,
         description: String,
         stop: CancellationToken,
-        owner: Option<String>,
+        ctx: &ToolContext,
         monitor: Option<Monitor>,
         muted: bool,
     ) -> Job {
@@ -221,6 +222,7 @@ impl Jobs {
             status: JobStatus::Running,
             exit_code: None,
             started: Instant::now(),
+            cwd: ctx.cwd().to_path_buf(),
         };
         let awaited = muted || monitor.is_some();
         self.entries.push(Entry {
@@ -232,7 +234,7 @@ impl Jobs {
             detached: None,
             turn: self.turn,
             run: None,
-            owner,
+            owner: ctx.subagent().map(String::from),
             monitor,
             muted,
             settled_inline: false,

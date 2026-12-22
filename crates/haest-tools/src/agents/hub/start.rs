@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Open, Seat, SubagentHub,
     durable::{AgentRecord, Journal, MemberRecord, budget_of, started_text},
+    member_run::place,
     post::BackgroundEnd,
 };
 use crate::agents::{
@@ -71,8 +72,15 @@ impl SubagentHub {
         // Settled once: the call's choice, else its kind's. A member a
         // restart takes on comes with the choice its record kept.
         let omit_context = self.omits_context(&input);
+        // One that ran before goes on where it was; its call, run again,
+        // asks for no second place.
+        let (isolation, cwd) = match &resumed {
+            Some(r) => (None, r.cwd.clone()),
+            None => (input.isolation, self.lock_members().cwd_of(&from.name)),
+        };
         let input = SpawnInput {
             omit_context: Some(omit_context),
+            isolation,
             ..input
         };
         // A budget is fitted here, whoever built the input: within the
@@ -145,6 +153,7 @@ impl SubagentHub {
             model_spec,
             caps: self.member_caps(budget.as_ref()),
             input: SpawnInput { budget, ..input },
+            cwd,
         };
         // A refusal, a panic in the host's start or this future dropped while
         // it runs: the seat is forgotten, the name free again.
@@ -158,6 +167,11 @@ impl SubagentHub {
         if let Some(e) = unusable.filter(|_| agent.model_spec() == start.model_spec) {
             return Err(self.refuse(member, report(&e), &run.id).await);
         }
+        if isolation.is_some() && member.run().cwd().is_none() {
+            let why = "this conversation has no place of its own for a subagent (`isolation`)";
+            return Err(self.refuse(member, why.into(), &run.id).await);
+        }
+        run.cwd = place(&member, &start);
         // Durable only where the member's run can be kept.
         let journal = journal.filter(|_| agent.deps().shared().run_store().is_some());
         let key = journal.as_ref().map(|j| j.key_for(&run.me.name));
@@ -173,6 +187,7 @@ impl SubagentHub {
                 prompt: start.input.prompt.clone(),
                 subagent_type: start.input.subagent_type.clone(),
                 omit_context,
+                cwd: run.cwd.clone(),
                 budget: budget_of(&start.input),
                 background: start.input.background,
                 schema: start.input.schema.clone(),
@@ -193,7 +208,7 @@ impl SubagentHub {
         let name = run.me.name.clone();
         {
             let mut members = self.lock_members();
-            members.attach(&name, agent.control(), durable);
+            members.attach(&name, agent.control(), durable, run.cwd.clone());
             // Its answer is owed till its starter takes it in.
             if let (Some(j), true) = (&journal, start.input.background) {
                 members.owe(&name, j.recorder.clone());
