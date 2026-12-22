@@ -1,0 +1,29 @@
+[package]
+name = "haest-automations"
+description = "Automations as files: events, conditions and steps in GitHub Actions syntax, run by an engine with no clock, disk or runtime of its own. Usable without haest"
+# Its own version, as haest-issues has: it depends on no haest crate, and is
+# meant for programs that are not haest.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["automation", "workflow", "rules", "cron", "yaml"]
+categories = ["development-tools", "config"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Events only: src/yaml.rs reads the raw text, never the crate's loaded values.
+yaml-rust2 = { version = "0.13", default-features = false }
+serde_json = { workspace = true }
+# The conditions (src/condition.rs). No default features: no `chrono`
+# timestamps, no regex cache beyond what the standard functions need.
+cel = "0.16.1"
+thiserror = { workspace = true }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
