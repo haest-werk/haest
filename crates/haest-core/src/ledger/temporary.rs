@@ -3,7 +3,7 @@
 //! them first ([`State::end_temporary_caps`]).
 
 use super::{Ledger, state::State};
-use crate::caps::ConversationCapOverrides;
+use crate::{caps::ConversationCapOverrides, now_ms};
 
 /// Caps that end by themselves, as [`Ledger::temporary_caps`] reports them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,12 +13,14 @@ pub struct TemporaryCaps {
     pub caps: ConversationCapOverrides,
     /// When they end, in milliseconds since the Unix epoch.
     pub until_ms: u64,
+    /// When they were set: a clock behind it was set back.
+    pub(super) set_ms: u64,
 }
 
 impl Ledger {
     /// Caps from the human for a while: in force over the lasting ones
     /// ([`set_cap`](Self::set_cap)) until the wall clock
-    /// ([`now_ms`](crate::now_ms)) reaches `until_ms`, then gone. A None
+    /// ([`now_ms`](crate::now_ms)) reaches `until_ms`, or is set back to before this call, then gone. A None
     /// field leaves its cap as it was; 0 = no cap meanwhile. They replace the
     /// temporary caps set before, and an empty override ends those now.
     ///
@@ -59,7 +61,11 @@ impl Ledger {
             // Every moment has come by then.
             state.end_temporary_caps(u64::MAX);
         } else {
-            state.temporary = Some(TemporaryCaps { caps, until_ms });
+            state.temporary = Some(TemporaryCaps {
+                caps,
+                until_ms,
+                set_ms: now_ms(),
+            });
             state.rearm();
         }
     }
@@ -72,11 +78,15 @@ impl Ledger {
 }
 
 impl State {
-    /// End the temporary caps whose moment has come by `now_ms`. The caps
+    /// End the temporary caps whose moment has come by `now_ms`, or all of
+    /// them when the clock was set back to before they were set. The caps
     /// back in force are news: a warning at a share of one re-arms even if
     /// the spend is past it, while one at a fixed amount stays heard.
     pub(super) fn end_temporary_caps(&mut self, now_ms: u64) {
-        if (self.temporary).take_if(|t| t.until_ms <= now_ms).is_some() {
+        if (self.temporary)
+            .take_if(|t| t.until_ms <= now_ms || now_ms < t.set_ms)
+            .is_some()
+        {
             // No cap, no share of it to be past.
             let uncapped = self.readings().map(|r| r.with_cap(0.0));
             self.settle(uncapped);

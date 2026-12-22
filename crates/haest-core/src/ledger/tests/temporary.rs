@@ -45,6 +45,15 @@ fn a_lift_ends_at_its_exact_moment() {
 }
 
 #[test]
+fn a_clock_set_back_ends_a_lift() {
+    let (ledger, _, wall) = lifted(12.0);
+    wall.set(START - 1);
+    assert_eq!(ledger.temporary_caps(), None);
+    wall.set(START);
+    assert_eq!(ledger.caps().max_usd, 10.0, "ended for good");
+}
+
+#[test]
 fn a_zero_lifts_the_cap_altogether() {
     let (ledger, _, wall) = lifted(12.0);
     ledger.set_temporary_caps(usd(0.0), END);

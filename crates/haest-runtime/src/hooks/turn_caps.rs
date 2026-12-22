@@ -60,13 +60,16 @@ impl TurnCapOverrides {
 pub(super) struct HumanTurnCaps {
     set: TurnCapOverrides,
     temporary: Option<(TurnCapOverrides, u64)>,
+    /// When the temporary ones were set: a clock behind it was set back.
+    since_ms: u64,
 }
 
 impl HumanTurnCaps {
     /// The caps in force at `now_ms`, each the temporary one, else the
-    /// lasting one; temporary ones whose moment has come are ended first.
+    /// lasting one; temporary ones whose moment has come, or set after `now_ms`, are ended first.
     fn in_force(&mut self, now_ms: u64) -> TurnCapOverrides {
-        self.temporary.take_if(|(_, until)| *until <= now_ms);
+        self.temporary
+            .take_if(|(_, until)| *until <= now_ms || now_ms < self.since_ms);
         let meanwhile = self.temporary.map(|(caps, _)| caps);
         meanwhile.unwrap_or_default().or(self.set)
     }
@@ -85,8 +88,9 @@ impl RuntimeHooks {
     /// Until `until_ms`, in place of the temporary ones before; none named
     /// ends those now.
     pub(crate) fn set_temporary_turn_caps(&self, caps: TurnCapOverrides, until_ms: u64) {
-        held(&self.0.turn_caps).temporary =
-            (caps != TurnCapOverrides::default()).then_some((caps, until_ms));
+        let mut human = held(&self.0.turn_caps);
+        human.since_ms = now_ms();
+        human.temporary = (caps != TurnCapOverrides::default()).then_some((caps, until_ms));
     }
 
     /// The temporary ones in force, and when they end.
@@ -130,9 +134,13 @@ mod tests {
         let mut human = HumanTurnCaps {
             set: usd(1.0),
             temporary: Some((usd(5.0), 100)),
+            since_ms: 50,
         };
         assert_eq!(human.in_force(99), usd(5.0));
         assert_eq!(human.in_force(100), usd(1.0));
         assert!(human.temporary.is_none());
+        human.temporary = Some((usd(5.0), 100));
+        assert_eq!(human.in_force(50), usd(5.0));
+        assert_eq!(human.in_force(49), usd(1.0), "the clock was set back");
     }
 }
