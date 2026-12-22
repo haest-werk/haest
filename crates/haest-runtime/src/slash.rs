@@ -90,6 +90,11 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         "Run a prompt again on an interval, or self-paced; list the loops, or stop them",
         Some("[interval] <prompt> | stop <id|all>"),
     ),
+    builtin(
+        "automations",
+        "List the automations, read one and its log, pause it, run it now, or stop it",
+        Some("[show | log | pause | resume | run | stop <name>]"),
+    ),
     builtin("skills", "List the skills, looked for again", None),
     builtin(
         "changes",
@@ -107,7 +112,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget or /spend [usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [agent-turns <n>] [for 2h | today] (caps; off [30m|2h|today] lifts them all, on ends that), /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model | alias], /alias [name [provider:model ...]] and /unalias <name> (model aliases, saved in your config.toml), /effort [level|default], /budget or /spend [usd] [tokens <n>] [turn <usd>] [agent <usd>] [steps <n>] [agent-turns <n>] [for 2h | today] (caps; off [30m|2h|today] lifts them all, on ends that), /compact, /btw <question>, /clear, /loop [interval] <prompt> (list, stop <id|all>), /automations [show|log|pause|resume|run|stop <name>], /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
@@ -138,6 +143,17 @@ pub(crate) fn canonical(name: &str) -> &str {
     }
 }
 
+impl<U> Runtime<U> {
+    /// Whether `/automations` is haest's own here.
+    pub(crate) fn has_automations(&self) -> bool {
+        #[cfg(feature = "automations")]
+        let on = self.automations.is_some();
+        #[cfg(not(feature = "automations"))]
+        let on = false;
+        on
+    }
+}
+
 impl<U: Ui + 'static> Runtime<U> {
     /// One input line as the conversation takes it: plain text passes
     /// through ([`Slash::Send`]); `/name args` runs haest's own command of
@@ -163,6 +179,8 @@ impl<U: Ui + 'static> Runtime<U> {
             "clear" => clear(self).await,
             // With loops off, a skill or mod of that name takes `/loop`.
             "loop" if self.loops.is_some() => return crate::loops::loop_command(self, args),
+            // Likewise with automations off.
+            "automations" if self.has_automations() => automations(self, args),
             "skills" => skills(self).await,
             "changes" => sandbox::show(self).await,
             "apply" => sandbox::apply(self).await,
@@ -175,6 +193,7 @@ impl<U: Ui + 'static> Runtime<U> {
                 CommandOutcome::Unknown if name == "loop" => {
                     return crate::loops::loop_command(self, args);
                 }
+                CommandOutcome::Unknown if name == "automations" => automations(self, args),
                 CommandOutcome::Unknown => return Slash::Send(line.to_string()),
                 CommandOutcome::Prompt(text) => return Slash::Send(text),
                 // Handled, or an outcome newer than this crate: the mod or
@@ -184,6 +203,17 @@ impl<U: Ui + 'static> Runtime<U> {
         }
         Slash::Done
     }
+}
+
+#[cfg(feature = "automations")]
+fn automations<U: Ui>(rt: &Runtime<U>, args: &str) {
+    crate::automations::automations_command(rt, args);
+}
+
+#[cfg(not(feature = "automations"))]
+fn automations<U: Ui>(rt: &Runtime<U>, _: &str) {
+    rt.hooks()
+        .error("This haest was built without automations (haest-runtime's `automations` feature).");
 }
 
 fn help<U: Ui>(rt: &Runtime<U>) {

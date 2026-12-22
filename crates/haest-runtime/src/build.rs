@@ -64,10 +64,12 @@ async fn find(
     let s = hooks.settings();
     let skill_roots = SkillScanRoots::find(fs.as_ref(), &skill_options(s)).await;
     // Skill bodies are read from the host's Fs: a user skill lives outside
-    // any sandbox mount. With loops on, haest's `loop` skill is beside them.
-    let builtin = s.loops.then(crate::loops::loop_skill);
-    let skills =
-        Skills::new(fs.clone()).with_builtin(builtin.into_iter().collect::<InlineSkills>());
+    // any sandbox mount. With loops on, haest's `loop` skill is beside them,
+    // and with automations on the one that says how to write them.
+    let builtin = s.loops.then(crate::loops::loop_skill).into_iter();
+    #[cfg(feature = "automations")]
+    let builtin = builtin.chain(s.automations.then(crate::automations::automations_skill));
+    let skills = Skills::new(fs.clone()).with_builtin(builtin.collect::<InlineSkills>());
     skills.replace(skills_in(fs.as_ref(), &skill_roots).await);
     let skill_dirs = skill_roots.dirs();
     let remedies = hooks.remedies();
@@ -329,8 +331,14 @@ where
     let board = task_board(&hooks);
     let (sender, inbox) = inbox::inbox(&hooks, s.max_agent_turns);
     let jobs = jobs_for(s, sender.clone());
+    #[cfg(feature = "automations")]
+    let followers = crate::automations::Followers::default();
     if let Some(jobs) = &jobs {
-        jobs.set_events(crate::job_events::UiJobEvents(ui.clone()));
+        jobs.set_events(crate::job_events::UiJobEvents {
+            ui: ui.clone(),
+            #[cfg(feature = "automations")]
+            followers: followers.clone(),
+        });
     }
     // A durable turn's background jobs outlive the process: their files go
     // beside the session file.
@@ -376,7 +384,7 @@ where
     // A program's own tool spend goes on the conversation's, as a turn's does.
     let background_code = background_code.map(|b| b.with_ledger(ledger.clone()));
 
-    #[cfg(feature = "durable")]
+    #[cfg(any(feature = "durable", feature = "automations"))]
     let workspace = found.workspace.clone();
     // Where a program in the background a resume takes on spills.
     #[cfg(feature = "durable")]
@@ -432,6 +440,32 @@ where
         (Some(loops), Some(durable)) => Some(loops.with_records(durable.run_store())),
         (loops, _) => loops,
     };
+    // The conversation's automations: their commands run in its workspace,
+    // their prompts go into the inbox, and with durable turns on each is
+    // kept in the session file.
+    #[cfg(feature = "automations")]
+    let automations = s.automations.then(|| {
+        let parts = crate::automations::Parts {
+            hooks: hooks.clone(),
+            workspace: workspace.clone(),
+            clock: shared.clock().clone(),
+            inbox: sender.clone(),
+            ledger: ledger.clone(),
+            plan: plan.clone(),
+            jobs: jobs.clone().map(|jobs| (jobs, followers)),
+            #[cfg(feature = "durable")]
+            records: durable.as_ref().map(crate::durable::Durable::run_store),
+            #[cfg(not(feature = "durable"))]
+            records: None,
+        };
+        crate::automations::Automations::new(crate::automations::Glue::new(parts))
+    });
+    #[cfg(not(feature = "automations"))]
+    if s.automations {
+        hooks.warn(
+            "This haest was built without automations (haest-runtime's `automations` feature): the `automations` setting is ignored.",
+        );
+    }
     let parent = RuntimeParent {
         hooks: hooks.clone(),
         deps: shared.clone(),
@@ -474,6 +508,21 @@ where
             .with(CronListTool(loops.clone())),
         None => main_only,
     };
+    #[cfg(feature = "automations")]
+    let main_only = match &automations {
+        Some(automations) => {
+            let guard = crate::automations::Guard {
+                mods: mods.clone(),
+                refused: refused.clone(),
+                bash: s.tools.bash,
+                settles_when_idle: opts.settles_when_idle,
+            };
+            crate::automations::automation_tools(automations, loops.as_ref(), guard)
+                .iter()
+                .fold(main_only, |tools, tool| tools.with(tool.clone()))
+        }
+        None => main_only,
+    };
     let main_only = ModTools::wrap(&mods, main_only);
     let main_tools = MainTools::new(wrapped, main_hub, main_only, background_code.clone());
     // Main's Code, for the programs in the background a resume takes on.
@@ -498,6 +547,8 @@ where
         jobs: jobs.clone(),
         background_code: background_code.clone(),
         loops: loops.clone(),
+        #[cfg(feature = "automations")]
+        automations: automations.clone(),
         settles_when_idle: opts.settles_when_idle,
     });
     let main_prompt = AgentPrompt {
@@ -580,6 +631,14 @@ where
                 crate::loops::Resumed::Running
             };
             crate::loops::restore(&hooks, loops.as_ref(), records, resumed);
+            // Its automations, the same way: under `-p` none goes on.
+            #[cfg(feature = "automations")]
+            crate::automations::restore(
+                &hooks,
+                automations.as_ref(),
+                records,
+                opts.settles_when_idle,
+            );
         }
         // And main's Code programs in the background: one still running
         // then runs again, its subagents that ended answering from their
@@ -625,6 +684,8 @@ where
         jobs,
         background_code,
         loops,
+        #[cfg(feature = "automations")]
+        automations,
         #[cfg(feature = "durable")]
         durable,
     })

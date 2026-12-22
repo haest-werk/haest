@@ -1,6 +1,6 @@
 //! The conversation's work beside its turns, as the frames carry it: its
-//! background jobs ([`JobInfo`], [`JobEnd`]) and its task list
-//! ([`TaskInfo`], [`TaskState`]).
+//! background jobs ([`JobInfo`], [`JobEnd`]), its automations
+//! ([`AutomationInfo`]) and its task list ([`TaskInfo`], [`TaskState`]).
 
 mod tasks;
 
@@ -34,6 +34,49 @@ impl JobInfo {
             id: id.into(),
             command: command.into(),
             description: description.into(),
+        }
+    }
+}
+
+/// An automation, as [`Outbound::Automations`](crate::Outbound::Automations)
+/// lists it: a rule that runs its steps when something happens.
+///
+/// ```
+/// use haest_wire::{AutomationInfo, Outbound};
+///
+/// let mut red = AutomationInfo::new("red-ci");
+/// red.runs = 2;
+/// let line = serde_json::to_string(&Outbound::Automations { all: vec![red] })?;
+/// assert_eq!(line, r#"{"type":"automations","all":[{"name":"red-ci","paused":false,"running":0,"runs":2}]}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[non_exhaustive]
+pub struct AutomationInfo {
+    /// Its name.
+    pub name: String,
+    /// What it is for, as whoever made it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// It hears nothing until it is resumed.
+    pub paused: bool,
+    /// How many of its runs go on now.
+    pub running: u64,
+    /// How many runs it began.
+    pub runs: u64,
+    /// When it looks or fires next, in ms since the epoch, when that is
+    /// known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<u64>,
+}
+
+impl AutomationInfo {
+    /// The automation `name`, armed and never run.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
         }
     }
 }

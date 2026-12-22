@@ -158,6 +158,14 @@ pub struct Settings {
     /// then keeps its schedule, and a missed one-shot is not run but put to
     /// the human.
     pub loops: bool,
+    /// EXPERIMENTAL. Automations (PLAN D109): rules in GitHub Actions'
+    /// syntax that wait for something (a command's answer, a line of
+    /// output, a time) and then run commands or wake main. Main gets
+    /// `AutomationCreate`, `AutomationUpdate`, `AutomationList`,
+    /// `AutomationGet` and the `automations` skill, and `/automations` lists
+    /// them. With `durable` on as well, each is kept in the session file and
+    /// a resume brings it back. Needs haest-runtime's `automations` feature.
+    pub automations: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
     /// WebSearch tool, when the host answers an `EXA_API_KEY`.
@@ -291,6 +299,7 @@ impl Settings {
             tool_guidance: false,
             monitor: false,
             loops: false,
+            automations: false,
             web_search: None,
             image: false,
             image_model: None,

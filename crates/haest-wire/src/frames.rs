@@ -14,7 +14,7 @@ pub use conversation::{Compacted, SubagentStarted};
 use crate::{
     Answer, Question, Snapshot,
     words::{known, lenient, word_enum},
-    work::{JobEnded, JobInfo, TaskInfo},
+    work::{AutomationInfo, JobEnded, JobInfo, TaskInfo},
 };
 
 word_enum! {
@@ -197,6 +197,13 @@ pub enum Outbound {
     Jobs {
         /// Each running job.
         running: Vec<JobInfo>,
+    },
+    /// The conversation's automations, each time one of them changes (made,
+    /// fired, ended, paused): every one, never a delta, so the last one a
+    /// peer read is how they stand.
+    Automations {
+        /// Each automation, by name.
+        all: Vec<AutomationInfo>,
     },
     /// What a background job printed, as it arrived. Live only: the
     /// stream never keeps it, so a peer that catches up skips its seq

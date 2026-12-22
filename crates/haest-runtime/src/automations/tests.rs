@@ -1,0 +1,128 @@
+//! What the glue writes and reads on its own: the shell line, the skill's
+//! examples, the texts. A whole conversation's rules are in
+//! tests/automations.rs.
+
+use std::process::Command as Process;
+
+use haest_automations::Command;
+use serde_json::json;
+
+use super::*;
+
+#[test]
+fn every_rule_in_the_skill_reads() {
+    let rules: Vec<_> = (skill::BODY.split("```yaml\n").skip(1))
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    assert!(rules.len() >= 5, "{}", rules.len());
+    for rule in rules {
+        if let Err(e) = check_automation(rule) {
+            panic!("{e}\n{rule}");
+        }
+    }
+}
+
+/// The environment and the input reach the command whole, and nothing in
+/// them is run.
+#[test]
+fn a_command_s_line_runs_nothing_but_the_command() {
+    let evil = "a'b $(touch pwned) `touch pwned`\nHAEST_AUTOMATION_INPUT\ntouch pwned";
+    let mut command = Command::default();
+    command.script.run = "printf '%s|' \"$X\"; cat".into();
+    command.env = vec![("X".into(), evil.into())];
+    command.input = Some(json!({ "event": { "line": evil } }));
+    let dir = tempfile::tempdir().unwrap();
+    let said = Process::new("bash")
+        .args(["-c", &shell::line(&command)])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    let (env, input) = said.rsplit_once('|').unwrap();
+    assert_eq!(env, evil);
+    let input: Value = serde_json::from_str(input).unwrap();
+    assert_eq!(input["event"]["line"], evil);
+    assert!(!dir.path().join("pwned").exists());
+
+    command.input = Some(json!("x".repeat(200_000)));
+    assert!(shell::line(&command).contains(r#"{"too_large":200002}"#));
+}
+
+#[test]
+fn a_run_s_inputs_are_name_and_value() {
+    let read = inputs(&["a=1", "b=x=y", "c="]).unwrap();
+    assert_eq!(Value::from(read), json!({ "a": "1", "b": "x=y", "c": "" }));
+    assert!(inputs(&["a"]).is_none());
+}
+
+#[test]
+fn lines_are_whole_however_the_output_was_cut() {
+    let (mut split, mut lines) = (jobs::Splitter::default(), Vec::new());
+    for chunk in ["one\r\ntw", "o\n\nthr", "ee"] {
+        split.push(chunk, |line| lines.push(line.to_string()));
+    }
+    split.finish(|line| lines.push(line.to_string()));
+    assert_eq!(lines, ["one", "two", "", "three"]);
+}
+
+/// What a job printed as it ended is heard, though it is over by the time
+/// anybody reads.
+#[tokio::test]
+async fn a_job_s_last_line_is_heard_after_its_end() {
+    for running in [true, false] {
+        let followers = Followers::default();
+        let news = followers.follow("b1");
+        followers.printed("b1", "ready\nERR");
+        followers.printed("b1", "OR");
+        if running {
+            followers.ended("b1");
+        }
+        let mut lines = Vec::new();
+        jobs::hear(news, running, |line| lines.push(line.to_string())).await;
+        assert_eq!(lines, ["ready", "ERROR"]);
+    }
+}
+
+/// A conversation's glue with nothing around it, the inbox its prompts go
+/// into, and what it spent.
+fn glue() -> (Glue, crate::InboxQueue, haest_core::ledger::Ledger) {
+    let (hooks, _) = crate::testkit::hooks(crate::testkit::settings());
+    let (inbox, queue) = crate::inbox::inbox(&hooks, 0);
+    let ledger =
+        haest_core::ledger::Ledger::new(hooks.settings().conversation_caps(), hooks.clone());
+    let parts = Parts {
+        clock: (|| 1_800_000_000_000_u64).into(),
+        workspace: haest_core::ShutWorkspace.into(),
+        ledger: ledger.clone(),
+        plan: haest_mods::PlanMod::default(),
+        jobs: None,
+        records: None,
+        inbox,
+        hooks,
+    };
+    (Glue::new(parts), queue, ledger)
+}
+
+/// `max-daily-usd`: what the turns its prompts started cost, for the day.
+#[tokio::test]
+async fn a_rule_s_prompts_stop_at_what_they_may_cost_in_a_day() {
+    let (glue, _queue, ledger) = glue();
+    let glue = std::sync::Arc::new(glue);
+    let with = json!({ "prompt": "look", "max-daily-usd": 0.5 });
+    let step = || haest_automations::StepRun::new(PROMPT, with.as_object().unwrap().clone());
+    for (cost, ok) in [(0.3, true), (0.3, true), (0.0, false)] {
+        let (it, step) = (glue.clone(), step());
+        let ends = tokio::spawn(async move { haest_automations::Program::step(&*it, step).await });
+        tokio::task::yield_now().await;
+        if ok {
+            glue.turn_began();
+            let mut usage = haest_core::Usage::default();
+            usage.cost_usd = Some(cost);
+            ledger.charge(&usage);
+            glue.turn_over(true);
+        }
+        let end = ends.await.unwrap();
+        assert_eq!(end.ok, ok, "{end:?}");
+        assert_eq!(end.error.is_some_and(|e| e.contains("max-daily-usd")), !ok);
+    }
+}

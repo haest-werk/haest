@@ -73,6 +73,9 @@ pub(crate) enum Command {
     },
     /// Show every setting: its value and where it came from.
     Settings,
+    /// Work with automations (EXPERIMENTAL): rules that run steps when something happens.
+    #[command(subcommand)]
+    Automations(crate::automations::AutomationsAction),
     /// Watch or drive a haest running here with its control socket on (the control_socket setting).
     #[command(subcommand)]
     Ctl(Ctl),

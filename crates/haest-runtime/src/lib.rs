@@ -205,6 +205,8 @@ mod alias;
 mod alias_file;
 #[cfg(feature = "session")]
 mod aside;
+#[cfg(feature = "automations")]
+mod automations;
 mod build;
 mod caps;
 mod code;
@@ -247,6 +249,9 @@ mod ui;
 mod web_search;
 mod world;
 
+#[cfg(feature = "automations")]
+#[cfg_attr(docsrs, doc(cfg(feature = "automations")))]
+pub use automations::check_automation;
 pub use build::build;
 #[cfg(feature = "durable")]
 pub use error::WakeError;
@@ -264,7 +269,7 @@ pub use slash::{BUILTIN_COMMANDS, BuiltinCommand, Slash};
 #[cfg(feature = "session")]
 #[cfg_attr(docsrs, doc(cfg(feature = "session")))]
 pub use slash_backend::SlashBackend;
-pub use ui::Ui;
+pub use ui::{AutomationState, Ui};
 pub use world::{WorkspaceError, World, kill_jobs, release_jobs};
 
 /// What the haest command shares with this crate, and nothing a host

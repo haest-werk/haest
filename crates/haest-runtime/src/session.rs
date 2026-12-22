@@ -21,12 +21,12 @@ use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_settings::QueuedInput;
 use haest_tools::{Job, JobStatus, SubagentEvent};
 use haest_wire::{
-    Commands, CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound,
-    Path, SubagentStarted, TaskInfo, TaskState,
+    AutomationInfo, Commands, CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo,
+    Level, Outbound, Path, SubagentStarted, TaskInfo, TaskState,
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui, inbox::whose_part, ui::compacted_line};
+use crate::{AutomationState, Runtime, Ui, inbox::whose_part, ui::compacted_line};
 
 /// The mods' `prompt.submit`, as the session driver's rewriter.
 struct ModsPrompt(Mods);
@@ -144,14 +144,19 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     /// An answer is still due (hooks/wakers.rs `due`): a subagent's
     /// (between turns, a background one's), a Code program's in the
     /// background ([`Runtime::background_code`]), a Monitor's lines and
-    /// end, or a yielded Bash call's end; never the end of a job started
+    /// end, a yielded Bash call's end, or an automation that says it holds
+    /// the host (`hold: true`); never the end of a job started
     /// with `run_in_background`, which may never come (a server). None is
     /// after a durable turn this process suspended: no turn starts on an
     /// answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
         let (jobs, code) = (self.jobs.as_ref(), self.background_code.as_ref());
         let loops = self.loops.as_ref();
-        !self.turn_suspended() && crate::hooks::due(&self.subagents, jobs, code, loops)
+        #[cfg(feature = "automations")]
+        let held = (self.automations.as_ref()).is_some_and(crate::automations::Automations::holds);
+        #[cfg(not(feature = "automations"))]
+        let held = false;
+        !self.turn_suspended() && (held || crate::hooks::due(&self.subagents, jobs, code, loops))
     }
 
     /// The sooner of main's prompt cache's next tick
@@ -402,10 +407,27 @@ impl Ui for HubUi {
         self.hub.publish(Path::main(), Outbound::JobEnded(frame));
     }
 
+    fn automations(&self, all: &[AutomationState]) {
+        let all = all.iter().map(automation_info).collect();
+        self.hub
+            .publish(Path::main(), Outbound::Automations { all });
+    }
+
     fn tasks(&self, tasks: &[Task]) {
         let tasks = tasks.iter().map(task_info).collect();
         self.hub.publish(Path::main(), Outbound::Tasks { tasks });
     }
+}
+
+/// An automation as the stream carries it.
+fn automation_info(at: &AutomationState) -> AutomationInfo {
+    let mut info = AutomationInfo::new(&at.name);
+    info.description.clone_from(&at.description);
+    info.paused = at.paused;
+    info.running = at.running as u64;
+    info.runs = at.runs;
+    info.next = at.next;
+    info
 }
 
 /// A task as the stream carries it. Its status is the same word on the

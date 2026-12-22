@@ -94,6 +94,10 @@ pub struct Runtime<U> {
     /// The loops (`/loop`, `ScheduleWakeup`, the Cron tools); None unless
     /// the `loops` setting is on.
     pub(crate) loops: Option<crate::loops::LoopHub>,
+    /// The automations; None unless the `automations` setting is on
+    /// (feature `automations`).
+    #[cfg(feature = "automations")]
+    pub(crate) automations: Option<crate::automations::Automations>,
     /// Durable turns, when the `durable` setting is on (feature `durable`).
     #[cfg(feature = "durable")]
     pub(crate) durable: Option<crate::durable::Durable>,
@@ -320,10 +324,16 @@ impl<U> Runtime<U> {
             jobs,
             background_code,
             loops,
+            #[cfg(feature = "automations")]
+            automations,
             #[cfg(feature = "durable")]
             durable,
             ..
         } = self;
+        #[cfg(feature = "automations")]
+        if let Some(automations) = automations {
+            automations.turn_began();
+        }
         let end = {
             // What main takes in may hold a durable background subagent's
             // answer, a durable program's result, or the notice of a
@@ -355,6 +365,10 @@ impl<U> Runtime<U> {
                 }
             }
         };
+        #[cfg(feature = "automations")]
+        if let Some(automations) = automations {
+            automations.turn_over(!end.input_unread);
+        }
         if end.input_unread {
             inbox.give_back(input);
         } else if let Some(loops) = loops {
@@ -379,8 +393,8 @@ impl<U> Runtime<U> {
         end
     }
 
-    /// The end of the conversation: main's Code programs in the background
-    /// stopped (unheard), the subagents stopped, the background
+    /// The end of the conversation: the automations' commands stopped, main's
+    /// Code programs in the background stopped (unheard), the subagents stopped, the background
     /// jobs killed (and waited for, at most 3 seconds, so none outlives the
     /// host), the MCP servers closed, the session file flushed and (feature
     /// `durable`) the alarm of a turn that waits disarmed. Returns
@@ -403,6 +417,11 @@ impl<U> Runtime<U> {
     /// in [`ShutDown::subagents`]. With the `durable` setting off the
     /// subagents are stopped and not waited for.
     pub async fn shut_down(&self) -> ShutDown {
+        // First: nothing may start a turn or a command any more.
+        #[cfg(feature = "automations")]
+        if let Some(automations) = &self.automations {
+            automations.stop().await;
+        }
         #[cfg(feature = "durable")]
         let (durable, keep) = match &self.durable {
             Some(durable) => (true, durable.turn_open()),
@@ -573,9 +592,15 @@ impl<U> Runtime<U> {
             .loops
             .as_ref()
             .map_or(0, crate::loops::LoopHub::stop_all);
+        // Nor does an automation, for the same reason.
+        #[cfg(feature = "automations")]
+        let ended =
+            (self.automations.as_ref()).map_or(0, crate::automations::Automations::remove_all);
+        #[cfg(not(feature = "automations"))]
+        let ended = 0;
         // Landed before the old file is let go: a quit right after the
         // /clear must not bring them back in a resume of it.
-        if stopped > 0 {
+        if stopped + ended > 0 {
             self.hooks.flush().await;
         }
         self.hooks.swap_store(store);
@@ -598,6 +623,11 @@ impl<U> Runtime<U> {
         if stopped > 0 {
             self.hooks
                 .info(&format!("Stopped {stopped} loop(s) with the old session."));
+        }
+        if ended > 0 {
+            self.hooks.info(&format!(
+                "Stopped {ended} automation(s) with the old session."
+            ));
         }
         record_start(&self.hooks, &self.agent);
         // The refused tools are the conversation's: the new session keeps them.

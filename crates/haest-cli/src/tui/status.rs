@@ -61,6 +61,7 @@ pub(crate) struct StatusRow {
     /// they are drawn, once cut to their first line).
     waiting: Vec<String>,
     jobs: usize,
+    automations: usize,
     /// The subagents running, by their path in the stream.
     agents: HashSet<Path>,
     /// The conversation's edits stay in a sandbox until /apply.
@@ -136,6 +137,9 @@ impl StatusRow {
             }
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()
+            }
+            Body::Wire(Outbound::Automations { all }) => {
+                std::mem::replace(&mut self.automations, all.len()) != all.len()
             }
             Body::Wire(Outbound::SubagentStarted(_)) => self.agents.insert(frame.path.clone()),
             Body::Wire(Outbound::SubagentStopped { .. }) => self.agents.remove(&frame.path),

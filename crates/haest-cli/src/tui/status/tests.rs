@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
-    wire::{Envelope, JobInfo, State, SubagentStarted},
+    wire::{AutomationInfo, Envelope, JobInfo, State, SubagentStarted},
 };
 use ratatui_core::text::Line;
 use serde_json::json;
@@ -222,6 +222,11 @@ fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
     assert_eq!(counts(&text(&fed.row.activity(now, 200))), [1]);
     // The same again changes nothing.
     assert!(!fed.on(&wire_frame(8, status(0)), now));
+
+    let all = vec![AutomationInfo::new("red-ci"), AutomationInfo::new("disk")];
+    assert!(fed.on(&wire_frame(9, Outbound::Automations { all }), now));
+    let row = text(&fed.row.activity(now, 200));
+    assert!(row.contains("2 automations"), "{row}");
 }
 
 /// While no turn runs, the rows name the key for a new line in the

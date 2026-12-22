@@ -30,7 +30,7 @@ default = ["daemon"]
 daemon = []
 
 [dependencies]
-haest = { workspace = true, features = ["runtime", "config", "wire", "session", "transport-stdio", "transport-unix", "transport-broker", "acp", "durable"] }
+haest = { workspace = true, features = ["runtime", "config", "wire", "session", "transport-stdio", "transport-unix", "transport-broker", "acp", "durable", "automations"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 tokio-util = { workspace = true }
 async-trait = { workspace = true }

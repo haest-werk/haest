@@ -28,7 +28,7 @@ whole config files.
 | Profile | [`profile`](#profile) |
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`catalog_url`](#catalog_url), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
-| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`loops`](#loops), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
+| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`loops`](#loops), [`automations`](#automations), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_output_tokens`](#max_output_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`subagent_model`](#subagent_model), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes), [`subagent_wake_minutes`](#subagent_wake_minutes), [`subagent_omit_context`](#subagent_omit_context) |
@@ -458,6 +458,21 @@ A loop lives 30 days at most: it runs one last time after that, and ends. A cron
 config.toml   loops = true
 variable      HAEST_LOOPS=true
 flag          --loops
+```
+
+### `automations`
+
+EXPERIMENTAL. Automations: rules that wait for something (a command's answer, a line of output, a time, a new item in a list), check a condition, and then run commands, tell you, or wake the model; the model makes them (AutomationCreate) and /automations lists them.
+A rule is written as a GitHub Actions workflow is (`on`, `if`, `steps`), with conditions in CEL; docs/automations.md has the syntax. Its commands are approved once, when the rule is made, as Bash commands are (`approvals`, your hooks, auto mode), and run later without asking. A `prompt` step wakes the model between turns only, and its turn counts against `max_agent_turns` and the conversation's budget as any turn nobody typed. A rule lives 30 days unless its `stop-after` says otherwise, and a conversation holds 50 at most. `/automations` shows, pauses, runs and stops them; `/clear` stops them all. With `durable` on, each is kept in the session file and a resume brings it back. A `-p` run waits for a rule only when it says `hold: true`. Steps wait while plan mode is on.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   automations = true
+variable      HAEST_AUTOMATIONS=true
+flag          --automations
 ```
 
 ### `web_search`
@@ -1377,6 +1392,7 @@ tools = ["read", "grep", "glob"]
 | [`tool_guidance`](#tool_guidance) | `true` |
 | [`monitor`](#monitor) | `true` |
 | [`loops`](#loops) | `true` |
+| [`automations`](#automations) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
 | [`mcp`](#mcp) | `true` |
@@ -1406,6 +1422,7 @@ tools = ["read", "grep", "glob"]
 | [`tool_guidance`](#tool_guidance) | `true` |
 | [`monitor`](#monitor) | `true` |
 | [`loops`](#loops) | `true` |
+| [`automations`](#automations) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`clamp_max_tokens`](#clamp_max_tokens) | `true` |
 | [`mcp`](#mcp) | `true` |
@@ -1432,6 +1449,7 @@ tools = ["read", "grep", "glob"]
 | [`tools`](#tools) | `bash` |
 | [`monitor`](#monitor) | `false` |
 | [`loops`](#loops) | `false` |
+| [`automations`](#automations) | `false` |
 | [`tool_guidance`](#tool_guidance) | `false` |
 | [`code`](#code) | `false` |
 | [`agents`](#agents) | `false` |

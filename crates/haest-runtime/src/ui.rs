@@ -90,10 +90,34 @@ pub trait Ui: Send + Sync {
     /// A background job ended: exited, or killed. Ignored by default.
     fn job_ended(&self, _job: &Job) {}
 
+    /// The conversation's automations, each time one of them changes: every
+    /// one, never a delta. Ignored by default.
+    fn automations(&self, _all: &[AutomationState]) {}
+
     /// The conversation's task list, each time it changes, at the start of a
     /// resumed session that had one, and empty after a clear: the whole list,
     /// never a delta. Ignored by default.
     fn tasks(&self, _tasks: &[Task]) {}
+}
+
+/// An automation of the conversation ([`Ui::automations`]). haest may say
+/// more of one in a minor release, so a host reads its fields and never
+/// builds one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AutomationState {
+    /// Its name.
+    pub name: String,
+    /// What it is for, as whoever made it says.
+    pub description: Option<String>,
+    /// It hears nothing until it is resumed.
+    pub paused: bool,
+    /// How many runs go on now.
+    pub running: usize,
+    /// How many runs it began.
+    pub runs: u64,
+    /// When its schedule or its poll is due next, in ms since the epoch.
+    pub next: Option<u64>,
 }
 
 /// What the human is told of a compaction ([`Ui::compacted`]'s default).
@@ -144,6 +168,9 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn job_ended(&self, job: &Job) {
         (**self).job_ended(job);
+    }
+    fn automations(&self, all: &[AutomationState]) {
+        (**self).automations(all);
     }
     fn tasks(&self, tasks: &[Task]) {
         (**self).tasks(tasks);

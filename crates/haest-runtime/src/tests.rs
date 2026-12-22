@@ -320,6 +320,8 @@ mod approvals;
 mod arrivals;
 #[cfg(feature = "session")]
 mod aside;
+#[cfg(all(feature = "automations", feature = "session"))]
+mod automations;
 mod code_agents;
 mod code_background;
 mod code_catalog;

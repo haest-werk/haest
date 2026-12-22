@@ -4,11 +4,11 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, AliasInfo, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, CommandFrom,
-    CommandInfo, Commands, CompactTrigger, Compacted, Control, Envelope, Framer, Hello, Inbound,
-    Inventory, JobEnd, JobEnded, JobInfo, Level, McpServerInfo, McpState, Origin, Outbound, Path,
-    Question, Reply, Request, SkillInfo, SkillSource, Snapshot, State, SubagentStarted, TaskInfo,
-    TaskState, UnknownWord, decode,
+    Access, AliasInfo, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, AutomationInfo,
+    CommandFrom, CommandInfo, Commands, CompactTrigger, Compacted, Control, Envelope, Framer,
+    Hello, Inbound, Inventory, JobEnd, JobEnded, JobInfo, Level, McpServerInfo, McpState, Origin,
+    Outbound, Path, Question, Reply, Request, SkillInfo, SkillSource, Snapshot, State,
+    SubagentStarted, TaskInfo, TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -624,6 +624,21 @@ fn an_unknown_word_names_the_words_there_are() {
         std::error::Error::source(&shape).is_some_and(|cause| cause.to_string().starts_with(said)),
         "{shape:?}"
     );
+}
+
+/// The automations' frame: every one, what is not known left out.
+#[test]
+fn the_automations_frame_is_the_line_it_is() {
+    let mut red = AutomationInfo::new("red-ci");
+    (red.description, red.running, red.runs) = (Some("ship today".into()), 1, 3);
+    let mut disk = AutomationInfo::new("disk");
+    (disk.paused, disk.next) = (true, Some(5000));
+    let frame = Outbound::Automations {
+        all: vec![red, disk],
+    };
+    let line = r#"{"type":"automations","all":[{"name":"red-ci","description":"ship today","paused":false,"running":1,"runs":3},{"name":"disk","paused":true,"running":0,"runs":0,"next":5000}]}"#;
+    assert_eq!(serde_json::to_string(&frame).unwrap(), line);
+    assert_eq!(serde_json::from_str::<Outbound>(line).unwrap(), frame);
 }
 
 /// The background jobs' frames: the running set, a job's output, its end.

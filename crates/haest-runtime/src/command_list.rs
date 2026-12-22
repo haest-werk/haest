@@ -14,12 +14,19 @@ use crate::{BUILTIN_COMMANDS, Runtime, Ui, slash::canonical};
 /// command of the same name takes as not a person's to run.
 pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Commands {
     let (mods, found) = (rt.mods(), rt.skills().list());
-    // With loops off, a mod's or a skill's `/loop` runs in place of haest's.
-    let loop_taken =
-        rt.loops.is_none() && (mods.has_command("loop") || found.iter().any(|s| s.name == "loop"));
+    // With loops or automations off, a mod's or a skill's command of that
+    // name runs in place of haest's.
+    let theirs_when = |name: &'static str, off: bool| {
+        let taken = mods.has_command(name) || found.iter().any(|s| s.name == name);
+        (off && taken).then_some(name)
+    };
+    let given_way = [
+        theirs_when("loop", rt.loops.is_none()),
+        theirs_when("automations", !rt.has_automations()),
+    ];
     let haest_runs = |name: &str| {
         let own = (BUILTIN_COMMANDS.iter()).any(|c| c.name == canonical(name));
-        own && !(name == "loop" && loop_taken)
+        own && !(given_way.contains(&Some(name)))
     };
     let own = (BUILTIN_COMMANDS.iter().filter(|c| haest_runs(c.name))).map(|c| {
         let mut info = CommandInfo::new(c.name, CommandFrom::Haest).with_about(c.about);

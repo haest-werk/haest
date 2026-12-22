@@ -124,3 +124,27 @@ fn a_variable_that_is_not_unicode_is_skipped_never_a_crash() {
         "{model}"
     );
 }
+
+/// `haest automations check` reads a rule and runs nothing: it prints the
+/// rule and exits 0, or says every mistake with its line and exits 1.
+#[test]
+fn a_rule_s_file_is_checked_before_anything_runs_it() {
+    let home = Home::new("automations-check");
+    let dir = &home.0;
+    let (good, bad) = (dir.join("good.yml"), dir.join("bad.yml"));
+    let rule = "name: disk\non:\n  poll: { run: touch ran, every: 5m }\nif: event.exit_code == 0\nsteps:\n  - uses: notify\n    with: { text: full }\n";
+    std::fs::write(&good, rule).unwrap();
+    std::fs::write(&bad, "name: x\non: nope\nsteps:\n  - uses: promt\n").unwrap();
+    let check = |file: &PathBuf| home.haest(&["automations", "check", file.to_str().unwrap()], &[]);
+
+    let read = check(&good);
+    assert!(read.status.success(), "{}", stderr(&read));
+    assert!(String::from_utf8_lossy(&read.stdout).starts_with("name: disk\n"));
+    assert!(!dir.join("ran").exists());
+
+    let wrong = check(&bad);
+    assert_eq!(wrong.status.code(), Some(1));
+    let said = stderr(&wrong);
+    assert!(said.contains("line 2") && said.contains("line 4"), "{said}");
+    assert!(said.contains("prompt"), "the nearest kind: {said}");
+}

@@ -19,7 +19,7 @@ use std::{
 
 use haest::{
     core::{compaction::CompactionResult, task_board::Task},
-    runtime::{HubUi, Ui},
+    runtime::{AutomationState, HubUi, Ui},
     session::{Frame, Hub},
     tools::{Job, SubagentEvent},
     wire::Level,
@@ -234,6 +234,9 @@ impl Ui for TermUi {
         }
     }
 
+    fn automations(&self, all: &[AutomationState]) {
+        self.lines.automations(all);
+    }
     fn jobs_running(&self, jobs: &[Job]) {
         self.lines.jobs_running(jobs);
     }

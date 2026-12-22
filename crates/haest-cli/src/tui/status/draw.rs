@@ -49,6 +49,9 @@ impl StatusRow {
         if self.jobs > 0 {
             parts.push((counted(self.jobs, "job"), 3));
         }
+        if self.automations > 0 {
+            parts.push((counted(self.automations, "automation"), 2));
+        }
         if agents > 0 {
             parts.push((counted(agents, "subagent"), 3));
         }

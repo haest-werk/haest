@@ -31,7 +31,15 @@ impl Mods {
     /// `tool.before` across every mod: the call to run, or why it must not run.
     /// A mod that fails refuses the call -- a guard that broke must not wave
     /// anything through.
-    pub(crate) async fn before(
+    ///
+    /// [`ModTools`](crate::ModTools) asks this of every call the model makes.
+    /// A host asks it itself for work that is no call of its own: a command
+    /// an automation will run is judged as the `Bash` call it amounts to.
+    ///
+    /// # Errors
+    ///
+    /// The call was refused or interrupted, or a mod failed.
+    pub async fn before(
         &self,
         call: ModToolCall,
         ctx: &ToolContext,

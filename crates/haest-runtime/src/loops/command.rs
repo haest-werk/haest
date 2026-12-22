@@ -81,7 +81,7 @@ fn start<U: Ui>(rt: &Runtime<U>, loops: &LoopHub, args: &str) -> Slash {
 }
 
 /// Every loop, a line each.
-pub(super) fn listed(loops: &LoopHub) -> String {
+pub(crate) fn listed(loops: &LoopHub) -> String {
     let tasks = loops.list();
     if tasks.is_empty() {
         return "No loops in this conversation.".into();

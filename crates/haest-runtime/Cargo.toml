@@ -59,6 +59,10 @@ prompt = ["dep:haest-prompt"]
 # the `durable` setting is on. Off by default; built without it, the setting
 # is said and ignored.
 durable = ["dep:haest-durable"]
+# EXPERIMENTAL: automations, rules that wake the conversation or run commands
+# when something happens, when the `automations` setting is on. Off by
+# default; built without it, the setting is said and ignored.
+automations = ["haest-automations/runner"]
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }

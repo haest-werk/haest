@@ -90,6 +90,9 @@ acp = ["dep:haest-acp", "runtime", "session"]
 # `runtime`, the `durable` setting makes every turn of main one, and a resumed
 # session goes on with a turn a kill stopped part way. Off unless asked for.
 durable = ["dep:haest-durable", "haest-runtime?/durable"]
+# EXPERIMENTAL: automations (rules that wake a conversation or run commands
+# when something happens), with `runtime` and the `automations` setting on.
+automations = ["haest-runtime?/automations"]
 # Fakes for a host's tests: a scripted model that records every request,
 # (with the providers) a fake HTTP client and the providers' SSE bodies, and
 # (with `http`) an HTTP server on 127.0.0.1. For `dev-dependencies` only:

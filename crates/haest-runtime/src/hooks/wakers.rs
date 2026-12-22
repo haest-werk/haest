@@ -20,6 +20,9 @@ pub(crate) struct Wakers {
     pub(crate) background_code: Option<BackgroundCode>,
     /// Main's loops, with the `loops` setting on.
     pub(crate) loops: Option<LoopHub>,
+    /// Main's automations, with the `automations` setting on.
+    #[cfg(feature = "automations")]
+    pub(crate) automations: Option<crate::automations::Automations>,
     /// The host ends the conversation once nothing is due
     /// ([`BuildOptions::settles_when_idle`](crate::BuildOptions::settles_when_idle)):
     /// a job's end wakes nothing.
@@ -33,8 +36,16 @@ impl Wakers {
     /// host runs a turn on its exit
     /// notice (it does not settle when idle), and only a job the current
     /// turn started ([`JobHub::running_this_turn`]). A job an earlier turn
-    /// started (a server left running) is not this turn's to wait on.
+    /// started (a server left running) is not this turn's to wait on. An
+    /// automation with a `prompt` step can, for as long as the host waits
+    /// for it.
     pub(crate) fn can_wake(&self) -> bool {
+        #[cfg(feature = "automations")]
+        if (self.automations.as_ref())
+            .is_some_and(|a| a.can_wake() && (!self.settles_when_idle || a.holds()))
+        {
+            return true;
+        }
         let jobs = self.jobs.as_ref();
         due(
             &self.subagents,

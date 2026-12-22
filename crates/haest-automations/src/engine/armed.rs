@@ -35,7 +35,7 @@ pub(super) struct Live {
     pub(super) busy: bool,
     /// How often it failed in a row.
     pub(super) failures: u32,
-    /// What its [`SourceId`] has while it is busy, else 0.
+    /// What its [`SourceId`](super::SourceId) has while it is busy, else 0.
     pub(super) token: u64,
 }
 
