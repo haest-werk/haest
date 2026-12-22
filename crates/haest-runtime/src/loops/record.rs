@@ -183,7 +183,6 @@ fn task(id: &str, saved: Saved, last_prompt: Option<String>) -> Option<LoopTask>
         next: saved.next,
         runs: saved.runs,
         reminded: false,
-        unread: false,
         dormant: false,
     })
 }

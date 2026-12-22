@@ -323,7 +323,6 @@ impl<U> Runtime<U> {
             subagents,
             jobs,
             background_code,
-            loops,
             #[cfg(feature = "automations")]
             automations,
             #[cfg(feature = "durable")]
@@ -379,10 +378,6 @@ impl<U> Runtime<U> {
         if end.input_unread {
             inbox.letters().unread(input.input());
             inbox.give_back(input);
-        } else if let Some(loops) = loops {
-            // Every main turn passes here, an answer or not: a loop's run
-            // it took in is read (D106), so the loop's next slot runs.
-            loops.turn_over();
         }
         // The turn that held the calls of the subagents a resume brought
         // back is over: an answer still waiting for one goes to main.

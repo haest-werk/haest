@@ -1,5 +1,5 @@
-//! Texts in the inbox whose sender follows them ([`Letters`]): it learns
-//! that a turn of main's read one, and can take one back until then. Every
+//! Texts in the inbox whose sender keeps a hand on them ([`Letters`]): it can
+//! take one back until a turn of main's read it, and may hear of that turn. Every
 //! other text is submitted and forgotten.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,8 +22,8 @@ struct Kept {
     at: At,
     /// How many turns that had it ended without reading it.
     unread: u8,
-    /// What the turn that read it cost.
-    read: oneshot::Sender<f64>,
+    /// Who hears what the turn that read it cost; None, nobody does.
+    read: Option<oneshot::Sender<f64>>,
 }
 
 /// Where one is.
@@ -98,7 +98,7 @@ impl Letters {
     pub(crate) fn read(&self, message: &str) {
         let mut all = self.lock();
         if let Some(at) = Self::find(&all, message) {
-            if matches!(all[at].at, At::TakenBack) {
+            if matches!(all[at].at, At::TakenBack) || all[at].read.is_none() {
                 all.remove(at);
             } else {
                 all[at].at = At::Read;
@@ -108,11 +108,8 @@ impl Letters {
 }
 
 /// The sender's side.
-#[cfg(feature = "automations")]
 impl Letters {
-    /// `text` of `from`'s, about to go into the inbox.
-    pub(super) fn follow(&self, from: &str, text: &str) -> Letter {
-        let (read, cost) = oneshot::channel();
+    fn put(&self, from: &str, text: &str, read: Option<oneshot::Sender<f64>>) {
         self.lock().push(Kept {
             from: from.to_string(),
             text: text.to_string(),
@@ -120,15 +117,36 @@ impl Letters {
             unread: 0,
             read,
         });
+    }
+
+    /// `text` of `from`'s, about to go into the inbox.
+    pub(super) fn post(&self, from: &str, text: &str) {
+        self.put(from, text, None);
+    }
+
+    /// Whether a text of `from`'s waits for a turn to read it.
+    pub(super) fn waits(&self, from: &str) -> bool {
+        (self.lock().iter())
+            .any(|kept| kept.from == from && matches!(kept.at, At::Waiting | At::Steered(..)))
+    }
+
+    /// Take back everything no turn read of those `whose` names.
+    pub(super) fn take_back(&self, whose: impl Fn(&str) -> bool) {
+        (self.lock()).retain_mut(|kept| !whose(&kept.from) || !kept.take_back());
+    }
+}
+
+/// The side of a sender that waits for its text to be read.
+#[cfg(feature = "automations")]
+impl Letters {
+    /// [`post`](Self::post), and hear of the turn that read it.
+    pub(super) fn follow(&self, from: &str, text: &str) -> Letter {
+        let (read, cost) = oneshot::channel();
+        self.put(from, text, Some(read));
         Letter {
             letters: self.clone(),
             cost,
         }
-    }
-
-    /// Take back everything of `from`'s that no turn read.
-    pub(super) fn take_back(&self, from: &str) {
-        (self.lock()).retain_mut(|kept| kept.from != from || !kept.take_back());
     }
 
     /// Whose texts the running turn read.
@@ -145,7 +163,7 @@ impl Letters {
             .lock()
             .extract_if(.., |kept| matches!(kept.at, At::Read))
         {
-            let _ = kept.read.send(usd);
+            let _ = kept.read.map(|read| read.send(usd));
         }
     }
 }
@@ -171,6 +189,9 @@ impl Letter {
 impl Drop for Letter {
     fn drop(&mut self) {
         self.cost.close();
-        (self.letters.lock()).retain_mut(|kept| !kept.read.is_closed() || !kept.take_back());
+        (self.letters.lock()).retain_mut(|kept| {
+            let gone = kept.read.as_ref().is_some_and(oneshot::Sender::is_closed);
+            !gone || !kept.take_back()
+        });
     }
 }

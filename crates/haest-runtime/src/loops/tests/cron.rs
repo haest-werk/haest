@@ -42,7 +42,6 @@ async fn a_cron_loop_runs_at_its_matches_and_makes_none_up() {
     now.store(T0 + 10 * MIN, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1);
-    hub.turn_over();
 
     // A long turn held the session past three matches: one run, then the
     // next match after now.

@@ -1994,6 +1994,10 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Fixes
 
+- haest-runtime: a loop or cron job that is stopped (`/loop stop`,
+  `CronDelete`, `/clear`) takes its waiting run along (T196). A run already
+  in the inbox outlived its loop, so main read the prompt of a loop that was
+  gone; after `/clear` it opened the new conversation.
 - haest-tools: a stop of the host waits until the note that main took a
   durable run's job's end in is written. The note's task held the session
   file, so a resume in the same process right after `shut_down` could be

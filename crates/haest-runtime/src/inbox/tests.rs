@@ -289,9 +289,9 @@ fn a_text_taken_back_is_wanted_no_more() {
     assert!(letters.wanted("one"), "a later one that says the same");
 
     letters.steered("two", &control, control.steer("two"));
-    letters.take_back("x");
+    letters.take_back(|from| from == "x");
     assert_eq!(control.queued(), 1);
-    letters.take_back("y");
+    letters.take_back(|from| from == "y");
     assert_eq!(control.queued(), 0);
     drop(other);
     assert!(letters.wanted("two"), "nothing is left of it");

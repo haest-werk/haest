@@ -37,11 +37,11 @@ fn control() -> AgentControl {
     .control()
 }
 
-/// How many runs wait in the inbox, taken.
+/// How many runs wait in the inbox, taken and read by a turn.
 fn runs(queue: &mut InboxQueue) -> usize {
-    queue
-        .take(&control())
-        .map_or(0, |input| input.parts().len())
+    let input = queue.take(&control());
+    let parts = input.iter().flat_map(|input| input.parts());
+    parts.map(|part| queue.letters().read(part.text())).count()
 }
 
 #[tokio::test]
@@ -58,7 +58,6 @@ async fn a_fixed_loop_runs_on_its_slots_and_makes_none_up() {
     now.store(T0 + 5 * MIN, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1);
-    hub.turn_over();
 
     // A long turn held the session past three slots: one run, then the next slot.
     now.store(T0 + 27 * MIN, Ordering::Relaxed);
@@ -83,10 +82,32 @@ async fn a_fixed_loops_slots_are_skipped_while_its_last_run_is_unread() {
     assert_eq!(hub.next_due_in(), Some(MIN), "the next slot is still kept");
 
     // Any turn that took it in read it: the next slot runs.
-    hub.turn_over();
     now.store(T0 + 3 * MIN, Ordering::Relaxed);
     hub.fire_due();
     assert_eq!(runs(&mut queue), 1);
+}
+
+/// T196: what a loop sent and no turn read goes with it, and nothing of
+/// another's.
+#[tokio::test]
+async fn a_loop_that_is_stopped_takes_its_waiting_run_along() {
+    let (hub, now, mut queue) = hub();
+    let (gone, _) = hub.start("gone", Cadence::Every(MIN)).unwrap();
+    hub.start("stays", Cadence::Every(MIN)).unwrap();
+    now.store(T0 + MIN, Ordering::Relaxed);
+    hub.fire_due();
+    hub.stop(&gone.id).unwrap();
+    assert_eq!(runs(&mut queue), 1, "only the other's");
+
+    // A self-paced one, and a one-shot whose run was its end, at a /clear.
+    hub.stop_all();
+    hub.wake_in(MIN, Some("watch")).unwrap();
+    hub.schedule("once", Cron::parse("* * * * *").unwrap(), false)
+        .unwrap();
+    now.store(T0 + 3 * MIN, Ordering::Relaxed);
+    hub.fire_due();
+    hub.stop_all();
+    assert_eq!(runs(&mut queue), 0, "a fresh conversation has none of them");
 }
 
 #[tokio::test]

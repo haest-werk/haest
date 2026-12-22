@@ -1,10 +1,6 @@
 //! The inbox: [`inbox`] makes its two ends, the [`InboxSender`] the jobs and
 //! the subagents submit to and the [`InboxQueue`] the turns take from.
 
-#[cfg_attr(
-    not(feature = "automations"),
-    expect(dead_code, reason = "only automations follow what they send")
-)]
 mod letters;
 
 use std::{collections::VecDeque, fmt};
@@ -28,7 +24,6 @@ use crate::{RuntimeHooks, main_input::MainInput};
 pub(crate) struct InboxSender {
     tx: UnboundedSender<String>,
     hooks: RuntimeHooks,
-    #[cfg(feature = "automations")]
     letters: Letters,
 }
 
@@ -81,19 +76,36 @@ impl Inbox for InboxSender {
     }
 }
 
-#[cfg(feature = "automations")]
 impl InboxSender {
-    /// [`submit`](Inbox::submit) `text` of `from`'s, to follow: `from` learns
-    /// when a turn read it, and can take it back until then.
+    /// [`submit`](Inbox::submit) `text` of `from`'s, who can take it back
+    /// until a turn read it.
+    pub(crate) fn post(&self, from: &str, text: String) {
+        self.letters.post(from, &text);
+        self.submit(text);
+    }
+
+    /// Whether a text of `from`'s waits for a turn to read it.
+    pub(crate) fn waits(&self, from: &str) -> bool {
+        self.letters.waits(from)
+    }
+
+    /// [`take_back`](Self::take_back) for everybody whose name starts so.
+    pub(crate) fn take_back_all(&self, from: &str) {
+        self.letters.take_back(|kept| kept.starts_with(from));
+    }
+
+    /// [`post`](Self::post), to follow: the sender learns when a turn read
+    /// it, and dropping what this returns takes it back.
+    #[cfg(feature = "automations")]
     pub(crate) fn follow(&self, from: &str, text: String) -> Letter {
         let letter = self.letters.follow(from, &text);
         self.submit(text);
         letter
     }
 
-    /// Take back every followed text of `from`'s that no turn read.
+    /// Take back every text of `from`'s that no turn read.
     pub(crate) fn take_back(&self, from: &str) {
-        self.letters.take_back(from);
+        self.letters.take_back(|kept| kept == from);
     }
 
     /// Whose texts the running turn read ([`follow`](Self::follow)).
@@ -104,6 +116,7 @@ impl InboxSender {
 
     /// A turn of main's ended and cost `usd`: whoever follows what it read
     /// hears so.
+    #[cfg(feature = "automations")]
     pub(crate) fn turn_over(&self, usd: f64) {
         self.letters.turn_over(usd);
     }
@@ -171,7 +184,6 @@ pub(crate) fn inbox(hooks: &RuntimeHooks, max_agent_turns: u32) -> (InboxSender,
     let sender = InboxSender {
         tx,
         hooks: hooks.clone(),
-        #[cfg(feature = "automations")]
         letters: letters.clone(),
     };
     let queue = InboxQueue {

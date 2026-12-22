@@ -62,8 +62,6 @@ async fn every_change_to_a_loop_is_recorded_and_a_resume_brings_them_back() {
     assert!(restored.missed.is_empty() && restored.unreadable == 0);
     let ids: Vec<String> = again.list().into_iter().map(|t| t.id).collect();
     assert_eq!(ids, ["loop-1", "loop-2", "loop-3"], "the stopped one ended");
-    // Its run went into the old process's inbox: nothing is unread now.
-    hub.turn_over();
     assert_eq!(again.list(), hub.list(), "each as it stood");
     // Ids go on past every one used, the ended loop's too.
     let (next, _) = again.start("new", Cadence::Every(MIN)).unwrap();

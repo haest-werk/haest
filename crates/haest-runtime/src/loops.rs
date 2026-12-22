@@ -115,11 +115,6 @@ pub(crate) struct LoopTask {
     pub(crate) runs: u32,
     /// The turn end that found it unscheduled reminded the model once.
     reminded: bool,
-    /// A run of it went into the inbox and no turn of main's took it in
-    /// yet: a fixed loop's next slot is skipped, so its runs never pile up
-    /// unread (the gate holds them for the human, a prompt that does not
-    /// give way).
-    unread: bool,
     /// Brought back by a resume in a host that settles when idle (`-p`):
     /// listed and ended as any loop, never run, and never keeping the host
     /// waiting (Claude Code's `-p --resume` runs no job either). A resume
@@ -194,16 +189,24 @@ impl State {
             next,
             runs,
             reminded: false,
-            unread: false,
             dormant: false,
         });
         Ok(self.tasks.last_mut().expect("just pushed"))
     }
 }
 
-/// Only this file's code runs under the lock (never the inbox, never the
-/// UI; a record is queued for the session file's writer, never awaited),
-/// so a poisoned one is a bug here.
+/// What stands before a loop's id in whose text of the inbox a run is: no
+/// automation's name has a colon in it.
+const LETTERS: &str = "loop:";
+
+/// Whose text in the inbox a run of the loop `id` is.
+fn letter_of(id: &str) -> String {
+    format!("{LETTERS}{id}")
+}
+
+/// Only this file's code runs under the lock, and the inbox's list of what
+/// waits, whose own lock takes no other. Never the UI; a record is queued for
+/// the session file's writer, never awaited. So a poisoned one is a bug here.
 fn held(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().expect("the loop hub's lock poisoned")
 }
@@ -387,6 +390,7 @@ impl LoopHub {
     pub(crate) fn stop_self_paced(&self) -> Option<LoopTask> {
         let task = take_self_paced(&mut held(&self.state).tasks)?;
         self.ended(&task);
+        self.inbox.take_back(&letter_of(&task.id));
         Some(task)
     }
 
@@ -396,15 +400,18 @@ impl LoopHub {
         let at = tasks.iter().position(|t| t.id == id)?;
         let task = tasks.remove(at);
         self.ended(&task);
+        self.inbox.take_back(&letter_of(&task.id));
         Some(task)
     }
 
-    /// End every loop: how many there were.
+    /// End every loop: how many there were. A run no turn read goes with
+    /// them, the last one of a loop that ended before too.
     pub(crate) fn stop_all(&self) -> usize {
         let tasks = std::mem::take(&mut held(&self.state).tasks);
         for task in &tasks {
             self.ended(task);
         }
+        self.inbox.take_back_all(LETTERS);
         tasks.len()
     }
 
@@ -420,15 +427,6 @@ impl LoopHub {
     /// loop never runs by itself.
     pub(crate) fn armed(&self) -> bool {
         held(&self.state).tasks.iter().any(LoopTask::scheduled)
-    }
-
-    /// A turn of main's is over, however it ended (an answer, an error,
-    /// the human's stop, a cap): every run waiting went into it, so none is
-    /// unread now.
-    pub(crate) fn turn_over(&self) {
-        for t in &mut held(&self.state).tasks {
-            t.unread = false;
-        }
     }
 
     /// A turn of main's ends on its own (not wound down): a self-paced loop
@@ -517,13 +515,14 @@ impl LoopHub {
     /// model again; a one-shot one ends. A loop past its life runs this
     /// once more, and ends.
     pub(crate) fn fire_due(&self) {
-        for text in self.take_due() {
-            self.inbox.submit(text);
+        for (id, text) in self.take_due() {
+            self.inbox.post(&letter_of(&id), text);
         }
     }
 
-    /// [`fire_due`](Self::fire_due)'s runs, as the model reads them.
-    fn take_due(&self) -> Vec<String> {
+    /// [`fire_due`](Self::fire_due)'s runs, as the model reads them, each
+    /// with its loop's id.
+    fn take_due(&self) -> Vec<(String, String)> {
         let now = self.now();
         let mut s = held(&self.state);
         let mut runs = Vec::new();
@@ -555,12 +554,11 @@ impl LoopHub {
             };
             // Skipped: nothing to record, the slot a resume would find
             // past makes the same one run.
-            if slotted && t.unread && !last {
+            if slotted && !last && self.inbox.waits(&letter_of(&t.id)) {
                 return true;
             }
             t.runs = t.runs.saturating_add(1);
-            t.unread = true;
-            runs.push(text::run(t, now, last));
+            runs.push((t.id.clone(), text::run(t, now, last)));
             if last {
                 self.ended(t);
             } else {
