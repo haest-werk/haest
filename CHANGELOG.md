@@ -24,7 +24,9 @@ terminal's question apart from an approval (Fixes, below).
   failure). A rule can listen to the machine (`run_watch`): files that come,
   change or go (`file`, a burst is one event and no rule wakes itself; feature
   `watch` hears of them at once, without it every 5 s), a process that ends
-  (`process`), lines written to a Unix socket (`socket`).
+  (`process`), lines written to a Unix socket (`socket`), or to nothing coming
+  for a while (`quiet`). A program adds events of its own (`Host::event`,
+  `Runner::emit`).
 - haest-runtime (EXPERIMENTAL, feature `automations`, on in haest-cli):
   automations in a conversation, behind the new `automations` setting (off in
   bare, on in the `claude` and `full` profiles; `HAEST_AUTOMATIONS`,
@@ -35,13 +37,19 @@ terminal's question apart from an approval (Fixes, below).
   when it is made, as Bash commands are; a `prompt` step wakes the model
   between turns. `/automations` lists, shows, pauses, runs and stops them, and
   `haest automations check <file>` reads a rule and says every mistake. The
+  steps `agent` (a subagent, read-only unless the rule says
+  `permissions: write`), `judge` (a yes or no from one small model call) and
+  `code` (a Code program) work without the conversation's context, and
+  `on: session` hears its turns, tool calls, subagents and compactions. The
   triggers `file`, `process` and `socket` need the real workspace; a sandboxed
   conversation refuses them. With
   `durable` on each is kept in the session file (`tool_state` records, key
   `automations`) and a resume goes on with it. See docs/automations.md.
   New API: `Ui::automations` with `AutomationState`, `check_automation`;
   haest-settings: `Settings::automations`; haest-mods: `Mods::before` is
-  public; haest-tools: `AgentTurnGate::retain` lets go of held messages.
+  public; haest-tools: `AgentTurnGate::retain` lets go of held messages,
+  `SubagentParent::has_agent_tools` (default true) says whether a kind of
+  subagent gets agent tools.
 - Wire: a frame `automations` (`{"type":"automations","all":[...]}`), every
   automation each time one of them changes. haest-wire:
   `Outbound::Automations`, `AutomationInfo`.

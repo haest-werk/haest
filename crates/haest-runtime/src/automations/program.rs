@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use super::{
-    AGENT, CODE, Has, PROMPT,
+    AGENT, CODE, PROMPT, Part,
     jobs::{Followers, Splitter, hear},
     record::Records,
     shell,
@@ -117,14 +117,17 @@ impl Glue {
     }
 
     /// What of haest its rules may use.
-    pub(super) fn has(&self) -> Has {
+    pub(super) fn parts(&self) -> Vec<Part> {
         let settings = self.parts.hooks.settings();
-        Has {
-            jobs: self.parts.jobs.is_some(),
-            machine: settings.workspace == WorkspaceMode::Real,
-            agents: settings.agents,
-            code: settings.code,
-        }
+        let has = [
+            (Part::Jobs, self.parts.jobs.is_some()),
+            (Part::Machine, settings.workspace == WorkspaceMode::Real),
+            (Part::Agents, settings.agents),
+            (Part::Code, settings.code),
+        ];
+        has.into_iter()
+            .filter_map(|(part, there)| there.then_some(part))
+            .collect()
     }
 
     #[cfg(feature = "durable")]

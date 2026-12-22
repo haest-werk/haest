@@ -88,7 +88,7 @@ fn main() -> Result<(), RuleError> {
 
 | | |
 |---|---|
-| Wakes on | `schedule` (cron with a time zone, an interval, a point in time), `poll`, `command` (each line), `job`, `file`, `process` (its end), `socket` (each line), `repository_dispatch`, `workflow_dispatch` (by hand, with inputs), `workflow_run` |
+| Wakes on | `schedule` (cron with a time zone, an interval, a point in time), `poll`, `command` (each line), `job`, `file`, `process` (its end), `socket` (each line), `repository_dispatch`, `workflow_dispatch` (by hand, with inputs), `workflow_run`, `quiet` (nothing from the others for a while), and what your program names (`Host::event`) |
 | Holds back | `cooldown`, `settle` (debounce), `for`, `fire: rise` or `change`, `concurrency` groups, `max-per-hour`, `max-chain` against loops (a rule does not hear the files its own run wrote), `stop-after` |
 | Conditions | [CEL](https://cel.dev): a wrong name is an error when the rule loads, and it cannot run long |
 | Steps | outputs, `if`, `failure()`, `always()`, `continue-on-error`, `timeout-minutes`, `background`, `wait`, `wait-all`, `cancel`, `parallel`, `uses: exit` to end a run early |

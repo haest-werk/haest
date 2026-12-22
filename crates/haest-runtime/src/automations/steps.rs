@@ -211,10 +211,14 @@ impl Glue {
     }
 }
 
-/// What a program returned, off the last line of its printout.
+/// What a program returned: the printout ends with it, on a line that opens
+/// with an arrow.
 fn returned(printed: &str) -> Value {
-    let value = printed.rsplit_once("→ ").map(|(_, value)| value.trim());
-    value.map_or(Value::Null, |value| {
+    let value = match printed.rsplit_once("\n→ ") {
+        Some((_, value)) => Some(value),
+        None => printed.strip_prefix("→ "),
+    };
+    value.map(str::trim).map_or(Value::Null, |value| {
         serde_json::from_str(value).unwrap_or_else(|_| value.into())
     })
 }
@@ -254,5 +258,6 @@ mod tests {
         assert_eq!(returned("a\n→ {\"n\":1}"), json!({"n": 1}));
         assert_eq!(returned("→ red"), json!("red"));
         assert_eq!(returned("only printed"), Value::Null);
+        assert_eq!(returned("a → 1"), Value::Null);
     }
 }

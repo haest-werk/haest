@@ -36,6 +36,9 @@ steps:
 - `workflow_dispatch`: `inputs`; the user runs it with `/automations run <name> key=value`.
 - `workflow_run`: `workflows` (rule names), `types: [requested, completed]`; another rule's run: `workflow`, `conclusion`.
 
+- `session`: this conversation. `types`: `turn.end` (`ok`, `error`, `seconds`, `usd`, `total_usd`, `tokens`, `window`), `tool.after` (`tool`, `input`, `ok`, `text`), `subagent.end` (`agent`, `ok`), `compacted`. A rule does not hear the turn its own prompt started.
+- `quiet: 10m`, beside another trigger: nothing came from that one for so long. Fires once per silence; `event.trigger == 'quiet'` tells it from the others.
+
 Beside them: `cooldown: 15m` (not again so soon), `settle: 5s` (wait until events stop coming, then fire once), `stop-after: +7d` (30 days when not given).
 
 ```yaml
@@ -76,13 +79,37 @@ One expression or a list that must all hold. It reads `event`, `prev` (the event
 
 - `run`: a command, through this conversation's shell. It gets `{event, item, inputs, steps}` as one line of JSON on its standard input. A step with an `id` gives later ones `steps.<id>.outputs.stdout`, `.stderr`, `.exit_code` and `.json`, and `steps.<id>.outcome`.
 - `uses: prompt`, `with: { prompt }`: wakes this conversation between turns, with what the rule read as data below the prompt. Always the last step. `max-daily-usd: 2` stops it for the day once its turns cost that.
+- `uses: agent`, `with: { prompt }`: a subagent does it without this conversation's context, and its answer is `steps.<id>.outputs.text` (`.json` with a `schema`). Prefer it to `prompt` for work this conversation need not know of. It can only read, unless `permissions: write`. Also `description`, `model`, `max-daily-usd`.
+- `uses: judge`, `with: { question }`: one cheap yes or no about what the rule read, for what no CEL condition can say: `steps.<id>.outputs.yes`. An unclear answer fails the step.
+- `uses: code`, `with: { code }`: a Code program with `event`, `item`, `inputs`, `steps` as variables. What it returns is `outputs.json`.
 - `uses: notify`, `with: { text }`: a line to the user, no turn.
 - `uses: dispatch`, `with: { event-type, client-payload }`: an event for other rules.
 - `uses: exit`, `with: { status, message }`: ends the run here, because of what a step found out. `success` (the default): there is nothing more to do. `warning`: the same, and the user is told. `failure`: the run failed. Give it an `if`; steps after it with `if: always()` still run.
 
 Any `run` or `uses` step may have `if`, `continue-on-error: true`, `timeout-minutes`, `name`, `id`. In a step's `if`, `failure()`, `always()` and `cancelled()` work as on GitHub. Steps side by side: `background: true` with a later `wait: <id>` or `wait-all:`, or `parallel:` with a list of steps.
 
-`${{ }}` stands only for a WHOLE value of `env` or `with`, never inside a command or a longer text: name the value under `env` and use `"$NAME"`. A `prompt` takes none either (what the rule read goes along as data by itself), nor do `PATH` and the like. `shell` is one program (`bash`), without arguments.
+`${{ }}` stands only for a WHOLE value of `env` or `with`, never inside a command or a longer text: name the value under `env` and use `"$NAME"`. A `prompt`, a `question` and a `code` take none either (what the rule read goes along as data by itself), nor do `PATH` and the like. `shell` is one program (`bash`), without arguments.
+
+```yaml
+name: fix-on-save
+on:
+  file:
+    paths: ['src/**/*.rs']
+concurrency: { group: tests, cancel-in-progress: true }
+steps:
+  - id: test
+    run: cargo test 2>&1 | tail -60
+    continue-on-error: true
+  - if: steps.test.outcome == 'failure'
+    id: fix
+    uses: agent
+    with:
+      prompt: The tests fail since the last save. Fix the cause, run them again, and say in two lines what it was.
+      permissions: write
+  - if: steps.fix.outcome == 'success'
+    uses: notify
+    with: { text: "${{ steps.fix.outputs.text }}" }
+```
 
 ```yaml
 name: nightly-tests
@@ -136,7 +163,7 @@ steps:
 
 ## Runs that meet
 
-While a run goes on, one event waits and later ones are added to it (`event.count`, `event.earlier`); with `each`, every item waits its turn. `concurrency: { group: cargo }` shares that line between rules; `cancel-in-progress: true` stops the run going instead; `queue: max` makes none one. A rule with a `prompt` runs 12 times an hour at most, unless `max-per-hour` says otherwise. A rule whose own run causes its event does not fire again; `max-chain: 5` lets it, five times.
+While a run goes on, one event waits and later ones are added to it (`event.count`, `event.earlier`); with `each`, every item waits its turn. `concurrency: { group: cargo }` shares that line between rules; `cancel-in-progress: true` stops the run going instead; `queue: max` makes none one. A rule with a `prompt`, `agent` or `judge` runs 12 times an hour at most, unless `max-per-hour` says otherwise. A rule whose own run causes its event does not fire again; `max-chain: 5` lets it, five times.
 
 ## After it is made
 

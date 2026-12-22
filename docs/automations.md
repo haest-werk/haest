@@ -71,6 +71,8 @@ with its line. It runs nothing.
 | `repository_dispatch` | another rule sent it (`uses: dispatch`) | `type`, `client_payload` |
 | `workflow_dispatch` | you ran it by hand | `inputs` |
 | `workflow_run` | another rule's run began or ended | `type`, `workflow`, `conclusion` |
+| `session` | something happened in the conversation | see [below](#the-conversation-itself) |
+| `quiet` | nothing came from the rule's other triggers for this long | `seconds` |
 
 A `poll` with an `if` fires when the condition starts to hold, and again only
 after it was false in between (`fire: rise`). Without an `if` it fires when
@@ -136,6 +138,53 @@ an `if` on `event.line`.
 
 These three need the real machine: in a sandboxed conversation they are refused.
 
+### The conversation itself
+
+`session: { types: [turn.end] }` hears the conversation. With no `types` it
+hears all four:
+
+| `type` | When | Its fields |
+| --- | --- | --- |
+| `turn.end` | the model's turn ended | `ok`, `error`, `seconds`, `usd` (the turn), `total_usd` (the conversation), `tokens` and `window` (its context) |
+| `tool.after` | one of the model's tool calls came back | `tool`, `input`, `ok`, `text`, `seconds` |
+| `subagent.end` | a subagent ended | `agent`, `ok` |
+| `compacted` | the context was compacted | `tokens` |
+
+```yaml
+name: spend
+on:
+  session: { types: [turn.end] }
+  cooldown: 1h
+if: event.total_usd > 5
+steps:
+  - uses: notify
+    with: { text: This conversation has cost more than $5 }
+```
+
+A rule does not hear a turn its own `prompt` started, nor the end of its own
+agent (`max-chain` lets it). What a turn started that reports back later, a
+background job for one, begins a turn of its own, and that one is heard. A
+subagent's tool calls are not heard.
+
+### Quiet
+
+`quiet: 10m` fires once when none of the rule's other triggers brought
+anything for that long, and again only after one did. Everything they bring
+counts, what the `if` turns down too. A machine that slept, or a paused rule, is
+not quiet. `event.trigger` says which one it was:
+
+```yaml
+name: training
+on:
+  command: { run: tail -F train.log }
+  quiet: 10m
+if: event.trigger == 'quiet'
+steps:
+  - uses: prompt
+    with:
+      prompt: The training log has said nothing for ten minutes. Is it stuck?
+```
+
 Beside the triggers: `cooldown` (not again so soon), `settle` (wait until
 events stop coming, then fire once), `settle-max`, and `stop-after`. A rule
 that names no `stop-after` ends after 30 days.
@@ -159,6 +208,9 @@ They run in order. The first that fails ends the run, but for steps that say
 | --- | --- |
 | `run` | a command, through the conversation's shell and sandbox |
 | `uses: prompt` | wakes the model with a prompt and what the rule read; always the last step |
+| `uses: agent` | a subagent does it; the conversation's context stays as it is |
+| `uses: judge` | asks a small model one yes-or-no question about what the rule read |
+| `uses: code` | a [Code](settings.md#code) program over the event and the tools |
 | `uses: notify` | tells you, with no turn |
 | `uses: dispatch` | sends an event to other rules |
 | `uses: exit` | ends the run here |
@@ -188,6 +240,52 @@ like). A `prompt` is written out too: what the rule read goes along as data.
 
 A step with an `id` hands on what it printed: `steps.<id>.outputs.stdout`,
 `.stderr`, `.exit_code` and `.json`.
+
+### Steps that think
+
+A `prompt` step is a turn in this conversation, with all of its context to pay
+for. These are not:
+
+```yaml
+name: triage
+on:
+  poll:
+    run: gh issue list --json number,title,body
+    every: 10m
+    each: event.json
+    key: item.number
+steps:
+  - id: urgent
+    uses: judge
+    with: { question: Does this issue say that data is lost or that nobody can log in? }
+  - if: "!steps.urgent.outputs.yes"
+    uses: exit
+  - id: cause
+    uses: agent
+    with:
+      prompt: Find out which change caused this issue. Name the commit.
+      max-daily-usd: 2
+  - uses: notify
+    with: { text: "${{ steps.cause.outputs.text }}" }
+```
+
+- `agent`: `prompt`, and `description`, `model`, `schema` (a JSON Schema for
+  its answer), `max-daily-usd`. Outputs: `text`, `json`, `cost_usd`. **It can
+  only read** unless the rule says `permissions: write`: no tool that changes a
+  file, runs a command or starts another agent. It can still fetch a web page
+  where the conversation can. With `write` its calls ask as any subagent's do.
+  It needs the `agents` setting.
+- `judge`: `question`, and `model` (else the subagents'), `max-daily-usd`.
+  Outputs: `yes` (true or false) and `text`. It has no tools. An answer that is
+  neither yes nor no fails the step.
+- `code`: `code`, the body of an async function with `event`, `item`, `inputs`
+  and `steps` as variables and `tools` as in Code. What it returns is
+  `outputs.json`, what it printed `outputs.text`. The program is approved when
+  the rule is made; each call it makes is judged when it makes it. It needs the
+  `code` setting.
+
+`prompt`, `question`, `permissions` and `code` are written out in the rule: no
+`${{ }}`. What the rule read goes along as data.
 
 ### Ending a run early
 
@@ -230,7 +328,7 @@ ones are added to it (`event.count`, `event.earlier`); with `each`, every item
 waits its turn. `concurrency` changes that: a `group` shared by several rules,
 `cancel-in-progress: true`, or `queue: max` to make none one.
 
-A rule with a `prompt` runs 12 times an hour at most, any other 60 times;
+A rule with a `prompt`, an `agent` or a `judge` runs 12 times an hour at most, any other 60 times;
 `max-per-hour` changes it. A rule does not fire on what its own run caused,
 unless `max-chain` lets it.
 
@@ -245,11 +343,13 @@ unless `max-chain` lets it.
 - **The model's turns.** A `prompt` wakes the model between turns, never in
   the middle of one. Its turn counts against
   [`max_agent_turns`](settings.md#max_agent_turns) and the conversation's
-  budget as any turn you did not type. `max-daily-usd` under a prompt's `with`
-  is a cap for that rule. A restart of haest counts from zero again.
+  budget as any turn you did not type. `max-daily-usd` under a step's `with`
+  is a cap on what that rule's steps cost in a day; the step that goes over it
+  is the last. A restart of haest counts from zero again.
 - **What it read is data.** The event and the steps' outputs reach the model
   in a block marked as data from outside.
-- **Plan mode.** Steps that run a command wait until it is off. Polls go on.
+- **Plan mode.** Steps that may change something (`run`, `code`, an `agent`
+  with `permissions: write`) wait until it is off. Polls go on.
 - **`-p`** ends when its turn does, and the rules with it. A rule with
   `hold: true` keeps it open for as long as the rule is armed.
 - **Stopping** a rule, or `/clear`, which ends them all, takes back a prompt

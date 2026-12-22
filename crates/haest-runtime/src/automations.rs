@@ -61,28 +61,23 @@ const JUDGE: &str = "judge";
 /// The step kind that runs a Code program.
 const CODE: &str = "code";
 
-/// What a conversation has that a rule may use.
-#[derive(Clone, Copy)]
-struct Has {
+/// A part of haest that a rule may use, where the conversation has it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
     /// Background jobs to listen to.
-    jobs: bool,
-    /// It works on this machine, not in a sandbox that has none of its files.
-    machine: bool,
-    agents: bool,
-    code: bool,
+    Jobs,
+    /// This machine: a sandbox has none of its files.
+    Machine,
+    Agents,
+    Code,
 }
 
-impl Has {
-    const ALL: Self = Self {
-        jobs: true,
-        machine: true,
-        agents: true,
-        code: true,
-    };
+impl Part {
+    const ALL: [Self; 4] = [Self::Jobs, Self::Machine, Self::Agents, Self::Code];
 }
 
-/// What a rule may use in haest.
-fn host(has: Has) -> Host {
+/// What a rule may use in a conversation that has `parts`.
+fn host(parts: &[Part]) -> Host {
     // The model obeys it, so it is the rule's own text; what the rule read
     // goes along as data.
     let prompt = StepKind::new()
@@ -104,10 +99,10 @@ fn host(has: Has) -> Host {
         .event(session::SESSION, session::events())
         .stop_after(Duration::from_secs(LIFE_DAYS * 24 * 60 * 60));
     let mut host = host;
-    if has.jobs {
+    if parts.contains(&Part::Jobs) {
         host = host.hears(TriggerKind::Job);
     }
-    if has.agents {
+    if parts.contains(&Part::Agents) {
         let agent = (StepKind::new().needs_written("prompt"))
             .takes("description")
             .takes("model")
@@ -116,10 +111,13 @@ fn host(has: Has) -> Host {
             .takes("max-daily-usd");
         host = host.step(AGENT, agent.costs());
     }
-    if has.code {
-        host = host.step(CODE, StepKind::new().needs_written("code"));
+    if parts.contains(&Part::Code) {
+        host = host.step(
+            CODE,
+            (StepKind::new().needs_written("code")).takes("max-daily-usd"),
+        );
     }
-    if has.machine {
+    if parts.contains(&Part::Machine) {
         return host;
     }
     (host.deaf_to(TriggerKind::File))
@@ -134,7 +132,7 @@ fn host(has: Has) -> Host {
 ///
 /// Everything that is wrong with it, a line each.
 pub fn check_automation(text: &str) -> Result<String, BoxError> {
-    Ok(Rule::from_yaml(text, &host(Has::ALL))?
+    Ok(Rule::from_yaml(text, &host(&Part::ALL))?
         .to_yaml()
         .to_string())
 }
@@ -155,7 +153,7 @@ struct TooMany;
 impl Automations {
     /// No rules yet; `glue` is how they reach the conversation.
     pub(crate) fn new(glue: Glue) -> Self {
-        let (host, ui) = (host(glue.has()), glue.ui());
+        let (host, ui) = (host(&glue.parts()), glue.ui());
         let mut changed = glue.changes();
         let runner = Runner::new(glue);
         runner.program().know(runner.downgrade());

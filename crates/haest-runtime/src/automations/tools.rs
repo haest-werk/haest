@@ -125,9 +125,9 @@ The fields are a GitHub Actions workflow's, with `steps` at the top. Load the `a
 
 {{\"name\": \"red-ci\", \"description\": \"PR 412 goes in today\", \"on\": {{\"poll\": {{\"run\": \"gh pr checks 412 --json name,bucket\", \"every\": \"1m\"}}, \"cooldown\": \"15m\"}}, \"if\": \"event.json.exists(c, c.bucket == 'fail')\", \"steps\": [{{\"uses\": \"prompt\", \"with\": {{\"prompt\": \"CI is red on PR 412. Read the failing job and fix it.\"}}}}]}}
 
-- `on`: `poll` (a command, every so often), `command` (each line of one that keeps running), `file` (files that change), `process` (the end of a pid), `socket`, `job`, `schedule`, `repository_dispatch`, `workflow_dispatch`, `workflow_run`.
+- `on`: `poll` (a command, every so often), `command` (each line of one that keeps running), `file` (files that change), `process` (the end of a pid), `socket`, `job`, `schedule`, `repository_dispatch`, `workflow_dispatch`, `workflow_run`, `session` (this conversation: a turn's end, a tool call), `quiet`.
 - `if`: CEL over `event`. A poll fires when it STARTS to hold, not each time it still does.
-- `steps`: `run` (a command; what it prints is there for later steps), `uses: prompt` (wakes you with a prompt: a whole turn, so let `if` and `run` do the checking), `uses: notify` (a line to the user, no turn).
+- `steps`: `run` (a command; what it prints is there for later steps), `uses: prompt` (wakes you with a prompt: a whole turn, so let `if` and `run` do the checking), `uses: agent` (a subagent does it, without your context; read-only unless `permissions: write`), `uses: judge` (a cheap yes or no), `uses: code`, `uses: notify` (a line to the user, no turn).
 - `${{{{ }}}}` only as a whole value of `env` or `with`, never inside a command.
 
 With `dry_run: true` the rule is checked, its poll runs once, and you are told whether it would fire; nothing is armed. The commands are approved now, as Bash commands are, and run later without asking. A rule lives {LIFE_DAYS} days unless `stop-after` says otherwise; one with the name of another takes its place; a conversation holds {MAX_RULES} at most."
@@ -151,7 +151,7 @@ With `dry_run: true` the rule is checked, its poll runs once, and you are told w
                 "env": map("Environment of every `run` step."),
                 "defaults": map("`run`: the `shell` and `working-directory` of every command."),
                 "concurrency": map("`group`, `cancel-in-progress`, `queue`: what happens when runs meet."),
-                "max-per-hour": {"type": "integer", "description": "How often it may run in an hour (12 with a `prompt` step, else 60)."},
+                "max-per-hour": {"type": "integer", "description": "How often it may run in an hour (12 with a `prompt`, `agent` or `judge` step, else 60)."},
                 "max-chain": {"type": "integer", "description": "How often it may be woken by what its own run caused (1)."},
                 "hold": {"type": "boolean", "description": "Only for a host that ends when your turn does (haest -p): true keeps it going for as long as this rule is armed."},
                 "dry_run": {"type": "boolean", "description": "Check it and run its poll once; arm nothing."}
