@@ -49,7 +49,11 @@ const PROMPT: &str = "prompt";
 /// What a rule may use in haest: `jobs`, whether the conversation has
 /// background jobs to listen to.
 fn host(jobs: bool) -> Host {
-    let prompt = StepKind::new().needs("prompt").takes("max-daily-usd");
+    // The model obeys it, so it is the rule's own text; what the rule read
+    // goes along as data.
+    let prompt = StepKind::new()
+        .needs_written("prompt")
+        .takes("max-daily-usd");
     let host = Host::new()
         // Sent again after a crash: a prompt read twice does less harm than
         // one lost.
@@ -127,7 +131,7 @@ impl Automations {
     fn remove(&self, name: &str) -> bool {
         let there = self.runner.remove(name);
         if there {
-            self.runner.program().removed(name);
+            self.runner.program().taken_away(name);
         }
         there
     }
@@ -195,9 +199,9 @@ impl Automations {
         self.runner.program().turn_began();
     }
 
-    /// It ended; `read` when it took in what waited in the inbox.
-    pub(crate) fn turn_over(&self, read: bool) {
-        self.runner.program().turn_over(read);
+    /// It ended.
+    pub(crate) fn turn_over(&self) {
+        self.runner.program().turn_over();
     }
 
     /// Stop everything the rules run, as the conversation ends. What the

@@ -19,6 +19,20 @@ fn parts(input: &TurnInput) -> Vec<(&'static str, &str)> {
     input.parts().iter().map(|p| (kind(p), p.text())).collect()
 }
 
+#[test]
+fn what_a_sender_took_back_is_held_no_more() {
+    let (mut g, _) = gate(1);
+    assert!(g.agent_turn("m1").is_some());
+    for held in [&["old", "kept"][..], &["old"]] {
+        let input = held.iter().map(|text| InputPart::Message((*text).into()));
+        assert_eq!(g.agent_turn(input.collect::<TurnInput>()), None);
+    }
+    g.retain(|part| part.text() != "old");
+    assert_eq!(g.held(), 1, "a turn with nothing left is gone");
+    let input = g.human("hi");
+    assert_eq!(parts(&input)[1..], [("message", "kept"), ("message", "hi")]);
+}
+
 /// T177: from half the cap the reminder is haest's own note ahead of the
 /// turn's input, never a prefix inside it: the arrival's message stays
 /// exactly what it was.

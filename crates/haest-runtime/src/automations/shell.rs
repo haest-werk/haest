@@ -16,17 +16,36 @@ fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
-/// `command` with its `env` exported and its input as a here-document.
-pub(super) fn line(command: &Command) -> String {
+/// What comes ahead of the command: into its directory, its `env` exported.
+fn ahead(command: &Command) -> String {
     let mut line = String::new();
+    if let Some(dir) = &command.script.working_directory {
+        line += &format!("cd -- {} || exit\n", quoted(dir));
+    }
     for (name, value) in &command.env {
         line += &format!("export {name}={}\n", quoted(value));
     }
-    let run = match &command.script.shell {
-        None => format!("{{\n{}\n}}", command.script.run),
-        Some(shell) => format!("{shell} -c {}", quoted(&command.script.run)),
-    };
-    line += &run;
+    line
+}
+
+/// The command, in the shell it names.
+fn run(command: &Command) -> Option<String> {
+    let shell = command.script.shell.as_ref()?;
+    Some(format!("{shell} -c {}", quoted(&command.script.run)))
+}
+
+/// `command` of a rule ([`Rule::commands`](haest_automations::Rule::commands))
+/// as it is approved: [`line`] without the input, everything in it that
+/// decides what runs. One with no `env`, directory or shell is what the rule
+/// says and nothing more, so the patterns of a hook and an allow-list fit it.
+pub(super) fn judged(command: &Command) -> String {
+    ahead(command) + &run(command).unwrap_or_else(|| command.script.run.clone())
+}
+
+/// `command` as it runs, its input a here-document.
+pub(super) fn line(command: &Command) -> String {
+    let braced = || format!("{{\n{}\n}}", command.script.run);
+    let mut line = ahead(command) + &run(command).unwrap_or_else(braced);
     if let Some(input) = &command.input {
         let mut input = input.to_string();
         if input.len() > MAX_INPUT {

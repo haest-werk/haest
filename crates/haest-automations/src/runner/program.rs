@@ -10,7 +10,7 @@ use std::{
 
 use serde_json::{Map, Value};
 
-use crate::{Answer, Entry, Notice, Over, Saved, Script, StepEnd};
+use crate::{Answer, Command, Entry, Notice, Over, Saved, StepEnd};
 
 /// The program around the rules. Only [`step`](Self::step) is its own to
 /// write; the rest has a default that runs commands as processes and keeps
@@ -74,29 +74,6 @@ pub trait Program: Send + Sync + 'static {
     /// Something the human should know.
     fn tell(&self, rule: &str, notice: &Notice) {
         let _ = (rule, notice);
-    }
-}
-
-/// A command to run.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct Command {
-    /// The command, its shell and its directory.
-    pub script: Script,
-    /// What to add to its environment.
-    pub env: Vec<(String, String)>,
-    /// What to write to its standard input, as one line of JSON; nothing
-    /// when `None`.
-    pub input: Option<Value>,
-}
-
-impl Command {
-    /// One with nothing added to its environment, and no input.
-    pub fn new(script: Script) -> Self {
-        Self {
-            script,
-            ..Self::default()
-        }
     }
 }
 

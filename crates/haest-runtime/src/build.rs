@@ -452,6 +452,8 @@ where
             inbox: sender.clone(),
             ledger: ledger.clone(),
             plan: plan.clone(),
+            bash: s.tools.bash,
+            refused: refused.clone(),
             jobs: jobs.clone().map(|jobs| (jobs, followers)),
             #[cfg(feature = "durable")]
             records: durable.as_ref().map(crate::durable::Durable::run_store),
@@ -513,8 +515,6 @@ where
         Some(automations) => {
             let guard = crate::automations::Guard {
                 mods: mods.clone(),
-                refused: refused.clone(),
-                bash: s.tools.bash,
                 settles_when_idle: opts.settles_when_idle,
             };
             crate::automations::automation_tools(automations, loops.as_ref(), guard)

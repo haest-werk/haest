@@ -15,7 +15,7 @@ use haest_core::{
     WorkspaceRef, deps::ClockRef, ledger::Ledger, run::RunStoreRef, workspace::ExecOptions,
 };
 use haest_mods::PlanMod;
-use haest_tools::{Inbox, Job, JobHub, JobStatus};
+use haest_tools::{Job, JobHub, JobStatus};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
@@ -25,7 +25,7 @@ use super::{
     record::Records,
     shell, text,
 };
-use crate::{RuntimeHooks, Ui, inbox::InboxSender};
+use crate::{RuntimeHooks, Ui, inbox::InboxSender, refused::RefusedTools};
 
 /// The runner stops a command that takes too long; this only has to be
 /// longer than a step may take.
@@ -33,18 +33,6 @@ const LONGEST: Duration = Duration::from_secs(8 * 24 * 60 * 60);
 
 /// How often a step that plan mode holds looks whether it is off.
 const PLAN_LOOK: Duration = Duration::from_millis(500);
-
-/// Main's turns, as a `prompt` step waits for them.
-#[derive(Debug, Clone, Copy, Default)]
-struct Turns {
-    running: bool,
-    /// How many ended that took in what waited.
-    over: u64,
-    /// What the conversation had cost when the last one began, and what
-    /// the last one did.
-    before: f64,
-    cost: f64,
-}
 
 /// What a rule's prompts cost, on the day (local) they were read.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -61,6 +49,10 @@ pub(crate) struct Parts {
     pub(crate) inbox: InboxSender,
     pub(crate) ledger: Ledger,
     pub(crate) plan: PlanMod,
+    /// Whether the conversation has a Bash at all, and which tools the human
+    /// switched off since.
+    pub(crate) bash: bool,
+    pub(crate) refused: RefusedTools,
     /// The background jobs, and who follows them.
     pub(crate) jobs: Option<(JobHub, Followers)>,
     /// The session file, with durable turns on.
@@ -72,7 +64,9 @@ pub(crate) struct Glue {
     parts: Parts,
     records: Option<Records>,
     runner: OnceLock<WeakRunner<Self>>,
-    turns: watch::Sender<Turns>,
+    /// While a turn of main's runs: what the conversation had cost when it
+    /// began.
+    turn: watch::Sender<Option<f64>>,
     /// Something about a rule is another than it was.
     changed: watch::Sender<()>,
     spent: Mutex<HashMap<String, Spent>>,
@@ -84,7 +78,7 @@ impl Glue {
             records: parts.records.clone().map(Records),
             parts,
             runner: OnceLock::new(),
-            turns: watch::Sender::default(),
+            turn: watch::Sender::default(),
             changed: watch::Sender::default(),
             spent: Mutex::default(),
         }
@@ -116,8 +110,25 @@ impl Glue {
         self.records.is_some()
     }
 
-    /// The rule `name` was taken away.
-    pub(super) fn removed(&self, name: &str) {
+    /// Whether the rules may run commands now: as long as the model may.
+    pub(super) fn may_run(&self) -> Result<(), &'static str> {
+        let off = self.parts.refused.names().iter().any(|name| name == "Bash");
+        if self.parts.bash && !off {
+            return Ok(());
+        }
+        Err(
+            "this conversation has no Bash, so a rule in it runs no command: no `run`, `poll` or `command`",
+        )
+    }
+
+    /// The rule `name` was taken away, and what it sent main with it.
+    pub(super) fn taken_away(&self, name: &str) {
+        self.parts.inbox.take_back(name);
+        self.removed(name);
+    }
+
+    /// The rule `name` is there no more.
+    fn removed(&self, name: &str) {
         if let Some(records) = &self.records {
             records.ended(name);
         }
@@ -125,22 +136,13 @@ impl Glue {
     }
 
     pub(super) fn turn_began(&self) {
-        let before = self.parts.ledger.usd();
-        self.turns.send_modify(|turns| {
-            turns.running = true;
-            turns.before = before;
-        });
+        self.turn.send_replace(Some(self.parts.ledger.usd()));
     }
 
-    pub(super) fn turn_over(&self, read: bool) {
+    pub(super) fn turn_over(&self) {
         let now = self.parts.ledger.usd();
-        self.turns.send_modify(|turns| {
-            turns.running = false;
-            if read {
-                turns.over += 1;
-                turns.cost = (now - turns.before).max(0.0);
-            }
-        });
+        let before = self.turn.send_replace(None).unwrap_or(now);
+        self.parts.inbox.turn_over((now - before).max(0.0));
     }
 
     /// What the prompts of `rule` cost today, with `more` added.
@@ -158,16 +160,14 @@ impl Glue {
     }
 
     /// Wake main with the step's prompt, between two turns of its own, and
-    /// wait until a turn has read it: what fires meanwhile is made one, and
-    /// waits its turn (E32, E33).
+    /// wait until a turn that read it is over: what fires meanwhile is made
+    /// one, and waits its turn (E32, E33). A run that is stopped before then
+    /// takes its prompt back.
     async fn prompt(&self, step: &StepRun) -> Result<(), String> {
         let most = most_usd(&step.with)?;
-        let gone = |_| "the conversation ended".to_string();
-        let mut turns = self.turns.subscribe();
-        let over = {
-            let between = turns.wait_for(|turns| !turns.running).await;
-            between.map_err(gone)?.over
-        };
+        let gone = || "the conversation ended".to_string();
+        let mut turn = self.turn.subscribe();
+        (turn.wait_for(Option::is_none).await).map_err(|_| gone())?;
         if let Some(why) = self.parts.ledger.exhausted() {
             return Err(why);
         }
@@ -180,9 +180,11 @@ impl Glue {
         let rules = runner.map_or_else(Vec::new, |runner| runner.rules());
         let about = (rules.iter()).find(|rule| rule.name() == step.rule);
         let about = about.and_then(|rule| rule.description());
-        self.parts.inbox.submit(text::fired(step, about));
-        let read = turns.wait_for(|turns| turns.over > over).await;
-        let cost = read.map_err(gone)?.cost;
+        let letter = self
+            .parts
+            .inbox
+            .follow(&step.rule, text::fired(step, about));
+        let cost = letter.read().await.ok_or_else(gone)?;
         self.spend(&step.rule, cost);
         Ok(())
     }
@@ -235,10 +237,8 @@ impl Program for Glue {
         while command.input.is_some() && self.parts.plan.is_on() {
             tokio::time::sleep(PLAN_LOOK).await;
         }
-        let mut opts = ExecOptions::new(self.parts.hooks.settings().cwd.clone(), LONGEST);
-        if let Some(dir) = &command.script.working_directory {
-            opts.cwd = opts.cwd.join(dir);
-        }
+        self.may_run().map_err(io::Error::other)?;
+        let opts = ExecOptions::new(self.parts.hooks.settings().cwd.clone(), LONGEST);
         let _stops_with_this = opts.cancel.clone().drop_guard();
         let (shell, line) = (&self.parts.workspace, shell::line(&command));
         let Some(lines) = lines else {

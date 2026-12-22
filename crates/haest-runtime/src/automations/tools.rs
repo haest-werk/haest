@@ -14,8 +14,8 @@ use haest_core::{
 use haest_mods::{ModToolCall, Mods};
 use serde_json::{Value, json};
 
-use super::{Automations, LIFE_DAYS, MAX_RULES, command, text};
-use crate::{loops::LoopHub, refused::RefusedTools};
+use super::{Automations, LIFE_DAYS, MAX_RULES, command, shell, text};
+use crate::loops::LoopHub;
 
 /// The most of a log the model reads.
 const LOG_LINES: usize = 30;
@@ -24,9 +24,6 @@ const LOG_LINES: usize = 30;
 #[derive(Clone)]
 pub(crate) struct Guard {
     pub(crate) mods: Mods,
-    pub(crate) refused: RefusedTools,
-    /// Whether the conversation has a shell for its model at all.
-    pub(crate) bash: bool,
     /// The host ends once nothing is left to do (`-p`).
     pub(crate) settles_when_idle: bool,
 }
@@ -50,10 +47,9 @@ pub(crate) fn automation_tools(
 
 impl Guard {
     /// Every command `rule` names is judged now, while the human is there
-    /// to ask, as the Bash call it amounts to: by the approvals, by auto
-    /// mode and by the user's own hooks. No data is ever put into a
-    /// command, so what is judged here is what runs. `before`, the rule it
-    /// replaces, had its own judged.
+    /// to ask, as the Bash call it amounts to ([`shell::judged`]): by the
+    /// approvals, by auto mode and by the user's own hooks. `before`, the
+    /// rule it replaces, had its own judged.
     async fn judge(
         &self,
         rule: &Rule,
@@ -61,18 +57,13 @@ impl Guard {
         ctx: &ToolContext,
     ) -> Result<(), ToolError> {
         let known = before.into_iter().flat_map(Rule::commands);
-        let mut known: BTreeSet<_> = known.map(|command| &command.run).collect();
-        for command in rule.commands() {
-            if !self.bash || self.refused.names().iter().any(|name| name == "Bash") {
-                return Err(ToolError::Input(
-                    "this conversation has no Bash, so a rule in it runs no command: no `run`, `poll` or `command`".into(),
-                ));
-            }
-            if !known.insert(&command.run) {
+        let mut known: BTreeSet<_> = known.map(|command| shell::judged(&command)).collect();
+        for command in rule.commands().map(|command| shell::judged(&command)) {
+            if !known.insert(command.clone()) {
                 continue;
             }
             let about = format!("Automation {}", rule.name());
-            let input = json!({ "command": command.run, "description": about });
+            let input = json!({ "command": command, "description": about });
             let call = ModToolCall {
                 name: "Bash".into(),
                 input: input.as_object().cloned().unwrap_or_default(),
@@ -80,11 +71,10 @@ impl Guard {
             };
             let judged = self.mods.before(call, ctx).await?;
             match judged.input.get("command").and_then(Value::as_str) {
-                Some(same) if same == command.run => {}
+                Some(same) if same == command => {}
                 other => {
                     return Err(ToolError::Input(format!(
-                        "a hook changes the command `{}` to `{}`: make the rule with that one",
-                        command.run,
+                        "a hook changes the command `{command}` to `{}`: make the rule with that one",
                         other.unwrap_or_default()
                     )));
                 }
@@ -174,6 +164,10 @@ With `dry_run: true` the rule is checked, its poll runs once, and you are told w
         })?;
         let name = rule.name().to_string();
         let before = automations.get(&name).map(|(rule, _)| rule);
+        if rule.commands().next().is_some() {
+            let may = automations.runner.program().may_run();
+            may.map_err(|why| ToolError::Input(why.into()))?;
+        }
         self.guard.judge(&rule, before.as_ref(), ctx).await?;
         if dry {
             let said = automations.try_out(rule).await.join("\n");

@@ -64,7 +64,7 @@ One expression or a list that must all hold. It reads `event`, `prev` (the event
 
 Any `run` or `uses` step may have `if`, `continue-on-error: true`, `timeout-minutes`, `name`, `id`. In a step's `if`, `failure()`, `always()` and `cancelled()` work as on GitHub. Steps side by side: `background: true` with a later `wait: <id>` or `wait-all:`, or `parallel:` with a list of steps.
 
-`${{ }}` stands only for a WHOLE value of `env` or `with`, never inside a command or a longer text: name the value under `env` and use `"$NAME"`.
+`${{ }}` stands only for a WHOLE value of `env` or `with`, never inside a command or a longer text: name the value under `env` and use `"$NAME"`. A `prompt` takes none either (what the rule read goes along as data by itself), nor do `PATH` and the like. `shell` is one program (`bash`), without arguments.
 
 ```yaml
 name: nightly-tests

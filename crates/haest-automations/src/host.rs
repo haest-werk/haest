@@ -111,6 +111,8 @@ impl Host {
 pub struct StepKind {
     pub(crate) needs: Vec<String>,
     pub(crate) takes: Vec<String>,
+    /// Of these, the ones no `${{ }}` may stand for.
+    pub(crate) written: Vec<String>,
     pub(crate) ends_job: bool,
     pub(crate) costs: bool,
     pub(crate) repeatable: bool,
@@ -134,6 +136,15 @@ impl StepKind {
     pub fn takes(mut self, name: impl Into<String>) -> Self {
         self.takes.push(name.into());
         self
+    }
+
+    /// Its `with` must have `name`, written out in the rule: a `${{ }}`, which
+    /// may be data from outside, is refused there. For what the step obeys.
+    #[must_use]
+    pub fn needs_written(mut self, name: impl Into<String>) -> Self {
+        let name = name.into();
+        self.written.push(name.clone());
+        self.needs(name)
     }
 
     /// Its result is not seen by the job, so it must be the last step.

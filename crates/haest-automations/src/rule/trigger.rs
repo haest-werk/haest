@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use serde_json::Value;
+
 use crate::{Cron, Zone, condition::Condition};
 
 /// What wakes a rule, by its name under `on`.
@@ -155,10 +157,34 @@ pub(crate) enum InputKind {
 pub struct Script {
     /// The command.
     pub run: String,
-    /// The shell to run it in, when the rule names one.
+    /// The shell to run it in, when the rule names one: a program's name or
+    /// path, which takes the command after `-c`.
     pub shell: Option<String>,
     /// The directory to run it in, when the rule names one.
     pub working_directory: Option<String>,
+}
+
+/// A command to run.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Command {
+    /// The command, its shell and its directory.
+    pub script: Script,
+    /// What to add to its environment.
+    pub env: Vec<(String, String)>,
+    /// What to write to its standard input, as one line of JSON; nothing
+    /// when `None`.
+    pub input: Option<Value>,
+}
+
+impl Command {
+    /// One with nothing added to its environment, and no input.
+    pub fn new(script: Script) -> Self {
+        Self {
+            script,
+            ..Self::default()
+        }
+    }
 }
 
 /// `on` as read.

@@ -189,6 +189,11 @@ impl Condition {
         })
     }
 
+    /// It as written.
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
     /// The names it reads and the fields after each, as written:
     /// `steps.test.outcome` is `["steps", "test", "outcome"]`.
     pub(crate) fn paths(&self) -> Vec<Vec<String>> {

@@ -196,6 +196,15 @@ impl AgentTurnGate {
         self.streak = self.streak.saturating_add(streak);
     }
 
+    /// Let go of every held part `keep` is false for, such as one whose
+    /// sender took it back; a turn with none left is not held any more.
+    pub fn retain(&mut self, mut keep: impl FnMut(&InputPart) -> bool) {
+        for turn in &mut self.held {
+            *turn = std::mem::take(turn).into_iter().filter(&mut keep).collect();
+        }
+        self.held.retain(|turn| !turn.is_empty());
+    }
+
     /// How many turns' inputs it holds until the human posts: what closing
     /// the conversation now would drop. One turn's input may carry several
     /// arrivals, as the host took them for one turn.

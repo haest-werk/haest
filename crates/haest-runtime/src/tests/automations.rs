@@ -349,3 +349,151 @@ async fn off_it_offers_nothing() {
             .contains("Automations are off")
     );
 }
+
+/// A rule run by hand whose one step is a prompt.
+fn by_hand() -> Value {
+    json!({
+        "name": "x",
+        "on": "workflow_dispatch",
+        "steps": [{ "uses": "prompt", "with": { "prompt": "Look at it." } }],
+    })
+}
+
+/// Run `x` and wait until its prompt is in the inbox.
+async fn queued(rt: &mut Rt) {
+    typed(rt, "/automations run x").await;
+    soon("a prompt", || (rt.inbox().waiting() > 0).then_some(())).await;
+}
+
+/// The human's turn may begin first: the prompt is steered into it, or runs
+/// after it, and counts as read only then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_is_read_once_whichever_turn_begins_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut rt, model, _) = made(settings(dir.path()), by_hand(), &["a", "b", "c"]).await;
+    queued(&mut rt).await;
+    let before = model.requests().len();
+    called(&mut rt, &model, "something else").await;
+    let seen = |from: usize| {
+        let requests = model.requests();
+        let last = format!("{:?}", requests.last().unwrap().messages);
+        requests.len() > from && last.contains("fired: run 1")
+    };
+    if !seen(before) {
+        let log = typed(&mut rt, "/automations log x").await;
+        assert!(!log.contains("run 1 ended"), "no turn read it: {log}");
+        let read = woken(&mut rt, &model).await;
+        assert!(read.contains("fired: run 1"), "{read}");
+    }
+    assert!(seen(before));
+    logged(&mut rt, "x", "run 1 ended: success").await;
+    assert!(rt.next_agent_turn().is_none(), "once");
+}
+
+/// What a rule sent goes with it, wherever it waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_taken_away_takes_its_prompt_back() {
+    for how in ["/automations stop x", "/clear"] {
+        for held in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut settings = settings(dir.path());
+            settings.max_agent_turns = 1;
+            let (mut rt, model, _) = made(settings, by_hand(), &["a", "b"]).await;
+            if held {
+                queued(&mut rt).await;
+                woken(&mut rt, &model).await;
+                logged(&mut rt, "x", "run 1 ended").await;
+            }
+            queued(&mut rt).await;
+            if held {
+                assert!(rt.next_agent_turn().is_none(), "the gate holds it");
+            }
+            if how == "/clear" {
+                rt.clear().await.unwrap();
+            } else {
+                typed(&mut rt, how).await;
+            }
+            assert!(rt.next_agent_turn().is_none(), "{how}, held: {held}");
+            called(&mut rt, &model, "hello").await;
+            let requests = model.requests();
+            let last = format!("{:?}", requests.last().unwrap().messages);
+            let copies = last.matches("fired: run").count();
+            let read_before = usize::from(held && how != "/clear");
+            assert_eq!(copies, read_before, "{how}, held: {held}: {last}");
+        }
+    }
+}
+
+/// Whoever is asked, and says yes.
+#[derive(Clone, Default)]
+struct Asked(Arc<std::sync::Mutex<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl haest_mods::Prompter for Asked {
+    async fn prompt(&self, request: &haest_mods::ApprovalRequest) -> haest_mods::ApprovalAnswer {
+        self.0.lock().unwrap().push(format!("{request:?}"));
+        haest_mods::ApprovalAnswer::Allow
+    }
+}
+
+/// The approvals see all that decides what a rule runs, in one that takes
+/// another's place with the same command too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_hides_nothing_from_the_approvals() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.approvals = true;
+    let rule = |key: &str, value: Value| {
+        let step = json!({ "run": "$CMD" });
+        let mut rule = json!({ "name": "x", "on": "workflow_dispatch", "steps": [step] });
+        rule[key] = value;
+        create(rule)
+    };
+    let model = ScriptedProvider::new([
+        rule("env", json!({ "CMD": "ls" })),
+        text_answer("a"),
+        rule("env", json!({ "CMD": "rm -rf build" })),
+        text_answer("b"),
+        rule(
+            "defaults",
+            json!({ "run": { "shell": "rm -rf build; sh" } }),
+        ),
+        text_answer("c"),
+    ]);
+    let asked = Asked::default();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let world = World::disk(ChildEnv::new([("PATH", path)]));
+    let inputs = RuntimeInputs::new(settings, world).with_models(model.resolver());
+    let ui = Arc::new(Recorded::default());
+    let built = build(inputs, ui, asked.clone(), BuildOptions::default()).await;
+    let mut rt: Rt = built.unwrap();
+    for asks in [0, 1] {
+        let told = called(&mut rt, &model, "go").await;
+        assert!(told.contains("Automation x"), "{told}");
+        let asked = asked.0.lock().unwrap();
+        assert_eq!(asked.len(), asks, "{asked:?}");
+        assert!(
+            asked.iter().all(|ask| ask.contains("rm -rf build")),
+            "{asked:?}"
+        );
+    }
+    let told = called(&mut rt, &model, "go").await;
+    assert!(told.contains("a shell's name or path alone"), "{told}");
+}
+
+/// A rule runs commands for as long as the model may.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_runs_no_command_once_bash_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let rule = json!({ "name": "x", "on": "workflow_dispatch", "steps": [{ "run": "touch RAN" }] });
+    let (mut rt, _, _) = made(settings(dir.path()), rule, &[]).await;
+    rt.set_tool_refused("Bash", true).unwrap();
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "has no Bash").await;
+    assert!(!dir.path().join("RAN").exists());
+
+    rt.set_tool_refused("Bash", false).unwrap();
+    typed(&mut rt, "/automations run x").await;
+    logged(&mut rt, "x", "run 2 ended: success").await;
+    assert!(dir.path().join("RAN").exists());
+}

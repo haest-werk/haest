@@ -4,14 +4,15 @@ use haest_code::BackgroundCode;
 use haest_core::{EventSink, LoopEvent, Message};
 use haest_tools::{JobHub, SubagentHub};
 
-use crate::RuntimeHooks;
+use crate::{RuntimeHooks, inbox::Letters};
 
 /// Main's events on their way to the host's sink: each user message main
 /// takes in goes to the subagent hub, the job hub and the programs in the
 /// background first ([`SubagentHub::taken_in`], [`JobHub::taken_in`],
 /// [`BackgroundCode::taken_in`]), so a durable background answer it holds
 /// is noted handed, a durable program's result done with, and a durable
-/// run's job's end told, only once main has it.
+/// run's job's end told, only once main has it. So does whoever follows a
+/// text of the inbox ([`Letters::read`]).
 ///
 /// An event whose message the session file holds names it by its number
 /// there ([`EventSink::emit_numbered`]): the loop writes messages, then
@@ -24,6 +25,7 @@ pub(super) struct TakenIn<'a> {
     pub(super) subagents: &'a SubagentHub,
     pub(super) jobs: Option<&'a JobHub>,
     pub(super) programs: Option<&'a BackgroundCode>,
+    pub(super) letters: Letters,
     pub(super) sink: &'a mut dyn EventSink,
 }
 
@@ -63,6 +65,7 @@ fn says_the_same(ev: &LoopEvent, message: &Message) -> bool {
 impl EventSink for TakenIn<'_> {
     fn emit(&mut self, ev: LoopEvent) {
         if let LoopEvent::User { message } = &ev {
+            self.letters.read(&message.content);
             self.subagents.taken_in(&message.content);
             if let Some(jobs) = self.jobs {
                 jobs.taken_in(&message.content);

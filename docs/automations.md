@@ -112,12 +112,17 @@ if: event.line.contains('ERROR')
 env:
   LINE: ${{ event.line }}
 steps:
-  - run: echo "$LINE" >> errors.txt    # by name
-  - run: jq -r .event.line >> all.txt  # as JSON on standard input
+  - run: echo "$LINE" >> errors.txt
+  - run: jq -r .event.line >> all.txt
 ```
 
+The first step has it by name, the second as JSON on standard input.
+
 `${{ }}` stands only for a whole value of `env` or `with`. It is refused
-inside a command, so nothing an event says can become part of one.
+inside a command, so nothing an event says can become part of one, and for
+what decides which program runs (`PATH`, `BASH_ENV`, `LD_PRELOAD` and their
+like). A `prompt` is written out too: what the rule read goes along as data.
+`shell` is one program's name or path (`bash`), without arguments.
 
 A step with an `id` hands on what it printed: `steps.<id>.outputs.stdout`,
 `.stderr`, `.exit_code` and `.json`.
@@ -170,8 +175,11 @@ unless `max-chain` lets it.
 ## Rules and limits
 
 - **Approved once.** Every command a rule names is approved when the rule is
-  made, as a Bash command is: by the approvals, auto mode and your hooks. It
-  runs later without asking. Changing a rule asks again for what is new.
+  made, as a Bash command is: by the approvals, auto mode and your hooks. They
+  see it with its directory, its `env` and its shell, since those decide what
+  it does. It runs later without asking. Changing any of them asks again.
+- **No Bash, no commands.** With Bash switched off (`/disable-tool Bash`), a
+  rule's commands fail until it is on again.
 - **The model's turns.** A `prompt` wakes the model between turns, never in
   the middle of one. Its turn counts against
   [`max_agent_turns`](settings.md#max_agent_turns) and the conversation's
@@ -182,7 +190,8 @@ unless `max-chain` lets it.
 - **Plan mode.** Steps that run a command wait until it is off. Polls go on.
 - **`-p`** ends when its turn does, and the rules with it. A rule with
   `hold: true` keeps it open for as long as the rule is armed.
-- **`/clear`** ends them all.
+- **Stopping** a rule, or `/clear`, which ends them all, takes back a prompt
+  the model has not read yet.
 - **Resume.** With `durable` on, each rule is in the session file. A resume
   goes on with it where it stood, and a command that may have run already is
   not run twice (a `prompt` or a `notify` is sent again). `-p --resume` runs

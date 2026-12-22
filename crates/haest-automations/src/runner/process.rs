@@ -12,8 +12,8 @@ use tokio::{
     process::{Child, Command as Process},
 };
 
-use super::{Command, Lines};
-use crate::Answer;
+use super::Lines;
+use crate::{Answer, Command};
 
 /// The most of a command's output that is kept, in bytes: its end.
 const MAX_OUTPUT: usize = 2 * 1024 * 1024;

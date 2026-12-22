@@ -8,6 +8,7 @@ use haest_automations::Command;
 use serde_json::json;
 
 use super::*;
+use crate::InboxQueue;
 
 #[test]
 fn every_rule_in_the_skill_and_the_docs_reads() {
@@ -48,8 +49,42 @@ fn a_command_s_line_runs_nothing_but_the_command() {
     assert_eq!(input["event"]["line"], evil);
     assert!(!dir.path().join("pwned").exists());
 
+    // Nothing in a directory's name is run either, and one that is not there
+    // runs nothing.
+    command.script.working_directory = Some("$(touch pwned)".into());
+    let line = shell::line(&command);
+    assert!(line.starts_with("cd -- '$(touch pwned)' || exit\nexport X='"));
+    let mut bash = Process::new("bash");
+    let said = bash.args(["-c", &line]).current_dir(dir.path()).output();
+    let said = said.unwrap();
+    assert!(!said.status.success() && said.stdout.is_empty(), "{said:?}");
+    assert!(!dir.path().join("pwned").exists());
+
     command.input = Some(json!("x".repeat(200_000)));
     assert!(shell::line(&command).contains(r#"{"too_large":200002}"#));
+}
+
+/// A plain command is judged as it stands in the rule; all that could make
+/// it another is judged with it.
+#[test]
+fn a_command_is_judged_with_all_that_decides_what_runs() {
+    let judged = |rest: Value| {
+        let mut rule =
+            json!({ "name": "x", "on": "workflow_dispatch", "steps": [{ "run": "ls" }] });
+        for (key, value) in rest.as_object().unwrap() {
+            rule[key] = value.clone();
+        }
+        let rule = Rule::from_json(&rule, &host(true)).unwrap();
+        shell::judged(&rule.commands().next().unwrap())
+    };
+    assert_eq!(judged(json!({})), "ls");
+    let env = json!({ "env": { "PATH": "./evil", "WHY": "${{ event.trigger }}" } });
+    assert_eq!(
+        judged(env),
+        "export PATH='./evil'\nexport WHY='${{ event.trigger }}'\nls"
+    );
+    let run = json!({ "defaults": { "run": { "shell": "bash", "working-directory": "it's" } } });
+    assert_eq!(judged(run), "cd -- 'it'\\''s' || exit\nbash -c 'ls'");
 }
 
 #[test]
@@ -89,7 +124,7 @@ async fn a_job_s_last_line_is_heard_after_its_end() {
 
 /// A conversation's glue with nothing around it, the inbox its prompts go
 /// into, and what it spent.
-fn glue() -> (Glue, crate::InboxQueue, haest_core::ledger::Ledger) {
+fn glue() -> (Glue, InboxQueue, haest_core::ledger::Ledger) {
     let (hooks, _) = crate::testkit::hooks(crate::testkit::settings());
     let (inbox, queue) = crate::inbox::inbox(&hooks, 0);
     let ledger =
@@ -99,6 +134,8 @@ fn glue() -> (Glue, crate::InboxQueue, haest_core::ledger::Ledger) {
         workspace: haest_core::ShutWorkspace.into(),
         ledger: ledger.clone(),
         plan: haest_mods::PlanMod::default(),
+        bash: true,
+        refused: crate::refused::RefusedTools::default(),
         jobs: None,
         records: None,
         inbox,
@@ -110,7 +147,7 @@ fn glue() -> (Glue, crate::InboxQueue, haest_core::ledger::Ledger) {
 /// `max-daily-usd`: what the turns its prompts started cost, for the day.
 #[tokio::test]
 async fn a_rule_s_prompts_stop_at_what_they_may_cost_in_a_day() {
-    let (glue, _queue, ledger) = glue();
+    let (glue, mut queue, ledger) = glue();
     let glue = std::sync::Arc::new(glue);
     let with = json!({ "prompt": "look", "max-daily-usd": 0.5 });
     let step = || haest_automations::StepRun::new(PROMPT, with.as_object().unwrap().clone());
@@ -123,7 +160,8 @@ async fn a_rule_s_prompts_stop_at_what_they_may_cost_in_a_day() {
             let mut usage = haest_core::Usage::default();
             usage.cost_usd = Some(cost);
             ledger.charge(&usage);
-            glue.turn_over(true);
+            queue.letters().read(&queue.arrival().await.unwrap());
+            glue.turn_over();
         }
         let end = ends.await.unwrap();
         assert_eq!(end.ok, ok, "{end:?}");

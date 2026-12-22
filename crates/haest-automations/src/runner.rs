@@ -16,7 +16,7 @@ use std::{
 };
 
 pub use process::run_process;
-pub use program::{Command, Lines, Program, StepRun};
+pub use program::{Lines, Program, StepRun};
 use serde_json::{Map, Value, json};
 use tokio::{
     runtime::Handle,
@@ -25,8 +25,8 @@ use tokio::{
 };
 
 use crate::{
-    Answer, Effect, Engine, Host, Logged, Rule, RuleError, RunError, Saved, SourceId, Status,
-    StepEnd, StepRef, Work,
+    Answer, Command, Effect, Engine, Host, Logged, Rule, RuleError, RunError, Saved, SourceId,
+    Status, StepEnd, StepRef, Work,
 };
 
 /// The longest sleep without a look at the clock: a machine that slept

@@ -13,7 +13,7 @@ pub(crate) use template::Template;
 pub(crate) use trigger::{
     ANSWER, EVERY_EVENT, Each, Fire, Heard, On, Poll, Schedule, Stop, Trigger,
 };
-pub use trigger::{Script, TriggerKind};
+pub use trigger::{Command, Script, TriggerKind};
 
 use crate::{
     Host, RuleError,
@@ -198,17 +198,26 @@ impl Rule {
     }
 
     /// Every command it runs: its triggers', then its steps', each as it
-    /// stands in the rule. No data is ever put into one, so what is approved
-    /// here is what runs.
-    pub fn commands(&self) -> impl Iterator<Item = &Script> {
+    /// stands in the rule, with no input. No data is ever put into one, so
+    /// what is approved here is what runs. Data reaches its environment
+    /// alone: such a value is the `${{ }}` here, and never the value of a
+    /// name that says what runs (`PATH`, `BASH_ENV`, `LD_PRELOAD`).
+    pub fn commands(&self) -> impl Iterator<Item = Command> {
         let triggers = self.on.triggers.iter().filter_map(|trigger| match trigger {
-            Trigger::Poll(poll) => Some(&poll.command),
-            Trigger::Command { command, .. } => Some(command),
+            Trigger::Poll(poll) => Some(Command::new(poll.command.clone())),
+            Trigger::Command { command, .. } => Some(Command::new(command.clone())),
             _ => None,
         });
-        triggers.chain(self.steps.iter().filter_map(|step| match &step.action {
-            Action::Run { script, .. } => Some(script),
-            _ => None,
+        triggers.chain(self.steps.iter().filter_map(|step| {
+            match &step.action {
+                Action::Run { script, env } => Some(Command {
+                    env: (env.iter())
+                        .map(|(name, value)| (name.clone(), value.written()))
+                        .collect(),
+                    ..Command::new(script.clone())
+                }),
+                _ => None,
+            }
         }))
     }
 }
@@ -310,13 +319,10 @@ impl Reader<'_> {
             .and_then(|defaults| defaults.get("run"))
             .and_then(|at| self.map(&at, &["shell", "working-directory"]));
         if let Some(run) = run {
-            let mut text = |key| {
-                run.get(key)
-                    .and_then(|at| self.text(&at))
-                    .map(str::to_string)
-            };
-            shell.shell = text("shell");
-            shell.working_directory = text("working-directory");
+            shell.shell = run.get("shell").and_then(|at| self.program(&at));
+            shell.working_directory = (run.get("working-directory"))
+                .and_then(|at| self.text(&at))
+                .map(str::to_string);
         }
         shell
     }

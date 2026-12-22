@@ -120,6 +120,13 @@ pub enum ProblemKind {
         "`${{{{ }}}}` is a whole value of `env` or `with`, never part of a text or a command: name it under `env` and use `$NAME`"
     )]
     Interpolated,
+    /// A `${{ }}` for an environment variable that says what runs.
+    #[error("`{name}` says which program runs, so its value is written here: no `${{{{ }}}}`")]
+    #[non_exhaustive]
+    ChoosesWhatRuns {
+        /// The variable.
+        name: String,
+    },
     /// A field that data does not have.
     #[error("`{name}` has no `{field}`; it has {}", listed(known))]
     #[non_exhaustive]

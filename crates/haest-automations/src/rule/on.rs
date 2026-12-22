@@ -267,12 +267,14 @@ impl Reader<'_> {
     /// `run`, `shell` and `working-directory`, the last two from `defaults`
     /// where they are not given.
     pub(super) fn shell(&mut self, fields: &Fields<'_>, defaults: &Script) -> Option<Script> {
-        let mut text = |key: &str, default: &Option<String>| match fields.get(key) {
-            Some(at) => self.text(&at).map(|t| Some(t.to_string())),
-            None => Some(default.clone()),
+        let shell = match fields.get("shell") {
+            Some(at) => self.program(&at).map(Some),
+            None => Some(defaults.shell.clone()),
         };
-        let shell = text("shell", &defaults.shell);
-        let working_directory = text("working-directory", &defaults.working_directory);
+        let working_directory = match fields.get("working-directory") {
+            Some(at) => self.text(&at).map(|dir| Some(dir.to_string())),
+            None => Some(defaults.working_directory.clone()),
+        };
         let run = self.needed(fields, "run")?;
         let command = self.text(&run)?;
         if command.contains("${{") {
@@ -284,6 +286,16 @@ impl Reader<'_> {
             shell: shell?,
             working_directory: working_directory?,
         })
+    }
+
+    /// `shell`: one program and nothing more, so that nothing hides in it.
+    pub(super) fn program(&mut self, at: &At<'_>) -> Option<String> {
+        let name = self.text(at)?;
+        let good = |c: char| c.is_ascii_alphanumeric() || "_-+./".contains(c);
+        if name.is_empty() || name.starts_with('-') || !name.chars().all(good) {
+            return self.expected(at, "a shell's name or path alone, such as `bash`");
+        }
+        Some(name.to_string())
     }
 
     fn command(&mut self, at: &At<'_>, shell: &Script) -> Option<Trigger> {

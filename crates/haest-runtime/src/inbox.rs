@@ -1,6 +1,12 @@
 //! The inbox: [`inbox`] makes its two ends, the [`InboxSender`] the jobs and
 //! the subagents submit to and the [`InboxQueue`] the turns take from.
 
+#[cfg_attr(
+    not(feature = "automations"),
+    expect(dead_code, reason = "only automations follow what they send")
+)]
+mod letters;
+
 use std::{collections::VecDeque, fmt};
 
 use haest_core::{AgentControl, InputPart, TurnInput};
@@ -8,6 +14,9 @@ use haest_mods::__private::anvil::claims_an_answer;
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+#[cfg(feature = "automations")]
+pub(crate) use self::letters::Letter;
+pub(crate) use self::letters::Letters;
 use crate::{RuntimeHooks, main_input::MainInput};
 
 /// The sending end the jobs and the subagent hub hold: queues, and tells the human.
@@ -19,6 +28,8 @@ use crate::{RuntimeHooks, main_input::MainInput};
 pub(crate) struct InboxSender {
     tx: UnboundedSender<String>,
     hooks: RuntimeHooks,
+    #[cfg(feature = "automations")]
+    letters: Letters,
 }
 
 /// The first line of a message from someone other than the human that
@@ -70,6 +81,28 @@ impl Inbox for InboxSender {
     }
 }
 
+#[cfg(feature = "automations")]
+impl InboxSender {
+    /// [`submit`](Inbox::submit) `text` of `from`'s, to follow: `from` learns
+    /// when a turn read it, and can take it back until then.
+    pub(crate) fn follow(&self, from: &str, text: String) -> Letter {
+        let letter = self.letters.follow(from, &text);
+        self.submit(text);
+        letter
+    }
+
+    /// Take back every followed text of `from`'s that no turn read.
+    pub(crate) fn take_back(&self, from: &str) {
+        self.letters.take_back(from);
+    }
+
+    /// A turn of main's ended and cost `usd`: whoever follows what it read
+    /// hears so.
+    pub(crate) fn turn_over(&self, usd: f64) {
+        self.letters.turn_over(usd);
+    }
+}
+
 /// The conversation's inbox, the end its turns take from, with the gate every
 /// turn the human did not start passes ([`Runtime::inbox`](crate::Runtime::inbox)).
 ///
@@ -100,6 +133,7 @@ pub struct InboxQueue {
     /// Received while no turn ran, not yet taken (print mode's wait).
     ready: VecDeque<String>,
     gate: AgentTurnGate,
+    letters: Letters,
     /// Where the human's own cap on the gate is read (`/budget agent-turns`),
     /// and the setting's, in force without one. None: the gate's stays.
     cap: Option<(RuntimeHooks, u32)>,
@@ -127,12 +161,16 @@ pub(crate) fn inbox(hooks: &RuntimeHooks, max_agent_turns: u32) -> (InboxSender,
     let notice = hooks.clone();
     let gate = AgentTurnGate::new(max_agent_turns, move |text| notice.warn(text))
         .with_remedies(hooks.remedies());
+    let letters = Letters::default();
     let sender = InboxSender {
         tx,
         hooks: hooks.clone(),
+        #[cfg(feature = "automations")]
+        letters: letters.clone(),
     };
     let queue = InboxQueue {
         cap: Some((hooks.clone(), max_agent_turns)),
+        letters,
         ..InboxQueue::new(rx, gate)
     };
     (sender, queue)
@@ -145,6 +183,7 @@ impl InboxQueue {
             rx,
             ready: VecDeque::new(),
             gate,
+            letters: Letters::default(),
             cap: None,
         }
     }
@@ -165,6 +204,7 @@ impl InboxQueue {
     /// does not read it hands that back ([`give_back`](Self::give_back))
     /// and leaves the human's text to the caller.
     pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
+        self.gate.retain(|held| self.letters.wanted(held.text()));
         MainInput::human(text, self.gate.take_for_human())
     }
 
@@ -192,6 +232,7 @@ impl InboxQueue {
             let cap = hooks.human_caps().agent_turns.unwrap_or(*setting);
             self.gate.set_cap(cap);
         }
+        self.gate.retain(|held| self.letters.wanted(held.text()));
         Some(says_whose(self.gate.agent_turn(input)?))
     }
 
@@ -202,10 +243,27 @@ impl InboxQueue {
     /// Cancel-safe: in a `select!` beside the running turn, an item is never
     /// lost when the turn's branch wins.
     pub async fn arrival(&mut self) -> Option<String> {
-        match self.ready.pop_front() {
-            Some(text) => Some(text),
-            None => self.rx.recv().await,
+        loop {
+            let text = match self.ready.pop_front() {
+                Some(text) => text,
+                None => self.rx.recv().await?,
+            };
+            if self.letters.wanted(&text) {
+                return Some(text);
+            }
         }
+    }
+
+    /// `text`, an [`arrival`](Self::arrival), into the turn `control` runs.
+    pub(crate) fn steer(&self, control: &AgentControl, text: String) {
+        let part = whose_part(InputPart::Message(text));
+        let id = control.steer(part.clone());
+        self.letters.steered(part.text(), control, id);
+    }
+
+    /// Who follows the texts it holds, for the turn that reads them.
+    pub(crate) fn letters(&self) -> Letters {
+        self.letters.clone()
     }
 
     /// Wait until an arrival waits for [`Self::take`]: how a host with no
@@ -219,13 +277,9 @@ impl InboxQueue {
         if !self.ready.is_empty() {
             return true;
         }
-        match self.rx.recv().await {
-            Some(text) => {
-                self.ready.push_back(text);
-                true
-            }
-            None => false,
-        }
+        let text = self.arrival().await;
+        self.ready.extend(text);
+        !self.ready.is_empty()
     }
 
     /// Everything waiting, oldest first, as one turn's input, each item
@@ -236,11 +290,12 @@ impl InboxQueue {
     /// its queue holds what was steered into the last turn and not read. Run
     /// the input through [`agent_turn`](Self::agent_turn) before the turn.
     pub fn take(&mut self, control: &AgentControl) -> Option<TurnInput> {
-        let mut input = control.take_queued().unwrap_or_default();
-        input.extend(self.ready.drain(..).map(InputPart::Message));
-        while let Ok(text) = self.rx.try_recv() {
-            input.extend([InputPart::Message(text)]);
-        }
+        let steered = control.take_queued().unwrap_or_default();
+        let new = std::iter::from_fn(|| self.rx.try_recv().ok());
+        let arrived = self.ready.drain(..).chain(new).map(InputPart::Message);
+        let input: TurnInput = (steered.into_iter().chain(arrived))
+            .filter(|part| self.letters.wanted(part.text()))
+            .collect();
         (!input.is_empty()).then_some(input)
     }
 

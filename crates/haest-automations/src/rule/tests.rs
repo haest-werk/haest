@@ -514,7 +514,7 @@ fn a_rule_says_what_it_runs_and_whether_it_holds() {
     let rule = rule(
         "name: x\non:\n  poll: { run: a, every: 1m }\n  command: { run: b }\nhold: true\nsteps:\n  - run: c\n  - parallel:\n      - run: d\n      - uses: notify\n        with: { text: hello }\n",
     );
-    let commands: Vec<_> = rule.commands().map(|c| c.run.as_str()).collect();
+    let commands: Vec<_> = rule.commands().map(|c| c.script.run).collect();
     assert_eq!(commands, ["a", "b", "c", "d"]);
     assert_eq!(rule.uses().collect::<Vec<_>>(), ["notify"]);
     assert!(rule.holds());
@@ -524,6 +524,65 @@ fn a_rule_says_what_it_runs_and_whether_it_holds() {
         self::rule(&plain),
         self::rule(&format!("{plain}hold: true\n"))
     );
+}
+
+/// Everything that changes what a command does is there to approve.
+#[test]
+fn a_command_comes_with_its_shell_its_directory_and_its_environment() {
+    let rule = rule(
+        "name: x\non: workflow_dispatch\nenv:\n  PATH: ./bin\n  WHY: ${{ event.trigger }}\n  N: 2\ndefaults:\n  run: { shell: bash, working-directory: sub }\nsteps:\n  - run: a\n",
+    );
+    let command = rule.commands().next().unwrap();
+    assert_eq!(command.script.shell.as_deref(), Some("bash"));
+    assert_eq!(command.script.working_directory.as_deref(), Some("sub"));
+    let env = [
+        ("PATH", "./bin"),
+        ("WHY", "${{ event.trigger }}"),
+        ("N", "2"),
+    ];
+    assert_eq!(
+        command.env,
+        env.map(|(name, value)| (name.to_string(), value.to_string()))
+    );
+}
+
+/// Neither a shell with a command in it nor data in a variable that says
+/// what runs.
+#[test]
+fn nothing_but_the_command_says_what_runs() {
+    for shell in ["touch x; sh", "bash -e", "-c", "$SHELL", "''"] {
+        let step = format!("  - run: a\n    shell: {shell}\n");
+        let default = format!(
+            "{}defaults: {{ run: {{ shell: \"{shell}\" }} }}\n",
+            with_steps("  - run: a\n")
+        );
+        for yaml in [with_steps(&step), default] {
+            let what = one_wrong(&yaml);
+            assert!(matches!(what, ProblemKind::Expected { .. }), "{what}");
+        }
+    }
+    for name in ["PATH", "BASH_ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"] {
+        let step = |value| with_steps(&format!("  - run: a\n    env: {{ {name}: \"{value}\" }}\n"));
+        let what = one_wrong(&step("${{ event.trigger }}"));
+        assert!(what.to_string().starts_with(&format!("`{name}`")), "{what}");
+        rule(&step("./bin"));
+    }
+}
+
+#[test]
+fn a_step_s_orders_are_written_in_the_rule() {
+    let host = Host::new().step("ask", StepKind::new().needs_written("order").takes("about"));
+    let read = |with: &str| {
+        let steps = format!("  - uses: ask\n    with: {{ {with} }}\n");
+        Rule::from_yaml(&with_steps(&steps), &host).map_err(|e| e.to_string())
+    };
+    assert!(read("order: look, about: '${{ event.trigger }}'").is_ok());
+    let wrong = read("order: '${{ event.trigger }}'").unwrap_err();
+    assert!(
+        wrong.contains("with.order: this must be written here"),
+        "{wrong}"
+    );
+    assert!(read("about: x").unwrap_err().contains("`order` is missing"));
 }
 
 #[test]

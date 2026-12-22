@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     RuntimeHooks, SessionFileError,
     hooks::Compact,
-    inbox::{InboxQueue, whose_part},
+    inbox::InboxQueue,
     main_input::MainInput,
     mods,
     store::{new_session, record_start},
@@ -344,6 +344,7 @@ impl<U> Runtime<U> {
                 subagents,
                 jobs,
                 programs: background_code.as_ref(),
+                letters: inbox.letters(),
                 sink,
             };
             let sink = &mut sink;
@@ -360,14 +361,14 @@ impl<U> Runtime<U> {
                 tokio::select! {
                     end = &mut run => break end,
                     Some(text) = inbox.arrival() => {
-                        control.steer(whose_part(text.into()));
+                        inbox.steer(&control, text);
                     }
                 }
             }
         };
         #[cfg(feature = "automations")]
         if let Some(automations) = automations {
-            automations.turn_over(!end.input_unread);
+            automations.turn_over();
         }
         if end.input_unread {
             inbox.give_back(input);

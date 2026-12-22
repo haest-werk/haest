@@ -24,6 +24,25 @@ pub(crate) enum Template {
 }
 
 impl Template {
+    /// It as a rule has it: a text without its quotes.
+    pub(crate) fn written(&self) -> String {
+        match self {
+            Self::Plain(Json::String(text)) => text.clone(),
+            Self::Plain(value) => value.to_string(),
+            Self::Expression(expression) => format!("${{{{ {} }}}}", expression.text().trim()),
+            Self::List(items) => {
+                let items: Vec<_> = items.iter().map(Self::written).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Self::Map(entries) => {
+                let entries: Vec<_> = (entries.iter())
+                    .map(|(name, value)| format!("{name}: {}", value.written()))
+                    .collect();
+                format!("{{{}}}", entries.join(", "))
+            }
+        }
+    }
+
     /// Its value over `data`.
     pub(crate) fn fill(&self, data: &Data<'_>) -> Result<Json, ConditionError> {
         Ok(match self {

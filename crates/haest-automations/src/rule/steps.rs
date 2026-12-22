@@ -115,6 +115,33 @@ impl<'s> Steps<'s> {
     }
 }
 
+/// Whether an environment variable says which program runs, or what a shell
+/// or a loader reads before the command: data never goes into one. It names
+/// those of the shells and the common languages; a tool may have others.
+fn chooses(name: &str) -> bool {
+    const NAMES: [&str; 18] = [
+        "BASHOPTS",
+        "BASH_ENV",
+        "CDPATH",
+        "ENV",
+        "GIT_SSH_COMMAND",
+        "IFS",
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "PATH",
+        "PERL5LIB",
+        "PERL5OPT",
+        "PROMPT_COMMAND",
+        "PS4",
+        "PYTHONPATH",
+        "RUBYLIB",
+        "RUBYOPT",
+        "SHELLOPTS",
+        "ZDOTDIR",
+    ];
+    NAMES.contains(&name) || name.starts_with("LD_") || name.starts_with("DYLD_")
+}
+
 impl Reader<'_> {
     pub(super) fn steps(&mut self, at: &At<'_>, steps: &mut Steps<'_>) {
         let before = self.problems.len();
@@ -285,11 +312,14 @@ impl Reader<'_> {
             return Vec::new();
         }
         let entries = self.entries(&at, scope).unwrap_or_default();
-        for (name, _) in &entries {
+        for (name, value) in &entries {
             let good = (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && !name.starts_with(|c: char| c.is_ascii_digit());
             if !good || name.is_empty() {
                 self.expected::<()>(&at, &format!("names a shell takes: `{name}` is not one"));
+            }
+            if chooses(name) && !matches!(value, Template::Plain(_)) {
+                self.wrong(&at, ProblemKind::ChoosesWhatRuns { name: name.clone() });
             }
         }
         entries
@@ -332,6 +362,12 @@ impl Reader<'_> {
             self.needed(&given, name);
         }
         let entries = self.entries(&with, scope)?;
+        for (name, value) in &entries {
+            if does.written.contains(name) && !matches!(value, Template::Plain(_)) {
+                let at = given.get(name).unwrap_or(with);
+                return self.expected(&at, "written here: no `${{ }}`");
+            }
+        }
         let status = entries.iter().find(|(name, _)| name == "status");
         if let Some((_, Template::Plain(word))) = status
             && kind == "exit"

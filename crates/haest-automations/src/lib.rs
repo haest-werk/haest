@@ -35,9 +35,9 @@ pub use host::{Host, StepKind};
 #[cfg(feature = "rules")]
 pub use problem::{Problem, ProblemKind, RuleError};
 #[cfg(feature = "rules")]
-pub use rule::{Rule, Script, TriggerKind};
+pub use rule::{Command, Rule, Script, TriggerKind};
 #[cfg(feature = "runner")]
-pub use runner::{Command, Lines, Program, Runner, StepRun, WeakRunner, run_process};
+pub use runner::{Lines, Program, Runner, StepRun, WeakRunner, run_process};
 #[cfg(feature = "rules")]
 pub use yaml::YamlError;
 pub use zone::Zone;
