@@ -171,3 +171,28 @@ async fn a_rule_s_prompts_stop_at_what_they_may_cost_in_a_day() {
         assert_eq!(end.error.is_some_and(|e| e.contains("max-daily-usd")), !ok);
     }
 }
+
+/// An agent has what led to the step that asked for its name, or to the
+/// agent that started it; one of main's own is nobody's.
+#[tokio::test]
+async fn an_agent_is_known_by_the_name_its_step_asked_for() {
+    let (glue, ..) = glue();
+    for (name, rule) in [("a-1", "a"), ("a-1-2", "a-1")] {
+        program::locked(&glue.own_agents).insert(name.into(), vec![rule.into()]);
+    }
+    let agents = [
+        ("a-1", "main", Some("a")),
+        ("a-1-2", "main", Some("a-1")),
+        ("a-1-3", "main", Some("a")),
+        ("a-1-logs", "main", None),
+        ("child", "a-1-2", Some("a-1")),
+        ("grandchild", "child", Some("a-1")),
+    ];
+    for (name, parent, _) in agents {
+        glue.agent_began(name, name, parent);
+    }
+    for (name, _, rule) in agents {
+        let (_, chain) = glue.agent_ended(name).unwrap();
+        assert_eq!(chain.first().map(String::as_str), rule, "{name}");
+    }
+}

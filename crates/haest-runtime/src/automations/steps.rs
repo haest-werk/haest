@@ -88,8 +88,7 @@ impl Glue {
 
     /// Whether main still has the tool a step stands for.
     fn still(&self, tool: &str) -> Result<&Reach, String> {
-        let off = self.parts.refused.names().iter().any(|name| name == tool);
-        let reach = self.reach.get().filter(|_| !off);
+        let reach = self.reach.get().filter(|_| !self.is_off(tool));
         reach.ok_or_else(|| format!("this conversation has no {tool} tool now"))
     }
 
@@ -116,14 +115,21 @@ impl Glue {
         let stop = CancellationToken::new();
         let _stops_with_this = stop.clone().drop_guard();
         locked(&self.own_agents).insert(name.clone(), step.chain.clone());
-        // On a task of its own: a step cut off still lets it end as it should.
-        let ran = tokio::spawn(async move { hub.spawn(&AgentRef::main(), input, &stop).await });
-        let ran = ran.await;
-        locked(&self.own_agents).remove(&name);
-        let out = ran
+        let (runner, rule) = (self.runner.get().cloned(), step.rule.clone());
+        // On a task of its own: a step cut off still lets it end as it
+        // should, and what it cost counts.
+        let ran = tokio::spawn(async move {
+            let out = hub.spawn(&AgentRef::main(), input, &stop).await;
+            if let Some(runner) = runner.and_then(|runner| runner.upgrade()) {
+                let glue = runner.program();
+                locked(&glue.own_agents).remove(&name);
+                glue.spend(&rule, out.as_ref().map_or(0.0, |out| out.cost_usd));
+            }
+            out
+        });
+        let out = (ran.await)
             .map_err(|e| failed(format!("the agent broke: {e}")))?
             .map_err(|e| failed(e.to_string()))?;
-        self.spend(&step.rule, out.cost_usd);
         let mut gave = Map::new();
         let read = || serde_json::from_str(&out.text).unwrap_or_default();
         gave.insert("json".into(), out.value.clone().unwrap_or_else(read));
@@ -191,13 +197,15 @@ impl Glue {
         .with_services(self.parts.hooks.clone())
         .with_spill_dir(reach.spill.clone())
         .with_cancel(stop);
+        let _runs = Runs::new(self, step);
         let out = haest_core::Tool::execute(&code, code_input(&step.rule, &program), &ctx).await;
         let out = out.map_err(|e| failed(e.to_string()))?;
         let cost = out.cost_usd.unwrap_or_default();
         if cost > 0.0 {
             (self.parts.ledger).charge(&Usage::default().with_cost_usd(cost));
-            self.spend(&step.rule, cost);
         }
+        // Its agents have paid for themselves, and count as the rule's.
+        self.spend(&step.rule, cost + out.child_cost_usd.unwrap_or_default());
         let parts = CodeOutput::from_content(&out.content);
         let printed = parts.map_or(out.content.as_str(), |parts| parts.printed);
         let mut gave = Map::new();
@@ -208,6 +216,24 @@ impl Glue {
             return Err((why, gave));
         }
         Ok(gave)
+    }
+}
+
+/// A program that runs, for as long as this is held: the agents it starts
+/// are its rule's ([`Glue::agent_began`]).
+struct Runs<'a>(&'a Glue, (String, u64));
+
+impl<'a> Runs<'a> {
+    fn new(glue: &'a Glue, step: &StepRun) -> Self {
+        let key = (step.rule.clone(), step.run);
+        locked(&glue.own_programs).insert(key.clone(), step.chain.clone());
+        Self(glue, key)
+    }
+}
+
+impl Drop for Runs<'_> {
+    fn drop(&mut self) {
+        locked(&self.0.own_programs).remove(&self.1);
     }
 }
 

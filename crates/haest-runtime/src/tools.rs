@@ -158,6 +158,12 @@ impl WrappedTools {
         })
     }
 
+    /// Whether a mod hides `tool`.
+    #[cfg(feature = "automations")]
+    pub(crate) fn hides(&self, tool: &str) -> bool {
+        self.mods.disabled_tools().iter().any(|name| name == tool)
+    }
+
     /// A Code tool that no list offers, for a program the human's rules hold:
     /// it reaches what a call of Code does, each call through the mods' hooks,
     /// and may call those of `agents` that `code_tools` allows. None when

@@ -1,6 +1,10 @@
 //! The inbox: [`inbox`] makes its two ends, the [`InboxSender`] the jobs and
 //! the subagents submit to and the [`InboxQueue`] the turns take from.
 
+#[cfg_attr(
+    not(any(feature = "automations", feature = "session", test)),
+    expect(dead_code, reason = "only automations and a session's loops post")
+)]
 mod letters;
 
 use std::{collections::VecDeque, fmt};
@@ -77,14 +81,15 @@ impl Inbox for InboxSender {
 }
 
 impl InboxSender {
-    /// [`submit`](Inbox::submit) `text` of `from`'s, who can take it back
-    /// until a turn read it.
-    pub(crate) fn post(&self, from: &str, text: String) {
-        self.letters.post(from, &text);
-        self.submit(text);
+    /// `text` is `from`'s, who can take it back from now on until a turn
+    /// read it: said before it is [`submit`](Inbox::submit)ted.
+    #[cfg(any(feature = "session", test))]
+    pub(crate) fn sign(&self, from: &str, text: &str) {
+        self.letters.post(from, text);
     }
 
     /// Whether a text of `from`'s waits for a turn to read it.
+    #[cfg(any(feature = "session", test))]
     pub(crate) fn waits(&self, from: &str) -> bool {
         self.letters.waits(from)
     }
@@ -94,7 +99,7 @@ impl InboxSender {
         self.letters.take_back(|kept| kept.starts_with(from));
     }
 
-    /// [`post`](Self::post), to follow: the sender learns when a turn read
+    /// [`submit`](Inbox::submit) `text` of `from`'s, to follow: the sender learns when a turn read
     /// it, and dropping what this returns takes it back.
     #[cfg(feature = "automations")]
     pub(crate) fn follow(&self, from: &str, text: String) -> Letter {
@@ -324,7 +329,7 @@ impl InboxQueue {
 
     /// What the gate holds until the human posts
     /// ([`AgentTurnGate::held`]): it runs with their next turn.
-    #[cfg(any(feature = "session", all(test, feature = "durable")))]
+    #[cfg(any(feature = "session", test))]
     pub(crate) fn held(&self) -> usize {
         self.gate.held()
     }

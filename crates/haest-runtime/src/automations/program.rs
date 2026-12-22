@@ -18,6 +18,7 @@ use haest_core::{
 };
 use haest_mods::PlanMod;
 use haest_tools::{Job, JobHub, JobStatus};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
@@ -46,8 +47,8 @@ type Turn = Option<(f64, Instant)>;
 pub(super) type Chains = HashMap<String, Vec<String>>;
 
 /// What a rule's steps cost, on the day (local) they did.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Spent {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub(super) struct Spent {
     day: Option<chrono::NaiveDate>,
     usd: f64,
 }
@@ -77,17 +78,19 @@ pub(crate) struct Glue {
     pub(super) parts: Parts,
     pub(super) reach: OnceLock<Reach>,
     records: Option<Records>,
-    runner: OnceLock<WeakRunner<Self>>,
+    pub(super) runner: OnceLock<WeakRunner<Self>>,
     turn: watch::Sender<Turn>,
     /// What led to the last prompt of each rule.
     prompts: Mutex<Chains>,
     /// What led to each agent a step waits for, by the name it asked for.
     pub(super) own_agents: Mutex<Chains>,
+    /// What led to each program that runs, by the step's rule and run.
+    pub(super) own_programs: Mutex<HashMap<(String, u64), Vec<String>>>,
     /// The subagents that run, by id: their name, and what led to them.
     agents: Mutex<HashMap<String, (String, Vec<String>)>>,
     /// Something about a rule is another than it was.
     changed: watch::Sender<()>,
-    spent: Mutex<HashMap<String, Spent>>,
+    pub(super) spent: Mutex<HashMap<String, Spent>>,
 }
 
 impl Glue {
@@ -100,6 +103,7 @@ impl Glue {
             turn: watch::Sender::default(),
             prompts: Mutex::default(),
             own_agents: Mutex::default(),
+            own_programs: Mutex::default(),
             agents: Mutex::default(),
             changed: watch::Sender::default(),
             spent: Mutex::default(),
@@ -148,10 +152,16 @@ impl Glue {
         self.records.is_some()
     }
 
+    /// Whether the human or a mod took `tool` away.
+    pub(super) fn is_off(&self, tool: &str) -> bool {
+        let hides = |reach: &Reach| reach.tools.hides(tool);
+        self.parts.refused.names().iter().any(|name| name == tool)
+            || self.reach.get().is_some_and(hides)
+    }
+
     /// Whether the rules may run commands now: as long as the model may.
     pub(super) fn may_run(&self) -> Result<(), &'static str> {
-        let off = self.parts.refused.names().iter().any(|name| name == "Bash");
-        if self.parts.bash && !off {
+        if self.parts.bash && !self.is_off("Bash") {
             return Ok(());
         }
         Err(
@@ -208,17 +218,34 @@ impl Glue {
             .collect()
     }
 
-    /// The subagent `id` started: a step's own, or one of main's.
-    pub(super) fn agent_began(&self, id: &str, name: &str) {
-        // The hub puts a number after a name that is taken.
-        let own = (locked(&self.own_agents).iter())
-            .find(|(asked, _)| {
-                (name.strip_prefix(asked.as_str()))
-                    .is_some_and(|n| n.is_empty() || n.starts_with('-'))
-            })
-            .map(|(_, chain)| chain.clone());
-        let chain = own.unwrap_or_else(|| self.turns_chain());
-        locked(&self.agents).insert(id.to_string(), (name.to_string(), chain));
+    /// The subagent `id` started. What led to it is what led to the step
+    /// that asked for its name, or to the agent that started it. Another one
+    /// main has may be the turn's, or a program's that runs: which cannot be
+    /// known, so it is taken for both.
+    pub(super) fn agent_began(&self, id: &str, name: &str, parent: &str) {
+        let mut agents = locked(&self.agents);
+        let parents = (agents.values()).find(|(name, _)| name == parent);
+        let chain = parents
+            .map(|(_, chain)| chain.clone())
+            .or_else(|| self.asked_for(name))
+            .unwrap_or_else(|| {
+                let mut chain = self.turns_chain();
+                chain.extend(locked(&self.own_programs).values().flatten().cloned());
+                chain
+            });
+        agents.insert(id.to_string(), (name.to_string(), chain));
+    }
+
+    /// What led to the step whose agent is called `name`. The hub puts a
+    /// number after a name that is taken.
+    fn asked_for(&self, name: &str) -> Option<Vec<String>> {
+        let own = locked(&self.own_agents);
+        let numbered = || {
+            let (asked, number) = name.rsplit_once('-')?;
+            number.parse::<u32>().ok()?;
+            own.get(asked)
+        };
+        own.get(name).or_else(numbered).cloned()
     }
 
     /// It ended: its name, and what led to it.
@@ -369,7 +396,8 @@ impl Program for Glue {
 
     fn save(&self, saved: &Saved) {
         if let Some(records) = &self.records {
-            records.kept(saved);
+            let spent = locked(&self.spent).get(saved.name()).copied();
+            records.kept(saved, spent.unwrap_or_default());
         }
         self.changed.send_replace(());
     }

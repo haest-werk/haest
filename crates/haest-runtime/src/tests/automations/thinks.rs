@@ -1,6 +1,8 @@
 //! T194's acceptance tests (PLAN D112): the steps that think without main,
 //! and what happens in the conversation as an event.
 
+use haest_core::{AssistantMessage, Usage};
+
 use super::*;
 
 /// A rule run by hand, of these steps.
@@ -249,4 +251,107 @@ async fn a_rule_hears_a_tool_that_failed_and_an_agent_s_end() {
     assert!(heard.contains("exit 3"), "its input: {heard}");
     assert!(heard.contains("subagent.end"), "{heard}");
     rt.shut_down().await;
+}
+
+/// `answer`, which cost $1.
+fn dear(mut answer: AssistantMessage) -> AssistantMessage {
+    answer.usage = Usage::default().with_cost_usd(1.0);
+    answer
+}
+
+/// A tool a mod hides is gone for the steps that stand for it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_a_mod_hides_is_no_step_s_either() {
+    let dir = tempfile::tempdir().unwrap();
+    let mods = dir.path().join(".config/haest/mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    let source = "export default (haest) => ['Agent', 'Code'].forEach(t => haest.disableTool(t))";
+    std::fs::write(mods.join("hides.js"), source).unwrap();
+    let s = Settings {
+        mods: true,
+        ..with_agents(dir.path())
+    };
+    let code = json!([{ "uses": "code", "with": { "code": "return 1;" } }]);
+    let agent = json!([{ "uses": "agent", "with": { "prompt": "Look." } }]);
+    for steps in [code, agent] {
+        let (mut rt, model, _) = made(s.clone(), by_hand(steps), &["Done."]).await;
+        typed(&mut rt, "/automations run x").await;
+        let log = logged(&mut rt, "x", "run 1 ended").await;
+        assert!(log.contains("tool now"), "{log}");
+        assert_eq!(model.requests().len(), 2, "no agent was asked");
+        rt.shut_down().await;
+    }
+}
+
+/// A step that is cut off has cost what it cost.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_step_cut_off_counts_what_it_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let with = json!({ "prompt": "Go.", "permissions": "write", "max-daily-usd": 0.5 });
+    let mut rule = by_hand(json!([{ "uses": "agent", "with": with }]));
+    rule["concurrency"] = json!({ "group": "x", "cancel-in-progress": true });
+    let (mut rt, model, _) = made(with_agents(dir.path()), rule, &[]).await;
+    let command = json!({ "command": "touch began; sleep 20", "description": "x" });
+    model.push(dear(tool_answer(&[("w", "Bash", command)])));
+    typed(&mut rt, "/automations run x").await;
+    soon("the agent works", || {
+        dir.path().join("began").exists().then_some(())
+    })
+    .await;
+    // The second takes the first's place; the third finds what that cost.
+    for run in ["run 2 ended", "run 3 ended"] {
+        typed(&mut rt, "/automations run x").await;
+        logged(&mut rt, "x", run).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let log = logged(&mut rt, "x", "run 3 ended: failure").await;
+    assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+    rt.shut_down().await;
+}
+
+/// A rule of agents that end, whose step starts one: by a program, or by an
+/// agent that starts another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_does_not_hear_the_agents_its_agents_and_programs_start() {
+    let look = json!({ "description": "look", "prompt": "Look.", "run_in_background": false });
+    let code = format!("await tools.Agent({look});");
+    let program = json!({ "uses": "code", "with": { "code": code, "max-daily-usd": 0.5 } });
+    let agent = json!({ "uses": "agent", "with": { "prompt": "Go.", "permissions": "write" } });
+    let ends = [text_answer("Looked."), text_answer("Done.")];
+    for (step, answers) in [
+        (program, vec![dear(ends[0].clone())]),
+        (
+            agent,
+            [
+                vec![tool_answer(&[("a", "Agent", look.clone())])],
+                ends.to_vec(),
+            ]
+            .concat(),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let rule = json!({
+            "name": "x",
+            "on": { "workflow_dispatch": {}, "session": { "types": ["subagent.end"] } },
+            "steps": [step],
+        });
+        let s = Settings {
+            code_tools: vec!["Agent".into()],
+            ..with_agents(dir.path())
+        };
+        let (mut rt, model, told) = made(s, rule, &[]).await;
+        assert!(told.contains("is armed"), "{told}");
+        answers.into_iter().for_each(|answer| model.push(answer));
+        typed(&mut rt, "/automations run x").await;
+        logged(&mut rt, "x", "run 1 ended: success").await;
+        let log = logged(&mut rt, "x", "its own run caused this").await;
+        assert!(!log.contains("run 2"), "{log}");
+        if log.contains("code") {
+            // What the program's agent cost counts as the program's.
+            typed(&mut rt, "/automations run x").await;
+            let log = logged(&mut rt, "x", "run 2 ended: failure").await;
+            assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+        }
+        rt.shut_down().await;
+    }
 }

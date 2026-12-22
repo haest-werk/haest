@@ -26,6 +26,7 @@ const QUIET: Duration = Duration::from_millis(500);
 const LONGEST: Duration = Duration::from_secs(10);
 
 /// More places than this to look at: look everywhere.
+#[cfg(feature = "watch")]
 const MAX_HINTS: usize = 1000;
 
 /// Watch `files` until something is wrong.

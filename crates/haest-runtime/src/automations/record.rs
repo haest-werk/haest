@@ -3,11 +3,16 @@
 //! id, written as it stands before the steps it covers start, and once more
 //! when it is over. Loops are kept the same way (loops/record.rs).
 
+#[cfg(feature = "durable")]
+use std::collections::HashMap;
+
 use haest_automations::Saved;
 #[cfg(feature = "durable")]
 use haest_core::run::ToolRecord;
 use haest_core::run::{Recorder, RunKey, RunStoreRef};
 use serde::{Deserialize, Serialize};
+
+use super::program::Spent;
 
 /// The run key the rules' records are kept under: no turn's.
 const KEY: &str = "automations";
@@ -19,7 +24,11 @@ pub(super) struct Records(pub(super) RunStoreRef);
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Written<'a> {
-    Kept(&'a Saved),
+    Kept {
+        #[serde(flatten)]
+        rule: &'a Saved,
+        spent: Spent,
+    },
     Ended,
 }
 
@@ -30,13 +39,18 @@ enum Written<'a> {
     expect(dead_code, reason = "only a resume reads")
 )]
 enum Record {
-    Kept(Box<Saved>),
+    Kept {
+        #[serde(flatten)]
+        rule: Box<Saved>,
+        #[serde(default)]
+        spent: Spent,
+    },
     Ended,
 }
 
 impl Records {
-    pub(super) fn kept(&self, saved: &Saved) {
-        self.note(saved.name(), &Written::Kept(saved));
+    pub(super) fn kept(&self, rule: &Saved, spent: Spent) {
+        self.note(rule.name(), &Written::Kept { rule, spent });
     }
 
     pub(super) fn ended(&self, name: &str) {
@@ -56,6 +70,8 @@ impl Records {
 pub(super) struct Kept {
     /// Each rule not over, as its last record has it.
     pub(super) rules: Vec<Saved>,
+    /// What each of them cost.
+    pub(super) spent: HashMap<String, Spent>,
     /// How many rules' last records do not read.
     pub(super) unreadable: usize,
 }
@@ -70,7 +86,10 @@ pub(super) fn read(records: &[ToolRecord]) -> Kept {
     let mut kept = Kept::default();
     for record in last.into_values() {
         match record.read::<Record>() {
-            Ok(Record::Kept(saved)) => kept.rules.push(*saved),
+            Ok(Record::Kept { rule, spent }) => {
+                kept.spent.insert(rule.name().to_string(), spent);
+                kept.rules.push(*rule);
+            }
             Ok(Record::Ended) => {}
             Err(_) => kept.unreadable += 1,
         }

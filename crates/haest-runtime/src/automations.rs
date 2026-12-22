@@ -300,6 +300,7 @@ impl Automations {
                 names.join(", ")
             ));
         }
+        *program::locked(&self.runner.program().spent) = kept.spent;
         for (saved, error) in self.runner.restore(kept.rules, &self.host) {
             hooks.warn(&format!(
                 "Automation {} does not go on, this haest cannot run it: {error}",

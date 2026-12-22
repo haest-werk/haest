@@ -120,11 +120,13 @@ impl Letters {
     }
 
     /// `text` of `from`'s, about to go into the inbox.
+    #[cfg(any(feature = "session", test))]
     pub(super) fn post(&self, from: &str, text: &str) {
         self.put(from, text, None);
     }
 
     /// Whether a text of `from`'s waits for a turn to read it.
+    #[cfg(any(feature = "session", test))]
     pub(super) fn waits(&self, from: &str) -> bool {
         (self.lock().iter())
             .any(|kept| kept.from == from && matches!(kept.at, At::Waiting | At::Steered(..)))

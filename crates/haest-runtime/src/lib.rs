@@ -224,6 +224,10 @@ mod inputs;
 #[cfg(feature = "session")]
 mod inventory;
 mod job_events;
+#[cfg_attr(
+    not(any(feature = "durable", test)),
+    expect(dead_code, reason = "only a resume brings loops back")
+)]
 mod loops;
 mod main_input;
 mod mods;

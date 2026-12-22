@@ -39,11 +39,15 @@ use haest_core::{
 use haest_tools::Inbox;
 
 use self::record::Records;
+#[cfg(feature = "automations")]
 pub(crate) use self::{
-    command::{listed, loop_command},
+    command::listed,
+    text::{local_time, span},
+};
+pub(crate) use self::{
+    command::loop_command,
     cron_tools::{CronCreateTool, CronDeleteTool, CronListTool},
     skill::loop_skill,
-    text::{local_time, span},
     wakeup::ScheduleWakeupTool,
 };
 use crate::inbox::InboxSender;
@@ -515,14 +519,14 @@ impl LoopHub {
     /// model again; a one-shot one ends. A loop past its life runs this
     /// once more, and ends.
     pub(crate) fn fire_due(&self) {
-        for (id, text) in self.take_due() {
-            self.inbox.post(&letter_of(&id), text);
+        for text in self.take_due() {
+            self.inbox.submit(text);
         }
     }
 
     /// [`fire_due`](Self::fire_due)'s runs, as the model reads them, each
-    /// with its loop's id.
-    fn take_due(&self) -> Vec<(String, String)> {
+    /// its loop's to take back already.
+    fn take_due(&self) -> Vec<String> {
         let now = self.now();
         let mut s = held(&self.state);
         let mut runs = Vec::new();
@@ -558,7 +562,9 @@ impl LoopHub {
                 return true;
             }
             t.runs = t.runs.saturating_add(1);
-            runs.push((t.id.clone(), text::run(t, now, last)));
+            let run = text::run(t, now, last);
+            self.inbox.sign(&letter_of(&t.id), &run);
+            runs.push(run);
             if last {
                 self.ended(t);
             } else {

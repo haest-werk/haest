@@ -94,3 +94,31 @@ async fn a_cleared_conversation_s_rules_are_over() {
     );
     rt.shut_down().await;
 }
+
+/// What a rule cost today counts after a resume too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_knows_what_a_rule_cost_today() {
+    let dir = tempfile::tempdir().unwrap();
+    let with = json!({ "prompt": "Look.", "max-daily-usd": 0.5 });
+    let rule = json!({
+        "name": "dear",
+        "on": "workflow_dispatch",
+        "steps": [{ "uses": "prompt", "with": with }],
+    });
+    let (mut rt, model, _) = made(durable(dir.path()), rule, &[]).await;
+    let mut answer = text_answer("Looked.");
+    answer.usage = haest_core::Usage::default().with_cost_usd(1.0);
+    model.push(answer);
+    typed(&mut rt, "/automations run dear").await;
+    woken(&mut rt, &model).await;
+    logged(&mut rt, "dear", "run 1 ended: success").await;
+    let id = rt.session_id();
+    rt.shut_down().await;
+    drop(rt);
+
+    let (mut rt, _) = resumed(durable(dir.path()), id, false).await;
+    typed(&mut rt, "/automations run dear").await;
+    let log = logged(&mut rt, "dear", "run 2 ended").await;
+    assert!(log.contains("as much as `max-daily-usd` lets it"), "{log}");
+    rt.shut_down().await;
+}

@@ -117,7 +117,9 @@ impl AgentEnds {
             return;
         };
         match event {
-            SubagentEvent::Started { name, .. } => runner.program().agent_began(id, name),
+            SubagentEvent::Started { name, parent, .. } => {
+                runner.program().agent_began(id, name, parent);
+            }
             SubagentEvent::Stopped { ok, .. } => {
                 if let Some((name, chain)) = runner.program().agent_ended(id) {
                     let data = [("agent".into(), name.into()), ("ok".into(), (*ok).into())];
