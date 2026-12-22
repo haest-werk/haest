@@ -253,3 +253,46 @@ fn the_humans_message_after_a_hold_holds_their_text_alone() {
         );
     }
 }
+
+/// Its sender hears what the turn that read a text cost, and nothing of a
+/// turn that did not.
+#[cfg(feature = "automations")]
+#[tokio::test]
+async fn a_followed_text_is_answered_by_the_turn_that_read_it() {
+    let letters = Letters::default();
+    let letter = letters.follow("x", "look");
+    letters.turn_over(1.0);
+    letters.read("[haest: a note]\n\nlook\n\n[haest: a file]");
+    letters.turn_over(2.0);
+    assert_eq!(letter.read().await, Some(2.0));
+
+    // Left unread twice, no turn has it again.
+    let letter = letters.follow("x", "look");
+    let input = TurnInput::from("look");
+    letters.unread(&input);
+    let mut answer = Box::pin(letter.read());
+    let soon = std::time::Duration::from_millis(5);
+    assert!(tokio::time::timeout(soon, &mut answer).await.is_err());
+    letters.unread(&input);
+    assert_eq!(answer.await, None);
+}
+
+/// Dropped or taken back, a text goes wherever it waits: once, and no other.
+#[cfg(feature = "automations")]
+#[test]
+fn a_text_taken_back_is_wanted_no_more() {
+    let (letters, control) = (Letters::default(), control());
+    let (old, other) = (letters.follow("x", "one"), letters.follow("y", "two"));
+    drop(old);
+    assert!(letters.wanted("two"));
+    assert!(!letters.wanted("one"));
+    assert!(letters.wanted("one"), "a later one that says the same");
+
+    letters.steered("two", &control, control.steer("two"));
+    letters.take_back("x");
+    assert_eq!(control.queued(), 1);
+    letters.take_back("y");
+    assert_eq!(control.queued(), 0);
+    drop(other);
+    assert!(letters.wanted("two"), "nothing is left of it");
+}

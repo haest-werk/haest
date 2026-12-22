@@ -36,7 +36,7 @@ terminal's question apart from an approval (Fixes, below).
   `automations`) and a resume goes on with it. See docs/automations.md.
   New API: `Ui::automations` with `AutomationState`, `check_automation`;
   haest-settings: `Settings::automations`; haest-mods: `Mods::before` is
-  public.
+  public; haest-tools: `AgentTurnGate::retain` lets go of held messages.
 - Wire: a frame `automations` (`{"type":"automations","all":[...]}`), every
   automation each time one of them changes. haest-wire:
   `Outbound::Automations`, `AutomationInfo`.

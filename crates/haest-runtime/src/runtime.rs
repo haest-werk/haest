@@ -371,6 +371,7 @@ impl<U> Runtime<U> {
             automations.turn_over();
         }
         if end.input_unread {
+            inbox.letters().unread(input.input());
             inbox.give_back(input);
         } else if let Some(loops) = loops {
             // Every main turn passes here, an answer or not: a loop's run

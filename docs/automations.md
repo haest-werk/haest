@@ -116,7 +116,8 @@ steps:
   - run: jq -r .event.line >> all.txt
 ```
 
-The first step has it by name, the second as JSON on standard input.
+The first step has it by name, the second as JSON on standard input. So never
+write a bare `bash` or `python3` there: it would run its input.
 
 `${{ }}` stands only for a whole value of `env` or `with`. It is refused
 inside a command, so nothing an event says can become part of one, and for
@@ -179,7 +180,7 @@ unless `max-chain` lets it.
   see it with its directory, its `env` and its shell, since those decide what
   it does. It runs later without asking. Changing any of them asks again.
 - **No Bash, no commands.** With Bash switched off (`/disable-tool Bash`), a
-  rule's commands fail until it is on again.
+  rule starts no command until it is on again. One that runs already goes on.
 - **The model's turns.** A `prompt` wakes the model between turns, never in
   the middle of one. Its turn counts against
   [`max_agent_turns`](settings.md#max_agent_turns) and the conversation's

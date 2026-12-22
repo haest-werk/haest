@@ -35,7 +35,7 @@ fn run(command: &Command) -> Option<String> {
 }
 
 /// `command` of a rule ([`Rule::commands`](haest_automations::Rule::commands))
-/// as it is approved: [`line`] without the input, everything in it that
+/// as it is approved: [`line()`] without the input, everything in it that
 /// decides what runs. One with no `env`, directory or shell is what the rule
 /// says and nothing more, so the patterns of a hook and an allow-list fit it.
 pub(super) fn judged(command: &Command) -> String {

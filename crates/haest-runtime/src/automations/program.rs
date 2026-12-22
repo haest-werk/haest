@@ -93,6 +93,7 @@ impl Glue {
         self.parts.jobs.is_some()
     }
 
+    #[cfg(feature = "durable")]
     pub(super) fn hooks(&self) -> &RuntimeHooks {
         &self.parts.hooks
     }
@@ -165,9 +166,9 @@ impl Glue {
     /// takes its prompt back.
     async fn prompt(&self, step: &StepRun) -> Result<(), String> {
         let most = most_usd(&step.with)?;
-        let gone = || "the conversation ended".to_string();
+        let gone = || "no turn of the conversation read it".to_string();
         let mut turn = self.turn.subscribe();
-        (turn.wait_for(Option::is_none).await).map_err(|_| gone())?;
+        (turn.wait_for(Option::is_none).await.ok()).ok_or_else(gone)?;
         if let Some(why) = self.parts.ledger.exhausted() {
             return Err(why);
         }

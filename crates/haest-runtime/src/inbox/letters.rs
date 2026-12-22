@@ -4,8 +4,12 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use haest_core::{AgentControl, SteerId};
+use haest_core::{AgentControl, SteerId, TurnInput};
 use tokio::sync::oneshot;
+
+/// How often a turn may leave one unread: a session runs such input a second
+/// time, never a third.
+const MAX_UNREAD: u8 = 2;
 
 /// The followed texts no turn is done with, oldest first: shared by the
 /// inbox's two ends and the turn that runs.
@@ -16,6 +20,8 @@ struct Kept {
     from: String,
     text: String,
     at: At,
+    /// How many turns that had it ended without reading it.
+    unread: u8,
     /// What the turn that read it cost.
     read: oneshot::Sender<f64>,
 }
@@ -52,10 +58,10 @@ impl Letters {
     }
 
     /// Where in `all` the oldest unread one is that `message` carries. haest
-    /// may have put a line of its own ahead of it.
+    /// may have put a line of its own ahead of it, or a note on a file after.
     fn find(all: &[Kept], message: &str) -> Option<usize> {
         all.iter()
-            .position(|kept| !matches!(kept.at, At::Read) && message.ends_with(&kept.text))
+            .position(|kept| !matches!(kept.at, At::Read) && message.contains(&kept.text))
     }
 
     /// Whether a turn is still to have `message`: false, once, for one its
@@ -71,6 +77,20 @@ impl Letters {
         let mut all = self.lock();
         if let Some(at) = Self::find(&all, message) {
             all[at].at = At::Steered(control.clone(), id);
+        }
+    }
+
+    /// The turn that had `input` ended without reading it. One left unread
+    /// too often is let go of: nobody will run it again.
+    pub(crate) fn unread(&self, input: &TurnInput) {
+        let mut all = self.lock();
+        for part in input.parts() {
+            if let Some(at) = Self::find(&all, part.text()) {
+                all[at].unread += 1;
+                if all[at].unread >= MAX_UNREAD {
+                    all.remove(at);
+                }
+            }
         }
     }
 
@@ -97,6 +117,7 @@ impl Letters {
             from: from.to_string(),
             text: text.to_string(),
             at: At::Waiting,
+            unread: 0,
             read,
         });
         Letter {
@@ -133,7 +154,7 @@ pub(crate) struct Letter {
 #[cfg(feature = "automations")]
 impl Letter {
     /// Wait for the end of the turn that reads it: what that cost, in USD.
-    /// None when it was taken back.
+    /// None when it was taken back, or no turn will read it.
     pub(crate) async fn read(mut self) -> Option<f64> {
         (&mut self.cost).await.ok()
     }
