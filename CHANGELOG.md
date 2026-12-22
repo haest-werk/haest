@@ -27,14 +27,17 @@ terminal's question apart from an approval (Fixes, below).
   such turn. haest-tools: `AgentTurnGate::set_cap`, the cap from the next turn
   on.
 - haest-runtime: `/budget agent <usd>` caps what each subagent started from
-  then on may spend; `off` lifts it. haest-tools: `SubagentParent::subagent_usd`,
-  a defaulted method, is that live cap.
+  then on may spend; `off` lifts it. Above 0 it is a ceiling, also under
+  `subagent_budgets = main`. A subagent started under a temporary one goes by
+  the cap in force once that ends. haest-tools: `SubagentParent::subagent_usd`,
+  a defaulted method, is that live cap (`HumanUsd`: `usd`, `temporary`).
 - haest-runtime: `/budget` has a second name, `/spend`, and sets the caps on
   each turn too: `turn <usd>` and `steps <n>`, for this run, several in one
   line (`/spend 40 turn 5 for 2h`). `for <N>m`, `for <N>h` or `today` changes
   any of them for a while, `off [30m|2h|today]` (an hour by default) lifts the
   conversation's and each turn's spending caps, and `on` ends either early. A
-  change for a while replaces the one before it. `/budget` (or `status`) shows
+  change for a while lasts 7 days at most, ends if the clock is set back to
+  before it, and replaces the one before it. `/budget` (or `status`) shows
   every cap in force and when a temporary one ends.
 - haest-core: `Ledger::set_temporary_caps(caps, until_ms)`, conversation caps
   that end by themselves at a moment of the wall clock, and
