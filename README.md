@@ -176,6 +176,7 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | `/changes`, `/apply` | List the sandbox's edits, write them to your real files |
 | `/disable-tool [name]` | Refuse every call of a tool until `/enable-tool`, subagents included, kept across `/clear` and resume; the model still sees the tool, so the prompt cache holds. No name: list the refused ones |
 | `/enable-tool <name>` | Take back a `/disable-tool` |
+| `/automations [show\|log\|pause\|resume\|run\|rerun\|stop <name>]` | EXPERIMENTAL: list the conversation's automations and loops, or look after one ([docs/automations.md](https://github.com/haest-werk/haest/blob/main/docs/automations.md)) |
 | `/plan [topic]` | Plan without changing anything: tools that are not read-only are refused until `/plan off` |
 | `/<skill> [args]` | Run a skill |
 | `/expand` | Show the full output of the last tool call that was cut short |
@@ -272,6 +273,8 @@ lists them all). These are the CLI's own flags and commands:
 | `haest models` | The models haest knows, with their windows and prices |
 | `haest sessions [--here]` | Saved sessions, newest first; `--here`: only this directory's |
 | `haest settings` | Every setting: its value and where it came from (takes every setting flag) |
+| `haest automations check <file>` | EXPERIMENTAL: read an automation and say every mistake in it, by line |
+| `haest automations list`, `test`, `approve`, `install`, ... | EXPERIMENTAL: rules that run with no haest open ([docs/permanent-automations.md](https://github.com/haest-werk/haest/blob/main/docs/permanent-automations.md)) |
 | `haest attach [id]` | Open a background session in this terminal |
 | `haest acp` | Serve an editor over the Agent Client Protocol on stdin and stdout |
 | `haest ctl list [--json]` | The haests running here with a control socket |
@@ -385,6 +388,8 @@ The rest is in `docs/`:
 | [docs/settings.md](https://github.com/haest-werk/haest/blob/main/docs/settings.md) | every setting: what it does, what it takes, its default, where it may be set, and an example in all three spellings; the built-in profiles. Written from the registry, so it is always the code's |
 | [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md) | the variables haest reads (`HAEST_*`, `HOME`, the XDG dirs, provider keys), what a process haest starts gets (`env_passthrough`), passing a variable on purpose (`-E`, `[env]`), `${NAME}` in config files, recipes |
 | [docs/extending.md](https://github.com/haest-werk/haest/blob/main/docs/extending.md) | every way to change the agent while it runs: the host's `AgentHooks`, mods and their events, hooks bound per event in a `HookSet`, tools that change (`LiveTools`), compaction from a hook (an auto-compact mod file and its Rust twin), the prompt cache policy, mod files and their reloading, hooks in another process (`ShellHook`, `HttpHook`); which form to use |
+| [docs/automations.md](https://github.com/haest-werk/haest/blob/main/docs/automations.md) | EXPERIMENTAL: rules that wait for something and then run steps: every trigger, condition and step with an example, how to turn them on, and how to use them in a program of yours |
+| [docs/permanent-automations.md](https://github.com/haest-werk/haest/blob/main/docs/permanent-automations.md) | EXPERIMENTAL: the same as files you approve, run by the system with no haest open |
 | [docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md) | the rare edge cases haest deliberately doesn't handle, by area, and how your files stay safe in them |
 | [docs/examples/](https://github.com/haest-werk/haest/tree/main/docs/examples/) | every runnable example, one line each, and the files: a whole `config.toml`, a project's `.haest/config.toml`, `.mcp.json`, `providers.json`, `HAEST_*` exports, a Claude Code hook script, a mod file; each run or loaded by a test |
 
@@ -556,12 +561,30 @@ mode resume (`haest -p --resume`) runs none of them. Details in
 
 With the `automations` setting on (EXPERIMENTAL; the `claude` and `full`
 profiles), the model can also arm rules that wait for something, check a
-condition, and only then run commands, tell you or start a turn: "tell me when
-CI goes red". A rule is written as a GitHub Actions workflow is, and
-`/automations` lists them. Details in
-[docs/automations.md](docs/automations.md). A rule can also be a file that you
-approve and one small process runs, with no haest open: `haest automations
-install`, and [docs/permanent-automations.md](docs/permanent-automations.md).
+condition, and only then run commands, tell you or start a turn. Ask for "tell
+me when CI on PR 412 goes red" and it writes this, in GitHub Actions' syntax:
+
+```yaml
+name: red-ci
+on:
+  poll:
+    run: gh pr checks 412 --json name,bucket
+    every: 1m
+if: event.json.exists(c, c.bucket == 'fail')
+steps:
+  - uses: prompt
+    with:
+      prompt: CI is red on PR 412. Read the failing job and fix it.
+```
+
+Waiting costs no model call. Rules also wake on files, a log's lines, a
+process, a socket, the clock or another rule, and `/automations` lists them:
+[docs/automations.md](https://github.com/haest-werk/haest/blob/main/docs/automations.md).
+A rule can also be a file that you approve and the system runs with no haest
+open (`haest automations install`):
+[docs/permanent-automations.md](https://github.com/haest-werk/haest/blob/main/docs/permanent-automations.md).
+The engine is a crate you can use without haest:
+[haest-automations](https://github.com/haest-werk/haest/blob/main/crates/haest-automations/README.md).
 
 Background jobs (`run_in_background` on Bash, or a Bash call still running
 after `bash_yield`; Monitor streams a command's lines, TaskStop stops either)
@@ -619,6 +642,7 @@ a turn that ends right after it waits on you, and is not nudged.
 | `haest-runtime` | a whole conversation built from what a host hands it, behind its `Ui`; what the CLI is made of |
 | `haest-prompt` | opt-in: the system prompt as the host's Jinja template, rendered by MiniJinja the way Hugging Face chat templates are; it sees haest's built sections, the model's catalog row (`family`, `tier`, `generation`), the tools and the host's own values |
 | `haest-durable` | EXPERIMENTAL, opt-in: durable turns kept in the conversation's own session file (`SessionRunStore`, `DurableSession`), so a turn a kill, a crash or a deploy stopped part way goes on where it stopped when the session is resumed; the Wait tool (`WaitTool`), whose turn waits for a time or an event and goes on after a restart too, and `TimerWaker`, the in-process waker. haest-runtime's `durable` feature and setting, the CLI's `--durable` |
+| `haest-automations` | EXPERIMENTAL: automations as files in GitHub Actions' syntax: triggers, CEL conditions, steps, and the engine that runs them. On no other haest crate, so a program with no agent in it can use it ([README](https://github.com/haest-werk/haest/blob/main/crates/haest-automations/README.md)); a version of its own, not on crates.io yet |
 | `haest-wire` | the wire format another program reads and drives a conversation with: the envelope around its events (`v`, `sid`, `seq`, `ts`, `path`), the requests a peer sends, a replay ring with gaps, an NDJSON codec; serde only |
 | `haest-session` | a conversation another program watches and drives while it runs: the session driver (one turn at a time, input mid-turn steered in, the rest queued through the turn gate), its handle (`Backend`), a numbered stream every subscriber reads with catch-up and one `gap` when it falls behind, approval asks answered over it |
 | `haest-transport` | the session served to another program: one connection's rules (`hello`, a reply per request, the stream as asked for, the access check) over any line source and sink, and `Peer`, the asking side; `Stdio` for a parent process (feature `stdio`), `UnixSocket` for programs on this machine (feature `unix`), `Broker` to dial out to a broker (feature `broker`) |
@@ -661,6 +685,7 @@ each part a module of its name (`haest::workspace` is always the workspace crate
 | `transport-broker` | `haest::transport::Broker` (the conversation dials out to a broker over a WebSocket; pulls a WebSocket client on rustls) | no |
 | `prompt` | `haest::prompt` (the system prompt as the host's Jinja template); with `runtime`, `RuntimeInputs::with_prompt_template` renders it before every model call | no |
 | `durable` | EXPERIMENTAL: `haest::durable` (durable turns in the session file); with `runtime`, the `durable` setting makes every turn of main one. Off unless a host turns it on, then off unless the setting is | no |
+| `automations` | EXPERIMENTAL: `haest::automations` (rules, the engine and its runner); with `runtime`, the `automations` setting gives a conversation its tools and `/automations`. Off unless a host turns it on, then off unless the setting is | no |
 | `acp` | `haest::acp` (haest as an Agent Client Protocol agent: `AcpAgent` serves an editor over stdin and stdout); turns on `runtime` and `session`. The protocol's crate turns on serde_json's `preserve_order` for the whole build: every `serde_json::Map`, yours too, keeps keys in insertion order, not sorted | no |
 
 ```toml

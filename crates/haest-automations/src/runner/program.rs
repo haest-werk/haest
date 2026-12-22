@@ -82,7 +82,8 @@ pub trait Program: Send + Sync + 'static {
         let _ = (rule, why);
     }
 
-    /// Something happened to a rule.
+    /// Something happened to a rule. The same thing again right after is not
+    /// said again: [`Runner::log`](crate::Runner::log) counts it.
     fn record(&self, entry: &Entry) {
         let _ = entry;
     }

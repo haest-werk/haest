@@ -169,6 +169,12 @@ name = "broker"
 required-features = ["transport-broker"]
 test = true
 
+# A rule the model arms, which wakes it while nobody types, against a scripted model.
+[[example]]
+name = "automations"
+required-features = ["runtime", "automations"]
+test = true
+
 # Wind-down (`wind_down_at`) with a host's subagents, against a scripted model.
 [[example]]
 name = "wind_down"
@@ -222,6 +228,8 @@ haest-http = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 futures = { workspace = true }
 serde = { workspace = true }
+# The automations example's directory.
+tempfile = "3"
 # The broker example's broker end.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
 

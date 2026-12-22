@@ -37,6 +37,25 @@ The syntax is GitHub Actions' wherever the thing is the same. A rule is one
 job on this machine, so `steps` sit at the top and there is no `jobs` or
 `runs-on`.
 
+## Turn them on
+
+```sh
+haest --profile claude          # on in `claude` and `full`
+haest --tools all -w real --automations
+```
+
+or `automations = true` in `~/.config/haest/config.toml`. The `haest` command is
+always built with them. Until a release has them, build it from the repository
+(Rust 1.95 or newer):
+
+```sh
+cargo install --git https://github.com/haest-werk/haest haest-cli
+cargo install --path crates/haest-cli      # the same from a checkout
+```
+
+A program that embeds haest, or wants the rules without it, picks
+[a cargo feature](#in-a-program-of-yours).
+
 ## Which tool for what
 
 | You want | Use |
@@ -341,6 +360,65 @@ A rule with a `prompt`, an `agent` or a `judge` runs 12 times an hour at most, a
 `max-per-hour` changes it. A rule does not fire on what its own run caused,
 unless `max-chain` lets it.
 
+## Three to start from
+
+A nightly run that needs no model unless it fails:
+
+```yaml
+name: nightly
+on:
+  schedule: { cron: '0 3 * * *' }
+steps:
+  - run: cargo test --workspace
+    timeout-minutes: 30
+  - if: failure()
+    uses: prompt
+    with:
+      prompt: The nightly tests failed. Find the commit that broke them. Change nothing.
+```
+
+A deploy you start by hand (`/automations run deploy env=staging`), with two
+checks side by side before it:
+
+```yaml
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      env: { type: choice, options: [staging, production], default: staging }
+env:
+  TARGET: ${{ inputs.env }}
+steps:
+  - parallel:
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace -- -D warnings
+  - run: ./deploy.sh "$TARGET"
+    timeout-minutes: 20
+  - uses: dispatch
+    with:
+      event-type: deployed
+      client-payload: { env: "${{ inputs.env }}" }
+```
+
+And one that hears it, waits for the new version to answer, and tells you
+if it does not:
+
+```yaml
+name: smoke
+on:
+  repository_dispatch: { types: [deployed] }
+env:
+  TARGET: ${{ event.client_payload.env }}
+steps:
+  - id: health
+    run: curl -fsS --retry 10 --retry-all-errors "https://$TARGET.example.com/health"
+    continue-on-error: true
+  - if: steps.health.outcome == 'success'
+    uses: exit
+  - uses: notify
+    with: { text: The new version does not answer }
+```
+
 ## Rules and limits
 
 - **Approved once.** Every command a rule names is approved when the rule is
@@ -374,5 +452,43 @@ unless `max-chain` lets it.
 - `secrets` are for permanent rules: a conversation's shell shows a command's
   environment to `ps`.
 
-The engine is a crate of its own, `haest-automations`, with no other haest
-crate under it: a program of yours can run the same rules with its own steps.
+## In a program of yours
+
+| You want | You take |
+| --- | --- |
+| the rules without haest, with steps of your own | the crate `haest-automations`, feature `runner` (and `watch`, to hear of files at once) |
+| the rules beside your own agent on haest's parts | `haest`, feature `automations`: the same crate as `haest::automations` |
+| a haest conversation that has them | `haest`, features `runtime` and `automations`, and the setting |
+
+`haest-automations` has no other haest crate under it. Its
+[README](../crates/haest-automations/README.md) starts there, and
+[run_file.rs](../crates/haest-automations/examples/run_file.rs) is a whole
+program that runs a rule file.
+
+For a conversation, the feature builds them in and the setting turns them on.
+Without the feature the setting is said and ignored:
+
+```toml
+[dependencies]
+haest = { git = "https://github.com/haest-werk/haest", features = ["runtime", "automations"] }
+```
+
+```rust
+let settings = Settings {
+    automations: true,
+    tools: BuiltinTools { bash: true, ..BuiltinTools::NONE },
+    workspace: WorkspaceMode::Real,
+    ..Settings::bare("/work", "/home/me")
+};
+```
+
+A rule's prompt arrives as a job's end does: `Runtime::inbox_mut().wait()`, then
+`next_agent_turn()`. `Ui::automations` hears of every change.
+[automations.rs](../crates/haest/examples/automations.rs) is all of it:
+
+```sh
+cargo run -p haest --example automations --features runtime,automations
+```
+
+The crates on crates.io are 0.11 and have none of this yet, which is why both
+name the repository.

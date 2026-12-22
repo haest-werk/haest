@@ -30,6 +30,10 @@ terminal's question apart from an approval (Fixes, below).
   (`Runner::rerun`), `secrets` are asked of a command when a step needs one and
   never kept, `max-daily-usd` caps what a rule's steps spend, and `Store` keeps
   each rule and its log on disk.
+- Two examples: `run_file` (haest-automations), a program with no haest in it
+  that runs a rule file, and `automations` (haest), a host whose model arms a
+  rule that wakes it. docs/automations.md says how to turn automations on,
+  build them in, and use the crate alone.
 - haest-cli (EXPERIMENTAL): permanent automations, which need no conversation.
   A rule is a file, `<config_dir>/automations/<name>.yml`; `haest automations
   approve` shows it and asks at the terminal, and only the text approved ever

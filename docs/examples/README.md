@@ -21,6 +21,8 @@ From a checkout: `cargo run -p haest --example <name>`, with the features in the
 | [stdio](../../crates/haest/examples/stdio.rs) | a parent process driving a conversation over a pipe pair, the way `haest --stdio` is driven | `transport-stdio` |
 | [control_socket](../../crates/haest/examples/control_socket.rs) | a conversation on a Unix socket, found, followed and driven the way `haest ctl` does | `transport-unix` |
 | [broker](../../crates/haest/examples/broker.rs) | a conversation that dials out to a broker: `hello` with its token, the ack, the stream | `transport-broker` |
+| [automations](../../crates/haest/examples/automations.rs) | a host with automations: the model arms a rule, which wakes it while nobody types | `runtime,automations` |
+| [run_file](../../crates/haest-automations/examples/run_file.rs) | the automations engine with no haest around it: a program that runs a rule file, with a step of its own (`cargo run -p haest-automations --example run_file --features runner`) | (haest-automations) |
 | [issues](../../crates/haest-issues/examples/issues.rs) | issue-tracker tools on an agent planning work on a board of card files (`cargo run -p haest-issues --example issues`) | (haest-issues) |
 
 [plug_in.rs](../../crates/haest/tests/plug_in.rs) is the host that takes haest's own pieces

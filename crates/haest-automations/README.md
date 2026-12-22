@@ -6,6 +6,23 @@ Automations as files: when something happens, if a condition holds, run some
 steps. The syntax is GitHub Actions', key for key wherever the thing is the
 same. It depends on no other haest crate and knows nothing of language models.
 
+[docs/automations.md](https://github.com/haest-werk/haest/blob/main/docs/automations.md)
+has every trigger and step with examples. Its `prompt`, `agent`, `judge`, `code`
+and `notify` steps and its `session` trigger are haest's own, and `on.job` needs
+your `Program::follow`; the rest is here.
+
+## Use it in your program
+
+It is not on crates.io yet, so take it from the repository:
+
+```toml
+[dependencies]
+haest-automations = { git = "https://github.com/haest-werk/haest", features = ["runner"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+A rule is a file:
+
 ```yaml
 name: disk-full
 on:
@@ -27,9 +44,9 @@ steps:
 `runner` feature does the rest:
 
 ```rust,no_run
-use haest_automations::{Host, Program, Rule, Runner, Saved, StepEnd, StepKind, StepRun};
+use haest_automations::{Host, Program, Rule, Runner, Saved, StepEnd, StepKind, StepRun, Store};
 
-struct Bot;
+struct Bot(Store);
 
 impl Program for Bot {
     async fn step(&self, step: StepRun) -> StepEnd {
@@ -40,22 +57,33 @@ impl Program for Bot {
         StepEnd::ok(Default::default())
     }
 
-    // Keep it, and after a restart hand it to `Runner::restore`.
+    // Where each rule stands, so a restart goes on from there.
     fn save(&self, saved: &Saved) {
-        let _ = std::fs::write(
-            format!("state/{}.json", saved.name()),
-            serde_json::to_vec(saved).unwrap_or_default(),
-        );
+        if let Err(e) = self.0.save(saved) {
+            eprintln!("{} is not kept: {e}", saved.name());
+        }
     }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = Host::new().step("slack", StepKind::new().needs("text"));
-    let runner = Runner::new(Bot);
-    runner.add(Rule::from_yaml(&std::fs::read_to_string("disk-full.yml")?, &host)?);
+    let rule = Rule::from_yaml(&std::fs::read_to_string("disk-full.yml")?, &host)?;
+    let store = Store::open("state")?;
+    let kept = store.load()?.rules;
+    let runner = Runner::new(Bot(store));
+    // Every rule that was kept goes on, and this one as its file is now.
+    runner.restore(kept, [rule], &host);
     std::future::pending().await
 }
+```
+
+[examples/run_file.rs](https://github.com/haest-werk/haest/blob/main/crates/haest-automations/examples/run_file.rs)
+is that as a whole program, with the log printed and a clean stop. From a
+checkout, on a rule of yours (its own step is `uses: say`, with a `text`):
+
+```sh
+cargo run -p haest-automations --example run_file --features watch -- my-rule.yml
 ```
 
 Commands run as processes of their own, get the event as JSON on their
@@ -63,7 +91,9 @@ standard input, and hand on what they print (`outputs.stdout`,
 `outputs.json`). A program with a sandbox runs them its own way
 (`Program::run`).
 
-Without the feature there is the engine alone: no clock, no threads, no disk.
+## The engine alone
+
+Without the `runner` feature there is the engine alone: no clock, no threads, no disk.
 You say what time it is, and do what it asks:
 
 ```rust
