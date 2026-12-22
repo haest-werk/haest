@@ -2,41 +2,49 @@
 
 use std::{
     fmt,
-    sync::Weak,
+    future::Future,
+    io,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use async_trait::async_trait;
 use serde_json::{Map, Value};
 
-use super::Inner;
-use crate::{Answer, Entry, Notice, Over, Saved, Script, SourceId, StepEnd};
+use crate::{Answer, Entry, Notice, Over, Saved, Script, StepEnd};
 
 /// The program around the rules. Only [`step`](Self::step) is its own to
 /// write; the rest has a default that runs commands as processes and keeps
 /// nothing.
 ///
-/// A future is dropped when its work is no longer wanted (a step cancelled,
-/// a rule removed), so what it holds must stop with it. The methods that are
-/// not `async` are called one at a time and in order, with the rules locked:
-/// they must be quick, and must not call the [`Runner`](super::Runner).
-#[async_trait]
+/// Write the first three as `async fn`. Such a future is dropped when its
+/// work is no longer wanted (a step cancelled, a rule removed), so what it
+/// holds must stop with it; one that panics has failed. The other methods
+/// are called one at a time and in order, with the rules locked: they must
+/// be quick, and must not call the [`Runner`](super::Runner).
+///
+/// A program that holds its own `Runner` keeps it from ever stopping: a step
+/// has [`StepRun::dispatch`].
 pub trait Program: Send + Sync + 'static {
     /// Do a step of one of the program's own kinds.
-    async fn step(&self, step: StepRun) -> StepEnd;
+    fn step(&self, step: StepRun) -> impl Future<Output = StepEnd> + Send;
 
     /// Run a command to its end. With `lines`, what it prints is an event a
-    /// line and need not be kept. An `Err` says why it could not run.
-    async fn run(&self, command: Command, lines: Option<Lines>) -> Result<Answer, String> {
-        super::run_process(command, lines).await
+    /// line and need not be kept. A poll's is dropped after 2 minutes, a
+    /// step's after its `timeout-minutes`.
+    fn run(
+        &self,
+        command: Command,
+        lines: Option<Lines>,
+    ) -> impl Future<Output = io::Result<Answer>> + Send {
+        super::run_process(command, lines)
     }
 
     /// Follow a job the program runs already, by the `id` a rule names,
-    /// until it ends: its exit code. `None`: there is no such job, or it was
-    /// killed.
-    async fn follow(&self, job: &str, lines: Lines) -> Option<i32> {
-        let _ = (job, lines);
-        None
+    /// until it ends: its exit code. An error when there is no such job, or
+    /// it was killed.
+    fn follow(&self, job: String, lines: Lines) -> impl Future<Output = io::Result<i32>> + Send {
+        let _ = lines;
+        async move { Err(io::Error::other(format!("there is no job `{job}`"))) }
     }
 
     /// The time, in ms since the epoch.
@@ -77,12 +85,23 @@ pub struct Command {
     pub script: Script,
     /// What to add to its environment.
     pub env: Vec<(String, String)>,
-    /// What to write to its standard input, as JSON; nothing when `None`.
+    /// What to write to its standard input, as one line of JSON; nothing
+    /// when `None`.
     pub input: Option<Value>,
 }
 
+impl Command {
+    /// One with nothing added to its environment, and no input.
+    pub fn new(script: Script) -> Self {
+        Self {
+            script,
+            ..Self::default()
+        }
+    }
+}
+
 /// A step of a program's own kind, to do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct StepRun {
     /// The rule.
@@ -95,40 +114,63 @@ pub struct StepRun {
     pub with: Map<String, Value>,
     /// What it may read: `event`, `steps`, `inputs`, `item`.
     pub input: Value,
-    /// The rules whose runs led here, this one last. What the step causes
-    /// carries it on ([`Runner::dispatch`](super::Runner::dispatch)).
-    pub chain: Vec<String>,
+    pub(super) send: Sends,
+}
+
+/// Where a step's own events go.
+pub(super) type Sends = Arc<dyn Fn(String, Value) + Send + Sync>;
+
+impl StepRun {
+    /// One no runner asked for, to try a [`Program::step`] with. What it
+    /// [dispatches](Self::dispatch) goes nowhere.
+    pub fn new(kind: impl Into<String>, with: Map<String, Value>) -> Self {
+        Self {
+            rule: String::new(),
+            run: 1,
+            kind: kind.into(),
+            with,
+            input: Value::Null,
+            send: Arc::new(|_, _| {}),
+        }
+    }
+
+    /// Send the rules an event that this step caused. The rules whose runs
+    /// led to it are known, so `max-chain` holds.
+    pub fn dispatch(&self, kind: impl Into<String>, payload: Value) {
+        (self.send)(kind.into(), payload);
+    }
+}
+
+impl fmt::Debug for StepRun {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StepRun")
+            .field("rule", &self.rule)
+            .field("run", &self.run)
+            .field("kind", &self.kind)
+            .field("with", &self.with)
+            .field("input", &self.input)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where the lines of a command that is listened to go.
 #[derive(Clone)]
-pub struct Lines {
-    pub(super) runner: Weak<dyn Hears>,
-    pub(super) source: SourceId,
-}
+pub struct Lines(Arc<dyn Fn(&str) + Send + Sync>);
 
 impl Lines {
+    /// Lines that go to `hear`.
+    pub fn new(hear: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(hear))
+    }
+
     /// It printed `line`.
     pub fn line(&self, line: &str) {
-        if let Some(runner) = self.runner.upgrade() {
-            runner.heard(&self.source, line);
-        }
+        (self.0)(line);
     }
 }
 
 impl fmt::Debug for Lines {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Lines").field(&self.source).finish()
-    }
-}
-
-/// A runner of any program, as [`Lines`] knows it.
-pub(super) trait Hears: Send + Sync {
-    fn heard(&self, source: &SourceId, line: &str);
-}
-
-impl<P: Program> Hears for Inner<P> {
-    fn heard(&self, source: &SourceId, line: &str) {
-        self.with(|engine, now| engine.heard(now, source, line));
+        f.debug_struct("Lines").finish_non_exhaustive()
     }
 }

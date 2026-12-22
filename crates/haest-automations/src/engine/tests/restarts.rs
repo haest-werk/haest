@@ -204,7 +204,7 @@ fn a_command_that_is_done_stays_done() {
     let yaml = "name: x\non:\n  command: { run: c }\n  repository_dispatch:\nsteps:\n  - run: a\n";
     let mut world = World::new(&[yaml]);
     let source = world.listening[0].clone();
-    let effects = world.engine.ended(world.now, &source, Some(0));
+    let effects = world.engine.ended(world.now, &source, Ok(0));
     world.take(effects);
     world.crash();
     assert!(world.listening.is_empty());

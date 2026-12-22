@@ -1339,7 +1339,6 @@ dependencies = [
 name = "haest-automations"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "cel",
  "chrono",
  "chrono-tz",

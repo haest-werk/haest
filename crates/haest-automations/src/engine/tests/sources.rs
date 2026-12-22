@@ -71,7 +71,7 @@ fn a_command_that_fails_is_started_again_and_one_that_is_done_is_not() {
     let mut world = World::new(&[LINES]);
     for _ in 0..3 {
         let source = world.listening.pop().unwrap();
-        let effects = world.engine.ended(world.now, &source, Some(1));
+        let effects = world.engine.ended(world.now, &source, Ok(1));
         world.take(effects);
         world.pass(999);
         assert!(
@@ -85,7 +85,7 @@ fn a_command_that_fails_is_started_again_and_one_that_is_done_is_not() {
     }
     assert!(matches!(world.notices[..], [Notice::SourceFails { .. }]));
     let source = world.listening.pop().unwrap();
-    let effects = world.engine.ended(world.now, &source, Some(0));
+    let effects = world.engine.ended(world.now, &source, Ok(0));
     world.take(effects);
     assert_eq!(world.over, [("x".to_string(), Over::NothingLeft)]);
 }
@@ -97,7 +97,7 @@ fn a_jobs_end_is_an_event_when_the_rule_asks() {
     world.line("a line it did not ask for");
     assert!(world.log("x").is_empty());
     let source = world.listening.pop().unwrap();
-    let effects = world.engine.ended(world.now, &source, Some(101));
+    let effects = world.engine.ended(world.now, &source, Ok(101));
     world.take(effects);
     assert_eq!(world.going(), ["a"]);
 }

@@ -31,7 +31,6 @@ use haest_automations::{Host, Program, Rule, Runner, Saved, StepEnd, StepKind, S
 
 struct Bot;
 
-#[async_trait::async_trait]
 impl Program for Bot {
     async fn step(&self, step: StepRun) -> StepEnd {
         match step.kind.as_str() {

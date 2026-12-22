@@ -28,7 +28,7 @@ rules = [
     "serde_json/float_roundtrip",
 ]
 # The engine run on tokio: timers, commands as processes, the program's steps.
-runner = ["rules", "dep:async-trait", "dep:rustix", "dep:tokio"]
+runner = ["rules", "dep:rustix", "dep:tokio"]
 
 [dependencies]
 # Local wall-clock time and its daylight-saving changes.
@@ -43,7 +43,6 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 # The conditions (src/condition.rs), without the default `ext_encoders`.
 cel = { version = "0.16.1", default-features = false, features = ["chrono", "json", "regex"], optional = true }
-async-trait = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"], optional = true }
 
 [target.'cfg(unix)'.dependencies]

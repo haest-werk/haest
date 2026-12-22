@@ -1,5 +1,7 @@
 //! The runner with real processes.
 
+mod trouble;
+
 use std::time::Instant;
 
 use super::*;
@@ -14,7 +16,6 @@ struct Told {
 
 struct Notes(Arc<Told>);
 
-#[async_trait::async_trait]
 impl Program for Notes {
     async fn step(&self, step: StepRun) -> StepEnd {
         let text = step.with.get("text").cloned().unwrap_or_default();
@@ -25,9 +26,9 @@ impl Program for Notes {
         StepEnd::ok(Map::new())
     }
 
-    async fn follow(&self, job: &str, lines: Lines) -> Option<i32> {
+    async fn follow(&self, job: String, lines: Lines) -> io::Result<i32> {
         lines.line(&format!("from {job}"));
-        Some(0)
+        Ok(0)
     }
 
     fn save(&self, saved: &Saved) {
@@ -87,7 +88,7 @@ on: repository_dispatch
 steps:
   - id: a
     run: |
-      read -r all
+      read -r all || exit 1
       echo "{\"who\": \"$NAME\", \"all\": $all}"
     env: { NAME: '${{ event.client_payload }}' }
   - uses: say
@@ -229,7 +230,7 @@ async fn what_was_saved_goes_on_in_another_runner() {
     assert!(matches!(lost[..], [(_, RuleError::Problems(_))]));
 }
 
-async fn command(run: &str) -> Result<Answer, String> {
+async fn command(run: &str) -> io::Result<Answer> {
     let mut command = Command::default();
     command.script.run = run.into();
     run_process(command, None).await
@@ -240,14 +241,13 @@ async fn a_process_says_how_it_ended() {
     let answer = command("echo out; echo err >&2; exit 3").await.unwrap();
     assert_eq!(answer, Answer::new(3, "out\n", "err\n"));
     assert_eq!(command("kill -9 $$").await.unwrap().exit_code, 137);
-    let much = command("head -c 5000000 /dev/zero").await.unwrap();
-    assert_eq!(much.stdout.len(), 2 * 1024 * 1024);
     let mut nowhere = Command::default();
     nowhere.script.shell = Some("/no/such/shell".into());
     assert!(
         run_process(nowhere, None)
             .await
             .unwrap_err()
+            .to_string()
             .contains("did not start")
     );
 }

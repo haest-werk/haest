@@ -30,22 +30,26 @@ impl Engine {
     }
 
     /// A command or a job that was [listened to](Effect::Listen) is over. A
-    /// command that failed is started again after a pause; `exit_code` is
-    /// None when it could not start or was killed.
-    pub fn ended(&mut self, now: u64, source: &SourceId, exit_code: Option<i32>) -> Vec<Effect> {
+    /// command that failed is started again after a pause. `end` is its exit
+    /// code, or why it has none.
+    pub fn ended(&mut self, now: u64, source: &SourceId, end: Result<i32, String>) -> Vec<Effect> {
         if let Some(armed) = source.owner(&mut self.rules) {
             let at = source.trigger;
             armed.live[at].free();
             if armed.hears(at).is_some_and(|heard| heard.end) {
                 let mut event = armed.event(now, at, Vec::new());
                 event.data.insert("type".into(), "end".into());
-                event.data.insert("exit_code".into(), exit_code.into());
+                event
+                    .data
+                    .insert("exit_code".into(), end.as_ref().ok().copied().into());
                 armed.hear(now, &self.data, event, &mut self.out);
             }
             let again = matches!(armed.rule.on.triggers[at], Trigger::Command { .. });
-            if again && exit_code != Some(0) {
-                let code = exit_code.map_or("no exit code".into(), |c| format!("exit code {c}"));
-                let error = format!("the command ended with {code}");
+            if again && end != Ok(0) {
+                let error = end.map_or_else(
+                    |why| why,
+                    |code| format!("the command ended with exit code {code}"),
+                );
                 armed.source_failed(now, at, error, &mut self.out);
                 let pause = backoff(500, armed.live[at].failures, 5 * MINUTE);
                 armed.live[at].next = Some(now.saturating_add(pause));
@@ -157,15 +161,12 @@ impl Armed {
     /// when the rule is resumed.
     pub(super) fn unlisten(&mut self, out: &mut Out) {
         for (at, live) in self.live.iter_mut().enumerate().filter(|(_, l)| l.busy) {
-            let trigger = &self.rule.on.triggers[at];
-            if matches!(trigger, Trigger::Command { .. } | Trigger::Job { .. }) {
-                let source = SourceId {
-                    rule: self.rule.name.clone(),
-                    trigger: at,
-                    token: live.token,
-                };
-                out.then.push(Effect::Unlisten { source });
-            }
+            let source = SourceId {
+                rule: self.rule.name.clone(),
+                trigger: at,
+                token: live.token,
+            };
+            out.then.push(Effect::Unlisten { source });
             live.free();
         }
     }

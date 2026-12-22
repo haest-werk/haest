@@ -271,7 +271,6 @@ impl Engine {
             told: false,
             token,
         };
-        armed.dirty = true;
         let step = StepRef {
             rule: name.to_string(),
             run: id,

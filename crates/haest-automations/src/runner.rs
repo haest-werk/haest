@@ -5,9 +5,12 @@ mod process;
 mod program;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
+    convert::Infallible,
     fmt,
     future::Future,
+    io,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{Arc, Mutex, MutexGuard, Weak},
     time::Duration,
 };
@@ -15,7 +18,11 @@ use std::{
 pub use process::run_process;
 pub use program::{Command, Lines, Program, StepRun};
 use serde_json::{Map, Value, json};
-use tokio::{runtime::Handle, sync::Notify, task::AbortHandle};
+use tokio::{
+    runtime::Handle,
+    sync::Notify,
+    task::{AbortHandle, JoinError},
+};
 
 use crate::{
     Answer, Effect, Engine, Host, Logged, Rule, RuleError, RunError, Saved, SourceId, Status,
@@ -26,8 +33,7 @@ use crate::{
 /// stopped the timer too.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 
-/// How long a poll's command may take, at most and at least: as long as its
-/// answer is no older than the poll after it.
+/// How long a poll's command may take.
 const POLL_TIME: Duration = Duration::from_secs(120);
 
 /// Runs rules: a cheap `Clone`, whose clones are the one runner. Everything
@@ -36,12 +42,10 @@ const POLL_TIME: Duration = Duration::from_secs(120);
 /// # Examples
 ///
 /// ```
-/// use async_trait::async_trait;
 /// use haest_automations::{Host, Program, Rule, Runner, StepEnd, StepKind, StepRun};
 ///
 /// struct Printer;
 ///
-/// #[async_trait]
 /// impl Program for Printer {
 ///     async fn step(&self, step: StepRun) -> StepEnd {
 ///         println!("{}: {}", step.rule, step.with["text"]);
@@ -98,7 +102,6 @@ struct Inner<P> {
     /// The next deadline is another one.
     changed: Arc<Notify>,
     tokio: Handle,
-    this: Weak<Self>,
 }
 
 /// What a task does.
@@ -109,9 +112,11 @@ enum Task {
 }
 
 /// Nothing that can panic runs under these locks but the engine and the
-/// program's own notes: a poisoned one is a bug in those.
+/// program's clock: a poisoned one is a bug in those.
 fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().expect("a rule or the program's note panicked")
+    mutex
+        .lock()
+        .expect("the engine or the program's clock panicked")
 }
 
 impl<P: Program> Runner<P> {
@@ -119,16 +124,17 @@ impl<P: Program> Runner<P> {
     ///
     /// # Panics
     ///
-    /// Outside a tokio runtime.
+    /// Outside a tokio runtime, or in one without its timer.
     pub fn new(program: P) -> Self {
+        // Said here, not by a task nobody waits for.
+        drop(tokio::time::sleep(Duration::ZERO));
         let changed = Arc::new(Notify::new());
-        let inner = Arc::new_cyclic(|this| Inner {
+        let inner = Arc::new(Inner {
             program,
             engine: Mutex::new(Engine::new()),
             tasks: Mutex::new(Some(HashMap::new())),
             changed: changed.clone(),
             tokio: Handle::current(),
-            this: this.clone(),
         });
         inner
             .tokio
@@ -136,7 +142,7 @@ impl<P: Program> Runner<P> {
         Self(Arc::new(Owner(inner)))
     }
 
-    fn inner(&self) -> &Inner<P> {
+    fn inner(&self) -> &Arc<Inner<P>> {
         &self.0.0
     }
 
@@ -173,8 +179,11 @@ impl<P: Program> Runner<P> {
 
     /// Take a rule away and stop its runs; whether there was one.
     pub fn remove(&self, name: &str) -> bool {
-        let there = self.status(name).is_some();
-        self.inner().with(|engine, now| engine.remove(now, name));
+        let mut there = false;
+        self.inner().with(|engine, now| {
+            there = engine.status(name).is_some();
+            engine.remove(now, name)
+        });
         there
     }
 
@@ -237,11 +246,13 @@ async fn keep_time<P: Program>(runner: Weak<Inner<P>>, changed: Arc<Notify>) {
             if held(&runner.tasks).is_none() {
                 return;
             }
-            runner.with(|engine, now| engine.tick(now));
-            let due = held(&runner.engine).next_deadline();
-            let now = runner.program.now();
-            due.map_or(MAX_SLEEP, |due| {
-                Duration::from_millis(due.saturating_sub(now)).min(MAX_SLEEP)
+            // A note of the program's that panics does not stop the clock.
+            let tick = || runner.with(|engine, now| engine.tick(now));
+            let _ = catch_unwind(AssertUnwindSafe(tick));
+            let engine = held(&runner.engine);
+            engine.next_deadline().map_or(MAX_SLEEP, |due| {
+                let wait = due.saturating_sub(runner.program.now());
+                Duration::from_millis(wait).min(MAX_SLEEP)
             })
         };
         tokio::select! {
@@ -252,164 +263,183 @@ async fn keep_time<P: Program>(runner: Weak<Inner<P>>, changed: Arc<Notify>) {
 }
 
 impl<P: Program> Inner<P> {
-    fn with(&self, call: impl FnOnce(&mut Engine, u64) -> Vec<Effect>) {
-        let done: Result<(), std::convert::Infallible> =
-            self.try_with(|engine, now| Ok(call(engine, now)));
-        let Ok(()) = done;
+    fn with(self: &Arc<Self>, call: impl FnOnce(&mut Engine, u64) -> Vec<Effect>) {
+        let Ok(()) = self.try_with(|engine, now| Ok::<_, Infallible>(call(engine, now)));
     }
 
     /// Call the engine and do what it asks, all of it under the lock: what
     /// is saved is saved in the order it happened.
     fn try_with<E>(
-        &self,
+        self: &Arc<Self>,
         call: impl FnOnce(&mut Engine, u64) -> Result<Vec<Effect>, E>,
     ) -> Result<(), E> {
         let mut engine = held(&self.engine);
-        let now = self.program.now();
         // Nobody is there to do what it says.
         if held(&self.tasks).is_none() {
             return Ok(());
         }
         let before = engine.next_deadline();
-        let mut effects = VecDeque::from(call(&mut engine, now)?);
-        while let Some(effect) = effects.pop_front() {
-            if let Effect::Cancel { step } = &effect {
-                // The task may be ending: then this end is the one too many.
-                self.stop(&Task::Step(step.clone()));
-                let end = StepEnd::failed("it was stopped", Map::new());
-                effects.extend(engine.step_ended(now, step, end));
-            } else {
-                self.carry_out(effect);
-            }
+        let mut panicked = None;
+        for effect in call(&mut engine, self.program.now())? {
+            // The program's notes run here: one that panics takes neither
+            // the other effects nor the engine with it.
+            let did = catch_unwind(AssertUnwindSafe(|| self.carry_out(effect)));
+            panicked = panicked.or(did.err());
         }
         if engine.next_deadline() != before {
             self.changed.notify_one();
         }
-        Ok(())
+        drop(engine);
+        panicked.map_or(Ok(()), |panic| resume_unwind(panic))
     }
 
-    fn carry_out(&self, effect: Effect) {
+    fn carry_out(self: &Arc<Self>, effect: Effect) {
+        let runner = self.clone();
         match effect {
             Effect::Record(entry) => self.program.record(&entry),
             Effect::Save(saved) => self.program.save(&saved),
             Effect::Tell { rule, notice } => self.program.tell(&rule, &notice),
             Effect::Over { rule, why } => self.program.over(&rule, why),
             Effect::Unlisten { source } => self.stop(&Task::Source(source)),
+            Effect::Cancel { step } => self.stop(&Task::Step(step)),
             Effect::Poll { source, command } => {
-                self.start(Task::Source(source.clone()), move |runner| async move {
-                    let command = Command {
-                        script: command,
-                        ..Command::default()
-                    };
-                    let answer = tokio::time::timeout(POLL_TIME, runner.program.run(command, None));
-                    let answer = answer.await.unwrap_or_else(|_| {
-                        Err(format!("it took longer than {} s", POLL_TIME.as_secs()))
-                    });
-                    runner.finish(&Task::Source(source.clone()), |engine, now| {
-                        engine.polled(now, &source, answer)
-                    });
-                });
+                let work = async move {
+                    let answer = runner.program.run(Command::new(command), None);
+                    (tokio::time::timeout(POLL_TIME, answer).await)
+                        .unwrap_or_else(|_| {
+                            let most = POLL_TIME.as_secs();
+                            Err(io::Error::other(format!("it took longer than {most} s")))
+                        })
+                        .map_err(|e| e.to_string())
+                };
+                self.start(
+                    Task::Source(source.clone()),
+                    work,
+                    move |engine, now, end| engine.polled(now, &source, end.flatten()),
+                );
             }
             Effect::Listen { source, command } => {
                 let lines = self.lines(&source);
-                self.start(Task::Source(source.clone()), move |runner| async move {
-                    let command = Command {
-                        script: command,
-                        ..Command::default()
-                    };
-                    let end = runner.program.run(command, Some(lines)).await;
-                    let code = end.ok().map(|answer| answer.exit_code);
-                    runner.finish(&Task::Source(source.clone()), |engine, now| {
-                        engine.ended(now, &source, code)
-                    });
-                });
+                let work = async move {
+                    let end = runner.program.run(Command::new(command), Some(lines));
+                    end.await.map(|answer| answer.exit_code)
+                };
+                self.listen(source, work);
             }
             Effect::Follow { source, job } => {
                 let lines = self.lines(&source);
-                self.start(Task::Source(source.clone()), move |runner| async move {
-                    let code = runner.program.follow(&job, lines).await;
-                    runner.finish(&Task::Source(source.clone()), |engine, now| {
-                        engine.ended(now, &source, code)
-                    });
-                });
+                self.listen(
+                    source,
+                    async move { runner.program.follow(job, lines).await },
+                );
             }
             Effect::Start {
                 step,
                 work,
                 input,
                 chain,
-            } => self.start(Task::Step(step.clone()), move |runner| async move {
-                let end = match work {
-                    Work::Run { script, env } => {
-                        let command = Command {
-                            script,
-                            env,
-                            input: Some(input),
-                        };
-                        end_of(runner.program.run(command, None).await)
-                    }
-                    Work::Uses { kind, with } => {
-                        let run = StepRun {
-                            rule: step.rule().to_string(),
-                            run: step.run(),
-                            kind,
-                            with,
-                            input,
-                            chain,
-                        };
-                        runner.program.step(run).await
+            } => {
+                let (rule, run) = (step.rule().to_string(), step.run());
+                let this = Arc::downgrade(self);
+                let work = async move {
+                    match work {
+                        Work::Run { script, env } => {
+                            let mut command = Command::new(script);
+                            (command.env, command.input) = (env, Some(input));
+                            end_of(runner.program.run(command, None).await)
+                        }
+                        Work::Uses { kind, with } => {
+                            let send = move |kind: String, payload| {
+                                if let Some(this) = this.upgrade() {
+                                    let chain = chain.clone();
+                                    this.with(|e, now| e.dispatch(now, kind, payload, chain));
+                                }
+                            };
+                            let step = StepRun {
+                                rule,
+                                run,
+                                kind,
+                                with,
+                                input,
+                                send: Arc::new(send),
+                            };
+                            runner.program.step(step).await
+                        }
                     }
                 };
-                runner.finish(&Task::Step(step.clone()), |engine, now| {
+                self.start(Task::Step(step.clone()), work, move |engine, now, end| {
+                    let end = end.unwrap_or_else(|why| StepEnd::failed(why, Map::new()));
                     engine.step_ended(now, &step, end)
                 });
-            }),
-            Effect::Cancel { .. } => {}
+            }
         }
     }
 
-    /// Do `work` on a task of its own, known as `task` until it is done.
-    fn start<F: Future<Output = ()> + Send + 'static>(
-        &self,
-        task: Task,
-        work: impl FnOnce(Arc<Self>) -> F,
+    fn listen(
+        self: &Arc<Self>,
+        source: SourceId,
+        work: impl Future<Output = io::Result<i32>> + Send + 'static,
     ) {
-        let Some(this) = self.this.upgrade() else {
-            return;
-        };
-        // Held while it is spawned, so a task that is done at once finds
-        // itself here to remove.
-        if let Some(tasks) = held(&self.tasks).as_mut() {
-            let running = self.tokio.spawn(work(this));
-            tasks.insert(task, running.abort_handle());
-        }
+        let work = async { work.await.map_err(|e| e.to_string()) };
+        self.start(
+            Task::Source(source.clone()),
+            work,
+            move |engine, now, end| engine.ended(now, &source, end.flatten()),
+        );
     }
 
-    fn finish(&self, task: &Task, tell: impl FnOnce(&mut Engine, u64) -> Vec<Effect>) {
-        held(&self.tasks).as_mut().map(|tasks| tasks.remove(task));
-        self.with(tell);
+    /// Do `work` on a task of its own, known as `task` until it is done, and
+    /// `tell` the engine what it came to: an `Err` when it panicked or was
+    /// stopped, and then it is gone by the time the engine hears of it.
+    fn start<D: Send + 'static>(
+        self: &Arc<Self>,
+        task: Task,
+        work: impl Future<Output = D> + Send + 'static,
+        tell: impl FnOnce(&mut Engine, u64, Result<D, String>) -> Vec<Effect> + Send + 'static,
+    ) {
+        if let Some(tasks) = held(&self.tasks).as_mut() {
+            let work = self.tokio.spawn(work);
+            tasks.insert(task.clone(), work.abort_handle());
+            let this = self.clone();
+            self.tokio.spawn(async move {
+                let end = work.await.map_err(why_none);
+                held(&this.tasks).as_mut().map(|tasks| tasks.remove(&task));
+                this.with(|engine, now| tell(engine, now, end));
+            });
+        }
     }
 
     fn stop(&self, task: &Task) {
-        let running = (held(&self.tasks).as_mut()).and_then(|tasks| tasks.remove(task));
-        if let Some(running) = running {
+        if let Some(running) = held(&self.tasks).as_ref().and_then(|t| t.get(task)) {
             running.abort();
         }
     }
 
-    fn lines(&self, source: &SourceId) -> Lines {
-        Lines {
-            runner: self.this.clone(),
-            source: source.clone(),
-        }
+    fn lines(self: &Arc<Self>, source: &SourceId) -> Lines {
+        let (this, source) = (Arc::downgrade(self), source.clone());
+        Lines::new(move |line| {
+            if let Some(this) = this.upgrade() {
+                this.with(|engine, now| engine.heard(now, &source, line));
+            }
+        })
     }
 }
 
+/// Why a task came to nothing.
+fn why_none(end: JoinError) -> String {
+    let Ok(panic) = end.try_into_panic() else {
+        return "it was stopped".into();
+    };
+    let said = (panic.downcast_ref::<&str>().map(ToString::to_string))
+        .or_else(|| panic.downcast_ref::<String>().cloned());
+    said.map_or("it panicked".into(), |said| format!("it panicked: {said}"))
+}
+
 /// A command's end as a step's.
-fn end_of(answer: Result<Answer, String>) -> StepEnd {
+fn end_of(answer: io::Result<Answer>) -> StepEnd {
     let answer = match answer {
         Ok(answer) => answer,
-        Err(error) => return StepEnd::failed(error, Map::new()),
+        Err(error) => return StepEnd::failed(error.to_string(), Map::new()),
     };
     let json: Value = serde_json::from_str(answer.stdout.trim()).unwrap_or_default();
     let outputs = [

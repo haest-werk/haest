@@ -1,6 +1,11 @@
 //! A command as a process of this machine.
 
-use std::{io, process::Stdio, time::Duration};
+use std::{
+    io,
+    process::Stdio,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    time::Duration,
+};
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -10,22 +15,25 @@ use tokio::{
 use super::{Command, Lines};
 use crate::Answer;
 
-/// The most of a command's output that is kept, in bytes: past it, only the
-/// end is read on.
-const MAX_OUTPUT: u64 = 2 * 1024 * 1024;
+/// The most of a command's output that is kept, in bytes: its end.
+const MAX_OUTPUT: usize = 2 * 1024 * 1024;
 
-/// How long after its end a command's output is read on: something it left
-/// behind may hold it open for ever.
+/// How long what a command left behind may still print after its end. Then
+/// it is killed, and output nothing more comes from is given up.
 const LEFT_OPEN: Duration = Duration::from_secs(1);
 
-/// Run `command` as a process, in `sh` unless it names a shell. It leads a
-/// process group of its own. What it leaves behind there is killed at its
-/// end, and all of it when the future is dropped.
+/// Run `command` as a process, in `sh` unless it names a shell. It is killed
+/// when the future is dropped. Of each of its two outputs the last 2 MiB are
+/// kept; with `lines`, its standard output goes there instead, a longer line
+/// in pieces.
+///
+/// On unix it leads a process group of its own, and what it leaves behind
+/// there is killed too: a second after its end at the latest.
 ///
 /// # Errors
 ///
 /// It could not start, or what it printed could not be read.
-pub async fn run_process(command: Command, lines: Option<Lines>) -> Result<Answer, String> {
+pub async fn run_process(command: Command, lines: Option<Lines>) -> io::Result<Answer> {
     let shell = command.script.shell.as_deref().unwrap_or("sh");
     let mut process = Process::new(shell);
     process
@@ -41,22 +49,24 @@ pub async fn run_process(command: Command, lines: Option<Lines>) -> Result<Answe
     if let Some(dir) = &command.script.working_directory {
         process.current_dir(dir);
     }
-    let mut child = (process.spawn()).map_err(|e| format!("`{shell}` did not start: {e}"))?;
+    let mut child = (process.spawn())
+        .map_err(|e| io::Error::new(e.kind(), format!("`{shell}` did not start: {e}")))?;
     let mut group = Group::of(&child);
     let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (Some(mut stdin), Some(stdout), Some(stderr)) = pipes else {
-        return Err("it has no pipes".into());
+        return Err(io::Error::other("it has no pipes"));
     };
     let write = async move {
         if let Some(input) = command.input {
             // A command that does not read it closes it: no failure.
-            let _ = stdin.write_all(input.to_string().as_bytes()).await;
+            let _ = stdin.write_all(format!("{input}\n").as_bytes()).await;
         }
     };
     let (mut printed, mut errors) = (Vec::new(), Vec::new());
+    let heard = AtomicUsize::new(0);
     let print = async {
         match &lines {
-            Some(lines) => each_line(stdout, lines).await,
+            Some(lines) => each_line(stdout, lines, &heard).await,
             None => keep(stdout, &mut printed).await,
         }
     };
@@ -66,23 +76,31 @@ pub async fn run_process(command: Command, lines: Option<Lines>) -> Result<Answe
     };
     let status = {
         let mut read = std::pin::pin!(read);
-        let could_not = |e: io::Error| format!("what it printed could not be read: {e}");
         tokio::select! {
             read = &mut read => {
-                read.map_err(could_not)?;
+                read?;
                 child.wait().await
             }
             status = child.wait() => {
-                match tokio::time::timeout(LEFT_OPEN, read).await {
-                    Ok(read) => read.map_err(could_not)?,
-                    Err(_) => group.kill(),
+                let mut before = usize::MAX;
+                loop {
+                    if let Ok(read) = tokio::time::timeout(LEFT_OPEN, &mut read).await {
+                        break read?;
+                    }
+                    group.kill();
+                    // Something that left the group too may hold it open.
+                    let now = heard.load(Relaxed);
+                    if now == before {
+                        break;
+                    }
+                    before = now;
                 }
                 status
             }
         }
     };
-    group.0 = None;
-    let status = status.map_err(|e| e.to_string())?;
+    group.kill();
+    let status = status?;
     // A shell's own way to say that a signal ended a command.
     #[cfg(unix)]
     let signal = std::os::unix::process::ExitStatusExt::signal(&status);
@@ -93,21 +111,32 @@ pub async fn run_process(command: Command, lines: Option<Lines>) -> Result<Answe
     Ok(Answer::new(code, text(printed), text(errors)))
 }
 
-/// Read all of `from`, and keep its first [`MAX_OUTPUT`] bytes.
+/// Read all of `from`, and keep its last [`MAX_OUTPUT`] bytes.
 async fn keep(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) -> io::Result<()> {
-    (&mut from).take(MAX_OUTPUT).read_to_end(kept).await?;
-    // Read on, or the command waits for ever to print the rest.
-    tokio::io::copy(&mut from, &mut tokio::io::sink()).await?;
-    Ok(())
+    loop {
+        let more = from.read_buf(kept).await? > 0;
+        let over = kept.len().saturating_sub(MAX_OUTPUT);
+        if over > if more { MAX_OUTPUT } else { 0 } {
+            kept.drain(..over);
+        }
+        if !more {
+            return Ok(());
+        }
+    }
 }
 
-async fn each_line(from: impl AsyncRead + Unpin, lines: &Lines) -> io::Result<()> {
+/// Hand on the lines of `from`, and count them in `heard`.
+async fn each_line(
+    from: impl AsyncRead + Unpin,
+    lines: &Lines,
+    heard: &AtomicUsize,
+) -> io::Result<()> {
     let (mut from, mut line) = (BufReader::new(from), Vec::new());
     loop {
         line.clear();
         // One that never ends is cut, not collected.
         if (&mut from)
-            .take(MAX_OUTPUT)
+            .take(MAX_OUTPUT as u64)
             .read_until(b'\n', &mut line)
             .await?
             == 0
@@ -119,6 +148,7 @@ async fn each_line(from: impl AsyncRead + Unpin, lines: &Lines) -> io::Result<()
         if !text.trim().is_empty() {
             lines.line(text);
         }
+        heard.fetch_add(1, Relaxed);
         // A command that prints without end leaves room for others.
         tokio::task::yield_now().await;
     }

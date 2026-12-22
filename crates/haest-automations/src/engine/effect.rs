@@ -22,7 +22,8 @@ pub enum Effect {
     Save(Saved),
     /// Run this command and hand its answer to
     /// [`polled`](super::Engine::polled). Every one is owed an answer, a
-    /// failure too: the next poll waits for it.
+    /// failure too, until an [`Unlisten`](Effect::Unlisten): the next poll
+    /// waits for it.
     #[non_exhaustive]
     Poll {
         /// Who asks.
@@ -48,7 +49,8 @@ pub enum Effect {
         /// The job, by the program's own name for it.
         job: String,
     },
-    /// Nobody listens to this source any more: stop its command.
+    /// Nobody listens to this source any more, or waits for its answer: stop
+    /// its command.
     #[non_exhaustive]
     Unlisten {
         /// The source.
