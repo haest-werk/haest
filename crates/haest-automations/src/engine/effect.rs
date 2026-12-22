@@ -101,7 +101,7 @@ pub enum Effect {
     #[non_exhaustive]
     Over {
         /// The rule, as it was.
-        rule: Box<Rule>,
+        rule: Rule,
         /// Why.
         why: Over,
     },

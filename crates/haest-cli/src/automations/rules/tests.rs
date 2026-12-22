@@ -42,9 +42,9 @@ fn an_edit_asks_again_and_what_is_over_does_not_start_anew() {
     write(&file, &one).unwrap();
     assert_eq!(now().standing(), Standing::Approved, "it is back");
 
-    at.end(&rule("a", &two).unwrap()).unwrap();
+    assert!(!at.end(&rule("a", &two).unwrap()).unwrap());
     assert_eq!(now().standing(), Standing::Approved, "another one is over");
-    at.end(&rule("a", &one).unwrap()).unwrap();
+    assert!(at.end(&rule("a", &one).unwrap()).unwrap());
     assert_eq!((now().standing(), now().runs()), (Standing::Ended, None));
     write(&file, &three).unwrap();
     assert_eq!(now().standing(), Standing::New);
@@ -53,7 +53,7 @@ fn an_edit_asks_again_and_what_is_over_does_not_start_anew() {
     at.revoke("a").unwrap();
     at.revoke("a").unwrap();
     assert_eq!(now().standing(), Standing::New);
-    at.end(&rule("a", &three).unwrap()).unwrap();
+    assert!(at.end(&rule("a", &three).unwrap()).unwrap());
 }
 
 /// Nor does it hide the rest, or take its own approval away.

@@ -115,7 +115,8 @@ pub async fn run_process(command: Command, lines: Option<Lines>) -> io::Result<A
 }
 
 /// Read all of `from`, and keep the whole lines in its last [`MAX_OUTPUT`]
-/// bytes: half of one could be half of a secret, which nothing finds.
+/// bytes: half of one could be half of a secret, which nothing finds. Of a
+/// line longer than that its end is kept.
 async fn keep(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) -> io::Result<()> {
     let mut cut = false;
     loop {
@@ -127,7 +128,10 @@ async fn keep(mut from: impl AsyncRead + Unpin, kept: &mut Vec<u8>) -> io::Resul
         }
         if !more {
             let first = kept.iter().position(|byte| cut && *byte == b'\n');
-            kept.drain(..first.map_or(0, |end| end + 1));
+            let rest = first.map_or(0, |end| end + 1);
+            if rest < kept.len() {
+                kept.drain(..rest);
+            }
             return Ok(());
         }
     }

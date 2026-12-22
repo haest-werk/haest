@@ -270,7 +270,8 @@ impl Engine {
     ///
     /// `rules` are [added](Self::add) before anything starts: the rules as
     /// they are to be by now. What waited for an older version is done by
-    /// the new one, and one that was not saved begins.
+    /// the new one, a run of it that was cut off is not gone on with, and a
+    /// rule that was not saved begins.
     ///
     /// Beside what to do, these are the ones that do not load any more, each
     /// with why: `host` has lost something it uses.
@@ -301,6 +302,9 @@ impl Engine {
             }
         }
         for rule in rules {
+            if back.contains(&rule.name) {
+                self.give_up(now, &rule);
+            }
             back.extend(self.put(now, rule));
         }
         for name in back {
@@ -311,6 +315,21 @@ impl Engine {
             }
         }
         (self.finish(now), lost)
+    }
+
+    /// End the runs of the version before `new`.
+    fn give_up(&mut self, now: u64, new: &Rule) {
+        let old = self.rules.get_mut(&new.name);
+        let Some(armed) = old.filter(|armed| *armed.rule != *new) else {
+            return;
+        };
+        for run in std::mem::take(&mut armed.state.running) {
+            let what = What::Ran {
+                run: run.id,
+                conclusion: Outcome::Cancelled,
+            };
+            armed.note(now, &mut self.out, what);
+        }
     }
 
     fn insert(&mut self, now: u64, rule: Rule, state: State) {
@@ -484,7 +503,7 @@ impl Engine {
         for (name, why) in over {
             if let Some(mut armed) = self.rules.remove(&name) {
                 armed.unlisten(&mut self.out);
-                let rule = Box::new(Arc::unwrap_or_clone(armed.rule));
+                let rule = Arc::unwrap_or_clone(armed.rule);
                 self.out.then.push(Effect::Over { rule, why });
             }
         }

@@ -214,4 +214,8 @@ async fn the_end_of_a_long_output_is_what_is_kept() {
     assert!(answer.stdout.ends_with("y\nout\n"));
     let end = end_of(Ok(answer));
     assert_eq!(end.error.as_deref(), Some("exit code 1: why"));
+    let line = command("yes | head -c 5000000 | tr -d '\\n'; echo")
+        .await
+        .unwrap();
+    assert_eq!(line.stdout.len(), most, "one line is no reason for none");
 }

@@ -94,8 +94,10 @@ impl Program for Permanent {
             }
         ));
         self.keep(rule, |store| {
-            self.at.end(over)?;
-            store.remove(rule)
+            if self.at.end(over)? {
+                store.remove(rule)?;
+            }
+            Ok(())
         });
     }
 

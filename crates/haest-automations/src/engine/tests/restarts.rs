@@ -179,6 +179,15 @@ fn a_rule_that_changed_while_nothing_ran_comes_back_as_it_is_now() {
     assert_eq!(world.going(), ["new"], "what waited is done the new way");
     assert_eq!(world.engine.status("x").unwrap().runs, 2);
 
+    // Nor does a run that was cut off go on, harmless or asked for.
+    let mut world = World::new(&[TWO]);
+    world.send("1");
+    world.end(true);
+    assert_eq!(world.going(), ["again"]);
+    world.crash_into([rule(&TWO.replace("run: a", "run: z"))]);
+    assert!(world.steps.is_empty(), "{:?}", world.going());
+    assert_eq!(world.conclusions("x"), [Outcome::Cancelled]);
+
     let hourly = "name: x\non:\n  schedule: { every: 1h }\n  stop-after: 1d\nsteps:\n  - run: a\n";
     let mut world = World::new(&[hourly]);
     world.now += 48 * HOUR;

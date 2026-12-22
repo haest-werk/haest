@@ -119,17 +119,20 @@ impl Places {
         gone(&copy(&self.ended(), name))
     }
 
-    /// `over` is: it does not start anew at the next look. One approved in
-    /// its place meanwhile does.
-    pub(super) fn end(&self, over: &Rule) -> io::Result<()> {
+    /// `over` is: it does not start anew at the next look. False when
+    /// another was approved in its place meanwhile: that one does.
+    pub(super) fn end(&self, over: &Rule) -> io::Result<bool> {
         let name = over.name();
         let approved = copy(&self.approved(), name);
-        let text = there(read(&approved))?;
-        if text.is_none_or(|text| rule(name, &text).as_ref() != Ok(over)) {
-            return Ok(());
+        let Some(text) = there(read(&approved))? else {
+            return Ok(true);
+        };
+        if rule(name, &text).as_ref() != Ok(over) {
+            return Ok(false);
         }
         private_dir(&self.ended())?;
-        fs::rename(approved, copy(&self.ended(), name))
+        fs::rename(approved, copy(&self.ended(), name))?;
+        Ok(true)
     }
 }
 
