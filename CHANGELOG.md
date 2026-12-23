@@ -14,6 +14,9 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- A Bash call that leaves a background job running says which in its host
+  envelope (`result`, on the wire's `tool_result`): `{"kind": "text", "text":
+  ..., "job": "b1"}`, a resumed call's too.
 - haest-automations 0.1.0 (EXPERIMENTAL, a new crate with its own version, on
   no other haest crate): automations as files in GitHub Actions' syntax,
   `on` some event, `if` a CEL condition holds, run some `steps`, side by side

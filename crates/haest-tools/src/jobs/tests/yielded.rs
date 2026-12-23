@@ -47,7 +47,29 @@ async fn a_command_past_the_yield_time_returns_started_and_runs_on() {
     );
     let id = r.hub.running()[0].id.clone();
     assert!(out.content.contains(&id), "{}", out.content);
+    assert_eq!(linked_job(&out), Some(id.as_str()));
     assert!(r.hub.kill(&id), "cleanup");
+}
+
+/// The host's envelope names the job a call started, so a host can tie the
+/// call to the job's output and end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_start_names_its_job_for_the_host() {
+    let r = Rig::real();
+    let out = call(
+        &bash_with_yield(&r, Duration::from_secs(10)),
+        &r,
+        json!({"command": "sleep 30", "run_in_background": true}),
+    )
+    .await
+    .unwrap();
+    let id = r.hub.running()[0].id.clone();
+    assert_eq!(linked_job(&out), Some(id.as_str()));
+    assert!(r.hub.kill(&id), "cleanup");
+}
+
+fn linked_job(out: &ToolOutput) -> Option<&str> {
+    out.result.as_ref()?.get("job")?.as_str()
 }
 
 /// T93 (review S2): a job that outlived the yield and then exits on its

@@ -6,6 +6,7 @@ use haest_core::{
     run::{RecordError, ToolRecord},
     tool::{JsonMap, ResumeCall, ToolContext, ToolError, ToolOutput, opt_str},
 };
+use serde_json::json;
 
 use crate::jobs::{JobHub, JobRecord, NewJob, told_while};
 
@@ -48,6 +49,14 @@ pub(super) fn start_message(
     }
 }
 
+/// The result of a call that left job `job` running: `said` for the model,
+/// and for the host a text envelope naming the job, so it can tie the call
+/// to the job's output and end.
+pub(super) fn started_output(said: String, job: &str) -> ToolOutput {
+    let result = json!({"kind": "text", "text": said, "job": job});
+    ToolOutput::text(said).with_result(result)
+}
+
 /// Start the command as a background job and return at once (detached in a
 /// durable run: [`JobHub::set_durable`]), with its start message.
 pub(super) async fn run_in_background(
@@ -62,7 +71,7 @@ pub(super) async fn run_in_background(
     }
     let job = jobs.launch(job, ctx).await?;
     let said = start_message(Some(jobs), &job.id, Started::Background, ctx.subagent());
-    Ok(ToolOutput::text(said))
+    Ok(started_output(said, &job.id))
 }
 
 /// A durable run's call that started a background job, resumed: what its
@@ -96,7 +105,7 @@ pub(super) fn resumed_start(
     Ok(match (start, running) {
         // An adopted job tells main (`docs/limitations.md`).
         (Some((id, how)), true) => {
-            ResumeCall::Answer(ToolOutput::text(start_message(jobs, &id, how, None)))
+            ResumeCall::Answer(started_output(start_message(jobs, &id, how, None), &id))
         }
         (Some((id, _)), false) => ResumeCall::Answer(ToolOutput::error(format!(
             "Background job {id} was being started when this conversation stopped: whether it ran is not known. You will be told what is known of it."

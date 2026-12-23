@@ -1,6 +1,7 @@
 //! One command run now, and what it did: the model's text, the transcript's
 //! `shell` envelope, and the same as data ([`shell_schema`]).
 
+use super::background::started_output;
 use std::time::{Duration, Instant};
 
 use haest_core::{
@@ -150,7 +151,7 @@ pub(super) async fn run_yielding(
     }
     // Still running past the yield: it lives on as a background job.
     jobs.unmute(&id);
-    Ok(ToolOutput::text(started(&id)))
+    Ok(started_output(started(&id), &id))
 }
 
 /// After a kill, the job as it ends (briefly): its exit code for the
