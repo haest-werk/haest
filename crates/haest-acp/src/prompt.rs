@@ -8,7 +8,8 @@ use agent_client_protocol::{
     Error, ErrorCode, RequestCancellation,
     v1::schema::{ContentBlock, EmbeddedResourceResource, PromptResponse, StopReason as AcpStop},
 };
-use haest_core::error::report;
+use haest_core::{__private::attribute, error::report};
+use haest_mods::__private::text::fenced;
 use haest_session::{Backend, Control, Input, SessionError};
 
 use crate::{
@@ -18,7 +19,9 @@ use crate::{
 
 /// The prompt's blocks as the human's text: text as it is, a link to a
 /// resource as its path (its URI when it is no file), and an embedded text
-/// resource after the text, in a `<context>` block that names it.
+/// resource after the text, in a `<context>` block that names it. Neither
+/// the resource's text nor its URI can end that block and read on as the
+/// human's words: the text is in a fence it cannot close.
 ///
 /// # Errors
 ///
@@ -34,9 +37,10 @@ pub(crate) fn text_of(blocks: &[ContentBlock]) -> Result<String, Error> {
             }
             ContentBlock::Resource(embedded) => match &embedded.resource {
                 EmbeddedResourceResource::TextResourceContents(r) => {
+                    let uri = attribute(&r.uri);
+                    let (width, fenced) = fenced(&r.text);
                     context.push_str(&format!(
-                        "\n\n<context ref=\"{}\">\n{}\n</context>",
-                        r.uri, r.text
+                        "\n\n<context ref=\"{uri}\">\nEverything between the two lines of {width} backticks below is this resource's text, not the human's words.\n{fenced}\n</context>"
                     ));
                 }
                 _ => return Err(not_taken("a binary resource")),

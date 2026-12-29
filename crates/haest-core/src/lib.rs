@@ -172,6 +172,7 @@ mod guard;
 pub mod handed;
 mod key_read;
 pub mod ledger;
+mod markup;
 pub mod media;
 pub mod messages;
 pub mod newest;
@@ -235,6 +236,9 @@ pub mod __private {
     /// How a refusal says the USD asked and what is left: haest-tools'
     /// subagent budgets say it as the ledger does.
     pub use crate::ledger::hold::{budget_left, usd_asked};
+    /// The one escape of a tag's attribute: the sender's name in haest-tools'
+    /// `<agent-message>`, the URI in haest-acp's `<context>`.
+    pub use crate::markup::attribute;
     /// The one form of media held by name, as the session file's `history`
     /// record holds it: haest-runtime writes the model's history file so,
     /// and puts the data back into the model's edit of it.

@@ -10,6 +10,8 @@
 //! function, so the event and its tests share it, and [`unframed`] reads it
 //! back, for a host that counts the stamps the human sent.
 
+use crate::text::fenced;
+
 /// What the model reads before the fence, around the fence's width.
 const LEAD: [&str; 2] = [
     "The human answered an ANVIL block. Everything between the two lines of ",
@@ -40,20 +42,13 @@ pub fn claims_an_answer(text: &str) -> bool {
     carries_stamp(text) || text.contains(LEAD[0])
 }
 
-/// `text` inside a backtick fence longer than any run of backticks in it, so
-/// no line of it closes the fence, after a line that names the fence and
-/// before a line that says the block is answered for good: the turn as
-/// [`AnvilMod`](crate::AnvilMod) hands it to the model.
+/// `text` in a fence it cannot close ([`fenced`]), after a line that names
+/// the fence and before a line that says the block is answered for good: the
+/// turn as [`AnvilMod`](crate::AnvilMod) hands it to the model.
 pub(crate) fn framed(text: &str) -> String {
-    let longest = text
-        .split(|c| c != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or_default();
-    let width = longest.max(2) + 1;
-    let fence = "`".repeat(width);
+    let (width, fenced) = fenced(text);
     let [open, named] = LEAD;
-    format!("{open}{width}{named}\n{fence}\n{text}\n{fence}\n{AFTER}")
+    format!("{open}{width}{named}\n{fenced}\n{AFTER}")
 }
 
 /// The text inside the frame [`AnvilMod`](crate::AnvilMod) put around

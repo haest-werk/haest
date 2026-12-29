@@ -233,5 +233,19 @@ fn escaped(text: &str, mut escapes: impl FnMut(char) -> bool) -> Cow<'_, str> {
     out.map_or(Cow::Borrowed(text), Cow::Owned)
 }
 
+/// `text` as it is, inside a backtick fence longer than any run of backticks
+/// in it, so nothing in it closes the fence. And the fence's length, for the
+/// line before it to name it by: a shorter fence inside reads as text too.
+pub fn fenced(text: &str) -> (usize, String) {
+    let longest = text
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let width = longest.max(2) + 1;
+    let fence = "`".repeat(width);
+    (width, format!("{fence}\n{text}\n{fence}"))
+}
+
 #[cfg(test)]
 mod tests;

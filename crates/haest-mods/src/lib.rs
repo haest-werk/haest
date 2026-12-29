@@ -329,9 +329,13 @@ pub mod __private {
     /// words, `shown::ALLOWED`, cut to fit a terminal); `command_beside`,
     /// the command an ask shows beside its description, and
     /// `command_under`, which draws it under a line about the ask as
-    /// [`shown`] draws it, numbered where a line would wrap.
+    /// [`shown`] draws it, numbered where a line would wrap. `fenced` is the
+    /// fence [`AnvilMod`](crate::AnvilMod) puts untrusted text in for the
+    /// model: haest-acp puts an embedded resource's in it.
     pub mod text {
-        pub use crate::text::{allowed_always, command_beside, command_under, hides, inert};
+        pub use crate::text::{
+            allowed_always, command_beside, command_under, fenced, hides, inert,
+        };
     }
 
     /// An ask's text in the rows of a screen: cut to them with a count of

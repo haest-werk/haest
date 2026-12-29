@@ -1,7 +1,7 @@
 //! What the hub tells its parent about a subagent ([`SubagentEvent`]), and a
 //! message between agents ([`AgentMessage`]) and who wrote it ([`Sender`]).
 
-use haest_core::{LoopEvent, tool::InnerCallEvent};
+use haest_core::{__private::attribute, LoopEvent, tool::InnerCallEvent};
 
 use super::SubagentBudget;
 
@@ -34,10 +34,7 @@ impl Sender {
     pub(super) fn frame(&self, text: &str) -> String {
         match self {
             Self::Agent(name) => {
-                let name = name
-                    .replace('"', "&quot;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;");
+                let name = attribute(name);
                 let text = text
                     .replace("<agent-message", "<\\agent-message")
                     .replace("</agent-message", "<\\/agent-message");
