@@ -1,5 +1,5 @@
 {
-  "revision": 11,
+  "revision": 12,
   "format": 1,
   "defaultModel": "openrouter:anthropic/claude-sonnet-5.5",
   "groups": [
@@ -794,7 +794,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 262144,
+          "contextWindow": 1048576,
           "nudgeTextEnd": true,
           "reasoning": {
             "mandatory": true,
