@@ -112,7 +112,7 @@
   command beside an ask and under such a line, and `shown`, an ask's text
   in a screen's rows: cut and counted, numbered or indented where it
   would wrap, and the words of a line about an ask, so the hosts draw it
-  alike). Only
+  alike, and `fenced`, the fence untrusted text goes in for the model). Only
   a crate released in step with the one it reaches into may use its
   `__private`: haest-issues, versioned on its own, uses public items only
   (no `__private` path and no `#[doc(hidden)]` macro such as `plug_ref!`;

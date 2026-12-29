@@ -14,8 +14,8 @@ use agent_client_protocol::v1::schema::{
 };
 use async_trait::async_trait;
 use haest_mods::{
-    ApprovalAnswer, ApprovalRequest, EXIT_PLAN_TOOL, Prompter, SHELL_TOOLS, approval_preview,
-    approval_text,
+    __private::text::fenced, ApprovalAnswer, ApprovalRequest, EXIT_PLAN_TOOL, Prompter,
+    SHELL_TOOLS, approval_preview, approval_text,
 };
 use haest_session::Hub;
 
@@ -252,10 +252,7 @@ fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
 /// `text` as a Markdown code block, shown as written: fenced with one
 /// backtick more than its longest run of them, and three at least.
 fn code_block(text: &str) -> String {
-    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    let text = text.strip_suffix('\n').unwrap_or(text);
-    format!("{fence}\n{text}\n{fence}")
+    fenced(text.strip_suffix('\n').unwrap_or(text)).1
 }
 
 #[cfg(test)]

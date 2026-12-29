@@ -2034,7 +2034,10 @@ terminal's question apart from an approval (Fixes, below).
 - haest-acp: an embedded text resource can no longer end its `<context>`
   block and go on as the human's own words (T199). A `</context>` in its text,
   or a `"` in its URI, did. The text now stands as it is in a fence it cannot
-  close, the one `AnvilMod` puts an answer in, and the URI is escaped.
+  close, the one `AnvilMod` puts an answer in, and the URI is escaped. A
+  resource or resource link whose URI holds a control character is now
+  refused (invalid params): a line break in a link's URI read as the human's
+  words too.
 - haest-workspace: `RealFs::try_lock` never locks a file its path no longer
   names. A lock file its holder removed just then could be held by one while
   another made and held a new one (T198).
