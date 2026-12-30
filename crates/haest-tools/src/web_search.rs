@@ -36,6 +36,24 @@ use crate::{canonical::pick, web_fetch::bounded};
 
 mod exa;
 
+/// One domain filter the model named: an array of strings, absent/null = none.
+fn domain_list(input: &JsonMap, key: &str) -> Result<Vec<String>, ToolError> {
+    match input.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(values)) => values
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| ToolError::Input(format!("{key} takes domain names as strings")))
+            })
+            .collect(),
+        Some(_) => Err(ToolError::Input(format!(
+            "{key} takes an array of domain names"
+        ))),
+    }
+}
+
 /// Exa's API; `/search` goes under it.
 const EXA_URL: &str = "https://api.exa.ai";
 
@@ -227,12 +245,18 @@ impl Tool for WebSearchTool {
                 "\"query\" is empty: say what to search for".into(),
             ));
         }
+        let allowed = domain_list(&input, "allowed_domains")?;
+        let blocked = domain_list(&input, "blocked_domains")?;
         let search = exa::search(
             &*self.http,
             &self.base_url,
             &self.api_key,
             query,
             self.max_results,
+            exa::DomainFilter {
+                include: &allowed,
+                exclude: &blocked,
+            },
         );
         let answer = bounded(ctx, "search", self.timeout, search)
             .await

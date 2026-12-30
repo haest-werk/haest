@@ -44,7 +44,7 @@ pub const PLANNING_TOOLS: &[&str] = &[
 /// The planning brief plan mode appends to the system prompt while it is on:
 /// explore read-only, answer with a plan, record the steps as tasks, change
 /// nothing.
-pub const PLAN_PROMPT: &str = "# Plan mode is ON\nThe human wants a plan before any change. Explore with read-only tools (Read, Grep, Glob, WebFetch, subagents), then answer with the plan: the goal in a sentence, the files you would touch and why, the steps in order, the risks, and how you would verify it works. Record the steps with TaskCreate. Do NOT edit files or run commands -- those tools are refused until plan mode is off. When the plan is complete, hand it to ExitPlanMode: the human reads it, and an approved plan turns plan mode off.";
+pub const PLAN_PROMPT: &str = "# Plan mode is ON\nThe human wants a plan before any change. Explore with read-only tools (Read, Grep, Glob, WebFetch, subagents), then answer with the plan: the goal in a sentence, the files you would touch and why, the steps in order, the risks, and how you would verify it works. Record the steps with TaskCreate when you have it. Do NOT edit files or run commands -- those tools are refused until plan mode is off. When the plan is complete, hand it to ExitPlanMode: the human reads it, and an approved plan turns plan mode off.";
 
 /// PLAN MODE (built in): read-only planning until the human turns it off,
 /// or approves a plan the model hands to [`EXIT_PLAN_TOOL`]. A clone shares

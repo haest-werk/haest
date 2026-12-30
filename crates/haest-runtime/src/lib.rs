@@ -213,6 +213,7 @@ mod code;
 #[cfg(feature = "session")]
 mod command_list;
 mod commands;
+mod compat;
 #[cfg(feature = "durable")]
 mod durable;
 mod error;

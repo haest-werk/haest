@@ -332,6 +332,7 @@ mod compact_controls;
 #[cfg(feature = "session")]
 mod compacting;
 mod compaction;
+mod compat;
 mod deferral;
 mod descriptions;
 #[cfg(feature = "durable")]

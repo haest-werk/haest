@@ -14,8 +14,8 @@ use haest_core::{
 };
 use haest_mods::HookSettings;
 use haest_settings::{
-    AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
-    QueuedInput, QuietNudge, SkillSources, TimeoutSettings,
+    AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, CompatMode, ContextSources,
+    LimitSettings, ModReload, QueuedInput, QuietNudge, SkillSources, TimeoutSettings,
 };
 
 use super::{
@@ -120,7 +120,8 @@ word!(
     Spinner,
     TermStatus,
     UiMode,
-    WakeOnArrival
+    WakeOnArrival,
+    CompatMode
 );
 
 impl Raw for f64 {

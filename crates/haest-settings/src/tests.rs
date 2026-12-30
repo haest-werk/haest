@@ -7,6 +7,13 @@ fn bare() -> Settings {
 }
 
 #[test]
+fn compat_defaults_to_haest_and_parses_its_words() {
+    assert_eq!(bare().compat, CompatMode::Off);
+    assert_eq!("claude-code".parse(), Ok(CompatMode::ClaudeCode));
+    assert_eq!(CompatMode::WORDS, ["off", "claude-code"]);
+}
+
+#[test]
 fn token_caps_follow_the_window_unless_set() {
     let mut s = bare();
     let l = s.turn_caps_for(200_000);

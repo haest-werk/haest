@@ -51,6 +51,22 @@ async fn head_limit_keeps_the_first_lines_and_long_lines_are_clipped() {
     assert!(c.chars().count() < 600);
 }
 
+#[tokio::test]
+async fn offset_skips_before_head_limit() {
+    let ws = rg_answering(ExecResult::ok("a.ts\nb.ts\nc.ts\nd.ts\n"));
+    let r = GrepTool
+        .execute(
+            input(json!({"pattern": "x", "offset": 1, "head_limit": 2})),
+            &ctx(ws),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.content, "b.ts\nc.ts\n[1 more line]");
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"], json!(["/p/b.ts", "/p/c.ts"]));
+    assert_eq!(data["truncated"], json!(false));
+}
+
 /// A match the model's answer shows only the start of is not the whole
 /// match: the data says a cap cut it, and holds the start as rg printed it.
 /// The note that the line was cut is the text's: in the data it would be

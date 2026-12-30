@@ -11,7 +11,7 @@ use haest_core::{
     provider::WebSearchEngine,
 };
 use haest_providers::testing::{FakeHttp, FakeReply, chat_sse, typed_sse};
-use haest_settings::{Settings, TimeoutSettings};
+use haest_settings::{CompatMode, Settings, TimeoutSettings};
 use serde_json::{Value, json};
 
 use super::hardcoded;
@@ -121,6 +121,25 @@ async fn exa_with_a_key_runs_web_search_on_haests_side_and_sends_no_server_tool(
         "{tools:?}"
     );
     assert_eq!(warnings, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn compat_leaves_the_providers_server_side_search_out() {
+    let mut settings = exa_on();
+    settings.compat = CompatMode::ClaudeCode;
+    settings.web_search = Some(WebSearchEngine::Native);
+    let (tools, warnings) = first_tools(settings, keys(false)).await;
+    assert!(
+        !tools.contains(&"openrouter:web_search".to_string()),
+        "{tools:?}"
+    );
+    assert!(!tools.contains(&"WebSearch".to_string()), "{tools:?}");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("server-side web search")),
+        "{warnings:?}"
+    );
 }
 
 #[tokio::test]

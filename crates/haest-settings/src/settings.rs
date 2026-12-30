@@ -15,8 +15,8 @@ use haest_core::{
 };
 
 use crate::{
-    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload, QueuedInput,
-    QuietNudge, TimeoutSettings,
+    CacheSettings, CapSettings, CodeCatalog, CompatMode, ContextSources, LimitSettings, ModReload,
+    QueuedInput, QuietNudge, TimeoutSettings,
     sets::{AnvilKinds, BuiltinTools},
 };
 
@@ -69,6 +69,9 @@ pub struct Settings {
     /// (`openrouter:anthropic/claude-sonnet-5.5`).
     /// Bare: [`DEFAULT_MODEL`].
     pub model_spec: String,
+    /// The model-facing request shape: haest's own, or the interactive
+    /// Claude Code snapshot haest bundles. Bare: [`CompatMode::Off`].
+    pub compat: CompatMode,
     /// Reasoning effort; None sends none, and the model uses its own default.
     pub effort: Option<Effort>,
     /// Whether every model call asks the provider for the model's thinking
@@ -258,7 +261,7 @@ impl Settings {
     ///
     /// No tools, no instruction files, no skills, no Code, no agents, no web
     /// search, no image tool, no mods, no ANVIL, no history file or meter, no
-    /// wind-down; approvals on, the sandbox workspace,
+    /// wind-down; approvals on, the sandbox workspace, compat off,
     /// [`DEFAULT_MODEL`], MCP tools behind ToolSearch, and the caps in
     /// [`CapSettings`] at their bare values (2 USD and 100 model calls a turn, 20
     /// USD a conversation, ...). `data_dir` is `<home>/.local/share/haest` and
@@ -277,6 +280,7 @@ impl Settings {
         Self {
             cwd: cwd.into(),
             model_spec: DEFAULT_MODEL.into(),
+            compat: CompatMode::Off,
             effort: None,
             thinking_display: ThinkingDisplay::Omitted,
             cache: CacheSettings::default(),

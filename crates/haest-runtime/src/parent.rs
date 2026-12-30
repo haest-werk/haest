@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     RuntimeHooks,
+    compat::Compat,
     inbox::InboxSender,
     prompt::{AgentPrompt, RuntimePrompt},
     tools::WrappedTools,
@@ -45,6 +46,8 @@ pub(crate) struct RuntimeParent {
     /// The tools a subagent starts from: every tool but the agent tools,
     /// inside the mods' hooks.
     pub(crate) tools: Arc<WrappedTools>,
+    /// The `claude-code` compat surface, when the snapshot has the model.
+    pub(crate) compat: Option<Compat>,
     /// The system prompt's fixed parts; each subagent's names its own model
     /// and tools.
     pub(crate) prompt: Arc<RuntimePrompt>,
@@ -276,9 +279,17 @@ impl SubagentParent for RuntimeParent {
         {
             tools.push(code);
         }
-        let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
         let refused = &self.tools.refused;
-        refused.deferred(tools, deferral)
+        match self.compat {
+            Some(compat) => {
+                let deferral = compat.deferral(self.hooks.settings().deferred_tools);
+                compat.deferred(refused, tools.into(), deferral)
+            }
+            None => {
+                let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
+                refused.deferred(tools, deferral)
+            }
+        }
     }
 
     fn on_activity(&self, ids: &[String]) {

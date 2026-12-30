@@ -83,6 +83,33 @@ async fn a_search_posts_the_query_with_the_key_in_a_header_and_maps_every_result
 }
 
 #[tokio::test]
+async fn domain_filters_go_to_exa() {
+    let server = Server::start([Respond::With(200, answer(1))]);
+    let tool = tool(&server);
+    tool.execute(
+        input(json!({
+            "query": "q",
+            "allowed_domains": ["docs.test", "example.test"],
+            "blocked_domains": ["spam.test"],
+        })),
+        &shut_ctx(),
+    )
+    .await
+    .unwrap();
+    let body: Value = serde_json::from_slice(&server.seen()[0].body).unwrap();
+    assert_eq!(body["includeDomains"], json!(["docs.test", "example.test"]));
+    assert_eq!(body["excludeDomains"], json!(["spam.test"]));
+    let err = tool
+        .execute(
+            input(json!({"query": "q", "allowed_domains": [1]})),
+            &shut_ctx(),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.message().contains("allowed_domains"), "{err:?}");
+}
+
+#[tokio::test]
 async fn the_cap_holds_however_many_results_exa_sends() {
     for (tool, cap) in [
         (WebSearchTool::new(KEY), 5),

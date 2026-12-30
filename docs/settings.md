@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`catalog_url`](#catalog_url), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
+| Model and prompt | [`model`](#model), [`compat`](#compat), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`model_aliases`](#model_aliases), [`provider_order`](#provider_order), [`catalog_url`](#catalog_url), [`clamp_max_tokens`](#clamp_max_tokens), [`quiet_nudge`](#quiet_nudge) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`loops`](#loops), [`automations`](#automations), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -67,6 +67,20 @@ provider:model.
 config.toml   model = "anthropic:claude-opus-5-5"
 variable      HAEST_MODEL=anthropic:claude-opus-5-5
 flag          --model anthropic:claude-opus-5-5   or   -m anthropic:claude-opus-5-5
+```
+
+### `compat`
+
+The model-facing request shape: off (haest's own prompt and tools) or claude-code (interactive Claude Code's prompt and tool surface, filtered to what haest implements and has enabled). Chosen from the conversation's starting model and kept for its life: start a new conversation to change it.
+
+- Takes: one of `off`, `claude-code`
+- Default: `off`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   compat = "claude-code"
+variable      HAEST_COMPAT=claude-code
+flag          --compat claude-code
 ```
 
 ### `effort`

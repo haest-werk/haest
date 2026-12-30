@@ -12,6 +12,7 @@ use haest_code::StopCodeTool;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, ChildEnv, ModelResolverRef, ResolvedModel, SharedDeps,
     ThinkingDisplay, Tools, WorkspaceRef,
+    catalog::ModelFacts,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -20,6 +21,7 @@ use haest_core::{
     skills::{InlineSkills, SkillScanRoots, Skills, skills_in},
     task_board::TaskBoard,
     threshold::Thresholds,
+    tool::ToolSourceRef,
 };
 use haest_mods::{ApprovalGate, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
@@ -30,6 +32,7 @@ use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
+    compat::Compat,
     hooks::{MainHooks, Wakers},
     image::image_options,
     inbox,
@@ -281,6 +284,7 @@ where
     // anything reads it: the Agent tool tells its aliases on it.
     hooks.set_model_spec(&model);
     let s = hooks.settings();
+    let compat = Compat::new(s.compat, hooks.model_info(&model).as_ref());
     if summary_shows_nothing {
         hooks.warn(&format!(
             "`thinking_display = summarized` shows nothing on {model} without an `effort`: set one to see its thinking."
@@ -292,7 +296,7 @@ where
     // files are found, then a new session is held and its file created. Then the MCP servers and the mods start,
     // together; from there on nothing fails.
     let found = find(&hooks, &world, &passed_env, &fs, &spill).await?;
-    let prompt = found.prompt;
+    let prompt = found.prompt.with_compat(s.compat, compat);
     #[cfg(feature = "prompt")]
     let prompt = prompt.with_template(prompt_template);
     let prompt = Arc::new(prompt);
@@ -418,7 +422,16 @@ where
     if let Some(max) = s.caps.max_output_tokens {
         shared = shared.with_max_output_tokens(max);
     }
-    if let Some(search) = server_search {
+    // A provider's server-side search is not a tool haest implements; compat's
+    // surface is only the tools it can actually run, so it stays out.
+    if compat.is_some() && server_search.is_some() {
+        hooks.warn(
+            "compat = \"claude-code\" leaves the provider's server-side web search out; use an Exa web_search engine to give the model WebSearch.",
+        );
+    }
+    if compat.is_none()
+        && let Some(search) = server_search
+    {
         shared = shared.with_web_search(search);
     }
     #[cfg(feature = "durable")]
@@ -474,6 +487,7 @@ where
         hooks: hooks.clone(),
         deps: shared.clone(),
         tools: wrapped.clone(),
+        compat,
         prompt: prompt.clone(),
         mods: mods.clone(),
         inbox: sender,
@@ -543,8 +557,17 @@ where
     // Main's Code, for the programs in the background a resume takes on.
     #[cfg(feature = "durable")]
     let code_behind = main_tools.code_behind();
-    let deferral = ToolDeferral::new(s.deferred_tools);
-    let tools = refused.deferred(main_tools, deferral.clone());
+    // Compat wraps the live source on both sides of deferral: ToolSearch
+    // sees Claude's specs, and the final list is Claude's direct tools,
+    // ToolSearch, then loaded deferred tools in Claude's order.
+    let deferral = match compat {
+        Some(compat) => compat.deferral(s.deferred_tools),
+        None => ToolDeferral::new(s.deferred_tools),
+    };
+    let tools = match compat {
+        Some(compat) => compat.deferred(&refused, ToolSourceRef::new(main_tools), deferral.clone()),
+        None => refused.deferred(ToolSourceRef::new(main_tools), deferral.clone()),
+    };
     // What the jobs tell the model names TaskStop only where main has it
     // (T168): read off main's tools as built, not guessed from a setting.
     // A subagent has the hub's TaskStop whenever main does. And a job

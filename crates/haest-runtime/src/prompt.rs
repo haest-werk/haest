@@ -1,12 +1,18 @@
 //! The system prompt: [`RuntimePrompt`] and [`AgentPrompt`].
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use async_trait::async_trait;
 use haest_core::{
     SystemPrompt, ToolRef, ToolSourceRef, Workspace,
     context::{
-        InstructionOptions, PromptInputs, build_system_prompt, current_git_branch,
+        InstructionOptions, PromptInputs, PromptSections, build_system_prompt, current_git_branch,
         find_instruction_files, tool_guide,
     },
     fs::FsRef,
@@ -14,10 +20,10 @@ use haest_core::{
     session::iso_utc,
     skills::{SkillOptions, Skills},
 };
-use haest_settings::Settings;
+use haest_settings::{CompatMode, Settings};
 use haest_tools::{InstructionFiles, touches_workspace};
 
-use crate::RuntimeHooks;
+use crate::{RuntimeHooks, compat::Compat};
 
 /// Which instruction files the `context` setting asks for (AGENTS.md,
 /// CLAUDE.md and their kin), looked for from `cwd` and `home`: what
@@ -71,6 +77,15 @@ pub(crate) struct RuntimePrompt {
     /// The host's template, rendered in place of the built-in prompt.
     #[cfg(feature = "prompt")]
     template: Option<Template>,
+    /// The compat shape, chosen once for the conversation's starting model.
+    /// None: haest's own prompt, either because compat is off or the model
+    /// has no snapshot.
+    compat: Option<Compat>,
+    /// The requested mode, so an unsupported starting model warns once.
+    compat_mode: CompatMode,
+    /// Whether an unsupported compat model was already reported. The prompt
+    /// is rebuilt every call; the human hears it once.
+    compat_warned: AtomicBool,
 }
 
 /// The host's template, and the last render error the human was told.
@@ -111,7 +126,19 @@ impl RuntimePrompt {
             base,
             #[cfg(feature = "prompt")]
             template: None,
+            compat: None,
+            compat_mode: CompatMode::Off,
+            compat_warned: AtomicBool::new(false),
         }
+    }
+
+    /// Fix the conversation's compat shape, chosen from its starting model.
+    /// A later `/model` keeps this shape: one conversation has one request
+    /// surface, and a new model's snapshot is a new conversation.
+    pub(crate) fn with_compat(mut self, mode: CompatMode, compat: Option<Compat>) -> Self {
+        self.compat = compat;
+        self.compat_mode = mode;
+        self
     }
 
     /// The same, rendering `template` (None: the built-in prompt).
@@ -179,7 +206,11 @@ impl RuntimePrompt {
             p.append_system_prompt = Some(both.collect::<Vec<_>>().join("\n\n"));
         }
         p.model_spec = model;
-        p.tool_guide = tool_guide(&guided(tools, s.tool_guidance));
+        let compat = self.compat;
+        // Compat's operational tail teaches the compat tools this call
+        // offers, including any loaded through ToolSearch: haest's
+        // tool_guidance setting is about haest's own guide, not this surface.
+        p.tool_guide = tool_guide(&guided(tools, s.tool_guidance || compat.is_some()));
         p.tool_names = tools.iter().map(|t| t.name().to_string()).collect();
         if !touches_workspace(&p.tool_names) {
             p.workspace_note = None;
@@ -195,7 +226,24 @@ impl RuntimePrompt {
         if let Some(text) = self.render(&p, tools) {
             return text;
         }
+        if let Some(compat) = compat {
+            return compat.prompt(&p, &PromptSections::new(&p));
+        }
+        if compat.is_none() && self.compat_mode == CompatMode::ClaudeCode {
+            self.warn_compat(&p.model_spec);
+        }
         build_system_prompt(&p)
+    }
+
+    /// Say once that this model has no compat snapshot. The prompt is built
+    /// before every call, so an unconditional warning would spam the human.
+    fn warn_compat(&self, model: &str) {
+        if self.compat_warned.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        self.hooks.warn(&format!(
+            "compat = \"claude-code\" has no prompt snapshot for {model}; haest's own prompt is used for this call."
+        ));
     }
 }
 
@@ -291,6 +339,9 @@ mod tests {
             },
             #[cfg(feature = "prompt")]
             template: None,
+            compat: None,
+            compat_mode: CompatMode::Off,
+            compat_warned: Default::default(),
         };
         let all = builtin_tools(BuiltinOptions::default());
         let only = |name: &str| -> Vec<ToolRef> {
@@ -363,6 +414,9 @@ mod tests {
                 base: PromptInputs::default(),
                 #[cfg(feature = "prompt")]
                 template: None,
+                compat: None,
+                compat_mode: CompatMode::Off,
+                compat_warned: Default::default(),
             };
             let fetch = fetch.clone();
             async move {

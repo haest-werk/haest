@@ -92,6 +92,29 @@ async fn code_web_search_and_switch_words_read_as_asked() {
     assert_eq!(s.image_models, Some(Vec::new()));
 }
 
+#[tokio::test]
+async fn compat_reads_the_same_from_a_file_a_variable_and_a_flag() {
+    let from_file = run("/w", &[(USER_FILE, r#"compat = "claude-code""#)], &[], &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        from_file.config.settings.compat,
+        haest_settings::CompatMode::ClaudeCode
+    );
+    let from_env = settings(&[("HAEST_COMPAT", "claude-code")], &[]).await;
+    assert_eq!(from_env.compat, haest_settings::CompatMode::ClaudeCode);
+    let from_flag = settings(&[], &[("compat", "claude-code")]).await;
+    assert_eq!(from_flag.compat, haest_settings::CompatMode::ClaudeCode);
+    let mut config = crate::Config::from(from_flag);
+    assert_eq!(config.get("compat").as_deref(), Some("claude-code"));
+    config.set("compat", "off").unwrap();
+    assert_eq!(config.settings.compat, haest_settings::CompatMode::Off);
+    let err = run("/w", &[], &[("HAEST_COMPAT", "claude")], &[])
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("claude"), "{err}");
+}
+
 /// `theme` is `ansi` unset, and any name a file, the variable or the flag
 /// gives: which names a theme is the terminal's to say, so none is refused
 /// here.

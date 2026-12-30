@@ -14,6 +14,23 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
+- Claude Code compat mode (EXPERIMENTAL): `compat = "claude-code"`
+  (`HAEST_COMPAT=claude-code`, `--compat claude-code`) makes a conversation use
+  the tool surface, order and system prompt of interactive Claude Code
+  2.1.354.952 for Claude Sonnet 5.5, Sonnet 5.6 and Haiku 5.5. It is off by
+  default and leaves the default haest surface unchanged. The model's
+  `family`/`tier`/`generation` select a versioned snapshot; an unsupported
+  model keeps haest's own prompt and tools. The shape is chosen from the
+  conversation's starting model and kept for its life. The tool set is
+  Claude's interactive tools intersected with what haest implements and what
+  the conversation enabled, so Claude-only tools (`NotebookEdit`, `LSP`,
+  `EnterPlanMode`, ...) and haest-only tools are absent; MCP, host and mod
+  tools (plan mode's `ExitPlanMode`) pass through in their own shape.
+  Claude's billing
+  metadata, device/session ids and `cc_entrypoint` are not copied; memory and
+  Claude's remaining-token line are not faked. `Grep.offset` and
+  `WebSearch.allowed_domains`/`blocked_domains` work in compat mode. See
+  `crates/haest-runtime/src/compat/snapshots/claude-code-2.1.354.952/README.md`.
 - A Bash call that leaves a background job running says which in its host
   envelope (`result`, on the wire's `tool_result`): `{"kind": "text", "text":
   ..., "job": "b1"}`, a resumed call's too.
@@ -1393,6 +1410,8 @@ terminal's question apart from an approval (Fixes, below).
 
 ### Breaking changes
 
+- haest-settings: `Settings` gains `compat: CompatMode` (`CompatMode::Off` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-core: `SubagentCaps` gains `isolation: bool` (T198, Added above); a
   struct literal that lists every field adds it
   (`..SubagentCaps::default()` needs nothing).

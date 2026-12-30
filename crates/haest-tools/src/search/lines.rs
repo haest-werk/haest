@@ -47,15 +47,25 @@ impl Kept {
     }
 }
 
-/// rg's lines with ones over `line_chars` cut to it and `head_limit` applied.
-pub(super) fn kept_lines(stdout: &str, head_limit: Option<u64>, line_chars: usize) -> Kept {
+/// rg's lines with `offset` skipped, `head_limit` applied, and ones over
+/// `line_chars` cut to it.
+pub(super) fn kept_lines(
+    stdout: &str,
+    head_limit: Option<u64>,
+    offset: Option<u64>,
+    line_chars: usize,
+) -> Kept {
     let all = stdout.split('\n').filter(|l| !l.is_empty());
-    // No limit, or 0, is every line.
+    // No limit, or 0, is every line; offset skips before the limit.
     let keep = head_limit
         .and_then(|h| usize::try_from(h).ok())
         .filter(|h| *h > 0)
         .unwrap_or(usize::MAX);
-    let (lines, cut) = (all.clone().take(keep))
+    let skip = offset.and_then(|o| usize::try_from(o).ok()).unwrap_or(0);
+    let total = all.clone().count();
+    let (lines, cut) = all
+        .skip(skip)
+        .take(keep)
         .map(|l| {
             let (kept, cut) = head(l, line_chars);
             (kept.to_string(), cut)
@@ -64,7 +74,7 @@ pub(super) fn kept_lines(stdout: &str, head_limit: Option<u64>, line_chars: usiz
     Kept {
         lines,
         cut,
-        all: all.count(),
+        all: total.saturating_sub(skip),
     }
 }
 

@@ -225,6 +225,7 @@ impl Tool for GrepTool {
         // cwd-relative paths, which is what the model should see.
         let target = target_arg(opt_str(&input, "path")?.unwrap_or("."));
         let head = opt_count(&input, "head_limit")?;
+        let offset = opt_count(&input, "offset")?;
         let mode = mode(&input)?;
         let search = Search {
             mode,
@@ -263,7 +264,7 @@ impl Tool for GrepTool {
         } else {
             (GREP_MAX_LINE_CHARS, TRUNCATE_CHARS)
         };
-        let kept = kept_lines(&r.stdout, head, line_chars);
+        let kept = kept_lines(&r.stdout, head, offset, line_chars);
         // The data holds nothing the text does not show, so a `tool.after`
         // hook that reads the text has read all a caller gets: the lines
         // the text shows whole.

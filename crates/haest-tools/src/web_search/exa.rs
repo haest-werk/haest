@@ -73,6 +73,14 @@ struct Refusal {
     tag: Option<String>,
 }
 
+/// The domains one search includes or excludes. Empty lists ask Exa for no
+/// filter, as Claude Code's `allowed_domains`/`blocked_domains` do when absent.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct DomainFilter<'a> {
+    pub include: &'a [String],
+    pub exclude: &'a [String],
+}
+
 /// Send one search for `query` (`POST` to `search` under `base_url`, the key
 /// in `x-api-key`) and read Exa's answer. Every copy of the key comes out of
 /// the answer's text before anything reads it: a refusal, a result, a notice
@@ -90,14 +98,21 @@ pub(super) async fn search(
     api_key: &str,
     query: &str,
     max_results: u32,
+    domains: DomainFilter<'_>,
 ) -> Result<Answer, ToolError> {
     check_endpoint_url(base_url).map_err(|e| ToolError::Failed(report(&e)))?;
-    let body = json!({
+    let mut body = json!({
         "query": query,
         "type": "auto",
         "numResults": results_sent(max_results),
         "contents": {"highlights": true},
     });
+    if !domains.include.is_empty() {
+        body["includeDomains"] = json!(domains.include);
+    }
+    if !domains.exclude.is_empty() {
+        body["excludeDomains"] = json!(domains.exclude);
+    }
     let req = Request::post(join_path(base_url, "search"))
         .with_header("x-api-key", api_key)
         .with_json(&body);
