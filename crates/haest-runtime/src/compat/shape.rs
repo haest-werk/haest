@@ -38,6 +38,7 @@ pub(super) fn request_shape(
     inputs: &PromptInputs,
     sections: &PromptSections,
     effort: Option<Effort>,
+    deferred_tools: &[String],
 ) -> ProviderRequestShape {
     let mut extra_body = Map::new();
     extra_body.insert(
@@ -59,7 +60,7 @@ pub(super) fn request_shape(
     let mut shape = ProviderRequestShape::new();
     shape.system_blocks = Some(prompt::blocks(model, inputs, sections));
     shape.extra_body = extra_body;
-    shape.extra_messages = vec![environment_message(sections, level)];
+    shape.extra_messages = vec![environment_message(sections, level, deferred_tools)];
     shape.extra_headers = headers();
     shape.cache_system = Some(CacheTtl::OneHour);
     // Claude Code's first request caches the system blocks and the final
@@ -71,12 +72,23 @@ pub(super) fn request_shape(
 
 /// Claude Code's `system`-role environment message, carrying haest's real
 /// environment and a one-hour cache breakpoint.
-fn environment_message(sections: &PromptSections, effort: Option<&str>) -> Value {
+fn environment_message(
+    sections: &PromptSections,
+    effort: Option<&str>,
+    deferred_tools: &[String],
+) -> Value {
+    let mut text = sections.environment.clone();
+    if !deferred_tools.is_empty() {
+        text.push_str(
+            "\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n",
+        );
+        text.push_str(&deferred_tools.join("\n"));
+    }
     let mut message = json!({
         "role": "system",
         "content": [{
             "type": "text",
-            "text": sections.environment,
+            "text": text,
             "cache_control": {"type": "ephemeral", "ttl": "1h"},
         }],
     });
@@ -118,7 +130,13 @@ mod tests {
     #[test]
     fn compat_shape_carries_interactive_headers_and_body_fields() {
         let p = inputs();
-        let shape = request_shape(ClaudeModel::Sonnet55, &p, &PromptSections::new(&p), None);
+        let shape = request_shape(
+            ClaudeModel::Sonnet55,
+            &p,
+            &PromptSections::new(&p),
+            None,
+            &[],
+        );
         assert_eq!(shape.cache_system, Some(CacheTtl::OneHour));
         assert_eq!(
             shape.cache_plan,
@@ -152,6 +170,7 @@ mod tests {
             &p,
             &PromptSections::new(&p),
             Some(Effort::Off),
+            &[],
         );
         assert!(!shape.extra_body.contains_key("thinking"));
         assert!(!shape.extra_body.contains_key("output_config"));
@@ -166,6 +185,7 @@ mod tests {
             &p,
             &PromptSections::new(&p),
             Some(Effort::High),
+            &[],
         );
         assert_eq!(shape.extra_body["output_config"], json!({"effort": "high"}));
     }
@@ -173,7 +193,13 @@ mod tests {
     #[test]
     fn the_shape_has_no_identity_or_device_fields() {
         let p = inputs();
-        let shape = request_shape(ClaudeModel::Sonnet55, &p, &PromptSections::new(&p), None);
+        let shape = request_shape(
+            ClaudeModel::Sonnet55,
+            &p,
+            &PromptSections::new(&p),
+            None,
+            &[],
+        );
         let text = serde_json::to_string(&shape.extra_body).unwrap();
         assert!(!text.contains("user_id"));
         assert!(!text.contains("metadata"));
@@ -182,9 +208,33 @@ mod tests {
     }
 
     #[test]
+    fn deferred_tools_are_listed_in_the_environment_message() {
+        let p = inputs();
+        let deferred = vec!["Monitor".to_string(), "WebFetch".to_string()];
+        let shape = request_shape(
+            ClaudeModel::Sonnet55,
+            &p,
+            &PromptSections::new(&p),
+            None,
+            &deferred,
+        );
+        let text = shape.extra_messages[0]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(text.contains("The following deferred tools are now available via ToolSearch"));
+        assert!(text.contains("Monitor\nWebFetch"));
+    }
+
+    #[test]
     fn identity_is_a_separate_block_from_the_body() {
         let p = inputs();
-        let shape = request_shape(ClaudeModel::Sonnet55, &p, &PromptSections::new(&p), None);
+        let shape = request_shape(
+            ClaudeModel::Sonnet55,
+            &p,
+            &PromptSections::new(&p),
+            None,
+            &[],
+        );
         let blocks = shape.system_blocks.unwrap();
         assert_eq!(blocks[0], super::super::CLAUDE_CODE_IDENTITY);
         assert!(blocks[1].starts_with("You are an agent working with the user"));

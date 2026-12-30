@@ -10,9 +10,9 @@ mod agent;
 mod schema;
 
 use self::agent::BackgroundAgent;
-use self::schema::{SchemaParts, adapt_schema};
+use self::schema::adapt_schema;
 
-use super::{ToolSpec, snapshot};
+use super::snapshot;
 
 /// Tools haest adds beyond Claude's snapshot. They stay out of compat: the
 /// surface is Claude's intersection with haest, not haest's extras. A host or
@@ -30,8 +30,8 @@ const HAEST_ONLY_TOOLS: &[&str] = &[
 ];
 
 /// Claude tools haest does not implement yet, and haest/print-only tools a
-/// Claude description might name. A description that points at one absent
-/// from this conversation loses that line rather than sending the model to a
+/// Claude description might name. A prompt guide that points at one absent
+/// from this conversation is dropped rather than sending the model to a
 /// tool it does not have.
 const OTHER_TOOLS: &[&str] = &[
     "TaskCreate",
@@ -107,17 +107,13 @@ pub(super) fn apply_with_present(tools: Tools, present: HashSet<String>) -> Tool
         } else {
             tool
         };
-        // ToolSearch's description is its live list of deferred tools; the
-        // snapshot's is a static pointer to a system message haest does not
-        // send. Keep haest's tool, in Claude's slot.
-        if spec.name == "ToolSearch" {
-            out.push(tool);
-            continue;
-        }
-        let parts = adapt_schema(&spec.name, &spec.input_schema, &tool.parameters(), &present);
-        let description = description(spec, &parts, &present, &tool);
+        let parts = adapt_schema(&spec.name, &spec.input_schema, &tool.parameters());
+        // Compat presents Claude's exact tool descriptions, including the
+        // ones for tools and fields the adapted schema leaves out. The
+        // schema is the executable contract; the description is Claude's
+        // user-facing contract, and haest's compat mode mirrors it.
         let mut over = ToolOverride::new(tool.clone())
-            .with_description(description)
+            .with_description(spec.description.clone())
             .with_parameters(parts.schema);
         if let Some(guide) = tool.prompt_guide()
             && (mentions_missing(&guide, &present)
@@ -137,115 +133,6 @@ pub(super) fn apply_with_present(tools: Tools, present: HashSet<String>) -> Tool
         }
     }
     Tools::from(out)
-}
-
-/// Claude's description, with the parts this haest cannot honor removed.
-fn description(
-    spec: &ToolSpec,
-    parts: &SchemaParts,
-    present: &HashSet<String>,
-    tool: &ToolRef,
-) -> String {
-    let mut text = match spec.name.as_str() {
-        // Haest's loop tools are already Claude's shape, but their durability
-        // and runtime behavior are haest's own.
-        "CronCreate" | "CronDelete" | "CronList" | "ScheduleWakeup" => tool.description(),
-        "Glob" => spec.description.replace("oldest first", "newest first"),
-        "Bash" => bash_description(&spec.description),
-        "Read" => spec
-            .description
-            .replace(" Reads Jupyter notebooks (.ipynb) as cells with outputs.", ""),
-        "Edit" => spec
-            .description
-            .lines()
-            .filter(|line| !line.contains("You must Read the file in this conversation"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        "Write" => spec.description.replace(
-            "When to use: creating a new file, or fully replacing one you've already Read. Overwriting an existing file you haven't Read will fail. For partial changes, use Edit instead.",
-            "When to use: creating a new file, or fully replacing one. For partial changes, use Edit instead.",
-        ),
-        // No WebSocket source in haest's Monitor.
-        "Monitor" => {
-            let mut text = spec.description.clone();
-            if let Some(at) = text.find("\n**ws source**") {
-                text.truncate(at);
-            }
-            text.lines()
-                .filter(|line| !line.contains("WebSocket"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
-        // Haest's SendMessage is local to its agents; Claude's cross-session
-        // section describes tools and delivery haest does not have.
-        "SendMessage" => {
-            let mut text = spec.description.replace(
-                "{\"to\": \"researcher\", \"summary\": \"assign task 1\", \"message\": \"start on task #1\"}",
-                "{\"to\": \"researcher\", \"message\": \"start on task #1\"}",
-            );
-            if let Some(at) = text.find("\n## Cross-session") {
-                text.truncate(at);
-            }
-            text
-        }
-        "Agent" => spec
-            .description
-            .lines()
-            .filter(|line| {
-                !line.contains("Available agent types")
-                    && !line.contains("subagent_type")
-                    && !line.contains("A fork runs")
-                    && !line.contains("Each agent type's model")
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => spec.description.clone(),
-    };
-    let lines: Vec<String> = text
-        .lines()
-        .filter_map(|line| {
-            let kept = without_missing(line, present, &parts.removed);
-            // Keep the original blank lines; drop only a line the filter
-            // emptied, so paragraphs and code blocks keep their shape.
-            (line.trim().is_empty() || !kept.trim().is_empty()).then_some(kept)
-        })
-        .collect();
-    text = lines.join("\n");
-    while text.contains("\n\n\n") {
-        text = text.replace("\n\n\n", "\n\n");
-    }
-    text.trim().to_owned()
-}
-
-/// Bash's first bullet is Claude Code's persistent-shell contract; haest
-/// starts a fresh shell per call. The attribution line belongs to Claude's
-/// system reminders, which haest does not send.
-fn bash_description(claude: &str) -> String {
-    claude
-        .lines()
-        .filter(|line| !line.starts_with("- End git commit messages"))
-        .map(|line| {
-            if line.starts_with("- `cd` carries") {
-                "- Each call is a fresh shell in the working directory: `cd` does not persist, and shell state (env vars, functions, aliases) does not persist either. Prefer absolute paths.".to_owned()
-            } else if line.contains("`run_in_background` runs the command") {
-                format!(
-                    "{line} A foreground command that runs long may yield to a background job: the call returns its start message and you are told when it exits."
-                )
-            } else {
-                line.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// One line with the sentences that name a missing tool or removed field
-/// dropped. A line is usually a bullet of several sentences; removing the
-/// whole bullet because one sentence names `Monitor` would hide the rest.
-fn without_missing(line: &str, present: &HashSet<String>, removed: &[String]) -> String {
-    line.split_inclusive(". ")
-        .filter(|sentence| !mentions_missing(sentence, present) && !mentions_any(sentence, removed))
-        .collect()
 }
 
 /// Whether `text` names a tool this conversation does not have.

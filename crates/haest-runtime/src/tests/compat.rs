@@ -103,18 +103,28 @@ async fn a_compat_conversation_advertises_claudes_surface_and_only_that() {
     }
     let search = advertised.get("ToolSearch").unwrap();
     assert!(
-        search.description().contains("Monitor"),
+        search
+            .description()
+            .starts_with("Fetches full schema definitions for deferred tools"),
         "{}",
         search.description()
     );
+    // The deferred names moved out of ToolSearch's description into the
+    // system-role environment message, as Claude does.
+    let shape = rt.agent().deps().system_prompt().request_shape(None).await;
+    let env = shape.extra_messages[0]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(env.contains("Monitor"), "{env}");
+    assert!(env.contains("WebFetch"), "{env}");
     let bash = advertised.get("Bash").unwrap();
     assert!(
         bash.description().contains("Monitor"),
-        "a deferred tool is still a tool this conversation has: {}",
+        "{}",
         bash.description()
     );
     let send = callable.get("SendMessage").unwrap();
-    assert!(!send.description().contains("ListAgents"));
+    assert!(send.description().contains("ListAgents"));
     let bash_params = callable.get("Bash").unwrap().parameters();
     assert!(
         bash_params["properties"]
@@ -134,9 +144,9 @@ async fn a_compat_conversation_advertises_claudes_surface_and_only_that() {
     let monitor_params = callable.get("Monitor").unwrap().parameters();
     assert!(monitor_params["properties"].get("ws").is_none());
     let wake = callable.get("ScheduleWakeup").unwrap();
-    assert!(!wake.description().contains("autonomous-loop"));
+    assert!(wake.description().contains("autonomous-loop"));
     let cron = callable.get("CronCreate").unwrap();
-    assert!(!cron.description().contains("scheduled_tasks.json"));
+    assert!(cron.description().contains("scheduled_tasks.json"));
     let prompt = rt.agent().deps().system_prompt().system_prompt().await;
     assert!(prompt.starts_with("You are Claude Code, Anthropic's official CLI for Claude."));
     assert!(prompt.contains("# Environment\n- Working directory:"));

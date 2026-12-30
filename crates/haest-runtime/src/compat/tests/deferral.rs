@@ -18,8 +18,14 @@ fn grow_defers_claudes_deferred_set_and_toolsearch_sees_compat_specs() {
     let tools = compat.wrap_source(deferred.into());
     assert_eq!(names(&tools.tools()), ["Bash", "Read", "ToolSearch"]);
     let search = tools.tools().get("ToolSearch").unwrap().clone();
-    assert!(search.description().contains("Monitor"));
-    assert!(search.description().contains("WebFetch"));
+    let spec = super::super::snapshot()
+        .tools
+        .iter()
+        .find(|spec| spec.name == "ToolSearch")
+        .unwrap();
+    // Claude's ToolSearch description is static; the deferred names move to
+    // the system-role environment message the request shape builds.
+    assert_eq!(search.description(), spec.description);
     assert!(names(&tools.callable()).contains(&"Monitor"));
     // Loading a deferred tool makes it advertised, in Claude's order, and
     // its compat spec is what the source serves.

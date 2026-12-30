@@ -98,7 +98,7 @@ fn the_tool_surface_is_the_intersection_in_claude_order_without_noop_fields() {
 }
 
 #[test]
-fn descriptions_and_guides_do_not_name_missing_tools_or_fields() {
+fn descriptions_are_claudes_verbatim() {
     let tools = Tools::from_iter([
         fake("Agent", props(&["description", "prompt", "model"])),
         fake("SendMessage", props(&["to", "message", "wake_up"])),
@@ -106,19 +106,30 @@ fn descriptions_and_guides_do_not_name_missing_tools_or_fields() {
         fake("Bash", props(&["command", "description", "timeout"])),
     ]);
     let compat = tools::apply(tools);
-    let agent = compat.get("Agent").unwrap();
-    assert!(!agent.description().contains("subagent_type"));
-    assert!(!agent.description().contains("fork"));
-    let monitor = compat.get("Monitor").unwrap();
-    assert!(!monitor.description().contains("ws source"));
-    assert!(!monitor.description().contains("WebSocket"));
-    let send = compat.get("SendMessage").unwrap();
-    assert!(!send.description().contains("ListAgents"));
-    assert!(!send.description().contains("notify_when_idle"));
-    assert!(!send.description().contains("summary"));
-    assert!(!send.description().contains("Cross-session"));
-    let bash = compat.get("Bash").unwrap();
-    assert!(!bash.description().contains("dangerouslyDisableSandbox"));
+    for name in ["Agent", "Monitor", "SendMessage", "Bash"] {
+        let spec = super::super::snapshot()
+            .tools
+            .iter()
+            .find(|spec| spec.name == name)
+            .unwrap();
+        assert_eq!(compat.get(name).unwrap().description(), spec.description);
+    }
+    // The description is Claude's, even where the executable schema is
+    // narrower. The schema, not the prose, is what a call is checked against.
+    assert!(
+        compat
+            .get("Agent")
+            .unwrap()
+            .description()
+            .contains("subagent_type")
+    );
+    assert!(
+        compat
+            .get("Bash")
+            .unwrap()
+            .description()
+            .contains("attribution lines")
+    );
 }
 
 /// An Agent tool that only accepts Claude's background default.
@@ -163,19 +174,24 @@ async fn compat_agents_default_to_the_background() {
 }
 
 #[test]
-fn descriptions_keep_sentences_that_only_look_like_tool_names() {
+fn descriptions_keep_tool_references_verbatim() {
     let tools = Tools::from_iter([fake(
         "Bash",
         props(&["command", "description", "timeout", "run_in_background"]),
     )]);
     let compat = tools::apply(tools);
+    let spec = super::super::snapshot()
+        .tools
+        .iter()
+        .find(|spec| spec.name == "Bash")
+        .unwrap();
     let bash = compat.get("Bash").unwrap().description();
-    // No Write and no Monitor in this conversation.
+    assert_eq!(bash, spec.description);
+    // No Write and no Monitor in this conversation, but Claude's description
+    // is the contract the compat surface mirrors.
     assert!(bash.contains("Write a bare `@name`"), "{bash}");
-    assert!(bash.contains("`run_in_background` runs"), "{bash}");
-    assert!(!bash.contains("use Monitor"), "{bash}");
-    assert!(bash.contains("Each call is a fresh shell"), "{bash}");
-    assert!(!bash.contains("attribution lines"), "{bash}");
+    assert!(bash.contains("use Monitor"), "{bash}");
+    assert!(bash.contains("attribution lines"), "{bash}");
 }
 
 #[test]
@@ -197,7 +213,7 @@ fn untouched_descriptions_keep_their_blank_lines() {
 }
 
 #[test]
-fn agent_enums_and_descriptions_follow_the_actual_tool() {
+fn agent_enums_follow_the_actual_tool_but_descriptions_are_claude() {
     let actual = json!({
         "type": "object",
         "properties": {
@@ -211,10 +227,15 @@ fn agent_enums_and_descriptions_follow_the_actual_tool() {
     });
     let compat = tools::apply(Tools::from_iter([fake("Agent", actual)]));
     let agent = compat.get("Agent").unwrap().parameters();
+    let spec = super::super::snapshot()
+        .tools
+        .iter()
+        .find(|spec| spec.name == "Agent")
+        .unwrap();
     assert!(agent["properties"]["model"].get("enum").is_none());
     assert_eq!(
         agent["properties"]["model"]["description"],
-        "provider:model, or an alias"
+        spec.input_schema["properties"]["model"]["description"]
     );
     assert_eq!(
         agent["properties"]["isolation"]["enum"],
@@ -222,7 +243,7 @@ fn agent_enums_and_descriptions_follow_the_actual_tool() {
     );
     assert_eq!(
         agent["properties"]["isolation"]["description"],
-        "worktree only"
+        spec.input_schema["properties"]["isolation"]["description"]
     );
     assert_eq!(
         agent["properties"]["subagent_type"]["enum"],
@@ -230,6 +251,6 @@ fn agent_enums_and_descriptions_follow_the_actual_tool() {
     );
     assert_eq!(
         agent["properties"]["subagent_type"]["description"],
-        "explore only"
+        spec.input_schema["properties"]["subagent_type"]["description"]
     );
 }

@@ -1,6 +1,7 @@
 //! The system prompt: [`RuntimePrompt`] and [`AgentPrompt`].
 
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{
         Arc,
@@ -261,12 +262,13 @@ impl RuntimePrompt {
         prompt_note: Option<&str>,
         files: InstructionFiles,
         effort: Option<Effort>,
+        deferred_tools: &[String],
     ) -> ProviderRequestShape {
         let Some(compat) = self.compat else {
             return ProviderRequestShape::default();
         };
         let p = self.prepare(model, tools, prompt_note, files).await;
-        compat.request_shape(&p, &PromptSections::new(&p), effort)
+        compat.request_shape(&p, &PromptSections::new(&p), effort, deferred_tools)
     }
 
     /// Say once that this model has no compat snapshot. The prompt is built
@@ -320,6 +322,18 @@ impl SystemPrompt for AgentPrompt {
             .clone()
             .unwrap_or_else(|| self.prompt.hooks.model_spec());
         let tools = self.tools.tools();
+        // ToolSearch's description is Claude's static one, so the deferred
+        // names it would have listed live in the environment message,
+        // where Claude puts them too.
+        let advertised: HashSet<&str> = tools.iter().map(|t| t.name()).collect();
+        let mut seen = HashSet::new();
+        let deferred: Vec<String> = self
+            .tools
+            .callable()
+            .iter()
+            .map(|t| t.name().to_string())
+            .filter(|name| !advertised.contains(name.as_str()) && seen.insert(name.clone()))
+            .collect();
         (self.prompt)
             .request_shape(
                 model,
@@ -327,6 +341,7 @@ impl SystemPrompt for AgentPrompt {
                 self.prompt_note.as_deref(),
                 self.files,
                 effort,
+                &deferred,
             )
             .await
     }

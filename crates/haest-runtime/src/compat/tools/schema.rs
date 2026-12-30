@@ -4,8 +4,6 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value, json};
 
-use super::{mentions_any, mentions_missing};
-
 pub(super) struct SchemaParts {
     pub(super) schema: Value,
     /// Claude properties this haest cannot honor; removed from the schema.
@@ -41,44 +39,10 @@ fn compat_supported(tool: &str, property: &str) -> bool {
     )
 }
 
-/// Whether the actual tool's property description is the truthful one. Used
-/// where Claude's describes behavior haest does not have (a provider:model
-/// enum, a durable file, a 250-line default).
-fn use_actual_description(tool: &str, property: &str) -> bool {
-    matches!(
-        (tool, property),
-        ("Agent", "model")
-            | ("Agent", "isolation")
-            | ("Agent", "subagent_type")
-            | ("Bash", "timeout")
-            | ("Grep", "glob")
-            | ("Grep", "head_limit")
-            | ("CronCreate", "durable")
-            | ("Monitor", "timeout_ms")
-            | ("ScheduleWakeup", _)
-    )
-}
-
-/// A property description haest has no actual description for, but Claude's
-/// is wrong for this implementation.
-fn property_override(tool: &str, property: &str) -> Option<&'static str> {
-    match (tool, property) {
-        ("Grep", "output_mode") => Some(
-            "Output mode: \"content\" shows matching lines with line numbers (supports -A/-B/-C context and head_limit), \"files_with_matches\" shows file paths (default), or \"count\" shows matching lines per file.",
-        ),
-        _ => None,
-    }
-}
-
 /// Claude's schema restricted to what the real tool accepts. Required is the
 /// union of both required lists for the retained properties, so a field a
 /// haest tool needs (Monitor's `command`) is still asked for.
-pub(super) fn adapt_schema(
-    tool: &str,
-    claude: &Value,
-    actual: &Value,
-    present: &HashSet<String>,
-) -> SchemaParts {
+pub(super) fn adapt_schema(tool: &str, claude: &Value, actual: &Value) -> SchemaParts {
     let empty = Map::new();
     let claude_obj = claude.as_object().unwrap_or(&empty);
     let actual_obj = actual.as_object().unwrap_or(&empty);
@@ -130,23 +94,6 @@ pub(super) fn adapt_schema(
                     }
                 }
             }
-        }
-        if let Some(text) = property_override(tool, name) {
-            property["description"] = json!(text);
-            continue;
-        }
-        let description = property
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let stale = mentions_missing(description, present) || mentions_any(description, &removed);
-        if (stale || use_actual_description(tool, name))
-            && let Some(actual_description) = actual_props
-                .get(name)
-                .and_then(|p| p.get("description"))
-                .and_then(Value::as_str)
-        {
-            property["description"] = json!(actual_description);
         }
     }
 

@@ -17,9 +17,11 @@ request shape and tool availability are recorded in the compat evidence pack
     live session budget to report, so it renders empty.
 
 No billing header, `metadata.user_id`, device/session id or `cc_entrypoint` is
-part of this snapshot. Runtime adaptation removes fields haest cannot honor
-and tool references the conversation does not have; the captured files stay
-exact so a new Claude Code version can be diffed against this one.
+part of this snapshot. Runtime adaptation restricts executable schemas to
+fields haest can honor; it does not rewrite Claude's tool descriptions, which
+are sent verbatim even where they reference tools or capabilities the
+conversation lacks. The captured files stay exact so a new Claude Code
+version can be diffed against this one.
 
 The tool surface is Claude's snapshot intersected with haest's implemented
 and enabled tools. Haest-only tools stay out; MCP, host and mod tools (plan

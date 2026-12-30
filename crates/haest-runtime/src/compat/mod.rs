@@ -193,8 +193,9 @@ impl Compat {
         inputs: &PromptInputs,
         sections: &PromptSections,
         effort: Option<Effort>,
+        deferred_tools: &[String],
     ) -> ProviderRequestShape {
-        shape::request_shape(self.model, inputs, sections, effort)
+        shape::request_shape(self.model, inputs, sections, effort, deferred_tools)
     }
 }
 
