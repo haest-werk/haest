@@ -333,6 +333,7 @@ mod compact_controls;
 mod compacting;
 mod compaction;
 mod compat;
+mod compat_wire;
 mod deferral;
 mod descriptions;
 #[cfg(feature = "durable")]
