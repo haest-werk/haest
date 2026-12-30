@@ -27,6 +27,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 
+use crate::provider::{Effort, ProviderRequestShape};
+
 pub use agent_deps::AgentDeps;
 pub use hooks::{AgentHooks, AgentHooksRef, NoHooks};
 pub use shared::SharedDeps;
@@ -43,6 +45,12 @@ pub trait SystemPrompt: Send + Sync {
     /// The prompt for the next model call, and for compaction's summary
     /// request (which must send the same one to hit the prompt cache).
     async fn system_prompt(&self) -> String;
+
+    /// Provider-specific wire shaping for the next call (Claude Code compat
+    /// in the `haest` runtime). Default: the provider's normal shape.
+    async fn request_shape(&self, _effort: Option<Effort>) -> ProviderRequestShape {
+        ProviderRequestShape::default()
+    }
 }
 
 /// A fixed prompt: the string itself, every call.

@@ -8,7 +8,7 @@ use haest_core::{
     caps::{TurnCaps, TurnCapsSource, TurnCapsSourceRef},
     compaction::CompactionResult,
     messages::{MediaPart, Message},
-    provider::Effort,
+    provider::{Effort, ProviderRequestShape},
     tool::{InnerCallEvent, ToolServices, ToolServicesRef, ToolSourceRef},
 };
 use tokio_util::sync::CancellationToken;
@@ -56,6 +56,12 @@ impl SystemPrompt for ChildPrompt {
             .system_prompt(&self.model_spec, &self.tools.tools(), self.files)
             .await;
         format!("{base}\n\n{}", self.note)
+    }
+
+    async fn request_shape(&self, effort: Option<Effort>) -> ProviderRequestShape {
+        self.parent
+            .request_shape(&self.model_spec, &self.tools.tools(), self.files, effort)
+            .await
     }
 }
 

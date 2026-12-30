@@ -54,7 +54,7 @@ const OAUTH_BETAS: [&str; 2] = ["claude-code-20250219", "oauth-2025-04-20"];
 /// The client Claude Code's OAuth tokens are issued to, at the version this
 /// shape was read from. Anthropic checks the token's client: a plain HTTP
 /// client's headers are not it. A host can replace it with `with_header`.
-const OAUTH_USER_AGENT: &str = "claude-cli/2.1.327 (external, cli)";
+const OAUTH_USER_AGENT: &str = "claude-cli/2.1.354 (external, cli)";
 
 endpoint_options! {
     /// Where an [`AnthropicProvider`] sends its requests, and with which key
@@ -246,7 +246,13 @@ impl AnthropicProvider {
     }
 
     fn http_request(&self, req: &ProviderRequest) -> Request {
+        let oauth = self.opts.auth_scheme == AuthScheme::OAuthBearer;
         let url = endpoint(self.opts.base_url(), DEFAULT_BASE_URL, "v1/messages");
+        let url = if oauth {
+            format!("{url}?beta=true")
+        } else {
+            url
+        };
         let mut post = json_post(
             url,
             self.opts.auth_scheme,
@@ -255,7 +261,6 @@ impl AnthropicProvider {
             &[],
         )
         .with_header("anthropic-version", API_VERSION);
-        let oauth = self.opts.auth_scheme == AuthScheme::OAuthBearer;
         post = if oauth {
             let post = post
                 .with_header("user-agent", OAUTH_USER_AGENT)
@@ -269,6 +274,11 @@ impl AnthropicProvider {
         } else {
             post
         };
+        // A compat shape's headers sit above the adapter defaults and below
+        // the host's explicit configuration.
+        for (name, value) in &req.shape.extra_headers {
+            post = post.with_header(name.clone(), value.clone());
+        }
         let post = configured(post, &self.opts.headers);
         // Claude Code's session header names the conversation, the same for
         // its every agent; a gateway's routes each agent to its own cache.
@@ -326,16 +336,34 @@ fn max_tokens(req: &ProviderRequest) -> u32 {
 pub(crate) fn build_anthropic_params(provider_id: &str, req: &ProviderRequest) -> Value {
     let max_tokens = max_tokens(req);
     let cache = &req.cache;
-    let mut system = json!({"type": "text", "text": req.system});
-    if let Some(ttl) = cache.system {
-        system["cache_control"] = cache_control(ttl);
-    }
+    let system_ttl = req.shape.cache_system.or(cache.system);
+    let system = match &req.shape.system_blocks {
+        Some(blocks) => blocks
+            .iter()
+            .map(|text| {
+                let mut block = json!({"type": "text", "text": text});
+                if let Some(ttl) = system_ttl {
+                    block["cache_control"] = cache_control(ttl);
+                }
+                block
+            })
+            .collect(),
+        None => {
+            let mut block = json!({"type": "text", "text": req.system});
+            if let Some(ttl) = system_ttl {
+                block["cache_control"] = cache_control(ttl);
+            }
+            vec![block]
+        }
+    };
     let tool_changes = req.tool_baseline.is_some();
-    let messages = to_anthropic_messages(&req.messages, provider_id, cache.clone(), tool_changes);
+    let mut messages =
+        to_anthropic_messages(&req.messages, provider_id, cache.clone(), tool_changes);
+    messages.extend(req.shape.extra_messages.iter().cloned());
     let mut body = json!({
         "model": req.model,
         "max_tokens": if req.prewarm { 0 } else { max_tokens },
-        "system": [system],
+        "system": system,
         "messages": messages,
     });
     if !req.prewarm {
@@ -352,6 +380,9 @@ pub(crate) fn build_anthropic_params(provider_id: &str, req: &ProviderRequest) -
             req.thinking_display,
             max_tokens,
         ));
+        for (key, value) in &req.shape.extra_body {
+            map.insert(key.clone(), value.clone());
+        }
     }
     body
 }

@@ -38,7 +38,7 @@ use serde_json::Value;
 pub use adapter::mark_stream_failed;
 pub use answer::{Deltas, answer_stream};
 pub use reasoning::{Effort, ThinkingDisplay};
-pub use request::ProviderRequest;
+pub use request::{ProviderRequest, ProviderRequestShape};
 pub use resolve::{ModelError, ModelResolver, ModelResolverRef, ResolvedModel, parse_model_spec};
 
 pub use crate::{effort::nearest_accepted_effort, pricing::book_priced_cost};

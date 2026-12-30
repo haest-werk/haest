@@ -225,6 +225,15 @@ impl Agent {
     /// diagnostic log.
     pub(crate) fn plan_cache(&mut self, req: &mut ProviderRequest) {
         let fixes = self.basis().plan(req);
+        if let Some(plan) = &req.shape.cache_plan {
+            let partition = req.cache.partition_key.clone();
+            req.cache = plan.clone();
+            if req.cache.partition_key.is_none() {
+                req.cache.partition_key = partition;
+            }
+        } else if let Some(ttl) = req.shape.cache_system {
+            req.cache.system = Some(ttl);
+        }
         let spec = self.model_spec().to_string();
         for fix in fixes {
             self.tell(&spec, &fix);

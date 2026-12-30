@@ -3,7 +3,10 @@
 //! where the subagents' activity goes.
 
 use async_trait::async_trait;
-use haest_core::{SharedDeps, ToolRef, ToolSourceRef, Tools, provider::Effort};
+use haest_core::{
+    SharedDeps, ToolRef, ToolSourceRef, Tools,
+    provider::{Effort, ProviderRequestShape},
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -79,6 +82,18 @@ pub trait SubagentParent: Inbox {
         tools: &[ToolRef],
         files: InstructionFiles,
     ) -> String;
+    /// The provider wire shape for that agent's next call. Default: the
+    /// provider's normal shape; a host whose prompt supplies one overrides
+    /// it with the same object that builds [`system_prompt`](Self::system_prompt).
+    async fn request_shape(
+        &self,
+        _model_spec: &str,
+        _tools: &[ToolRef],
+        _files: InstructionFiles,
+        _effort: Option<Effort>,
+    ) -> ProviderRequestShape {
+        ProviderRequestShape::default()
+    }
     /// What a subagent runs on when its call names no model, and the effort
     /// it runs at: the conversation's own, or a model the host picks for
     /// subagents (haest-runtime's `subagent_model` setting).

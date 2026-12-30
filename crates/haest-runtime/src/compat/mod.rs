@@ -9,6 +9,7 @@
 //! removed rather than advertised as no-ops.
 
 mod prompt;
+mod shape;
 mod tools;
 
 use std::sync::LazyLock;
@@ -16,7 +17,9 @@ use std::sync::LazyLock;
 use haest_core::{
     Tools,
     catalog::ModelInfo,
+    context::{PromptInputs, PromptSections},
     deferred_tools::{DeferMode, ToolDeferral},
+    provider::{Effort, ProviderRequestShape},
     tool::{ToolSource, ToolSourceRef},
 };
 use haest_settings::CompatMode;
@@ -180,6 +183,18 @@ impl Compat {
         sections: &haest_core::context::PromptSections,
     ) -> String {
         prompt::render(self.model, inputs, sections)
+    }
+
+    /// The provider wire shape: the system blocks, the interactive beta and
+    /// stainless headers, the body fields Claude Code adds, and the one-hour
+    /// system cache.
+    pub(crate) fn request_shape(
+        self,
+        inputs: &PromptInputs,
+        sections: &PromptSections,
+        effort: Option<Effort>,
+    ) -> ProviderRequestShape {
+        shape::request_shape(self.model, inputs, sections, effort)
     }
 }
 

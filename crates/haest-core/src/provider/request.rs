@@ -8,6 +8,69 @@ use crate::{
     messages::Message,
 };
 
+/// Provider-specific wire shaping a host attaches to one request without
+/// teaching the neutral loop a provider's dialect: extra system blocks, extra
+/// body fields, extra headers, and a system-cache TTL the cache policy must
+/// not overwrite. Empty by default, so a request is exactly the provider's
+/// normal shape.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct ProviderRequestShape {
+    /// The system prompt as separate blocks; None = one block from
+    /// [`ProviderRequest::system`].
+    pub system_blocks: Option<Vec<String>>,
+    /// Body fields merged after the adapter's own, so a host can add or
+    /// replace a provider-specific field.
+    pub extra_body: serde_json::Map<String, serde_json::Value>,
+    /// Messages appended after the adapter's conversion of the neutral
+    /// history, in the provider's own wire shape.
+    pub extra_messages: Vec<serde_json::Value>,
+    /// Headers added after the adapter's defaults and before the host's
+    /// configured headers.
+    pub extra_headers: Vec<(String, String)>,
+    /// The system-cache TTL, applied after the conversation's cache policy.
+    pub cache_system: Option<CacheTtl>,
+    /// A whole cache plan, applied after the conversation's cache policy.
+    /// Takes precedence over [`cache_system`](Self::cache_system).
+    pub cache_plan: Option<CachePlan>,
+}
+
+impl ProviderRequestShape {
+    /// An empty shape: the provider's normal wire format.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Make [`system_blocks`](Self::system_blocks) carry exactly `system`,
+    /// the final prompt after every wrapper added its part. The first block
+    /// stays a separate identity block; the rest becomes the second block.
+    /// A shape whose blocks already join to `system` is untouched.
+    pub fn reconcile_system(&mut self, system: &str) {
+        let Some(blocks) = self.system_blocks.take() else {
+            return;
+        };
+        if blocks.join("\n\n") == system {
+            self.system_blocks = Some(blocks);
+            return;
+        }
+        let mut blocks = blocks.into_iter();
+        let Some(first) = blocks.next() else {
+            self.system_blocks = Some(vec![system.to_string()]);
+            return;
+        };
+        let Some(rest) = system.strip_prefix(&first) else {
+            self.system_blocks = Some(vec![system.to_string()]);
+            return;
+        };
+        let rest = rest.trim_start_matches('\n').to_string();
+        self.system_blocks = Some(if rest.is_empty() {
+            vec![first]
+        } else {
+            vec![first, rest]
+        });
+    }
+}
+
 /// One model call, provider-neutral: everything an adapter turns into its wire
 /// request.
 ///
@@ -78,6 +141,8 @@ pub struct ProviderRequest {
     /// can; otherwise the call ends with that refusal as its error, and
     /// nothing is sent.
     pub prewarm: bool,
+    /// Provider-specific wire shaping; empty by default.
+    pub shape: ProviderRequestShape,
 }
 
 impl ProviderRequest {
@@ -102,6 +167,7 @@ impl ProviderRequest {
             routing_key: None,
             agent: None,
             prewarm: false,
+            shape: ProviderRequestShape::default(),
         }
     }
 
@@ -288,5 +354,34 @@ impl ProviderRequest {
     pub fn with_prewarm(mut self, prewarm: bool) -> Self {
         self.prewarm = prewarm;
         self
+    }
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::ProviderRequestShape;
+
+    #[test]
+    fn reconcile_keeps_the_identity_and_absorbs_wrapper_text() {
+        let mut shape = ProviderRequestShape::new();
+        shape.system_blocks = Some(vec!["identity".into(), "body".into()]);
+        shape.reconcile_system("identity\n\nbody\n\nmod note");
+        assert_eq!(
+            shape.system_blocks,
+            Some(vec!["identity".into(), "body\n\nmod note".into()])
+        );
+        shape.reconcile_system("identity\n\nbody\n\nmod note");
+        assert_eq!(
+            shape.system_blocks,
+            Some(vec!["identity".into(), "body\n\nmod note".into()])
+        );
+    }
+
+    #[test]
+    fn reconcile_falls_back_to_one_block_when_the_prompt_changed_shape() {
+        let mut shape = ProviderRequestShape::new();
+        shape.system_blocks = Some(vec!["identity".into(), "body".into()]);
+        shape.reconcile_system("a different prompt");
+        assert_eq!(shape.system_blocks, Some(vec!["a different prompt".into()]));
     }
 }

@@ -1,5 +1,5 @@
 use haest_core::{
-    cache::CacheTtl,
+    cache::{CachePlan, CacheTtl},
     messages::{
         AssistantMessage, AssistantPart, Message, StopReason, ToolCall, ToolResultMessage, Usage,
     },
@@ -322,6 +322,58 @@ fn the_last_tool_carries_the_cache_breakpoint() {
     assert!(tools[0].get("cache_control").is_none());
     assert_eq!(tools[1]["cache_control"], json!({"type": "ephemeral"}));
     assert_eq!(tools[1]["input_schema"], json!({"type": "object"}));
+}
+
+#[test]
+fn a_request_shape_splits_system_blocks_and_merges_body_and_headers() {
+    let mut req = request("claude-sonnet-5-5");
+    req.shape.system_blocks = Some(vec!["identity".into(), "body".into()]);
+    req.shape.cache_system = Some(CacheTtl::OneHour);
+    req.shape
+        .extra_body
+        .insert("context_management".into(), json!({"edits": []}));
+    req.shape.extra_headers.push((
+        "user-agent".into(),
+        "claude-cli/2.1.354 (external, cli)".into(),
+    ));
+    req.shape.extra_messages = vec![json!({
+        "role": "system",
+        "content": [{"type": "text", "text": "env", "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
+        "output_config": {"effort": "medium"},
+    })];
+    req.cache = CachePlan::none().with_system(CacheTtl::OneHour);
+    let body = build_anthropic_params("anthropic", &req);
+    assert_eq!(body["system"].as_array().map(Vec::len), Some(2));
+    assert_eq!(body["system"][0]["text"], "identity");
+    assert_eq!(
+        body["system"][0]["cache_control"],
+        json!({"type": "ephemeral", "ttl": "1h"})
+    );
+    assert_eq!(body["system"][1]["text"], "body");
+    assert_eq!(body["context_management"], json!({"edits": []}));
+    let messages = body["messages"].as_array().unwrap();
+    assert_eq!(messages.last().unwrap()["role"], "system");
+    assert_eq!(
+        messages.last().unwrap()["content"][0]["cache_control"],
+        json!({"type": "ephemeral", "ttl": "1h"})
+    );
+    // The compat cache plan leaves tools uncached.
+    assert!(body["tools"][0].get("cache_control").is_none());
+
+    let mut opts = AnthropicOptions::new("anthropic", "k");
+    opts.auth_scheme = crate::send::AuthScheme::OAuthBearer;
+    let provider = AnthropicProvider::new(opts, FakeHttp::new([]));
+    let http = provider.http_request(&req);
+    assert!(http.url.ends_with("/v1/messages?beta=true"), "{}", http.url);
+    assert_eq!(
+        http.header("user-agent"),
+        Some("claude-cli/2.1.354 (external, cli)")
+    );
+    assert!(
+        http.header("anthropic-beta")
+            .unwrap()
+            .contains("oauth-2025-04-20")
+    );
 }
 
 #[test]

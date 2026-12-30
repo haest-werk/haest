@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use haest_core::{
     Effort, SharedDeps, SystemPrompt, ToolRef, ToolSourceRef, Tools, caps::SubagentCaps,
-    deferred_tools::ToolDeferral, fs::FsRef, tool::ToolSource,
+    deferred_tools::ToolDeferral, fs::FsRef, provider::ProviderRequestShape, tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
 use haest_providers::{Alias, ModelAliases};
@@ -217,6 +217,25 @@ impl SubagentParent for RuntimeParent {
         };
         ModSystemPrompt::new(prompt, self.mods.clone())
             .system_prompt()
+            .await
+    }
+
+    async fn request_shape(
+        &self,
+        model_spec: &str,
+        tools: &[ToolRef],
+        files: InstructionFiles,
+        effort: Option<Effort>,
+    ) -> ProviderRequestShape {
+        let prompt = AgentPrompt {
+            prompt: self.prompt.clone(),
+            model_spec: Some(model_spec.to_string()),
+            tools: Tools::from(tools.to_vec()).into(),
+            prompt_note: None,
+            files,
+        };
+        ModSystemPrompt::new(prompt, self.mods.clone())
+            .request_shape(effort)
             .await
     }
 

@@ -11,7 +11,8 @@ use crate::{
     effort::fit_effort,
     messages::Message,
     provider::{
-        Effort, ProviderRequest, ResolvedModel, ThinkingDisplay, ToolSpec, WebSearchOptions,
+        Effort, ProviderRequest, ProviderRequestShape, ResolvedModel, ThinkingDisplay, ToolSpec,
+        WebSearchOptions,
     },
 };
 
@@ -42,6 +43,8 @@ pub(crate) struct RequestPrefix {
     /// Which agent sends it; None = the conversation's own
     /// ([`ProviderRequest::agent`]).
     pub(crate) agent: Option<String>,
+    /// Provider-specific wire shaping for this call.
+    pub(crate) shape: ProviderRequestShape,
 }
 
 impl RequestPrefix {
@@ -68,6 +71,7 @@ impl RequestPrefix {
             routing_key: self.routing_key,
             agent: self.agent,
             prewarm: false,
+            shape: self.shape,
         }
     }
 }
@@ -93,21 +97,26 @@ pub(crate) async fn build_request_prefix(
             parameters: t.parameters(),
         })
         .collect();
+    let effort = fit_effort(
+        effort,
+        spec,
+        resolved,
+        deps.shared().facts().as_ref(),
+        deps.shared().hooks().as_ref(),
+    );
+    let mut shape = deps.system_prompt().request_shape(effort).await;
+    let system = deps.system_prompt().system_prompt().await;
+    shape.reconcile_system(&system);
     RequestPrefix {
-        system: deps.system_prompt().system_prompt().await,
+        system,
         tools,
         tool_baseline: None,
-        effort: fit_effort(
-            effort,
-            spec,
-            resolved,
-            deps.shared().facts().as_ref(),
-            deps.shared().hooks().as_ref(),
-        ),
+        effort,
         thinking_display: deps.shared().thinking_display(),
         max_tokens: deps.shared().output_cap(spec),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
         agent: None,
+        shape,
     }
 }

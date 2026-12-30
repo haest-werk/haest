@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use haest_core::{
     ToolRef, Tools,
     deps::{SystemPrompt, SystemPromptRef},
+    provider::{Effort, ProviderRequestShape},
     tool::{JsonMap, ToolContext, ToolError, ToolOutput, ToolSource, ToolSourceRef, ToolWrapper},
 };
 
@@ -188,5 +189,11 @@ impl SystemPrompt for ModSystemPrompt {
             (true, false) => added,
             (false, false) => format!("{base}\n\n{added}"),
         }
+    }
+
+    async fn request_shape(&self, effort: Option<Effort>) -> ProviderRequestShape {
+        // The mod additions are in the final system prompt; the agent
+        // reconciles the shape's blocks with it before the request is sent.
+        self.inner.request_shape(effort).await
     }
 }

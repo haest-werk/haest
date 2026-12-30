@@ -17,6 +17,7 @@ use haest_core::{
     },
     fs::FsRef,
     now_ms,
+    provider::{Effort, ProviderRequestShape},
     session::iso_utc,
     skills::{SkillOptions, Skills},
 };
@@ -184,20 +185,17 @@ impl RuntimePrompt {
         None
     }
 
-    /// The system prompt for an agent on `model` offered `tools`: the fixed
-    /// parts, the tools' own guide lines, the workspace's note when a tool
-    /// can touch it, the instruction files read again now, the skill list
-    /// with `skill_catalog` on, and the agent's own `prompt_note` before the
-    /// host's appended text. With a template, the template's rendering of
-    /// them. `files` says whether the instruction files are in; the rest
-    /// stays either way.
-    pub(crate) async fn build(
+    /// The dynamic prompt inputs for an agent on `model` offered `tools`:
+    /// the tool guide, the workspace note, the instruction files read again
+    /// now, the skill list, and the agent's own `prompt_note` before the
+    /// host's appended text.
+    async fn prepare(
         &self,
         model: String,
         tools: &[ToolRef],
         prompt_note: Option<&str>,
         files: InstructionFiles,
-    ) -> String {
+    ) -> PromptInputs {
         let s = self.hooks.settings();
         let mut p = self.base.clone();
         if let Some(note) = prompt_note {
@@ -222,6 +220,25 @@ impl RuntimePrompt {
         if s.skill_catalog {
             p.skills = self.skills.list();
         }
+        p
+    }
+
+    /// The system prompt for an agent on `model` offered `tools`: the fixed
+    /// parts, the tools' own guide lines, the workspace's note when a tool
+    /// can touch it, the instruction files read again now, the skill list
+    /// with `skill_catalog` on, and the agent's own `prompt_note` before the
+    /// host's appended text. With a template, the template's rendering of
+    /// them. `files` says whether the instruction files are in; the rest
+    /// stays either way.
+    pub(crate) async fn build(
+        &self,
+        model: String,
+        tools: &[ToolRef],
+        prompt_note: Option<&str>,
+        files: InstructionFiles,
+    ) -> String {
+        let p = self.prepare(model, tools, prompt_note, files).await;
+        let compat = self.compat;
         #[cfg(feature = "prompt")]
         if let Some(text) = self.render(&p, tools) {
             return text;
@@ -233,6 +250,23 @@ impl RuntimePrompt {
             self.warn_compat(&p.model_spec);
         }
         build_system_prompt(&p)
+    }
+
+    /// The compat wire shape for this agent's next call; the provider's
+    /// normal shape when compat is off or the model has no snapshot.
+    async fn request_shape(
+        &self,
+        model: String,
+        tools: &[ToolRef],
+        prompt_note: Option<&str>,
+        files: InstructionFiles,
+        effort: Option<Effort>,
+    ) -> ProviderRequestShape {
+        let Some(compat) = self.compat else {
+            return ProviderRequestShape::default();
+        };
+        let p = self.prepare(model, tools, prompt_note, files).await;
+        compat.request_shape(&p, &PromptSections::new(&p), effort)
     }
 
     /// Say once that this model has no compat snapshot. The prompt is built
@@ -277,6 +311,23 @@ impl SystemPrompt for AgentPrompt {
         let tools = self.tools.tools();
         (self.prompt)
             .build(model, &tools, self.prompt_note.as_deref(), self.files)
+            .await
+    }
+
+    async fn request_shape(&self, effort: Option<Effort>) -> ProviderRequestShape {
+        let model = self
+            .model_spec
+            .clone()
+            .unwrap_or_else(|| self.prompt.hooks.model_spec());
+        let tools = self.tools.tools();
+        (self.prompt)
+            .request_shape(
+                model,
+                &tools,
+                self.prompt_note.as_deref(),
+                self.files,
+                effort,
+            )
             .await
     }
 }

@@ -17,6 +17,18 @@ pub(super) fn render(
     inputs: &PromptInputs,
     sections: &PromptSections,
 ) -> String {
+    blocks(model, inputs, sections).join("\n\n")
+}
+
+/// The compat prompt as the system blocks Claude Code sends: the identity on
+/// its own, then the snapshot body with haest's real environment and
+/// operational tail. Keeping the identity separate is what lets the provider
+/// put a cache breakpoint on each, as Claude Code does.
+pub(super) fn blocks(
+    model: ClaudeModel,
+    inputs: &PromptInputs,
+    sections: &PromptSections,
+) -> Vec<String> {
     let identity = inputs.identity.as_deref().unwrap_or(CLAUDE_CODE_IDENTITY);
     let body = fill(model.template(), &sections.environment, inputs);
     let tail = [
@@ -27,12 +39,14 @@ pub(super) fn render(
         &sections.channel,
         &sections.append,
     ];
-    std::iter::once(identity)
-        .chain(std::iter::once(body.as_str()))
+    let rest = std::iter::once(body.as_str())
         .chain(tail.into_iter().map(String::as_str))
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
-        .join("\n\n")
+        .join("\n\n");
+    std::iter::once(identity.to_string())
+        .chain((!rest.is_empty()).then_some(rest))
+        .collect()
 }
 
 /// The template is blank-line separated sections. Replace the dynamic
